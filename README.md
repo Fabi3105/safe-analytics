@@ -20,10 +20,9 @@ O programa reproduziu 33 de 33 indicadores publicados em dois estudos com bases 
 
 | Banco | Situação do teste |
 |---|---|
-| PostgreSQL, MySQL, MariaDB, Firebird, SQL Server | Testados em servidores reais descartáveis |
+| PostgreSQL, MySQL, MariaDB, Firebird, SQL Server, Oracle | Testados em servidores reais descartáveis |
 | SQLite | Testado |
 | DuckDB | Implementado, com leitura de arquivo |
-| Oracle | Implementado, **ainda não testado em servidor real** |
 | ODBC | Implementado, depende de um driver já existente na máquina |
 
 ## Usar a versão portátil
