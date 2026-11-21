@@ -82,7 +82,19 @@ def create_app(service: Service, login_token: str, port: int, on_exit: Callable[
 
     @app.get("/api/estado")
     def status():
-        return {"cofre_existe": service.has_vault(), "desbloqueado": service.vault is not None}
+        return {"cofre_existe": service.has_vault(), "desbloqueado": service.vault is not None, "identificado": service.identified}
+
+    @app.get("/api/identificacao")
+    def identity():
+        return _guard(service.identity)
+
+    @app.put("/api/identificacao")
+    def save_identity(dados: dict = Body(embed=True)):
+        return _guard(service.save_identity, dados)
+
+    @app.put("/api/analises/{analysis_id}/identificacao")
+    def analysis_identity(analysis_id: str, dados: dict = Body(embed=True)):
+        return _guard(service.update_analysis_identity, analysis_id, dados)
 
     @app.post("/api/desbloquear")
     def unlock(senha: str = Body(embed=True)):
@@ -133,6 +145,8 @@ def create_app(service: Service, login_token: str, port: int, on_exit: Callable[
 
     @app.post("/api/analises")
     def create(nome: str = Body(), fonte: dict = Body(), decisoes: dict[str, str] = Body(), higienizacao: dict | None = Body(default=None)):
+        if not service.identified:
+            raise HTTPException(400, "Preencha a identificação antes de criar a análise.")
         return _guard(service.create, nome, fonte, decisoes, higienizacao)
 
     @app.post("/api/analises/{analysis_id}/base")

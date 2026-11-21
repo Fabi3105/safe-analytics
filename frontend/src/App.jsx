@@ -16,6 +16,94 @@ const PANEL_TYPES = [
   ["tabela", "Tabela"],
 ];
 
+function Mark({ dark = false, size = 26 }) {
+  return (
+    <svg className="mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      <path fill={dark ? "#ffffff" : "#0f2747"} d="M50 4 88 16V48C88 72 71 88 50 96 29 88 12 72 12 48V16Z" />
+      <rect x="29" y="57" width="11" height="17" rx="2" fill={dark ? "#0f2747" : "#ffffff"} />
+      <rect x="44.5" y="45" width="11" height="29" rx="2" fill={dark ? "#0f2747" : "#ffffff"} />
+      <rect x="60" y="31" width="11" height="43" rx="2" fill="#22b8cf" />
+    </svg>
+  );
+}
+
+function Logo({ dark = false }) {
+  return <span className={`logo ${dark ? "on-dark" : ""}`}><Mark dark={dark} /><span><b>Safe</b> Analytics</span></span>;
+}
+
+function IdentityForm({ initial, submitLabel, onSubmit, onCancel, busy, error }) {
+  const [data, setData] = useState({ analista: "", cargo: "", contato: "", empresa: "", ...initial });
+  const [logo, setLogo] = useState(initial?.logo || null);
+  const [upload, setUpload] = useState(null);
+  const [removed, setRemoved] = useState(false);
+  const set = (key) => (event) => setData((old) => ({ ...old, [key]: event.target.value }));
+  const pick = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const encoded = await fileToBase64(file);
+    setUpload(encoded);
+    setLogo(encoded);
+    setRemoved(false);
+  };
+  const submit = (event) => {
+    event.preventDefault();
+    const { logo: _ignored, ...fields } = data;
+    onSubmit({ ...fields, ...(upload ? { logo: upload } : {}), ...(removed ? { remover_logo: true } : {}) });
+  };
+  return (
+    <form className="stack" onSubmit={submit}>
+      <fieldset className="id-group">
+        <legend>Analista responsável</legend>
+        <div className="grid-form">
+          <label>Nome *<input value={data.analista} required maxLength={120} autoFocus onChange={set("analista")} /></label>
+          <label>Cargo<input value={data.cargo} maxLength={120} onChange={set("cargo")} /></label>
+          <label className="wide">Contato<input value={data.contato} maxLength={160} placeholder="E-mail ou telefone profissional" onChange={set("contato")} /></label>
+        </div>
+      </fieldset>
+      <fieldset className="id-group">
+        <legend>Empresa a que a análise se destina</legend>
+        <label>Nome da empresa *<input value={data.empresa} required maxLength={160} onChange={set("empresa")} /></label>
+        <div className="logo-pick">
+          <div className="logo-slot">{logo ? <img src={`data:image/png;base64,${logo}`} alt="Logo da empresa" /> : <span className="muted">Sem logo</span>}</div>
+          <div className="actions start">
+            <label className="file-btn">{logo ? "Trocar logo" : "Enviar logo (opcional)"}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={pick} /></label>
+            {logo && <button type="button" onClick={() => { setLogo(null); setUpload(null); setRemoved(true); }}>Remover</button>}
+          </div>
+        </div>
+      </fieldset>
+      <Notice error={error} />
+      <div className="actions">
+        {onCancel && <button type="button" onClick={onCancel}>Cancelar</button>}
+        <button className="primary" disabled={busy}>{busy ? "Salvando..." : submitLabel}</button>
+      </div>
+    </form>
+  );
+}
+
+function IdentityStart({ onDone }) {
+  const [initial, setInitial] = useState(null);
+  const { busy, error, run } = useAction();
+  useEffect(() => { run(async () => setInitial(await api.get("/api/identificacao"))); }, [run]);
+  const save = (dados) => run(async () => { await api.put("/api/identificacao", { dados }); onDone(); });
+  return (
+    <main className="welcome">
+      <aside className="welcome-brand">
+        <Logo dark />
+        <div>
+          <h1>Análise de dados sigilosos, do dado ao relatório.</h1>
+          <p>Tudo roda neste computador. Nenhum dado sai daqui.</p>
+        </div>
+      </aside>
+      <section className="welcome-form">
+        <h2>Identificação da análise</h2>
+        <p className="muted">Estes dados aparecem no dashboard e no relatório final. Confira ao trocar de cliente.</p>
+        {initial && <IdentityForm initial={initial} submitLabel="Continuar" busy={busy} error={error} onSubmit={save} />}
+      </section>
+    </main>
+  );
+}
+
 function Notice({ error }) {
   return error ? <p className="notice critical" role="alert"><b>Erro:</b> {error}</p> : null;
 }
@@ -53,7 +141,7 @@ function Unlock({ exists, onDone }) {
   return (
     <main className="unlock">
       <form className="card unlock-card" onSubmit={submit}>
-        <div className="brand large"><span className="shield" />Safe Analytics</div>
+        <div className="brand large"><Logo /></div>
         <h1>{exists ? "Abrir o cofre" : "Criar o cofre"}</h1>
         <p className="muted">
           {exists ? "Digite a senha para acessar as análises." : "Tudo que for salvo neste drive será criptografado com esta senha. Ela não pode ser recuperada."}
@@ -320,7 +408,7 @@ function PanelCard({ panel, result, onSave, onDelete, busy, theme }) {
     <article className={`card panel ${panel.tipo === "tabela" ? "span-2" : ""}`}>
       <header>
         <h3>{panel.titulo}</h3>
-        <div className="mini">
+        <div className="mini no-present">
           {chartable && <button onClick={() => setView(view === "grafico" ? "tabela" : "grafico")}>{view === "grafico" ? "Tabela" : "Gráfico"}</button>}
           <button onClick={() => setEditing(!editing)}>SQL</button>
         </div>
@@ -363,6 +451,8 @@ function Dashboard({ id, onBack, theme }) {
   const [report, setReport] = useState(null);
   const [baseFormat, setBaseFormat] = useState("parquet");
   const [exported, setExported] = useState(null);
+  const [editingIdentity, setEditingIdentity] = useState(false);
+  const [presenting, setPresenting] = useState(false);
   const [password, setPassword] = useState("");
   const { busy, error, run } = useAction();
   const load = useCallback(() => run(async () => setDoc(await api.get(`/api/analises/${id}`))), [id, run]);
@@ -382,8 +472,27 @@ function Dashboard({ id, onBack, theme }) {
     if (!Object.keys(active).length) { setSliced(null); return; }
     run(async () => setSliced(await api.post(`/api/analises/${id}/filtrar`, { filtros: active })));
   }, [filters, id, run, doc?.resultado?.versao]);
+  useEffect(() => {
+    const sync = () => { if (!document.fullscreenElement) setPresenting(false); };
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  useEffect(() => {
+    document.body.classList.toggle("presenting", presenting);
+    return () => document.body.classList.remove("presenting");
+  }, [presenting]);
   if (!doc) return <div className="page"><Notice error={error} /><p className="muted">Carregando...</p></div>;
   const data = doc.resultado;
+  const identity = doc.identificacao || {};
+  const present = async () => {
+    setPresenting(true);
+    try { await document.documentElement.requestFullscreen(); } catch { /* segue sem tela cheia */ }
+  };
+  const leave = async () => {
+    setPresenting(false);
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+  };
+  const saveIdentity = (dados) => run(async () => { setDoc(await api.put(`/api/analises/${id}/identificacao`, { dados })); setEditingIdentity(false); });
   const results = sliced || data.paineis;
   const save = (list) => run(async () => { setDoc(await api.put(`/api/analises/${id}/paineis`, { paineis: list })); return true; });
   const indicators = doc.paineis.filter((p) => p.tipo === "indicador");
@@ -397,13 +506,28 @@ function Dashboard({ id, onBack, theme }) {
   const unprotected = !Object.values(doc.privacidade_resumo || {}).some(Boolean);
   return (
     <div className="page">
-      <header className="page-head">
-        <div>
-          <button className="link" onClick={onBack}>‹ Análises</button>
+      <section className="hero">
+        <div className="hero-main">
+          <button className="link no-present" onClick={onBack}>‹ Análises</button>
+          <span className="eyebrow">{identity.empresa || "Empresa não informada"}</span>
           <h1>{doc.nome}</h1>
-          <p className="muted">{fmt(data.perfil.linhas)} registros · versão {data.versao} · dados de {fmtDate(data.atualizado_em)} · verificado em {fmtDate(doc.verificado_em)} · próxima às {fmtDate(doc.proxima)}</p>
+          <p>{identity.analista ? `Analista: ${identity.analista}${identity.cargo ? ` · ${identity.cargo}` : ""}` : "Analista não informado"}</p>
+          <p className="hero-meta">{fmt(data.perfil.linhas)} registros · dados de {fmtDate(data.atualizado_em)} · versão {data.versao} · próxima verificação {fmtDate(doc.proxima)}</p>
         </div>
+        <div className="hero-side">
+          <div className="hero-logos">
+            {presenting && <Logo dark />}
+            {identity.logo && <div className="client-logo"><img src={`data:image/png;base64,${identity.logo}`} alt={`Logo de ${identity.empresa}`} /></div>}
+          </div>
+          <button className="ghost no-present" onClick={() => setEditingIdentity(!editingIdentity)}>Editar identificação</button>
+        </div>
+      </section>
+      {presenting && <button className="exit-present" onClick={leave}>Sair da apresentação</button>}
+      {editingIdentity && <section className="card no-present"><IdentityForm initial={identity} submitLabel="Salvar nesta análise" busy={busy} error={error} onSubmit={saveIdentity} onCancel={() => setEditingIdentity(false)} /></section>}
+      <header className="page-head no-present">
+        <div />
         <div className="actions">
+          <button onClick={present}>Apresentar</button>
           <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
           <button disabled={busy} onClick={() => build("pdf")}>Gerar PDF</button>
           <button disabled={busy} onClick={() => build("docx")}>Gerar Word</button>
@@ -451,7 +575,8 @@ function Dashboard({ id, onBack, theme }) {
       <div className={`panels ${busy ? "dim" : ""}`}>
         {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} />)}
       </div>
-      <Quality profile={data.perfil} />
+      <div className="no-present"><Quality profile={data.perfil} /></div>
+      <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>
     </div>
   );
 }
@@ -507,28 +632,26 @@ function Identity({ onChange }) {
       <header className="page-head"><h1>Identidade visual dos relatórios</h1></header>
       <section className="card stack">
         <h2>Referência visual</h2>
-        <p className="muted">Envie o logotipo ou uma imagem da marca. O programa usa a imagem na capa e extrai as cores automaticamente.</p>
+        <p className="muted">Envie uma imagem da marca para extrair as cores dos relatórios. O logo do cliente é informado na identificação da análise.</p>
         <div className="actions start">
-          <label className="file-btn">Enviar imagem<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload("referencia")} /></label>
-          {theme.logo && <button onClick={() => persist({ remover_logo: true })}>Remover imagem</button>}
+          <label className="file-btn">Extrair cores de imagem<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload("referencia")} /></label>
           <label className="file-btn">{theme.modelo_docx ? "Trocar modelo Word" : "Enviar modelo Word (.docx)"}<input type="file" accept=".docx" onChange={upload("modelo_docx")} /></label>
           {theme.modelo_docx && <button onClick={() => persist({ modelo_docx: null })}>Remover modelo</button>}
         </div>
         <div className="preview" style={{ borderTopColor: theme.cor_primaria }}>
-          {theme.logo && <img src={`data:image/png;base64,${theme.logo}`} alt="Logotipo" />}
           <h3 style={{ color: theme.cor_primaria }}>{theme.titulo}</h3>
-          <p style={{ color: theme.cor_secundaria }}>{theme.empresa || "Nome da empresa"}</p>
+          <p style={{ color: theme.cor_secundaria }}>Exemplo de subtítulo do relatório</p>
         </div>
       </section>
       <section className="card stack">
         <h2>Textos e cores</h2>
         <div className="grid-form">
-          {field("titulo", "Título")}{field("empresa", "Empresa")}{field("autor", "Autor")}{field("rodape", "Rodapé")}
+          {field("titulo", "Título")}{field("rodape", "Rodapé")}
           <label>Cor principal<input type="color" value={theme.cor_primaria} onChange={(e) => setTheme({ ...theme, cor_primaria: e.target.value })} /></label>
           <label>Cor secundária<input type="color" value={theme.cor_secundaria} onChange={(e) => setTheme({ ...theme, cor_secundaria: e.target.value })} /></label>
         </div>
         <Notice error={error} />
-        <div className="actions">{saved && <span className="tag good">✓ Salvo</span>}<button className="primary" disabled={busy} onClick={() => persist({ titulo: theme.titulo, empresa: theme.empresa, autor: theme.autor, rodape: theme.rodape, cor_primaria: theme.cor_primaria, cor_secundaria: theme.cor_secundaria })}>Salvar</button></div>
+        <div className="actions">{saved && <span className="tag good">✓ Salvo</span>}<button className="primary" disabled={busy} onClick={() => persist({ titulo: theme.titulo, rodape: theme.rodape, cor_primaria: theme.cor_primaria, cor_secundaria: theme.cor_secundaria })}>Salvar</button></div>
       </section>
     </div>
   );
@@ -568,17 +691,19 @@ export default function App() {
     await api.post("/api/encerrar").catch(() => {});
     setClosed(true);
   };
-  if (closed) return <main className="unlock"><section className="card unlock-card"><div className="brand large"><span className="shield" />Safe Analytics</div><h1>Programa encerrado</h1><p className="muted">Aguarde esta janela fechar antes de remover o drive com segurança.</p></section></main>;
+  if (closed) return <main className="unlock"><section className="card unlock-card"><div className="brand large"><Logo /></div><h1>Programa encerrado</h1><p className="muted">Aguarde esta janela fechar antes de remover o drive com segurança.</p></section></main>;
   if (fatal) return <main className="unlock"><section className="card unlock-card"><Notice error={fatal} /></section></main>;
   if (!status) return null;
   if (!status.desbloqueado) return <Unlock exists={status.cofre_existe} onDone={refresh} />;
+  if (!status.identificado) return <IdentityStart onDone={refresh} />;
   const nav = [["home", "Análises"], ["identidade", "Identidade visual"], ["auditoria", "Auditoria"]];
   return (
     <div className="shell">
       <nav className="top">
-        <button className="brand plain" onClick={() => setView({ name: "home" })}><span className="shield" />Safe Analytics</button>
+        <button className="brand plain" onClick={() => setView({ name: "home" })}><Logo /></button>
         <div className="tabs">{nav.map(([name, label]) => <button key={name} aria-current={view.name === name ? "page" : undefined} onClick={() => setView({ name })}>{label}</button>)}</div>
         <span className="grow" />
+        <button onClick={() => setStatus((old) => ({ ...old, identificado: false }))}>Trocar cliente</button>
         <span className="local"><i />Somente neste computador</span>
         <select aria-label="Tema" value={mode} onChange={(e) => setMode(e.target.value)}><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select>
         <button onClick={quit}>Encerrar</button>

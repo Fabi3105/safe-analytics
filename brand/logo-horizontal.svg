@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 100" role="img" aria-label="Safe Analytics">
+  <path fill="#0f2747" d="M50 4 88 16V48C88 72 71 88 50 96 29 88 12 72 12 48V16Z"/>
+  <rect x="29" y="57" width="11" height="17" rx="2" fill="#fff"/>
+  <rect x="44.5" y="45" width="11" height="29" rx="2" fill="#fff"/>
+  <rect x="60" y="31" width="11" height="43" rx="2" fill="#22b8cf"/>
+  <text x="106" y="66" font-family="Segoe UI, system-ui, sans-serif" font-size="42" fill="#0f2747"><tspan font-weight="700">Safe</tspan><tspan font-weight="400" dx="10">Analytics</tspan></text>
+</svg>

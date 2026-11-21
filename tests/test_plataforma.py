@@ -167,6 +167,19 @@ def client(tmp_path):
     service.shutdown()
 
 
+def test_trocar_cliente_limpa_marca_do_cliente_anterior(tmp_path):
+    service = Service(tmp_path / "ws")
+    service.vault = Vault.create(service.workspace, FRASE_TESTE)
+    service.save_identity({"analista": "Analista", "empresa": "Cliente A", "logo": _png()})
+    service.save_theme({"referencia": _png(), "modelo_docx": base64.b64encode(b"PK-modelo").decode()})
+    assert service.theme()["modelo_docx"]
+    service.save_identity({"analista": "Analista", "empresa": "cliente a"})
+    assert service.theme()["modelo_docx"]
+    service.save_identity({"analista": "Analista", "empresa": "Cliente B", "remover_logo": True})
+    theme = service.theme()
+    assert theme["cor_primaria"] == "#1c5cab" and theme["modelo_docx"] is None and not service.identity()["logo"]
+
+
 def test_api_exige_sessao_e_token_unico(client):
     test, _ = client
     assert test.get("/api/estado").status_code == 401
@@ -192,13 +205,20 @@ def test_fluxo_completo_com_relatorios(client, base_csv):
     fonte = {"tipo": "arquivo", "caminho": str(base_csv)}
     suggestions = test.post("/api/privacidade", json={"fonte": fonte}).json()
     decisions = {s["coluna"]: s["sugestao"] for s in suggestions if s["categoria"]}
+    assert test.post("/api/analises", json={"nome": "Teste", "fonte": fonte, "decisoes": decisions}).status_code == 400
+    assert test.put("/api/identificacao", json={"dados": {"analista": "", "empresa": "X"}}).status_code == 400
+    assert test.put("/api/identificacao", json={"dados": {"analista": "Analista Exemplo", "cargo": "Cientista de dados", "empresa": "Cliente A", "logo": _png()}}).status_code == 200
+    assert test.get("/api/estado").json()["identificado"] is True
     created = test.post("/api/analises", json={"nome": "Teste", "fonte": fonte, "decisoes": decisions})
     assert created.status_code == 200
+    assert created.json()["identificacao"]["empresa"] == "Cliente A" and created.json()["identificacao"]["logo"]
+    test.put("/api/identificacao", json={"dados": {"analista": "Analista Exemplo", "empresa": "Cliente B", "remover_logo": True}})
+    assert test.get(f"/api/analises/{created.json()['id']}").json()["identificacao"]["empresa"] == "Cliente A"
     doc = created.json()
     assert "chave_pseudonimo" not in doc and NOME not in created.text and CPF not in created.text
     assert all(not r["erro"] for r in doc["resultado"]["paineis"].values())
     theme = test.put("/api/tema", json={"alteracoes": {"empresa": "Empresa Exemplo", "referencia": _png()}}).json()
-    assert theme["cor_primaria"] != "#1c5cab" and theme["logo"]
+    assert theme["cor_primaria"] != "#1c5cab" and not theme["logo"]
     classes = {c["nome"]: c for c in doc["resultado"]["perfil"]["detalhe_colunas"]}
     assert all(classes[n]["classe"] == "protegida" and not classes[n]["problemas"] and not classes[n]["mais_frequentes"] for n in ("nome", "cpf", "email"))
     assert not {"nome", "cpf", "email"} & {o["coluna"] for o in doc["resultado"]["filtros"]}

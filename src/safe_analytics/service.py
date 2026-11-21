@@ -26,6 +26,7 @@ from .vault import Vault
 REFRESH_MINUTES = 15
 MAX_UPLOAD = 8 * 1024 * 1024
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+IDENTITY_FIELDS = {"analista": 120, "cargo": 120, "contato": 160, "empresa": 160}
 
 
 def _now() -> datetime:
@@ -36,6 +37,7 @@ class Service:
     def __init__(self, workspace: str | Path):
         self.workspace = Path(workspace).resolve()
         self.vault: Vault | None = None
+        self.identified = False
         self.audit = AuditLog(self.workspace / "auditoria.jsonl")
         self.lock = threading.RLock()
         # Senhas de banco ficam so na memoria e somem ao encerrar.
@@ -49,6 +51,7 @@ class Service:
 
     def unlock(self, password: str) -> None:
         self.vault = Vault.unlock(self.workspace, password) if self.has_vault() else Vault.create(self.workspace, password)
+        self.identified = False
         self.audit.append("cofre_aberto", versao=__version__)
         self.start_scheduler()
 
@@ -60,7 +63,46 @@ class Service:
     def shutdown(self) -> None:
         self._stop.set()
         self._db_passwords.clear()
+        self.identified = False
         self.vault = None
+
+    # Identificacao do analista e do cliente
+    def identity(self) -> dict:
+        return self.require_vault().read_json("identificacao", {}) or {}
+
+    def _merge_identity(self, current: dict, changes: dict) -> dict:
+        merged = {key: str(changes.get(key, current.get(key, "")) or "").strip()[:limit] for key, limit in IDENTITY_FIELDS.items()}
+        if not merged["analista"] or not merged["empresa"]:
+            raise ValueError("Informe o analista e a empresa.")
+        merged["logo"] = current.get("logo")
+        if changes.get("remover_logo"):
+            merged["logo"] = None
+        if changes.get("logo"):
+            try:
+                merged["logo"] = base64.b64encode(self._as_png(self._decode(changes["logo"]))).decode()
+            except (OSError, SyntaxError) as error:
+                raise ValueError("Imagem inválida. Use PNG, JPG ou WEBP.") from error
+        return merged
+
+    def save_identity(self, changes: dict) -> dict:
+        current = self.identity()
+        merged = self._merge_identity(current, changes)
+        if current.get("empresa") and current["empresa"].casefold() != merged["empresa"].casefold():
+            # Cores e modelo Word de um cliente nao podem aparecer no relatorio de outro.
+            theme = self.theme()
+            theme.update(cor_primaria=DEFAULT_THEME["cor_primaria"], cor_secundaria=DEFAULT_THEME["cor_secundaria"], modelo_docx=None)
+            self.require_vault().write_json("tema", theme)
+        self.require_vault().write_json("identificacao", merged)
+        self.identified = True
+        return merged
+
+    def update_analysis_identity(self, analysis_id: str, changes: dict) -> dict:
+        with self.lock:
+            doc = self._load(analysis_id)
+            doc["identificacao"] = self._merge_identity(doc.get("identificacao") or {}, changes)
+            self._save(doc)
+            self.audit.append("identificacao_alterada", analise=analysis_id)
+        return self.get(analysis_id)
 
     # Fontes
     def _config(self, fonte: dict, secret: dict | None = None) -> DatabaseConfig:
@@ -171,6 +213,8 @@ class Service:
         doc = {
             "id": analysis_id, "nome": nome.strip()[:120], "fonte": clean, "decisoes": decisoes,
             "higienizacao": normalize_options(higienizacao),
+            # Copia por analise: trocar de cliente nao altera relatorios de analises anteriores.
+            "identificacao": self.identity(),
             "chave_pseudonimo": secrets.token_hex(32), "paineis": self._validated_panels(paineis) if paineis else [], "resultado": None,
             "atualizacao": {"ativa": True, "minutos": REFRESH_MINUTES}, "criado_em": _now().isoformat(),
         }
@@ -365,14 +409,11 @@ class Service:
         if "referencia" in changes and changes["referencia"]:
             raw = self._decode(changes["referencia"])
             try:
-                colors = palette_from_image(raw)
-                logo = self._as_png(raw)
+                theme.update(palette_from_image(raw))
             except (OSError, SyntaxError, ValueError) as error:
                 raise ValueError("Imagem inválida. Use PNG, JPG ou WEBP.") from error
-            theme.update(colors)
-            theme["logo"] = base64.b64encode(logo).decode()
-        if changes.get("remover_logo"):
-            theme["logo"] = None
+        # O logo do cliente fica na identificacao de cada analise, nunca no tema global.
+        theme["logo"] = None
         if "modelo_docx" in changes:
             if changes["modelo_docx"]:
                 raw = self._decode(changes["modelo_docx"])
@@ -414,7 +455,12 @@ class Service:
         folder.mkdir(parents=True, exist_ok=True)
         safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
         output = folder / f"{safe}_{datetime.now():%Y%m%d_%H%M%S}.{formato}"
-        (build_pdf if formato == "pdf" else build_docx)(doc, self.theme(), output)
+        identity = doc.get("identificacao") or {}
+        theme = {
+            **self.theme(), "autor": identity.get("analista", ""), "cargo": identity.get("cargo", ""),
+            "contato": identity.get("contato", ""), "empresa": identity.get("empresa", ""), "logo": identity.get("logo"),
+        }
+        (build_pdf if formato == "pdf" else build_docx)(doc, theme, output)
         from .connectors import file_sha256
         digest = file_sha256(output)
         self.audit.append("relatorio_gerado", analise=analysis_id, formato=formato, sha256=digest, versao_dados=doc["resultado"]["versao"])

@@ -16,7 +16,7 @@ from safe_analytics.profiler import profile_source
 from safe_analytics.sqlguard import UnsafeSQL
 
 ROWS = 1000
-CREDENTIAL = "Aa1!" + secrets.token_hex(12)
+CREDENTIAL = "Aa1" + secrets.token_hex(12)  # atende as regras de SQL Server e Oracle
 USER = "analista"
 FIREBIRD_FILE = "/var/lib/firebird/data/teste.fdb"
 
@@ -37,6 +37,15 @@ TARGETS = {
         "imagem": "firebirdsql/firebird:5", "porta": 3050, "tipo": "firebird", "banco": FIREBIRD_FILE, "usuario": USER,
         "env": {"FIREBIRD_ROOT_PASSWORD": CREDENTIAL, "FIREBIRD_USER": USER, "FIREBIRD_PASSWORD": CREDENTIAL, "FIREBIRD_DATABASE": "teste.fdb"}, "bloqueia": False,
     },
+    # As imagens abaixo exigem aceitar a licenca de desenvolvedor de cada fabricante.
+    "sqlserver": {
+        "imagem": "mcr.microsoft.com/mssql/server:2022-latest", "porta": 1433, "tipo": "sqlserver", "banco": "master", "usuario": "sa",
+        "env": {"ACCEPT_EULA": "Y", "MSSQL_PID": "Developer", "MSSQL_SA_PASSWORD": CREDENTIAL, "MSSQL_MEMORY_LIMIT_MB": "2048"}, "bloqueia": False,
+    },
+    "oracle": {
+        "imagem": "gvenzl/oracle-free:23-slim", "porta": 1521, "tipo": "oracle", "banco": "FREEPDB1", "usuario": USER,
+        "env": {"ORACLE_PASSWORD": CREDENTIAL, "APP_USER": USER, "APP_USER_PASSWORD": CREDENTIAL}, "bloqueia": True,
+    },
 }
 
 
@@ -54,11 +63,17 @@ def raw_connection(cfg: DatabaseConfig):
     if cfg.tipo == "mysql":
         import pymysql
         return pymysql.connect(host=cfg.host, port=cfg.porta, user=cfg.usuario, password=cfg.senha, database=cfg.banco, connect_timeout=5)
+    if cfg.tipo == "sqlserver":
+        import pymssql
+        return pymssql.connect(server=cfg.host, port=str(cfg.porta), user=cfg.usuario, password=cfg.senha, database=cfg.banco, login_timeout=5)
+    if cfg.tipo == "oracle":
+        import oracledb
+        return oracledb.connect(user=cfg.usuario, password=cfg.senha, dsn=oracledb.makedsn(cfg.host, cfg.porta, service_name=cfg.banco), tcp_connect_timeout=5)
     import firebirdsql
     return firebirdsql.connect(host=cfg.host, port=cfg.porta, database=cfg.banco, user=cfg.usuario, password=cfg.senha, timeout=5)
 
 
-def wait_ready(cfg: DatabaseConfig, seconds: int = 180):
+def wait_ready(cfg: DatabaseConfig, seconds: int = 600):
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
@@ -74,8 +89,8 @@ def seed(cfg: DatabaseConfig) -> None:
     text = "VARCHAR(40)"
     cursor.execute(f"CREATE TABLE vendas (id INTEGER PRIMARY KEY, email {text}, regiao {text}, valor DECIMAL(12,2), dia DATE)")
     con.commit()
-    mark = "%s" if cfg.tipo in {"postgresql", "mysql"} else "?"
-    insert = f"INSERT INTO vendas (id, email, regiao, valor, dia) VALUES ({mark},{mark},{mark},{mark},{mark})"
+    marks = {"postgresql": ["%s"] * 5, "mysql": ["%s"] * 5, "sqlserver": ["%s"] * 5, "oracle": [f":{n}" for n in range(1, 6)]}.get(cfg.tipo, ["?"] * 5)
+    insert = f"INSERT INTO vendas (id, email, regiao, valor, dia) VALUES ({','.join(marks)})"
     for i in range(1, ROWS + 1):
         cursor.execute(insert, (i, f"p{i}@exemplo.invalid", "Sul" if i % 2 else "Norte", Decimal(i) / 4, date(2024, (i % 12) + 1, 10)))
     con.commit()
@@ -87,7 +102,7 @@ def check(name: str, target: dict) -> None:
     container = f"safe-analytics-teste-{name}-{secrets.token_hex(3)}"
     env = [item for key, value in target["env"].items() for item in ("-e", f"{key}={value}")]
     subprocess.run(["docker", "run", "-d", "--rm", "--name", container, "-p", f"127.0.0.1:{port}:{target['porta']}", *env, target["imagem"]],
-                   check=True, capture_output=True, timeout=420)
+                   check=True, capture_output=True, timeout=1800)
     try:
         cfg = DatabaseConfig(tipo=target["tipo"], host="127.0.0.1", porta=port, banco=target["banco"], usuario=target["usuario"], senha=CREDENTIAL)
         seed(cfg)

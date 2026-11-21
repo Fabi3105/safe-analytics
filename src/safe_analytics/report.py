@@ -27,8 +27,11 @@ from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image as RLImage
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from .brand import CYAN, NAVY, SIGNATURE, mark_png
 
 DEFAULT_THEME = {
     "empresa": "", "titulo": "Relatório de Análise de Dados", "autor": "", "rodape": "Documento confidencial",
@@ -152,6 +155,17 @@ def _quality_rows(profile: dict) -> list[list[str]]:
     return rows
 
 
+def _credit_lines(theme: dict) -> list[str]:
+    analyst = " · ".join(item for item in (theme.get("autor"), theme.get("cargo"), theme.get("contato")) if item)
+    lines = []
+    if theme.get("empresa"):
+        lines.append(f"Preparado para: {theme['empresa']}")
+    if analyst:
+        lines.append(f"Analista: {analyst}")
+    lines.append(f"Emitido em: {datetime.now():%d/%m/%Y %H:%M}")
+    return lines
+
+
 def _summary_lines(doc: dict) -> list[str]:
     profile, result = doc["resultado"]["perfil"], doc["resultado"]
     decisions = doc.get("privacidade_resumo", {})
@@ -190,18 +204,10 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
         ]))
         return item
 
-    story: list = []
-    if theme.get("logo"):
-        image = Image.open(io.BytesIO(base64.b64decode(theme["logo"])))
-        ratio = image.height / image.width
-        width = min(5 * cm, 2.2 * cm / ratio)
-        story += [RLImage(io.BytesIO(base64.b64decode(theme["logo"])), width=width, height=width * ratio, hAlign="LEFT"), Spacer(1, 1.2 * cm)]
-    else:
-        story.append(Spacer(1, 2 * cm))
+    story: list = [Spacer(1, 4.2 * cm)]
     story.append(Paragraph(escape(theme["titulo"]), title))
     story.append(Paragraph(escape(doc["nome"]), h1))
-    meta = [theme.get("empresa"), theme.get("autor"), datetime.now().strftime("%d/%m/%Y %H:%M")]
-    story.append(Paragraph(escape(" · ".join(m for m in meta if m)), body))
+    story += [Paragraph(escape(line), body) for line in _credit_lines(theme)]
     story += [Spacer(1, 0.8 * cm), Paragraph("Resumo", h1)]
     story += [Paragraph(escape(line), body) for line in _summary_lines(doc)]
     story.append(PageBreak())
@@ -238,12 +244,41 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.HexColor("#52514e"))
-        canvas.drawString(2 * cm, 1.1 * cm, footer)
+        canvas.drawImage(ImageReader(io.BytesIO(mark_png(128))), 2 * cm, 0.95 * cm, width=0.45 * cm, height=0.45 * cm, mask="auto")
+        canvas.drawString(2.6 * cm, 1.1 * cm, SIGNATURE)
+        canvas.drawCentredString(A4[0] / 2, 1.1 * cm, footer)
         canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, f"Página {document.page}")
         canvas.restoreState()
 
+    def on_cover(canvas, document):
+        band = 4.6 * cm
+        canvas.saveState()
+        canvas.setFillColor(colors.HexColor(NAVY))
+        canvas.rect(0, A4[1] - band, A4[0], band, stroke=0, fill=1)
+        canvas.setFillColor(colors.HexColor(CYAN))
+        canvas.rect(0, A4[1] - band - 0.09 * cm, A4[0], 0.09 * cm, stroke=0, fill=1)
+        canvas.drawImage(ImageReader(io.BytesIO(mark_png(256, on_dark=True))), 2 * cm, A4[1] - 3.3 * cm, width=2 * cm, height=2 * cm, mask="auto")
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 20)
+        canvas.drawString(4.3 * cm, A4[1] - 2.5 * cm, "Safe")
+        offset = canvas.stringWidth("Safe ", "Helvetica-Bold", 20)
+        canvas.setFont("Helvetica", 20)
+        canvas.drawString(4.3 * cm + offset, A4[1] - 2.5 * cm, "Analytics")
+        if theme.get("logo"):
+            raw = base64.b64decode(theme["logo"])
+            with Image.open(io.BytesIO(raw)) as picture:
+                ratio = picture.height / picture.width
+            height = min(2.2 * cm, 4.6 * cm * ratio)
+            width = height / ratio
+            x, y = A4[0] - 2 * cm - width, A4[1] - band / 2 - height / 2
+            canvas.setFillColor(colors.white)
+            canvas.roundRect(x - 0.25 * cm, y - 0.25 * cm, width + 0.5 * cm, height + 0.5 * cm, 4, stroke=0, fill=1)
+            canvas.drawImage(ImageReader(io.BytesIO(raw)), x, y, width=width, height=height, mask="auto")
+        canvas.restoreState()
+        on_page(canvas, document)
+
     SimpleDocTemplate(str(output), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm, bottomMargin=1.9 * cm,
-                      title=theme["titulo"], author=theme.get("autor") or "").build(story, onFirstPage=on_page, onLaterPages=on_page)
+                      title=theme["titulo"], author=theme.get("autor") or "").build(story, onFirstPage=on_cover, onLaterPages=on_page)
     return output
 
 
@@ -281,12 +316,19 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
                         run.font.size = Pt(8)
                         run.font.bold = r_index == 0
 
+    masthead = document.add_table(rows=1, cols=2)
+    brand_run = masthead.cell(0, 0).paragraphs[0].add_run()
+    brand_run.add_picture(io.BytesIO(mark_png(256)), height=Cm(1.5))
+    name_run = masthead.cell(0, 0).paragraphs[0].add_run("  Safe Analytics")
+    name_run.font.size, name_run.font.bold, name_run.font.color.rgb = Pt(18), True, _rgb(NAVY)
     if theme.get("logo"):
-        document.add_picture(io.BytesIO(base64.b64decode(theme["logo"])), height=Cm(2))
+        client = masthead.cell(0, 1).paragraphs[0]
+        client.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        client.add_run().add_picture(io.BytesIO(base64.b64decode(theme["logo"])), height=Cm(1.8))
     document.add_heading(theme["titulo"], 0)
     document.add_heading(doc["nome"], 1)
-    meta = [theme.get("empresa"), theme.get("autor"), datetime.now().strftime("%d/%m/%Y %H:%M")]
-    document.add_paragraph(" · ".join(m for m in meta if m))
+    for line in _credit_lines(theme):
+        document.add_paragraph(line)
     document.add_heading("Resumo", 1)
     for line in _summary_lines(doc):
         document.add_paragraph(line, style="List Bullet")
@@ -326,7 +368,10 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
         digest.font.size = Pt(7.5)
 
     footer = document.sections[0].footer.paragraphs[0]
-    footer.text = theme.get("rodape") or ""
+    footer.text = ""
+    footer.add_run().add_picture(io.BytesIO(mark_png(128)), height=Cm(0.45))
+    signature = footer.add_run(f"  {SIGNATURE}" + (f"  ·  {theme['rodape']}" if theme.get("rodape") else ""))
+    signature.font.size = Pt(8)
     document.core_properties.title = theme["titulo"]
     document.core_properties.author = theme.get("autor") or ""
     document.save(output)
