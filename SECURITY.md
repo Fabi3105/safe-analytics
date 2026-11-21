@@ -2,20 +2,28 @@
 
 ## Controles implementados
 
-- **Motor isolado:** cada análise só pode ler o arquivo escolhido. Rede, outros arquivos, instalação de extensões e mudança dessas regras ficam bloqueados.
-- **Terminal sem valores:** a linha de comando mostra apenas contagens, e erros do motor são resumidos porque podem citar conteúdo de células. A opção `--debug` desativa essa proteção e só deve ser usada em ambiente seguro.
-- **Auditoria:** cada execução registra hash do arquivo, contagens e versão, sem valores dos dados.
+- **Motor isolado:** cada análise só lê a fonte escolhida. Rede, outros arquivos, extensões e mudança dessas regras ficam bloqueados.
+- **Somente leitura:** consultas passam por um validador. PostgreSQL, MySQL, MariaDB, Oracle, SQLite e DuckDB também recebem sessão de leitura no próprio banco.
+- **Cofre:** análises, resultados e identidade visual ficam cifrados com AES-256-GCM e chave derivada da senha por scrypt.
+- **Credenciais:** senhas de banco ficam só na memória e somem ao encerrar.
+- **Aplicação local:** o servidor aceita apenas `127.0.0.1`, com link de uso único, cookie restrito, verificação de origem e bloqueio de conteúdo externo.
+- **Sem valores em logs:** terminal, auditoria e erros mostram contagens, hashes e categorias.
+- **Auditoria:** cada execução, relatório e exportação registra hash, contagens e versão.
 - **Git:** o hook de pre-commit bloqueia formatos de dados, pastas de dados, arquivos acima de 1 MB e credenciais conhecidas.
 - **Sem IA:** o produto não contém chamadas a modelos nem telemetria.
 
 ## Limites conhecidos
 
-- Os resultados em `workspace/` contêm valores reais e **ainda não são criptografados**. Use disco criptografado (BitLocker, por exemplo).
-- Na pasta temporária, o motor pode gravar dados durante análises grandes. Ela é apagada ao final, mas uma queda do programa pode deixá-la no disco.
-- A auditoria detecta alterações pontuais, mas quem controla a máquina pode reescrever a cadeia inteira. Para prova contra terceiros, o hash final precisa ser guardado fora da máquina ou assinado.
-- O hook de Git é local e pode ser ignorado com `--no-verify`.
-- O perfil pode expor valores nos campos de mais frequentes, mínimo e máximo. Trate o arquivo como sigiloso.
+- **Arquivos exportados não são cifrados.** Relatórios, base higienizada e dicionário ficam legíveis em `exportados/`. Use um drive criptografado (BitLocker To Go, por exemplo).
+- **O computador hospedeiro pode guardar rastros do sistema**, como registro de execução de programas, lista de dispositivos USB e arquivos de paginação. O programa não grava dados no perfil do usuário, mas não apaga esses registros do Windows.
+- **Software de segurança da empresa** pode bloquear a execução pelo drive ou monitorar a máquina.
+- **Bancos sem sessão de leitura:** em SQL Server, Firebird e ODBC a proteção principal é o validador. Use sempre um usuário com permissão apenas de leitura.
+- **Bancos são copiados para o motor durante a análise**, em temporários cifrados. Bases muito grandes devem usar uma consulta com filtro.
+- **Mascaramento reduz o risco, mas não garante anonimização.** Combinações de colunas ainda podem identificar pessoas, e a detecção automática pode falhar. Revise a lista antes de executar.
+- **CSV exportado** preserva os valores. Um texto iniciado por `=` pode ser interpretado como fórmula se aberto em planilha.
+- **A auditoria** detecta alterações pontuais, mas quem controla o drive pode reescrever a cadeia inteira. Para prova contra terceiros, guarde o hash final fora do drive.
+- **O hook de Git** é local e pode ser ignorado com `--no-verify`.
 
 ## Regra para desenvolvimento com IA
 
-Assistentes de IA usados neste repositório nunca devem abrir dados reais, perfis, relatórios, auditorias de clientes ou credenciais. Desenvolvimento e testes usam somente dados sintéticos.
+Assistentes de IA usados neste repositório nunca devem abrir dados reais, resultados, relatórios, bases exportadas, auditorias de clientes ou credenciais. Desenvolvimento e testes usam somente dados sintéticos.

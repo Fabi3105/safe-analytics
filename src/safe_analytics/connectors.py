@@ -127,7 +127,11 @@ def new_engine(allowed_file: Path | None, memory_limit: str | None = None) -> tu
         raise
 
 
-def open_source(path: str | Path, sheet: str | None = None, memory_limit: str | None = None) -> Source:
+def open_source(path: str | Path, sheet: str | None = None, memory_limit: str | None = None, all_text: bool = False) -> Source:
+    """Com all_text, o CSV entra como texto para a higienizacao decidir os tipos.
+
+    A deteccao automatica leria "1.234" (mil duzentos e trinta e quatro) como 1,234.
+    """
     file_path = Path(path).resolve(strict=True)
     suffix = file_path.suffix.lower()
     if suffix not in SUPPORTED:
@@ -148,7 +152,7 @@ def open_source(path: str | Path, sheet: str | None = None, memory_limit: str | 
             encoding = detect_encoding(file_path)
             con.execute(
                 f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_csv({quoted}, "
-                f"auto_detect=true, sample_size=-1, encoding={_sql_str(encoding)})"
+                f"auto_detect=true, sample_size=-1, all_varchar={str(all_text).lower()}, encoding={_sql_str(encoding)})"
             )
         con.execute("SET lock_configuration=true")
         return Source(file_path, file_sha256(file_path), con, temp_dir)

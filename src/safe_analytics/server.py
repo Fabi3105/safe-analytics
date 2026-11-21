@@ -132,8 +132,12 @@ def create_app(service: Service, login_token: str, port: int, on_exit: Callable[
         return _guard(service.list_analyses)
 
     @app.post("/api/analises")
-    def create(nome: str = Body(), fonte: dict = Body(), decisoes: dict[str, str] = Body()):
-        return _guard(service.create, nome, fonte, decisoes)
+    def create(nome: str = Body(), fonte: dict = Body(), decisoes: dict[str, str] = Body(), higienizacao: dict | None = Body(default=None)):
+        return _guard(service.create, nome, fonte, decisoes, higienizacao)
+
+    @app.post("/api/analises/{analysis_id}/base")
+    def export_base(analysis_id: str, formato: str = Body(embed=True)):
+        return _guard(service.export_base, analysis_id, formato)
 
     @app.get("/api/analises/{analysis_id}")
     def detail(analysis_id: str):

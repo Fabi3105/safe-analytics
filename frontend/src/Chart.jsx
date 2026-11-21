@@ -56,7 +56,7 @@ function option(panel, result) {
       animationDuration: 250,
       tooltip,
       grid: { left: 8, right: 12, top: 10, bottom: 4, containLabel: true },
-      xAxis: categoryAxis,
+      xAxis: { ...categoryAxis, axisLabel: { ...categoryAxis.axisLabel, formatter: (label) => fmt(Number(label)) } },
       yAxis: valueAxis,
       series: [{ type: "bar", data: values, name: result.colunas[1], barCategoryGap: "8%", itemStyle: { color, borderRadius: [3, 3, 0, 0] } }],
     };

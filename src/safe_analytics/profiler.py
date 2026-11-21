@@ -16,6 +16,8 @@ TEMPORAL = re.compile(r"^(DATE|TIMESTAMP|TIME)")
 STRUCTURAL = re.compile(r"(\[\]$|^STRUCT|^MAP|^UNION|^JSON)")
 ID_NAME = re.compile(r"(^|_)(id|uuid|codigo|cod|chave|key|cpf|cnpj)($|_)", re.IGNORECASE)
 
+METRIC_NAME = re.compile(r"(^|_)(qtd|qtde|quantidade|quantity|qty|valor|value|total|preco|price|custo|cost|receita|revenue|saldo|peso|volume|montante)($|_)", re.IGNORECASE)
+
 PLACEHOLDERS = ("n/a", "na", "nd", "n/d", "null", "none", "tbd", "test", "teste", "xxx", "-", "?", "sem informacao")
 NUMBER_TEXT = r"^\s*-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?\s*$|^\s*-?\d+\.\d+\s*$"
 DATE_TEXT = r"^\s*(\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})"
@@ -86,6 +88,8 @@ def _classify(name: str, dtype: str, distinct: int, non_null: int, stats: dict) 
     if NUMERIC.match(dtype):
         if INTEGER.match(dtype) and ID_NAME.search(name):
             return "identificador"
+        if METRIC_NAME.search(name):
+            return "metrica"
         if INTEGER.match(dtype) and distinct <= 20 and ratio < 0.5:
             return "dimensao"
         return "metrica"

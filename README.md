@@ -1,48 +1,52 @@
 # Safe Analytics
 
-Software local para analisar dados sigilosos de empresas. Conecta a arquivos e bancos de dados, analisa, apresenta dashboards e gera relatórios, sem IA e sem enviar dados para fora da máquina.
+Software portátil para analisar dados sigilosos de empresas. Roda a partir de um drive externo, sem instalar nada no computador, sem IA e sem enviar dados para fora da máquina.
 
-## Estado atual
+## O que faz
 
-| Etapa | Situação |
+1. **Conecta** a arquivos (CSV, TSV, TXT, Excel, Parquet, JSON) ou bancos de dados, sempre em leitura.
+2. **Protege** dados pessoais, com uma pergunta antes de cada análise: manter, mascarar, pseudonimizar ou remover.
+3. **Higieniza** a base com regras escolhidas pelo usuário e registra cada ajuste.
+4. **Analisa** com painéis em SQL visível, editável e com hash de cada resultado.
+5. **Apresenta** um dashboard interativo que verifica novos dados a cada 15 minutos.
+6. **Entrega** relatórios PDF e Word com identidade visual, e a base higienizada com dicionário de dados.
+
+## Bancos de dados
+
+| Banco | Situação do teste |
 |---|---|
-| Leitura de CSV, TSV, TXT, Excel, Parquet e JSON | Pronto |
-| Perfil e qualidade dos dados | Pronto |
-| Trilha de auditoria com verificação de integridade | Pronto |
-| Bloqueio de dados e credenciais no Git | Pronto |
-| Bancos de dados (PostgreSQL, MySQL, SQL Server, Oracle, SQLite) | Próximo |
-| Pipelines de análise personalizáveis | Planejado |
-| Dashboard interativo com atualização automática | Planejado |
-| Relatórios PDF e Word | Planejado |
-| Modo servidor com login e perfis | Planejado |
+| PostgreSQL, MySQL, MariaDB, Firebird | Testados em servidores reais descartáveis |
+| SQLite | Testado |
+| DuckDB | Implementado, com leitura de arquivo |
+| SQL Server, Oracle | Implementados, **ainda não testados em servidor real** |
+| ODBC | Implementado, depende de um driver já existente na máquina |
 
-## Instalação
+## Usar a versão portátil
+
+1. Copie a pasta `SafeAnalytics` para um drive em NTFS ou exFAT.
+2. Abra `Abrir Safe Analytics.bat`.
+3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
+4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.
+
+## Desenvolvimento
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 git config core.hooksPath .githooks
+cd frontend; npm ci; npm run build; cd ..
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe scripts\build_portable.py
 ```
 
-## Uso
+`scripts\test_bancos.py` testa os conectores em contêineres Docker descartáveis com dados sintéticos.
 
-```powershell
-.\.venv\Scripts\safe-analytics.exe perfil caminho\do\arquivo.csv
-.\.venv\Scripts\safe-analytics.exe verificar-auditoria
-```
-
-O terminal mostra apenas contagens. O perfil completo, que contém valores dos dados, fica em `workspace/perfis/`, pasta ignorada pelo Git.
-
-## Arquitetura planejada
+## Arquitetura
 
 ```text
-Fontes → Conectores → Motor DuckDB isolado → Pipelines → API local → Dashboard
-                                                  ↓
-                                     Auditoria e relatórios
+Fonte → Motor DuckDB isolado → Proteção → Higienização → Painéis SQL → API local → Dashboard
+                                                ↓              ↓
+                                       Base + dicionário   Relatórios e auditoria
 ```
-
-- **Análise:** Python, DuckDB e Polars, com processamento de dados maiores que a memória.
-- **Interface:** React servido por FastAPI em `127.0.0.1`, sem CDN nem recursos externos.
-- **Personalização:** cada análise é um arquivo YAML/SQL versionável, visível para o analista.
 
 Veja também [SECURITY.md](SECURITY.md).

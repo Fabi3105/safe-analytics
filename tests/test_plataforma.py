@@ -199,6 +199,11 @@ def test_fluxo_completo_com_relatorios(client, base_csv):
     assert all(not r["erro"] for r in doc["resultado"]["paineis"].values())
     theme = test.put("/api/tema", json={"alteracoes": {"empresa": "Empresa Exemplo", "referencia": _png()}}).json()
     assert theme["cor_primaria"] != "#1c5cab" and theme["logo"]
+    classes = {c["nome"]: c for c in doc["resultado"]["perfil"]["detalhe_colunas"]}
+    assert all(classes[n]["classe"] == "protegida" and not classes[n]["problemas"] and not classes[n]["mais_frequentes"] for n in ("nome", "cpf", "email"))
+    assert not {"nome", "cpf", "email"} & {o["coluna"] for o in doc["resultado"]["filtros"]}
+    invalid = base64.b64encode(b"isto nao e uma imagem").decode()
+    assert test.put("/api/tema", json={"alteracoes": {"referencia": invalid}}).status_code == 400
     for formato in ("pdf", "docx"):
         report = test.post(f"/api/analises/{doc['id']}/relatorio", json={"formato": formato})
         assert report.status_code == 200

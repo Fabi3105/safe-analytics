@@ -225,14 +225,25 @@ function PrivacyStep({ source, onBack, onNext }) {
   );
 }
 
+const CLEANING = [
+  ["padronizar_nomes", "Padronizar nomes de colunas", true],
+  ["aparar_espacos", "Remover espaços nas bordas", true],
+  ["vazios_para_nulo", "Tratar textos vazios como nulos", true],
+  ["placeholders_para_nulo", "Tratar N/A, null, TBD e similares como nulos", true],
+  ["converter_tipos", "Converter números e datas gravados como texto", true],
+  ["remover_duplicatas", "Remover linhas totalmente duplicadas", false],
+  ["remover_colunas_vazias", "Remover colunas totalmente vazias", false],
+];
+
 function NewAnalysis({ onCreated, onCancel }) {
   const [step, setStep] = useState(1);
   const [source, setSource] = useState(null);
   const [decisions, setDecisions] = useState({});
   const [name, setName] = useState("");
+  const [cleaning, setCleaning] = useState(() => Object.fromEntries(CLEANING.map(([key, , value]) => [key, value])));
   const { busy, error, run } = useAction();
   const create = () => run(async () => {
-    const doc = await api.post("/api/analises", { nome: name, fonte: source, decisoes: decisions });
+    const doc = await api.post("/api/analises", { nome: name, fonte: source, decisoes: decisions, higienizacao: cleaning });
     onCreated(doc.id);
   });
   return (
@@ -242,8 +253,13 @@ function NewAnalysis({ onCreated, onCancel }) {
       {step === 2 && <PrivacyStep source={source} onBack={() => setStep(1)} onNext={(d) => { setDecisions(d); setStep(3); }} />}
       {step === 3 && (
         <section className="card stack">
-          <h2>3. Nome e execução</h2>
+          <h2>3. Higienização e execução</h2>
           <label>Nome da análise<input value={name} autoFocus maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
+          <fieldset className="options">
+            <legend>Regras aplicadas à base da análise</legend>
+            {CLEANING.map(([key, label]) => <label className="check" key={key}><input type="checkbox" checked={cleaning[key]} onChange={(e) => setCleaning((old) => ({ ...old, [key]: e.target.checked }))} />{label}</label>)}
+          </fieldset>
+          <p className="muted">O arquivo original nunca é alterado. Uma coluna só muda de tipo quando todos os valores convertem sem perda.</p>
           <p className="muted">O painel será atualizado automaticamente a cada 15 minutos enquanto o programa estiver aberto.</p>
           <Notice error={error} />
           <div className="actions"><button disabled={busy} onClick={() => setStep(2)}>Voltar</button><button className="primary" disabled={busy || !name.trim()} onClick={create}>{busy ? "Analisando..." : "Executar análise"}</button></div>
@@ -335,6 +351,8 @@ function Dashboard({ id, onBack, theme }) {
   const [sliced, setSliced] = useState(null);
   const [adding, setAdding] = useState(false);
   const [report, setReport] = useState(null);
+  const [baseFormat, setBaseFormat] = useState("parquet");
+  const [exported, setExported] = useState(null);
   const [password, setPassword] = useState("");
   const { busy, error, run } = useAction();
   const load = useCallback(() => run(async () => setDoc(await api.get(`/api/analises/${id}`))), [id, run]);
@@ -364,6 +382,9 @@ function Dashboard({ id, onBack, theme }) {
   const deletePanel = (panelId) => save(doc.paineis.filter((p) => p.id !== panelId));
   const refresh = () => run(async () => { setDoc(await api.post(`/api/analises/${id}/atualizar`, { senha: password || null })); setPassword(""); });
   const build = (formato) => run(async () => setReport(await api.post(`/api/analises/${id}/relatorio`, { formato })));
+  const exportBase = () => run(async () => setExported(await api.post(`/api/analises/${id}/base`, { formato: baseFormat })));
+  const cleaningLog = doc.higienizacao_registro;
+  const unprotected = !Object.values(doc.privacidade_resumo || {}).some(Boolean);
   return (
     <div className="page">
       <header className="page-head">
@@ -376,9 +397,17 @@ function Dashboard({ id, onBack, theme }) {
           <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
           <button disabled={busy} onClick={() => build("pdf")}>Gerar PDF</button>
           <button disabled={busy} onClick={() => build("docx")}>Gerar Word</button>
+          <span className="joined">
+            <select aria-label="Formato da base" value={baseFormat} onChange={(e) => setBaseFormat(e.target.value)}>
+              <option value="parquet">Parquet</option><option value="csv">CSV</option><option value="xlsx">Excel</option><option value="sqlite">SQLite</option><option value="duckdb">DuckDB</option>
+            </select>
+            <button disabled={busy} onClick={exportBase}>Exportar base</button>
+          </span>
           <button className="primary" onClick={() => setAdding(!adding)}>Novo painel</button>
         </div>
       </header>
+      {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
+      {exported && <p className="notice good"><b>Base salva no drive:</b> <code>{exported.caminho}</code><br /><b>Dicionário:</b> <code>{exported.dicionario}</code>{unprotected && <><br /><b>Atenção:</b> esta base não tem máscara e o arquivo exportado não é criptografado.</>}</p>}
       <Notice error={error || doc.erro_atualizacao} />
       {doc.precisa_senha && (
         <p className="notice warning inline"><b>Atualização pausada:</b> a senha do banco não é salva.

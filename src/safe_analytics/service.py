@@ -14,6 +14,7 @@ from pathlib import Path
 from . import __version__
 from .analysis import TYPES, default_panels, run_panel
 from .audit import AuditLog
+from .cleaning import clean_source, export_clean, normalize_options
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
 from .privacy import ACTIONS, apply_privacy, detect_personal
@@ -75,7 +76,7 @@ class Service:
 
     def _open(self, fonte: dict, secret: dict | None):
         if fonte["tipo"] == "arquivo":
-            return open_source(fonte["caminho"], sheet=fonte.get("aba"))
+            return open_source(fonte["caminho"], sheet=fonte.get("aba"), all_text=True)
         return open_database(self._config(fonte, secret), table=fonte.get("tabela"), schema=fonte.get("esquema"), sql=fonte.get("sql"))
 
     def database_types(self) -> list[dict]:
@@ -137,7 +138,26 @@ class Service:
         result = doc.get("resultado") or {}
         return {"versao": result.get("versao", 0), "atualizado_em": result.get("atualizado_em"), "verificado_em": doc.get("verificado_em"), "proxima": doc.get("proxima"), "erro": doc.get("erro_atualizacao")}
 
-    def create(self, nome: str, fonte: dict, decisoes: dict[str, str]) -> dict:
+    @staticmethod
+    def _prepare(source, doc: dict) -> tuple[dict, dict]:
+        """Ordem fixa: primeiro protege os dados pessoais, depois higieniza."""
+        summary = apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
+        return summary, clean_source(source, doc.get("higienizacao"))
+
+    def export_base(self, analysis_id: str, formato: str) -> dict:
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
+            stem = f"{safe}_base_higienizada_{datetime.now():%Y%m%d_%H%M%S}"
+            with self._open(doc["fonte"], self._db_passwords.get(analysis_id)) as source:
+                _, log = self._prepare(source, doc)
+                result = export_clean(source, self.workspace.parent / "exportados", stem, formato, log, doc["decisoes"])
+            self.audit.append("base_exportada", analise=analysis_id, formato=formato, sha256=result["sha256"], linhas=result["linhas"], privacidade=doc.get("privacidade_resumo"))
+            return result
+
+    def create(self, nome: str, fonte: dict, decisoes: dict[str, str], higienizacao: dict | None = None) -> dict:
         self.require_vault()
         if not nome.strip():
             raise ValueError("Informe um nome para a análise.")
@@ -147,6 +167,7 @@ class Service:
         analysis_id = uuid.uuid4().hex
         doc = {
             "id": analysis_id, "nome": nome.strip()[:120], "fonte": clean, "decisoes": decisoes,
+            "higienizacao": normalize_options(higienizacao),
             "chave_pseudonimo": secrets.token_hex(32), "paineis": [], "resultado": None,
             "atualizacao": {"ativa": True, "minutos": REFRESH_MINUTES}, "criado_em": _now().isoformat(),
         }
@@ -159,8 +180,9 @@ class Service:
 
     def _execute(self, doc: dict, secret: dict | None) -> bool:
         with self._open(doc["fonte"], secret) as source:
-            summary = apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
+            summary, cleaning = self._prepare(source, doc)
             profile = profile_source(source)
+            self._mark_protected(profile, cleaning, doc["decisoes"])
             if not doc["paineis"]:
                 doc["paineis"] = default_panels(profile)
             panels = {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
@@ -172,6 +194,7 @@ class Service:
         changed = previous.get("impressao") != fingerprint
         now = _now().isoformat()
         doc["privacidade_resumo"] = summary
+        doc["higienizacao_registro"] = cleaning
         doc["verificado_em"] = now
         doc["erro_atualizacao"] = None
         doc["proxima"] = (_now() + timedelta(minutes=REFRESH_MINUTES)).isoformat()
@@ -186,6 +209,21 @@ class Service:
                 privacidade=summary, paineis={k: v["sha256"] for k, v in panels.items()}, versao=__version__,
             )
         return changed
+
+    @staticmethod
+    def _mark_protected(profile: dict, cleaning: dict, decisions: dict[str, str]) -> None:
+        """Coluna mascarada nao vira categoria, filtro nem alerta de qualidade."""
+        protected = {c["final"] for c in cleaning["colunas"] if c["final"] and decisions.get(c["original"], "manter") != "manter"}
+        removed = 0
+        for col in profile["detalhe_colunas"]:
+            if col["nome"] in protected:
+                removed += len(col["problemas"])
+                col.update(classe="protegida", problemas=[], mais_frequentes=[])
+        profile["total_problemas"] -= removed
+        classes: dict[str, int] = {}
+        for col in profile["detalhe_colunas"]:
+            classes[col["classe"]] = classes.get(col["classe"], 0) + 1
+        profile["classes"] = classes
 
     @staticmethod
     def _filter_options(source, profile: dict) -> list[dict]:
@@ -207,7 +245,7 @@ class Service:
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
             with self._open(doc["fonte"], self._db_passwords.get(analysis_id)) as source:
-                apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
+                self._prepare(source, doc)
                 allowed = {o["coluna"] for o in (doc.get("resultado") or {}).get("filtros", [])}
                 active = {k: v for k, v in filtros.items() if v not in (None, "")}
                 if set(active) - allowed:
@@ -318,8 +356,13 @@ class Service:
                 theme[key] = readable_on_white(changes[key].lower())
         if "referencia" in changes and changes["referencia"]:
             raw = self._decode(changes["referencia"])
-            theme.update(palette_from_image(raw))
-            theme["logo"] = base64.b64encode(self._as_png(raw)).decode()
+            try:
+                colors = palette_from_image(raw)
+                logo = self._as_png(raw)
+            except (OSError, SyntaxError, ValueError) as error:
+                raise ValueError("Imagem inválida. Use PNG, JPG ou WEBP.") from error
+            theme.update(colors)
+            theme["logo"] = base64.b64encode(logo).decode()
         if changes.get("remover_logo"):
             theme["logo"] = None
         if "modelo_docx" in changes:

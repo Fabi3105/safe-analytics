@@ -32,7 +32,7 @@ set "TEMP=%SA_TMP%"
 set "TMP=%SA_TMP%"
 set "HOME=%SA_TMP%"
 set "USERPROFILE=%SA_TMP%"
-set "MPLCONFIGDIR=%SA_TMP%"
+set "MPLCONFIGDIR=%SA_ROOT%\runtime\graficos"
 echo Safe Analytics em execucao. Nao feche esta janela nem remova o drive.
 echo Para sair, use o botao Encerrar no programa.
 "%SA_ROOT%\runtime\python\python.exe" -B -X utf8 -m safe_analytics.app --workspace "%SA_ROOT%\workspace"

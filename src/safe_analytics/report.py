@@ -17,6 +17,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt, RGBColor
@@ -92,13 +93,22 @@ def _fmt(value) -> str:
     return str(value)
 
 
+def _compact(value: float) -> str:
+    size = abs(value)
+    for limit, suffix in ((1e9, " bi"), (1e6, " mi"), (1e3, " mil")):
+        if size >= limit:
+            return f"{value / limit:.1f}".rstrip("0").rstrip(".").replace(".", ",") + suffix
+    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     if panel["tipo"] not in {"linha", "barra", "histograma"} or len(result["colunas"]) < 2 or not result["linhas"]:
         return None
     rows = [r for r in result["linhas"] if isinstance(r[1], (int, float))]
     if not rows:
         return None
-    labels, values = [str(r[0]) for r in rows], [r[1] for r in rows]
+    labels = [_fmt(r[0]) if panel["tipo"] == "histograma" else str(r[0]) for r in rows]
+    values = [r[1] for r in rows]
     figure, axis = plt.subplots(figsize=(7.2, 3.1), dpi=170)
     if panel["tipo"] == "linha":
         axis.plot(labels, values, color=color, linewidth=1.8)
@@ -119,7 +129,14 @@ def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     axis.grid(axis="x" if panel["tipo"] == "barra" else "y", color="#e1e0d9", linewidth=0.6)
     axis.set_axisbelow(True)
     axis.tick_params(colors="#52514e", labelsize=7, length=0)
-    axis.xaxis.get_major_formatter().set_useOffset(False) if panel["tipo"] == "barra" else None
+    value_axis = axis.xaxis if panel["tipo"] == "barra" else axis.yaxis
+    value_axis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
+    # Eixo a partir de zero para uma pequena variacao nao parecer uma grande queda.
+    if min(values) >= 0:
+        if panel["tipo"] == "barra":
+            axis.set_xlim(left=0)
+        else:
+            axis.set_ylim(bottom=0)
     figure.tight_layout()
     buffer = io.BytesIO()
     figure.savefig(buffer, format="png")
@@ -138,8 +155,12 @@ def _quality_rows(profile: dict) -> list[list[str]]:
 def _summary_lines(doc: dict) -> list[str]:
     profile, result = doc["resultado"]["perfil"], doc["resultado"]
     decisions = doc.get("privacidade_resumo", {})
+    cleaning = doc.get("higienizacao_registro") or {}
     return [
         f"Registros analisados: {_fmt(profile['linhas'])}",
+        (f"Higienização: {_fmt(cleaning.get('valores_ajustados', 0))} valores ajustados, "
+         f"{_fmt(cleaning.get('colunas_convertidas', 0))} colunas convertidas, "
+         f"{_fmt(cleaning.get('duplicatas_removidas', 0))} duplicatas removidas"),
         f"Colunas: {profile['colunas']}",
         f"Linhas duplicadas: {_fmt(profile['linhas_duplicadas'])}",
         f"Apontamentos de qualidade: {profile['total_problemas']}",
