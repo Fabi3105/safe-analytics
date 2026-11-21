@@ -1,0 +1,312 @@
+"""Relatorios PDF e Word, com identidade visual e anexo de verificacao."""
+
+from __future__ import annotations
+
+import base64
+import colorsys
+import io
+import os
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+os.environ.setdefault("MPLCONFIGDIR", tempfile.mkdtemp(prefix="safe-analytics-mpl-"))
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Cm, Pt, RGBColor
+from PIL import Image
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
+from reportlab.platypus import Image as RLImage
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+DEFAULT_THEME = {
+    "empresa": "", "titulo": "Relatório de Análise de Dados", "autor": "", "rodape": "Documento confidencial",
+    "cor_primaria": "#1c5cab", "cor_secundaria": "#52514e", "logo": None, "modelo_docx": None,
+}
+MAX_TABLE_ROWS = 15
+
+
+def _luminance(hex_color: str) -> float:
+    channels = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def readable_on_white(hex_color: str) -> str:
+    """Escurece a cor ate atingir contraste 4,5:1 sobre branco."""
+    red, green, blue = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    hue, light, sat = colorsys.rgb_to_hls(red, green, blue)
+    current = hex_color
+    while 1.05 / (_luminance(current) + 0.05) < 4.5 and light > 0:
+        light = max(0, light - 0.02)
+        current = "#" + "".join(f"{round(c * 255):02x}" for c in colorsys.hls_to_rgb(hue, light, sat))
+    return current
+
+
+def palette_from_image(raw: bytes) -> dict:
+    """Extrai as cores da referencia visual enviada pelo usuario."""
+    Image.MAX_IMAGE_PIXELS = 40_000_000
+    image = Image.open(io.BytesIO(raw)).convert("RGBA")
+    image.thumbnail((200, 200))
+    background = Image.new("RGBA", image.size, (255, 255, 255, 255))
+    flat = Image.alpha_composite(background, image).convert("RGB")
+    quantized = flat.quantize(colors=12)
+    palette = quantized.getpalette()
+    ranked = []
+    for count, index in quantized.getcolors() or []:
+        red, green, blue = palette[index * 3:index * 3 + 3]
+        hue, light, sat = colorsys.rgb_to_hls(red / 255, green / 255, blue / 255)
+        if 0.08 < light < 0.92:
+            ranked.append((count * (0.25 + sat), hue, f"#{red:02x}{green:02x}{blue:02x}"))
+    ranked.sort(reverse=True)
+    if not ranked:
+        return {"cor_primaria": DEFAULT_THEME["cor_primaria"], "cor_secundaria": DEFAULT_THEME["cor_secundaria"]}
+    primary = ranked[0]
+    secondary = next((r for r in ranked[1:] if min(abs(r[1] - primary[1]), 1 - abs(r[1] - primary[1])) > 0.08), None)
+    return {
+        "cor_primaria": readable_on_white(primary[2]),
+        "cor_secundaria": readable_on_white(secondary[2]) if secondary else DEFAULT_THEME["cor_secundaria"],
+    }
+
+
+def _fmt(value) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, bool):
+        return "Sim" if value else "Não"
+    if isinstance(value, int):
+        return f"{value:,}".replace(",", ".")
+    if isinstance(value, float):
+        text = f"{value:,.2f}"
+        return text.replace(",", "X").replace(".", ",").replace("X", ".")
+    return str(value)
+
+
+def _chart(panel: dict, result: dict, color: str) -> bytes | None:
+    if panel["tipo"] not in {"linha", "barra", "histograma"} or len(result["colunas"]) < 2 or not result["linhas"]:
+        return None
+    rows = [r for r in result["linhas"] if isinstance(r[1], (int, float))]
+    if not rows:
+        return None
+    labels, values = [str(r[0]) for r in rows], [r[1] for r in rows]
+    figure, axis = plt.subplots(figsize=(7.2, 3.1), dpi=170)
+    if panel["tipo"] == "linha":
+        axis.plot(labels, values, color=color, linewidth=1.8)
+        step = max(1, len(labels) // 10)
+        axis.set_xticks(range(0, len(labels), step), labels[::step], rotation=35, ha="right", fontsize=7)
+    elif panel["tipo"] == "barra":
+        shown = list(zip(labels, values))[:12][::-1]
+        axis.barh([s[0][:28] for s in shown], [s[1] for s in shown], color=color, height=0.68)
+        axis.tick_params(axis="y", labelsize=7)
+    else:
+        axis.bar(range(len(values)), values, color=color, width=0.88)
+        step = max(1, len(labels) // 8)
+        axis.set_xticks(range(0, len(labels), step), labels[::step], rotation=30, ha="right", fontsize=7)
+    for side in ("top", "right"):
+        axis.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color("#c3c2b7")
+    axis.grid(axis="x" if panel["tipo"] == "barra" else "y", color="#e1e0d9", linewidth=0.6)
+    axis.set_axisbelow(True)
+    axis.tick_params(colors="#52514e", labelsize=7, length=0)
+    axis.xaxis.get_major_formatter().set_useOffset(False) if panel["tipo"] == "barra" else None
+    figure.tight_layout()
+    buffer = io.BytesIO()
+    figure.savefig(buffer, format="png")
+    plt.close(figure)
+    return buffer.getvalue()
+
+
+def _quality_rows(profile: dict) -> list[list[str]]:
+    rows = [["Coluna", "Classe", "Nulos", "Problemas"]]
+    for col in profile["detalhe_colunas"]:
+        issues = ", ".join(p["codigo"].replace("_", " ") for p in col["problemas"]) or "Nenhum"
+        rows.append([col["nome"], col["classe"], f"{col['taxa_nulos'] * 100:.1f}%".replace(".", ","), issues])
+    return rows
+
+
+def _summary_lines(doc: dict) -> list[str]:
+    profile, result = doc["resultado"]["perfil"], doc["resultado"]
+    decisions = doc.get("privacidade_resumo", {})
+    return [
+        f"Registros analisados: {_fmt(profile['linhas'])}",
+        f"Colunas: {profile['colunas']}",
+        f"Linhas duplicadas: {_fmt(profile['linhas_duplicadas'])}",
+        f"Apontamentos de qualidade: {profile['total_problemas']}",
+        "Proteção aplicada: " + (", ".join(f"{k} em {v} coluna(s)" for k, v in decisions.items() if v) or "nenhuma coluna alterada"),
+        f"Dados de: {result['atualizado_em'][:19].replace('T', ' ')} UTC",
+    ]
+
+
+def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
+    primary, secondary = theme["cor_primaria"], theme["cor_secundaria"]
+    base = getSampleStyleSheet()
+    title = ParagraphStyle("T", parent=base["Title"], alignment=TA_LEFT, fontName="Helvetica-Bold", fontSize=24, leading=29, textColor=colors.HexColor(primary))
+    h1 = ParagraphStyle("H1", parent=base["Heading1"], fontName="Helvetica-Bold", fontSize=15, spaceBefore=12, spaceAfter=7, textColor=colors.HexColor(primary))
+    h2 = ParagraphStyle("H2", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=10.5, spaceBefore=8, spaceAfter=4, textColor=colors.HexColor(secondary))
+    body = ParagraphStyle("B", parent=base["BodyText"], fontName="Helvetica", fontSize=9.5, leading=14)
+    cell = ParagraphStyle("C", parent=body, fontSize=7.5, leading=9.5)
+    mono = ParagraphStyle("M", parent=body, fontName="Courier", fontSize=6.5, leading=8.5, wordWrap="CJK")
+
+    def table(rows: list[list[str]], widths: list[float]) -> Table:
+        data = [[Paragraph(escape(str(v)), cell) for v in row] for row in rows]
+        item = Table(data, colWidths=widths, repeatRows=1)
+        item.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f0efec")),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, colors.HexColor("#e1e0d9")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        return item
+
+    story: list = []
+    if theme.get("logo"):
+        image = Image.open(io.BytesIO(base64.b64decode(theme["logo"])))
+        ratio = image.height / image.width
+        width = min(5 * cm, 2.2 * cm / ratio)
+        story += [RLImage(io.BytesIO(base64.b64decode(theme["logo"])), width=width, height=width * ratio, hAlign="LEFT"), Spacer(1, 1.2 * cm)]
+    else:
+        story.append(Spacer(1, 2 * cm))
+    story.append(Paragraph(escape(theme["titulo"]), title))
+    story.append(Paragraph(escape(doc["nome"]), h1))
+    meta = [theme.get("empresa"), theme.get("autor"), datetime.now().strftime("%d/%m/%Y %H:%M")]
+    story.append(Paragraph(escape(" · ".join(m for m in meta if m)), body))
+    story += [Spacer(1, 0.8 * cm), Paragraph("Resumo", h1)]
+    story += [Paragraph(escape(line), body) for line in _summary_lines(doc)]
+    story.append(PageBreak())
+
+    story.append(Paragraph("Resultados", h1))
+    panels = doc["paineis"]
+    results = doc["resultado"]["paineis"]
+    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas")]
+    if indicators:
+        story.append(table([["Indicador", "Valor"], *indicators], [11 * cm, 6 * cm]))
+    for panel in panels:
+        result = results.get(panel["id"])
+        if panel["tipo"] == "indicador" or not result or result.get("erro"):
+            continue
+        block = [Paragraph(escape(panel["titulo"]), h2)]
+        png = _chart(panel, result, primary)
+        if png:
+            block.append(RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2))
+        elif result["linhas"]:
+            rows = [result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]]
+            block.append(table(rows, [17 * cm / len(result["colunas"])] * len(result["colunas"])))
+        story.append(KeepTogether(block))
+
+    story += [PageBreak(), Paragraph("Qualidade dos dados", h1), table(_quality_rows(doc["resultado"]["perfil"]), [4.5 * cm, 2.5 * cm, 1.6 * cm, 8.4 * cm])]
+    story += [PageBreak(), Paragraph("Anexo de verificação", h1), Paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.", body)]
+    story.append(Paragraph(f"Hash da fonte: {escape(doc['resultado']['fonte_hash'])}", mono))
+    for panel in panels:
+        result = results.get(panel["id"], {})
+        story.append(KeepTogether([Paragraph(escape(panel["titulo"]), h2), Paragraph(escape(panel["sql"]), mono), Paragraph(f"SHA-256: {escape(str(result.get('sha256')))}", mono)]))
+
+    footer = theme.get("rodape") or ""
+
+    def on_page(canvas, document):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(colors.HexColor("#52514e"))
+        canvas.drawString(2 * cm, 1.1 * cm, footer)
+        canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, f"Página {document.page}")
+        canvas.restoreState()
+
+    SimpleDocTemplate(str(output), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm, bottomMargin=1.9 * cm,
+                      title=theme["titulo"], author=theme.get("autor") or "").build(story, onFirstPage=on_page, onLaterPages=on_page)
+    return output
+
+
+def _rgb(hex_color: str) -> RGBColor:
+    return RGBColor.from_string(hex_color[1:].upper())
+
+
+def build_docx(doc: dict, theme: dict, output: Path) -> Path:
+    document = Document(io.BytesIO(base64.b64decode(theme["modelo_docx"]))) if theme.get("modelo_docx") else Document()
+    primary = _rgb(theme["cor_primaria"])
+    secondary = _rgb(theme["cor_secundaria"])
+    if not theme.get("modelo_docx"):
+        section = document.sections[0]
+        section.page_width, section.page_height = Cm(21), Cm(29.7)
+        section.left_margin = section.right_margin = Cm(2)
+        document.styles["Normal"].font.name = "Calibri"
+        document.styles["Normal"].font.size = Pt(10.5)
+        for style, size, color in (("Title", 26, primary), ("Heading 1", 16, primary), ("Heading 2", 12, secondary)):
+            document.styles[style].font.name = "Calibri"
+            document.styles[style].font.size = Pt(size)
+            document.styles[style].font.color.rgb = color
+
+    def add_table(rows: list[list[str]]) -> None:
+        item = document.add_table(rows=len(rows), cols=len(rows[0]))
+        try:
+            item.style = "Light List"
+        except KeyError:
+            item.style = "Table Grid"
+        for r_index, row in enumerate(rows):
+            for c_index, value in enumerate(row):
+                cell = item.cell(r_index, c_index)
+                cell.text = str(value)
+                for paragraph in cell.paragraphs:
+                    for run in paragraph.runs:
+                        run.font.size = Pt(8)
+                        run.font.bold = r_index == 0
+
+    if theme.get("logo"):
+        document.add_picture(io.BytesIO(base64.b64decode(theme["logo"])), height=Cm(2))
+    document.add_heading(theme["titulo"], 0)
+    document.add_heading(doc["nome"], 1)
+    meta = [theme.get("empresa"), theme.get("autor"), datetime.now().strftime("%d/%m/%Y %H:%M")]
+    document.add_paragraph(" · ".join(m for m in meta if m))
+    document.add_heading("Resumo", 1)
+    for line in _summary_lines(doc):
+        document.add_paragraph(line, style="List Bullet")
+    document.add_page_break()
+
+    document.add_heading("Resultados", 1)
+    panels, results = doc["paineis"], doc["resultado"]["paineis"]
+    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas")]
+    if indicators:
+        add_table([["Indicador", "Valor"], *indicators])
+    for panel in panels:
+        result = results.get(panel["id"])
+        if panel["tipo"] == "indicador" or not result or result.get("erro"):
+            continue
+        heading = document.add_heading(panel["titulo"], 2)
+        heading.paragraph_format.keep_with_next = True
+        png = _chart(panel, result, theme["cor_primaria"])
+        if png:
+            document.add_picture(io.BytesIO(png), width=Cm(17))
+            document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        elif result["linhas"]:
+            add_table([result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]])
+
+    document.add_page_break()
+    document.add_heading("Qualidade dos dados", 1)
+    add_table(_quality_rows(doc["resultado"]["perfil"]))
+    document.add_page_break()
+    document.add_heading("Anexo de verificação", 1)
+    document.add_paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.")
+    document.add_paragraph(f"Hash da fonte: {doc['resultado']['fonte_hash']}")
+    for panel in panels:
+        document.add_heading(panel["titulo"], 2)
+        code = document.add_paragraph().add_run(panel["sql"])
+        code.font.name = "Consolas"
+        code.font.size = Pt(7.5)
+        digest = document.add_paragraph().add_run(f"SHA-256: {results.get(panel['id'], {}).get('sha256')}")
+        digest.font.size = Pt(7.5)
+
+    footer = document.sections[0].footer.paragraphs[0]
+    footer.text = theme.get("rodape") or ""
+    document.core_properties.title = theme["titulo"]
+    document.core_properties.author = theme.get("autor") or ""
+    document.save(output)
+    return output

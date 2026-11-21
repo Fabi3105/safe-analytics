@@ -92,19 +92,21 @@ def test_motor_nao_le_outros_arquivos_nem_muda_configuracao(csv_file, tmp_path):
             source.con.execute("SELECT * FROM read_csv('https://example.invalid/a.csv')").fetchall()
 
 
-def test_terminal_nao_mostra_valores(csv_file, tmp_path, capsys):
+def test_terminal_nao_mostra_valores(csv_file, tmp_path, capsys, monkeypatch):
     workspace = tmp_path / "ws"
-    assert main(["--workspace", str(workspace), "perfil", str(csv_file)]) == 0
+    monkeypatch.setenv("SAFE_ANALYTICS_SENHA", "senha-de-teste-123")
+    assert main(["--workspace", str(workspace), "perfil", str(csv_file), "--mascara", "nenhuma"]) == 0
     captured = capsys.readouterr()
     assert SEGREDO not in captured.out + captured.err
     log = (workspace / "auditoria.jsonl").read_text(encoding="utf-8")
     assert SEGREDO not in log
 
 
-def test_erro_nao_vaza_mensagem_do_motor(tmp_path, capsys):
+def test_erro_nao_vaza_mensagem_do_motor(tmp_path, capsys, monkeypatch):
     path = tmp_path / "quebrado.parquet"
     path.write_bytes(SEGREDO.encode())
-    assert main(["--workspace", str(tmp_path / "ws"), "perfil", str(path)]) == 1
+    monkeypatch.setenv("SAFE_ANALYTICS_SENHA", "senha-de-teste-123")
+    assert main(["--workspace", str(tmp_path / "ws"), "perfil", str(path), "--mascara", "nenhuma"]) == 1
     captured = capsys.readouterr()
     assert SEGREDO not in captured.out + captured.err
 

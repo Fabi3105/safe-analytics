@@ -1,4 +1,4 @@
-"""Abre arquivos em um DuckDB isolado, somente leitura e sem acesso a rede."""
+"""Abre arquivos e bancos em um DuckDB isolado, somente leitura e sem rede."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
+import psutil
 import pyarrow as pa
 from openpyxl import load_workbook
 
@@ -19,6 +20,12 @@ SUPPORTED = {".csv", ".tsv", ".txt", ".parquet", ".json", ".jsonl", ".ndjson", "
 
 def _sql_str(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
+
+
+def default_memory_limit() -> str:
+    """Usa metade da memoria livre para nao travar o computador da empresa."""
+    available = psutil.virtual_memory().available / 1024**3
+    return f"{max(1.0, round(available * 0.5, 1))}GB"
 
 
 def file_sha256(path: Path) -> str:
@@ -80,7 +87,7 @@ def _excel_to_arrow(path: Path, sheet: str | None) -> pa.Table:
 
 @dataclass
 class Source:
-    path: Path
+    path: Path | None
     sha256: str
     con: duckdb.DuckDBPyConnection
     temp_dir: Path
@@ -96,29 +103,39 @@ class Source:
         self.close()
 
 
-def open_source(path: str | Path, sheet: str | None = None, memory_limit: str = "3GB") -> Source:
-    file_path = Path(path).resolve(strict=True)
-    suffix = file_path.suffix.lower()
-    if suffix not in SUPPORTED:
-        raise ValueError(f"Formato nao suportado: {suffix or '(sem extensao)'}")
-
+def new_engine(allowed_file: Path | None, memory_limit: str | None = None) -> tuple[duckdb.DuckDBPyConnection, Path]:
     temp_dir = Path(tempfile.mkdtemp(prefix="safe-analytics-"))
-    con = None
     try:
         con = duckdb.connect(
             ":memory:",
             config={
-                "memory_limit": memory_limit,
+                "memory_limit": memory_limit or default_memory_limit(),
                 "temp_directory": str(temp_dir),
                 "autoinstall_known_extensions": "false",
                 "autoload_known_extensions": "false",
             },
         )
-        quoted = _sql_str(str(file_path))
+        con.execute("SET temp_file_encryption=true")
         # A ordem importa: o motor recusa mudar as listas depois do bloqueio.
-        con.execute(f"SET allowed_paths=[{quoted}]")
+        if allowed_file is not None:
+            con.execute(f"SET allowed_paths=[{_sql_str(str(allowed_file))}]")
         con.execute(f"SET allowed_directories=[{_sql_str(str(temp_dir))}]")
         con.execute("SET enable_external_access=false")
+        return con, temp_dir
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+
+
+def open_source(path: str | Path, sheet: str | None = None, memory_limit: str | None = None) -> Source:
+    file_path = Path(path).resolve(strict=True)
+    suffix = file_path.suffix.lower()
+    if suffix not in SUPPORTED:
+        raise ValueError(f"Formato nao suportado: {suffix or '(sem extensao)'}")
+
+    con, temp_dir = new_engine(file_path, memory_limit)
+    try:
+        quoted = _sql_str(str(file_path))
         if suffix in {".xlsx", ".xlsm"}:
             con.register("_excel", _excel_to_arrow(file_path, sheet))
             con.execute(f"CREATE TABLE {VIEW_NAME} AS SELECT * FROM _excel")
@@ -136,7 +153,6 @@ def open_source(path: str | Path, sheet: str | None = None, memory_limit: str = 
         con.execute("SET lock_configuration=true")
         return Source(file_path, file_sha256(file_path), con, temp_dir)
     except Exception:
-        if con is not None:
-            con.close()
+        con.close()
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise

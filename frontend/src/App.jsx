@@ -1,0 +1,554 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { api, fileToBase64, fmt, fmtDate, fmtSize } from "./api.js";
+import Chart from "./Chart.jsx";
+
+const ACTIONS = [
+  ["manter", "Manter original"],
+  ["mascarar", "Mascarar"],
+  ["pseudonimizar", "Pseudonimizar"],
+  ["remover", "Remover"],
+];
+const PANEL_TYPES = [
+  ["indicador", "Indicador"],
+  ["linha", "Linha"],
+  ["barra", "Barras"],
+  ["histograma", "Histograma"],
+  ["tabela", "Tabela"],
+];
+
+function Notice({ error }) {
+  return error ? <p className="notice critical" role="alert"><b>Erro:</b> {error}</p> : null;
+}
+
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = useCallback(async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      return await action();
+    } catch (failure) {
+      setError(failure.message);
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return { busy, error, run, setError };
+}
+
+function Unlock({ exists, onDone }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const { busy, error, run, setError } = useAction();
+  const submit = (event) => {
+    event.preventDefault();
+    if (!exists && password !== confirm) return setError("As senhas não coincidem.");
+    run(async () => {
+      await api.post("/api/desbloquear", { senha: password });
+      onDone();
+    });
+  };
+  return (
+    <main className="unlock">
+      <form className="card unlock-card" onSubmit={submit}>
+        <div className="brand large"><span className="shield" />Safe Analytics</div>
+        <h1>{exists ? "Abrir o cofre" : "Criar o cofre"}</h1>
+        <p className="muted">
+          {exists ? "Digite a senha para acessar as análises." : "Tudo que for salvo neste drive será criptografado com esta senha. Ela não pode ser recuperada."}
+        </p>
+        <label>Senha<input type="password" value={password} autoFocus minLength={10} required autoComplete="off" onChange={(e) => setPassword(e.target.value)} /></label>
+        {!exists && <label>Confirmar senha<input type="password" value={confirm} minLength={10} required autoComplete="off" onChange={(e) => setConfirm(e.target.value)} /></label>}
+        <Notice error={error} />
+        <button className="primary" disabled={busy}>{busy ? "Abrindo..." : exists ? "Abrir" : "Criar cofre"}</button>
+      </form>
+    </main>
+  );
+}
+
+function FileBrowser({ onPick, extensions = "" }) {
+  const [folder, setFolder] = useState({ caminho: "", pai: null, itens: [] });
+  const { busy, error, run } = useAction();
+  const open = useCallback((path) => run(async () => setFolder(await api.get(`/api/arquivos?caminho=${encodeURIComponent(path)}&extensoes=${encodeURIComponent(extensions)}`))), [run, extensions]);
+  useEffect(() => { open(""); }, [open]);
+  return (
+    <div className="browser">
+      <div className="browser-path">
+        <button type="button" disabled={folder.pai === null || busy} onClick={() => open(folder.pai)}>Voltar</button>
+        <code>{folder.caminho || "Unidades deste computador"}</code>
+      </div>
+      <Notice error={error} />
+      <ul>
+        {folder.itens.map((item) => (
+          <li key={item.caminho}>
+            <button type="button" onClick={() => (item.pasta ? open(item.caminho) : onPick(item.caminho))}>
+              <span className={item.pasta ? "ico folder" : "ico file"} aria-hidden="true" />
+              <span className="grow">{item.nome}</span>
+              <span className="muted">{item.pasta ? "Pasta" : fmtSize(item.tamanho)}</span>
+            </button>
+          </li>
+        ))}
+        {!folder.itens.length && !busy && <li className="muted pad">Nenhum arquivo compatível nesta pasta.</li>}
+      </ul>
+    </div>
+  );
+}
+
+function SourceStep({ onNext }) {
+  const [mode, setMode] = useState("arquivo");
+  const [file, setFile] = useState("");
+  const [sheet, setSheet] = useState("");
+  const [types, setTypes] = useState([]);
+  const [conn, setConn] = useState({ tipo: "postgresql", host: "localhost", porta: 5432, banco: "", usuario: "", senha: "", caminho: "", odbc: "", tls: false });
+  const [tables, setTables] = useState(null);
+  const [picked, setPicked] = useState("");
+  const [sql, setSql] = useState("");
+  const { busy, error, run } = useAction();
+  useEffect(() => { api.get("/api/bancos").then(setTypes); }, []);
+  const type = types.find((item) => item.tipo === conn.tipo);
+  const set = (key, value) => { setConn((old) => ({ ...old, [key]: value })); setTables(null); };
+  const connect = () => run(async () => setTables(await api.post("/api/tabelas", { conexao: conn })));
+  const next = () => {
+    if (mode === "arquivo") return onNext({ tipo: "arquivo", caminho: file, ...(sheet ? { aba: sheet } : {}) });
+    const base = { tipo: "banco", conexao: conn };
+    if (sql.trim()) return onNext({ ...base, sql });
+    const table = tables[Number(picked)];
+    return onNext({ ...base, tabela: table.tabela, esquema: table.esquema });
+  };
+  const ready = mode === "arquivo" ? !!file : !!tables && (picked !== "" || !!sql.trim());
+  return (
+    <section className="card stack">
+      <h2>1. Escolha a fonte de dados</h2>
+      <div className="segmented" role="tablist">
+        <button role="tab" aria-selected={mode === "arquivo"} onClick={() => setMode("arquivo")}>Arquivo</button>
+        <button role="tab" aria-selected={mode === "banco"} onClick={() => setMode("banco")}>Banco de dados</button>
+      </div>
+      {mode === "arquivo" ? (
+        <>
+          <FileBrowser onPick={setFile} />
+          {file && <p className="notice good"><b>Selecionado:</b> <code>{file}</code></p>}
+          {/\.xls[xm]$/i.test(file) && <label>Aba do Excel (vazio usa a primeira)<input value={sheet} onChange={(e) => setSheet(e.target.value)} /></label>}
+        </>
+      ) : (
+        <>
+          <div className="grid-form">
+            <label>Banco
+              <select value={conn.tipo} onChange={(e) => { const t = types.find((i) => i.tipo === e.target.value); setConn((o) => ({ ...o, tipo: t.tipo, porta: t.porta })); setTables(null); }}>
+                {types.map((t) => <option key={t.tipo} value={t.tipo}>{t.nome}</option>)}
+              </select>
+            </label>
+            {type?.arquivo ? (
+              <label className="wide">Arquivo do banco<input value={conn.caminho} onChange={(e) => set("caminho", e.target.value)} placeholder="Caminho completo" /></label>
+            ) : conn.tipo === "odbc" ? (
+              <label className="wide">Texto de conexão ODBC<input type="password" value={conn.odbc} autoComplete="off" onChange={(e) => set("odbc", e.target.value)} /></label>
+            ) : (
+              <>
+                <label>Servidor<input value={conn.host} onChange={(e) => set("host", e.target.value)} /></label>
+                <label>Porta<input type="number" value={conn.porta ?? ""} onChange={(e) => set("porta", e.target.value)} /></label>
+                <label>{conn.tipo === "oracle" ? "Serviço" : "Base"}<input value={conn.banco} onChange={(e) => set("banco", e.target.value)} /></label>
+                <label>Usuário<input value={conn.usuario} autoComplete="off" onChange={(e) => set("usuario", e.target.value)} /></label>
+                <label>Senha<input type="password" value={conn.senha} autoComplete="off" onChange={(e) => set("senha", e.target.value)} /></label>
+                {["postgresql", "mysql"].includes(conn.tipo) && <label className="check"><input type="checkbox" checked={conn.tls} onChange={(e) => set("tls", e.target.checked)} />Exigir conexão criptografada (TLS)</label>}
+              </>
+            )}
+          </div>
+          {type && !type.leitura_no_banco && <p className="notice warning"><b>Atenção:</b> neste banco, a proteção de somente leitura é feita pelo programa. Use um usuário com permissão apenas de leitura.</p>}
+          <div><button onClick={connect} disabled={busy}>{busy ? "Conectando..." : "Conectar e listar tabelas"}</button></div>
+          {tables && (
+            <div className="grid-form">
+              <label className="wide">Tabela ({tables.length})
+                <select value={picked} onChange={(e) => setPicked(e.target.value)}>
+                  <option value="">Selecione...</option>
+                  {tables.map((t, i) => <option key={`${t.esquema}.${t.tabela}`} value={i}>{t.esquema ? `${t.esquema}.` : ""}{t.tabela}</option>)}
+                </select>
+              </label>
+              <label className="wide">Ou uma consulta SELECT
+                <textarea rows={4} spellCheck={false} value={sql} onChange={(e) => setSql(e.target.value)} />
+              </label>
+            </div>
+          )}
+        </>
+      )}
+      <Notice error={error} />
+      <div className="actions"><button className="primary" disabled={!ready} onClick={next}>Continuar</button></div>
+    </section>
+  );
+}
+
+function PrivacyStep({ source, onBack, onNext }) {
+  const [columns, setColumns] = useState(null);
+  const [choice, setChoice] = useState(null);
+  const [decisions, setDecisions] = useState({});
+  const { busy, error, run } = useAction();
+  useEffect(() => { run(async () => setColumns(await api.post("/api/privacidade", { fonte: source }))); }, [source, run]);
+  const flagged = useMemo(() => (columns || []).filter((c) => c.categoria), [columns]);
+  const decide = (mode) => {
+    setChoice(mode);
+    const next = {};
+    (columns || []).forEach((c) => { next[c.coluna] = mode === "proteger" && c.categoria ? c.sugestao : "manter"; });
+    setDecisions(next);
+  };
+  return (
+    <section className="card stack">
+      <h2>2. Proteção de dados pessoais</h2>
+      <Notice error={error} />
+      {busy && <p className="muted">Verificando as colunas neste computador...</p>}
+      {columns && (
+        <>
+          <p>{flagged.length ? <><b>{flagged.length} de {columns.length} colunas</b> parecem conter dados pessoais.</> : "Nenhuma coluna com dado pessoal evidente foi encontrada. Revise se a base tiver campos específicos."} Deseja aplicar máscara nesta análise?</p>
+          <div className="choice">
+            <button aria-pressed={choice === "proteger"} onClick={() => decide("proteger")}><b>Sim, proteger</b><span>Aplica a sugestão por coluna. Você pode ajustar abaixo.</span></button>
+            <button aria-pressed={choice === "sem"} onClick={() => decide("sem")}><b>Não, manter originais</b><span>Resultados e relatórios podem exibir os dados reais.</span></button>
+          </div>
+          {choice && (
+            <div className="table-wrap tall">
+              <table>
+                <thead><tr><th>Coluna</th><th>Tipo</th><th>Detectado</th><th>Ação</th></tr></thead>
+                <tbody>
+                  {columns.map((c) => (
+                    <tr key={c.coluna}>
+                      <td>{c.coluna}</td>
+                      <td className="muted">{c.tipo}</td>
+                      <td>{c.categoria ? <span className="tag warning">{c.categoria}</span> : <span className="muted">–</span>}</td>
+                      <td><select aria-label={`Ação para ${c.coluna}`} value={decisions[c.coluna]} onChange={(e) => setDecisions((d) => ({ ...d, [c.coluna]: e.target.value }))}>{ACTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+      <div className="actions"><button onClick={onBack}>Voltar</button><button className="primary" disabled={!choice} onClick={() => onNext(decisions)}>Continuar</button></div>
+    </section>
+  );
+}
+
+function NewAnalysis({ onCreated, onCancel }) {
+  const [step, setStep] = useState(1);
+  const [source, setSource] = useState(null);
+  const [decisions, setDecisions] = useState({});
+  const [name, setName] = useState("");
+  const { busy, error, run } = useAction();
+  const create = () => run(async () => {
+    const doc = await api.post("/api/analises", { nome: name, fonte: source, decisoes: decisions });
+    onCreated(doc.id);
+  });
+  return (
+    <div className="page narrow">
+      <header className="page-head"><h1>Nova análise</h1><button onClick={onCancel}>Cancelar</button></header>
+      {step === 1 && <SourceStep onNext={(s) => { setSource(s); setStep(2); }} />}
+      {step === 2 && <PrivacyStep source={source} onBack={() => setStep(1)} onNext={(d) => { setDecisions(d); setStep(3); }} />}
+      {step === 3 && (
+        <section className="card stack">
+          <h2>3. Nome e execução</h2>
+          <label>Nome da análise<input value={name} autoFocus maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
+          <p className="muted">O painel será atualizado automaticamente a cada 15 minutos enquanto o programa estiver aberto.</p>
+          <Notice error={error} />
+          <div className="actions"><button disabled={busy} onClick={() => setStep(2)}>Voltar</button><button className="primary" disabled={busy || !name.trim()} onClick={create}>{busy ? "Analisando..." : "Executar análise"}</button></div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ResultTable({ result }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead><tr>{result.colunas.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>{result.linhas.slice(0, 200).map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className={typeof v === "number" ? "num" : ""}>{fmt(v)}</td>)}</tr>)}</tbody>
+      </table>
+      {result.linhas.length > 200 && <p className="muted pad">Mostrando 200 de {fmt(result.linhas.length)} linhas.</p>}
+    </div>
+  );
+}
+
+function PanelEditor({ panel, onSave, onDelete, onClose, busy }) {
+  const [draft, setDraft] = useState(panel);
+  return (
+    <div className="editor stack">
+      <div className="grid-form">
+        <label>Título<input value={draft.titulo} onChange={(e) => setDraft({ ...draft, titulo: e.target.value })} /></label>
+        <label>Visual<select value={draft.tipo} onChange={(e) => setDraft({ ...draft, tipo: e.target.value })}>{PANEL_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      </div>
+      <label>Consulta SQL (somente leitura, tabela <code>dados</code>)
+        <textarea rows={6} spellCheck={false} value={draft.sql} onChange={(e) => setDraft({ ...draft, sql: e.target.value })} />
+      </label>
+      <div className="actions">
+        {onDelete && <button className="danger" disabled={busy} onClick={onDelete}>Excluir</button>}
+        <span className="grow" />
+        <button onClick={onClose}>Cancelar</button>
+        <button className="primary" disabled={busy || !draft.sql.trim()} onClick={() => onSave(draft)}>Salvar e executar</button>
+      </div>
+    </div>
+  );
+}
+
+function PanelCard({ panel, result, onSave, onDelete, busy, theme }) {
+  const [view, setView] = useState("grafico");
+  const [editing, setEditing] = useState(false);
+  const chartable = result && !result.erro && panel.tipo !== "tabela" && result.colunas.length >= 2 && result.linhas.some((r) => typeof r[1] === "number");
+  return (
+    <article className={`card panel ${panel.tipo === "tabela" ? "span-2" : ""}`}>
+      <header>
+        <h3>{panel.titulo}</h3>
+        <div className="mini">
+          {chartable && <button onClick={() => setView(view === "grafico" ? "tabela" : "grafico")}>{view === "grafico" ? "Tabela" : "Gráfico"}</button>}
+          <button onClick={() => setEditing(!editing)}>SQL</button>
+        </div>
+      </header>
+      {result?.erro && <p className="notice critical"><b>Erro:</b> {result.erro}</p>}
+      {result && !result.erro && (chartable && view === "grafico" ? <Chart panel={panel} result={result} theme={theme} /> : <ResultTable result={result} />)}
+      {result?.sha256 && <p className="hash" title={result.sha256}>SHA-256 {result.sha256.slice(0, 16)}…</p>}
+      {editing && <PanelEditor panel={panel} busy={busy} onClose={() => setEditing(false)} onDelete={() => onDelete(panel.id)} onSave={async (draft) => { if (await onSave(draft)) setEditing(false); }} />}
+    </article>
+  );
+}
+
+function Quality({ profile }) {
+  return (
+    <section className="card panel">
+      <header><h3>Qualidade dos dados</h3></header>
+      <div className="table-wrap tall">
+        <table>
+          <thead><tr><th>Coluna</th><th>Classe</th><th className="num">Nulos</th><th className="num">Distintos</th><th>Apontamentos</th></tr></thead>
+          <tbody>
+            {profile.detalhe_colunas.map((c) => (
+              <tr key={c.nome}>
+                <td>{c.nome}</td><td className="muted">{c.classe}</td>
+                <td className="num">{fmt(c.taxa_nulos * 100)}%</td><td className="num">{fmt(c.distintos)}</td>
+                <td>{c.problemas.length ? c.problemas.map((p) => <span key={p.codigo} className={`tag ${p.severidade === "alerta" ? "critical" : "warning"}`}>{p.severidade === "alerta" ? "▲ " : "● "}{p.codigo.replaceAll("_", " ")}</span>) : <span className="tag good">✓ sem apontamentos</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Dashboard({ id, onBack, theme }) {
+  const [doc, setDoc] = useState(null);
+  const [filters, setFilters] = useState({});
+  const [sliced, setSliced] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [report, setReport] = useState(null);
+  const [password, setPassword] = useState("");
+  const { busy, error, run } = useAction();
+  const load = useCallback(() => run(async () => setDoc(await api.get(`/api/analises/${id}`))), [id, run]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!doc) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const state = await api.get(`/api/analises/${id}/versao`);
+        if (state.versao !== doc.resultado?.versao || state.verificado_em !== doc.verificado_em) setDoc(await api.get(`/api/analises/${id}`));
+      } catch { /* mantem a ultima tela valida */ }
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [doc, id]);
+  useEffect(() => {
+    const active = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+    if (!Object.keys(active).length) { setSliced(null); return; }
+    run(async () => setSliced(await api.post(`/api/analises/${id}/filtrar`, { filtros: active })));
+  }, [filters, id, run, doc?.resultado?.versao]);
+  if (!doc) return <div className="page"><Notice error={error} /><p className="muted">Carregando...</p></div>;
+  const data = doc.resultado;
+  const results = sliced || data.paineis;
+  const save = (list) => run(async () => { setDoc(await api.put(`/api/analises/${id}/paineis`, { paineis: list })); return true; });
+  const indicators = doc.paineis.filter((p) => p.tipo === "indicador");
+  const others = doc.paineis.filter((p) => p.tipo !== "indicador");
+  const savePanel = (draft) => save(doc.paineis.some((p) => p.id === draft.id) ? doc.paineis.map((p) => (p.id === draft.id ? draft : p)) : [...doc.paineis, draft]);
+  const deletePanel = (panelId) => save(doc.paineis.filter((p) => p.id !== panelId));
+  const refresh = () => run(async () => { setDoc(await api.post(`/api/analises/${id}/atualizar`, { senha: password || null })); setPassword(""); });
+  const build = (formato) => run(async () => setReport(await api.post(`/api/analises/${id}/relatorio`, { formato })));
+  return (
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <button className="link" onClick={onBack}>‹ Análises</button>
+          <h1>{doc.nome}</h1>
+          <p className="muted">{fmt(data.perfil.linhas)} registros · versão {data.versao} · dados de {fmtDate(data.atualizado_em)} · verificado em {fmtDate(doc.verificado_em)} · próxima às {fmtDate(doc.proxima)}</p>
+        </div>
+        <div className="actions">
+          <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
+          <button disabled={busy} onClick={() => build("pdf")}>Gerar PDF</button>
+          <button disabled={busy} onClick={() => build("docx")}>Gerar Word</button>
+          <button className="primary" onClick={() => setAdding(!adding)}>Novo painel</button>
+        </div>
+      </header>
+      <Notice error={error || doc.erro_atualizacao} />
+      {doc.precisa_senha && (
+        <p className="notice warning inline"><b>Atualização pausada:</b> a senha do banco não é salva.
+          <input type="password" aria-label="Senha do banco" value={password} autoComplete="off" onChange={(e) => setPassword(e.target.value)} />
+          <button disabled={!password || busy} onClick={refresh}>Reconectar</button>
+        </p>
+      )}
+      {report && <p className="notice good"><b>Relatório salvo no drive:</b> <code>{report.caminho}</code></p>}
+      {adding && <section className="card"><PanelEditor busy={busy} panel={{ id: `p_${Date.now()}`, titulo: "Novo painel", tipo: "tabela", sql: "SELECT * FROM dados LIMIT 50" }} onClose={() => setAdding(false)} onSave={async (d) => { if (await savePanel(d)) setAdding(false); }} /></section>}
+      {!!data.filtros?.length && (
+        <div className="filters" role="group" aria-label="Filtros">
+          {data.filtros.map((f) => (
+            <label key={f.coluna}>{f.coluna}
+              <select value={filters[f.coluna] || ""} onChange={(e) => setFilters((old) => ({ ...old, [f.coluna]: e.target.value }))}>
+                <option value="">Todos</option>
+                {f.valores.map((v) => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </label>
+          ))}
+          {Object.values(filters).some(Boolean) && <button className="link" onClick={() => setFilters({})}>Limpar filtros</button>}
+        </div>
+      )}
+      <div className={`kpis ${busy ? "dim" : ""}`}>
+        {indicators.map((p) => (
+          <article className="card kpi" key={p.id}>
+            <span>{p.titulo}</span>
+            <strong>{results[p.id]?.erro ? "Erro" : fmt(results[p.id]?.linhas?.[0]?.[0])}</strong>
+          </article>
+        ))}
+      </div>
+      <div className={`panels ${busy ? "dim" : ""}`}>
+        {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} />)}
+      </div>
+      <Quality profile={data.perfil} />
+    </div>
+  );
+}
+
+function Home({ onOpen, onNew }) {
+  const [items, setItems] = useState(null);
+  const { error, run } = useAction();
+  const load = useCallback(() => run(async () => setItems(await api.get("/api/analises"))), [run]);
+  useEffect(() => { load(); }, [load]);
+  const remove = (item) => {
+    if (window.confirm(`Excluir a análise "${item.nome}"? Esta ação não pode ser desfeita.`)) run(async () => { await api.del(`/api/analises/${item.id}`); await load(); });
+  };
+  return (
+    <div className="page">
+      <header className="page-head"><h1>Análises</h1><button className="primary" onClick={onNew}>Nova análise</button></header>
+      <Notice error={error} />
+      {items && !items.length && (
+        <section className="card empty"><h2>Nenhuma análise ainda</h2><p className="muted">Conecte um arquivo ou banco de dados para gerar o primeiro painel.</p><button className="primary" onClick={onNew}>Começar</button></section>
+      )}
+      <div className="list">
+        {items?.map((item) => (
+          <article className="card row" key={item.id}>
+            <button className="grow plain" onClick={() => onOpen(item.id)}><b>{item.nome}</b><span className="muted">{fmt(item.linhas)} registros · {item.fonte === "banco" ? "Banco de dados" : "Arquivo"} · {fmtDate(item.atualizado_em)}</span></button>
+            {item.precisa_senha && <span className="tag warning">● requer senha</span>}
+            <button className="danger" onClick={() => remove(item)}>Excluir</button>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Identity({ onChange }) {
+  const [theme, setTheme] = useState(null);
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  useEffect(() => { run(async () => setTheme(await api.get("/api/tema"))); }, [run]);
+  const persist = (changes) => run(async () => {
+    const next = await api.put("/api/tema", { alteracoes: changes });
+    setTheme(next);
+    setSaved(true);
+    onChange?.(next);
+  });
+  const upload = (key) => async (event) => {
+    const file = event.target.files?.[0];
+    if (file) persist({ [key]: await fileToBase64(file) });
+    event.target.value = "";
+  };
+  if (!theme) return <div className="page"><Notice error={error} /></div>;
+  const field = (key, label) => <label>{label}<input value={theme[key] || ""} onChange={(e) => { setSaved(false); setTheme({ ...theme, [key]: e.target.value }); }} /></label>;
+  return (
+    <div className="page narrow">
+      <header className="page-head"><h1>Identidade visual dos relatórios</h1></header>
+      <section className="card stack">
+        <h2>Referência visual</h2>
+        <p className="muted">Envie o logotipo ou uma imagem da marca. O programa usa a imagem na capa e extrai as cores automaticamente.</p>
+        <div className="actions start">
+          <label className="file-btn">Enviar imagem<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload("referencia")} /></label>
+          {theme.logo && <button onClick={() => persist({ remover_logo: true })}>Remover imagem</button>}
+          <label className="file-btn">{theme.modelo_docx ? "Trocar modelo Word" : "Enviar modelo Word (.docx)"}<input type="file" accept=".docx" onChange={upload("modelo_docx")} /></label>
+          {theme.modelo_docx && <button onClick={() => persist({ modelo_docx: null })}>Remover modelo</button>}
+        </div>
+        <div className="preview" style={{ borderTopColor: theme.cor_primaria }}>
+          {theme.logo && <img src={`data:image/png;base64,${theme.logo}`} alt="Logotipo" />}
+          <h3 style={{ color: theme.cor_primaria }}>{theme.titulo}</h3>
+          <p style={{ color: theme.cor_secundaria }}>{theme.empresa || "Nome da empresa"}</p>
+        </div>
+      </section>
+      <section className="card stack">
+        <h2>Textos e cores</h2>
+        <div className="grid-form">
+          {field("titulo", "Título")}{field("empresa", "Empresa")}{field("autor", "Autor")}{field("rodape", "Rodapé")}
+          <label>Cor principal<input type="color" value={theme.cor_primaria} onChange={(e) => setTheme({ ...theme, cor_primaria: e.target.value })} /></label>
+          <label>Cor secundária<input type="color" value={theme.cor_secundaria} onChange={(e) => setTheme({ ...theme, cor_secundaria: e.target.value })} /></label>
+        </div>
+        <Notice error={error} />
+        <div className="actions">{saved && <span className="tag good">✓ Salvo</span>}<button className="primary" disabled={busy} onClick={() => persist({ titulo: theme.titulo, empresa: theme.empresa, autor: theme.autor, rodape: theme.rodape, cor_primaria: theme.cor_primaria, cor_secundaria: theme.cor_secundaria })}>Salvar</button></div>
+      </section>
+    </div>
+  );
+}
+
+function Audit() {
+  const [state, setState] = useState(null);
+  const { error, run } = useAction();
+  useEffect(() => { run(async () => setState(await api.get("/api/auditoria"))); }, [run]);
+  return (
+    <div className="page narrow">
+      <header className="page-head"><h1>Auditoria</h1></header>
+      <Notice error={error} />
+      {state && <section className="card stack">
+        <p className={`notice ${state.integra ? "good" : "critical"}`}><b>{state.integra ? "✓ Trilha íntegra" : "▲ Trilha alterada"}</b> {state.integra ? `${fmt(state.eventos)} eventos verificados.` : `Primeiro evento inválido: ${state.primeiro_invalido}.`}</p>
+        <p className="muted">A trilha registra hashes, contagens e versões. Ela nunca guarda valores dos dados.</p>
+      </section>}
+    </div>
+  );
+}
+
+export default function App() {
+  const [status, setStatus] = useState(null);
+  const [fatal, setFatal] = useState("");
+  const [view, setView] = useState({ name: "home" });
+  const [closed, setClosed] = useState(false);
+  const [mode, setMode] = useState(() => { try { return localStorage.getItem("modo") || "auto"; } catch { return "auto"; } });
+  const refresh = useCallback(() => api.get("/api/estado").then(setStatus).catch((e) => setFatal(e.message)), []);
+  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    if (mode === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", mode);
+    try { localStorage.setItem("modo", mode); } catch { /* preferencia opcional */ }
+  }, [mode]);
+  const quit = async () => {
+    if (!window.confirm("Encerrar o Safe Analytics? A atualização automática será interrompida.")) return;
+    await api.post("/api/encerrar").catch(() => {});
+    setClosed(true);
+  };
+  if (closed) return <main className="unlock"><section className="card unlock-card"><div className="brand large"><span className="shield" />Safe Analytics</div><h1>Programa encerrado</h1><p className="muted">Aguarde esta janela fechar antes de remover o drive com segurança.</p></section></main>;
+  if (fatal) return <main className="unlock"><section className="card unlock-card"><Notice error={fatal} /></section></main>;
+  if (!status) return null;
+  if (!status.desbloqueado) return <Unlock exists={status.cofre_existe} onDone={refresh} />;
+  const nav = [["home", "Análises"], ["identidade", "Identidade visual"], ["auditoria", "Auditoria"]];
+  return (
+    <div className="shell">
+      <nav className="top">
+        <button className="brand plain" onClick={() => setView({ name: "home" })}><span className="shield" />Safe Analytics</button>
+        <div className="tabs">{nav.map(([name, label]) => <button key={name} aria-current={view.name === name ? "page" : undefined} onClick={() => setView({ name })}>{label}</button>)}</div>
+        <span className="grow" />
+        <span className="local"><i />Somente neste computador</span>
+        <select aria-label="Tema" value={mode} onChange={(e) => setMode(e.target.value)}><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select>
+        <button onClick={quit}>Encerrar</button>
+      </nav>
+      {view.name === "home" && <Home onOpen={(id) => setView({ name: "painel", id })} onNew={() => setView({ name: "nova" })} />}
+      {view.name === "nova" && <NewAnalysis onCancel={() => setView({ name: "home" })} onCreated={(id) => setView({ name: "painel", id })} />}
+      {view.name === "painel" && <Dashboard id={view.id} theme={mode} onBack={() => setView({ name: "home" })} />}
+      {view.name === "identidade" && <Identity />}
+      {view.name === "auditoria" && <Audit />}
+    </div>
+  );
+}

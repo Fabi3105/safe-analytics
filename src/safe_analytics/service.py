@@ -1,0 +1,370 @@
+"""Regras da aplicacao: analises, atualizacao a cada 15 minutos e relatorios."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+import secrets
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import __version__
+from .analysis import TYPES, default_panels, run_panel
+from .audit import AuditLog
+from .connectors import open_source
+from .databases import DATABASES, DatabaseConfig, list_tables, open_database
+from .privacy import ACTIONS, apply_privacy, detect_personal
+from .profiler import profile_source
+from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
+from .sqlguard import validate_select
+from .vault import Vault
+
+REFRESH_MINUTES = 15
+MAX_UPLOAD = 8 * 1024 * 1024
+COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Service:
+    def __init__(self, workspace: str | Path):
+        self.workspace = Path(workspace).resolve()
+        self.vault: Vault | None = None
+        self.audit = AuditLog(self.workspace / "auditoria.jsonl")
+        self.lock = threading.RLock()
+        # Senhas de banco ficam so na memoria e somem ao encerrar.
+        self._db_passwords: dict[str, dict] = {}
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # Cofre
+    def has_vault(self) -> bool:
+        return Vault.exists(self.workspace)
+
+    def unlock(self, password: str) -> None:
+        self.vault = Vault.unlock(self.workspace, password) if self.has_vault() else Vault.create(self.workspace, password)
+        self.audit.append("cofre_aberto", versao=__version__)
+        self.start_scheduler()
+
+    def require_vault(self) -> Vault:
+        if self.vault is None:
+            raise PermissionError("Cofre bloqueado.")
+        return self.vault
+
+    def shutdown(self) -> None:
+        self._stop.set()
+        self._db_passwords.clear()
+        self.vault = None
+
+    # Fontes
+    def _config(self, fonte: dict, secret: dict | None = None) -> DatabaseConfig:
+        allowed = {"tipo", "host", "porta", "banco", "usuario", "caminho", "tls"}
+        values = {k: v for k, v in fonte.get("conexao", {}).items() if k in allowed}
+        return DatabaseConfig(**values, **(secret or {}))
+
+    @staticmethod
+    def split_secret(fonte: dict) -> tuple[dict, dict]:
+        clean = {**fonte, "conexao": dict(fonte.get("conexao", {}))}
+        secret = {key: clean["conexao"].pop(key) for key in ("senha", "odbc") if clean["conexao"].get(key)}
+        return clean, secret
+
+    def _open(self, fonte: dict, secret: dict | None):
+        if fonte["tipo"] == "arquivo":
+            return open_source(fonte["caminho"], sheet=fonte.get("aba"))
+        return open_database(self._config(fonte, secret), table=fonte.get("tabela"), schema=fonte.get("esquema"), sql=fonte.get("sql"))
+
+    def database_types(self) -> list[dict]:
+        return [{"tipo": key, "nome": v["nome"], "porta": v["porta"], "arquivo": key in {"sqlite", "duckdb"}, "leitura_no_banco": v["leitura_no_banco"]} for key, v in DATABASES.items()]
+
+    def tables(self, conexao: dict) -> list[dict]:
+        self.require_vault()
+        clean, secret = self.split_secret({"conexao": conexao})
+        return list_tables(self._config(clean, secret))
+
+    def suggest_privacy(self, fonte: dict) -> list[dict]:
+        self.require_vault()
+        clean, secret = self.split_secret(fonte)
+        with self._open(clean, secret) as source:
+            return detect_personal(source)
+
+    # Analises
+    def _load(self, analysis_id: str) -> dict:
+        if not re.fullmatch(r"[a-f0-9]{32}", analysis_id):
+            raise KeyError(analysis_id)
+        doc = self.require_vault().read_json(f"analises/{analysis_id}")
+        if doc is None:
+            raise KeyError(analysis_id)
+        return doc
+
+    def _save(self, doc: dict) -> None:
+        self.require_vault().write_json(f"analises/{doc['id']}", doc)
+
+    @staticmethod
+    def public(doc: dict) -> dict:
+        return {key: value for key, value in doc.items() if key != "chave_pseudonimo"}
+
+    def list_analyses(self) -> list[dict]:
+        vault = self.require_vault()
+        items = []
+        for name in vault.list("analises"):
+            doc = vault.read_json(name)
+            result = doc.get("resultado") or {}
+            items.append({
+                "id": doc["id"], "nome": doc["nome"], "fonte": doc["fonte"].get("tipo"),
+                "atualizado_em": result.get("atualizado_em"), "versao": result.get("versao", 0),
+                "linhas": (result.get("perfil") or {}).get("linhas"),
+                "precisa_senha": self._needs_secret(doc),
+            })
+        return sorted(items, key=lambda item: item["atualizado_em"] or "", reverse=True)
+
+    def _needs_secret(self, doc: dict) -> bool:
+        fonte = doc["fonte"]
+        if fonte["tipo"] != "banco" or fonte["conexao"].get("tipo") in {"sqlite", "duckdb"}:
+            return False
+        return doc["id"] not in self._db_passwords
+
+    def get(self, analysis_id: str) -> dict:
+        doc = self._load(analysis_id)
+        return {**self.public(doc), "precisa_senha": self._needs_secret(doc)}
+
+    def version(self, analysis_id: str) -> dict:
+        doc = self._load(analysis_id)
+        result = doc.get("resultado") or {}
+        return {"versao": result.get("versao", 0), "atualizado_em": result.get("atualizado_em"), "verificado_em": doc.get("verificado_em"), "proxima": doc.get("proxima"), "erro": doc.get("erro_atualizacao")}
+
+    def create(self, nome: str, fonte: dict, decisoes: dict[str, str]) -> dict:
+        self.require_vault()
+        if not nome.strip():
+            raise ValueError("Informe um nome para a análise.")
+        if set(decisoes.values()) - ACTIONS:
+            raise ValueError("Ação de privacidade inválida.")
+        clean, secret = self.split_secret(fonte)
+        analysis_id = uuid.uuid4().hex
+        doc = {
+            "id": analysis_id, "nome": nome.strip()[:120], "fonte": clean, "decisoes": decisoes,
+            "chave_pseudonimo": secrets.token_hex(32), "paineis": [], "resultado": None,
+            "atualizacao": {"ativa": True, "minutos": REFRESH_MINUTES}, "criado_em": _now().isoformat(),
+        }
+        if secret:
+            self._db_passwords[analysis_id] = secret
+        with self.lock:
+            self._execute(doc, secret)
+            self._save(doc)
+        return self.get(analysis_id)
+
+    def _execute(self, doc: dict, secret: dict | None) -> bool:
+        with self._open(doc["fonte"], secret) as source:
+            summary = apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
+            profile = profile_source(source)
+            if not doc["paineis"]:
+                doc["paineis"] = default_panels(profile)
+            panels = {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
+            filters = self._filter_options(source, profile)
+            source_hash = source.sha256
+        previous = doc.get("resultado") or {}
+        # Listas, e nao tuplas, para comparar igual depois de voltar do JSON.
+        fingerprint = [source_hash, [[key, panels[key]["sha256"]] for key in sorted(panels)]]
+        changed = previous.get("impressao") != fingerprint
+        now = _now().isoformat()
+        doc["privacidade_resumo"] = summary
+        doc["verificado_em"] = now
+        doc["erro_atualizacao"] = None
+        doc["proxima"] = (_now() + timedelta(minutes=REFRESH_MINUTES)).isoformat()
+        if changed:
+            doc["resultado"] = {
+                "versao": previous.get("versao", 0) + 1, "atualizado_em": now, "fonte_hash": source_hash,
+                "impressao": fingerprint, "perfil": profile, "paineis": panels, "filtros": filters,
+            }
+            self.audit.append(
+                "analise_executada", analise=doc["id"], versao_dados=doc["resultado"]["versao"],
+                fonte_hash=source_hash, linhas=profile["linhas"], colunas=profile["colunas"],
+                privacidade=summary, paineis={k: v["sha256"] for k, v in panels.items()}, versao=__version__,
+            )
+        return changed
+
+    @staticmethod
+    def _filter_options(source, profile: dict) -> list[dict]:
+        options = []
+        for col in profile["detalhe_colunas"]:
+            if col["classe"] != "dimensao" or not 2 <= col["distintos"] <= 50:
+                continue
+            quoted = '"' + col["nome"].replace('"', '""') + '"'
+            values = source.con.execute(f"SELECT DISTINCT {quoted}::VARCHAR FROM dados WHERE {quoted} IS NOT NULL ORDER BY 1").fetchall()
+            options.append({"coluna": col["nome"], "valores": [row[0] for row in values]})
+            if len(options) == 6:
+                break
+        return options
+
+    def filtered(self, analysis_id: str, filtros: dict[str, str]) -> dict:
+        """Recalcula os paineis para um recorte, sem alterar o resultado salvo."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            with self._open(doc["fonte"], self._db_passwords.get(analysis_id)) as source:
+                apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
+                allowed = {o["coluna"] for o in (doc.get("resultado") or {}).get("filtros", [])}
+                active = {k: v for k, v in filtros.items() if v not in (None, "")}
+                if set(active) - allowed:
+                    raise ValueError("Filtro inválido.")
+                if active:
+                    where = " AND ".join('"' + k.replace('"', '""') + '"::VARCHAR = ?' for k in active)
+                    kind = source.con.execute("SELECT table_type FROM information_schema.tables WHERE table_name = 'dados'").fetchone()[0]
+                    source.con.execute(f"CREATE TABLE _recorte AS SELECT * FROM dados WHERE {where}", list(active.values()))
+                    source.con.execute(f"DROP {'VIEW' if kind == 'VIEW' else 'TABLE'} dados")
+                    source.con.execute("ALTER TABLE _recorte RENAME TO dados")
+                return {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
+
+    def refresh(self, analysis_id: str, senha: str | None = None) -> dict:
+        with self.lock:
+            doc = self._load(analysis_id)
+            if senha:
+                self._db_passwords[analysis_id] = {"senha": senha}
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            self._execute(doc, self._db_passwords.get(analysis_id))
+            self._save(doc)
+        return self.get(analysis_id)
+
+    def update_panels(self, analysis_id: str, paineis: list[dict]) -> dict:
+        clean = []
+        seen = set()
+        for panel in paineis:
+            if panel.get("tipo") not in TYPES:
+                raise ValueError("Tipo de painel inválido.")
+            panel_id = str(panel.get("id") or f"p_{uuid.uuid4().hex[:10]}")
+            if panel_id in seen:
+                raise ValueError("Painel duplicado.")
+            seen.add(panel_id)
+            validate_select(str(panel.get("sql", "")), "duckdb", {"dados"})
+            clean.append({"id": panel_id, "titulo": str(panel.get("titulo") or "Sem título")[:120], "tipo": panel["tipo"], "sql": str(panel["sql"])})
+        if not clean:
+            raise ValueError("Mantenha ao menos um painel.")
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            doc["paineis"] = clean
+            self.audit.append("paineis_alterados", analise=analysis_id, quantidade=len(clean))
+            self._execute(doc, self._db_passwords.get(analysis_id))
+            self._save(doc)
+        return self.get(analysis_id)
+
+    def delete(self, analysis_id: str) -> None:
+        self._load(analysis_id)
+        with self.lock:
+            self.require_vault().delete(f"analises/{analysis_id}")
+            self._db_passwords.pop(analysis_id, None)
+            self.audit.append("analise_excluida", analise=analysis_id)
+
+    # Atualizacao automatica
+    def start_scheduler(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="atualizador")
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while not self._stop.wait(30):
+            self.run_due()
+
+    def run_due(self, now: datetime | None = None) -> int:
+        vault = self.vault
+        if vault is None:
+            return 0
+        moment = now or _now()
+        count = 0
+        for name in vault.list("analises"):
+            if self._stop.is_set():
+                break
+            with self.lock:
+                doc = vault.read_json(name)
+                if not doc or not doc["atualizacao"]["ativa"] or self._needs_secret(doc) or not doc.get("proxima"):
+                    continue
+                if datetime.fromisoformat(doc["proxima"]) > moment:
+                    continue
+                try:
+                    self._execute(doc, self._db_passwords.get(doc["id"]))
+                    count += 1
+                except Exception as error:
+                    doc["erro_atualizacao"] = f"Falha na atualização ({type(error).__name__})."
+                    doc["proxima"] = (_now() + timedelta(minutes=REFRESH_MINUTES)).isoformat()
+                self._save(doc)
+        return count
+
+    # Tema e relatorios
+    def theme(self) -> dict:
+        return {**DEFAULT_THEME, **(self.require_vault().read_json("tema", {}) or {})}
+
+    def public_theme(self) -> dict:
+        theme = self.theme()
+        return {**theme, "modelo_docx": bool(theme.get("modelo_docx"))}
+
+    def save_theme(self, changes: dict) -> dict:
+        theme = self.theme()
+        for key in ("empresa", "titulo", "autor", "rodape"):
+            if key in changes:
+                theme[key] = str(changes[key] or "")[:200]
+        for key in ("cor_primaria", "cor_secundaria"):
+            if key in changes:
+                if not COLOR.match(str(changes[key])):
+                    raise ValueError("Cor inválida.")
+                theme[key] = readable_on_white(changes[key].lower())
+        if "referencia" in changes and changes["referencia"]:
+            raw = self._decode(changes["referencia"])
+            theme.update(palette_from_image(raw))
+            theme["logo"] = base64.b64encode(self._as_png(raw)).decode()
+        if changes.get("remover_logo"):
+            theme["logo"] = None
+        if "modelo_docx" in changes:
+            if changes["modelo_docx"]:
+                raw = self._decode(changes["modelo_docx"])
+                if not raw.startswith(b"PK"):
+                    raise ValueError("O modelo precisa ser um arquivo .docx.")
+                theme["modelo_docx"] = base64.b64encode(raw).decode()
+            else:
+                theme["modelo_docx"] = None
+        self.require_vault().write_json("tema", theme)
+        return self.public_theme()
+
+    @staticmethod
+    def _as_png(raw: bytes) -> bytes:
+        import io
+        from PIL import Image
+        image = Image.open(io.BytesIO(raw)).convert("RGBA")
+        image.thumbnail((900, 900))
+        buffer = io.BytesIO()
+        image.save(buffer, "PNG")
+        return buffer.getvalue()
+
+    @staticmethod
+    def _decode(value: str) -> bytes:
+        try:
+            raw = base64.b64decode(value.split(",", 1)[-1], validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise ValueError("Arquivo inválido.") from error
+        if len(raw) > MAX_UPLOAD:
+            raise ValueError("Arquivo acima de 8 MB.")
+        return raw
+
+    def build_report(self, analysis_id: str, formato: str) -> dict:
+        doc = self._load(analysis_id)
+        if not doc.get("resultado"):
+            raise ValueError("A análise ainda não tem resultado.")
+        if formato not in {"pdf", "docx"}:
+            raise ValueError("Formato inválido.")
+        folder = self.workspace.parent / "exportados"
+        folder.mkdir(parents=True, exist_ok=True)
+        safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
+        output = folder / f"{safe}_{datetime.now():%Y%m%d_%H%M%S}.{formato}"
+        (build_pdf if formato == "pdf" else build_docx)(doc, self.theme(), output)
+        from .connectors import file_sha256
+        digest = file_sha256(output)
+        self.audit.append("relatorio_gerado", analise=analysis_id, formato=formato, sha256=digest, versao_dados=doc["resultado"]["versao"])
+        return {"caminho": str(output), "sha256": digest}

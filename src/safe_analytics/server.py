@@ -1,0 +1,198 @@
+"""API local. Aceita apenas 127.0.0.1, com sessao de uso unico."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import string
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+
+from .connectors import SUPPORTED
+from .service import Service
+from .sqlguard import UnsafeSQL
+from .vault import WrongPassword
+
+COOKIE = "safe_analytics_sessao"
+WEB_DIR = Path(__file__).parent / "web"
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _guard(call: Callable, *args, **kwargs):
+    """Traduz erros sem repassar mensagens do motor, que podem citar dados."""
+    try:
+        return call(*args, **kwargs)
+    except WrongPassword as error:
+        raise HTTPException(401, str(error)) from error
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except KeyError as error:
+        raise HTTPException(404, "Não encontrado.") from error
+    except (UnsafeSQL, FileExistsError) as error:
+        raise HTTPException(400, str(error)) from error
+    except FileNotFoundError as error:
+        raise HTTPException(400, "Arquivo não encontrado.") from error
+    except ValueError as error:
+        message = str(error) if len(str(error)) < 90 and type(error) is ValueError else "Dados inválidos."
+        raise HTTPException(400, message) from error
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(500, f"Não foi possível concluir ({type(error).__name__}).") from error
+
+
+def create_app(service: Service, login_token: str, port: int, on_exit: Callable[[], None] | None = None) -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    session = secrets.token_urlsafe(32)
+    state: dict[str, Any] = {"token": login_token}
+    hosts = {f"127.0.0.1:{port}", "testserver"}
+    origins = {f"http://127.0.0.1:{port}", "http://testserver"}
+
+    @app.middleware("http")
+    async def security(request: Request, call_next):
+        if request.headers.get("host") not in hosts:
+            return JSONResponse({"detail": "Host não permitido."}, 403)
+        if request.method not in SAFE_METHODS and request.headers.get("origin") not in origins:
+            return JSONResponse({"detail": "Origem não permitida."}, 403)
+        public = request.url.path == "/entrar"
+        if not public and not secrets.compare_digest(request.cookies.get(COOKIE, ""), session):
+            return JSONResponse({"detail": "Sessão inválida. Abra o programa pelo atalho."}, 401)
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = CSP
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.get("/entrar")
+    def login(t: str = ""):
+        token = state["token"]
+        if not token or not secrets.compare_digest(t, token):
+            raise HTTPException(403, "Link expirado.")
+        state["token"] = None
+        response = RedirectResponse("/", 303)
+        response.set_cookie(COOKIE, session, httponly=True, samesite="strict", path="/")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/api/estado")
+    def status():
+        return {"cofre_existe": service.has_vault(), "desbloqueado": service.vault is not None}
+
+    @app.post("/api/desbloquear")
+    def unlock(senha: str = Body(embed=True)):
+        _guard(service.unlock, senha)
+        return {"ok": True}
+
+    @app.get("/api/bancos")
+    def databases():
+        return service.database_types()
+
+    @app.get("/api/arquivos")
+    def browse(caminho: str = "", extensoes: str = ""):
+        _guard(service.require_vault)
+        allowed = {e.lower() for e in extensoes.split(",") if e} or SUPPORTED
+        if not caminho:
+            if os.name == "nt":
+                drives = [f"{letter}:\\" for letter in string.ascii_uppercase[2:] if os.path.exists(f"{letter}:\\")]
+            else:
+                drives = ["/"]
+            return {"caminho": "", "pai": None, "itens": [{"nome": d, "caminho": d, "pasta": True} for d in drives]}
+        folder = Path(caminho)
+        if not folder.is_dir():
+            raise HTTPException(400, "Pasta não encontrada.")
+        items = []
+        try:
+            for entry in sorted(os.scandir(folder), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower())):
+                if entry.name.startswith((".", "$")):
+                    continue
+                is_dir = entry.is_dir(follow_symlinks=False)
+                if is_dir or Path(entry.name).suffix.lower() in allowed:
+                    items.append({"nome": entry.name, "caminho": entry.path, "pasta": is_dir, "tamanho": None if is_dir else entry.stat().st_size})
+        except PermissionError as error:
+            raise HTTPException(403, "Sem permissão para esta pasta.") from error
+        parent = str(folder.parent) if folder.parent != folder else ""
+        return {"caminho": str(folder), "pai": parent, "itens": items[:1000]}
+
+    @app.post("/api/tabelas")
+    def tables(conexao: dict = Body(embed=True)):
+        return _guard(service.tables, conexao)
+
+    @app.post("/api/privacidade")
+    def privacy(fonte: dict = Body(embed=True)):
+        return _guard(service.suggest_privacy, fonte)
+
+    @app.get("/api/analises")
+    def analyses():
+        return _guard(service.list_analyses)
+
+    @app.post("/api/analises")
+    def create(nome: str = Body(), fonte: dict = Body(), decisoes: dict[str, str] = Body()):
+        return _guard(service.create, nome, fonte, decisoes)
+
+    @app.get("/api/analises/{analysis_id}")
+    def detail(analysis_id: str):
+        return _guard(service.get, analysis_id)
+
+    @app.get("/api/analises/{analysis_id}/versao")
+    def version(analysis_id: str):
+        return _guard(service.version, analysis_id)
+
+    @app.post("/api/analises/{analysis_id}/atualizar")
+    def refresh(analysis_id: str, senha: str | None = Body(default=None, embed=True)):
+        return _guard(service.refresh, analysis_id, senha)
+
+    @app.post("/api/analises/{analysis_id}/filtrar")
+    def filtered(analysis_id: str, filtros: dict[str, str] = Body(embed=True)):
+        return _guard(service.filtered, analysis_id, filtros)
+
+    @app.put("/api/analises/{analysis_id}/paineis")
+    def panels(analysis_id: str, paineis: list[dict] = Body(embed=True)):
+        return _guard(service.update_panels, analysis_id, paineis)
+
+    @app.delete("/api/analises/{analysis_id}")
+    def remove(analysis_id: str):
+        _guard(service.delete, analysis_id)
+        return {"ok": True}
+
+    @app.post("/api/analises/{analysis_id}/relatorio")
+    def report(analysis_id: str, formato: str = Body(embed=True)):
+        return _guard(service.build_report, analysis_id, formato)
+
+    @app.get("/api/tema")
+    def theme():
+        return _guard(service.public_theme)
+
+    @app.put("/api/tema")
+    def save_theme(alteracoes: dict = Body(embed=True)):
+        return _guard(service.save_theme, alteracoes)
+
+    @app.get("/api/auditoria")
+    def audit():
+        _guard(service.require_vault)
+        ok, total, bad = service.audit.verify()
+        return {"integra": ok, "eventos": total, "primeiro_invalido": bad}
+
+    @app.post("/api/encerrar")
+    def stop():
+        service.shutdown()
+        if on_exit:
+            on_exit()
+        return {"ok": True}
+
+    @app.get("/{path:path}")
+    def static(path: str):
+        target = (WEB_DIR / path).resolve()
+        if path and target.is_file() and target.is_relative_to(WEB_DIR.resolve()):
+            return FileResponse(target)
+        index = WEB_DIR / "index.html"
+        if index.exists():
+            return FileResponse(index)
+        return Response("Interface não compilada.", media_type="text/plain", status_code=503)
+
+    return app

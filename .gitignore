@@ -58,3 +58,7 @@ credentials.*
 # Configuracoes locais
 .claude/settings.local.json
 .vscode/
+
+# Interface compilada
+src/safe_analytics/web/*
+!src/safe_analytics/web/.gitkeep
