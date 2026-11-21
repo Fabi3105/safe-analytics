@@ -443,7 +443,7 @@ function Quality({ profile }) {
   );
 }
 
-function Dashboard({ id, onBack, theme }) {
+function Dashboard({ id, onBack, theme, onFocus }) {
   const [doc, setDoc] = useState(null);
   const [filters, setFilters] = useState({});
   const [sliced, setSliced] = useState(null);
@@ -527,6 +527,7 @@ function Dashboard({ id, onBack, theme }) {
       <header className="page-head no-present">
         <div />
         <div className="actions">
+          <button onClick={onFocus}>Foco da análise</button>
           <button onClick={present}>Apresentar</button>
           <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
           <button disabled={busy} onClick={() => build("pdf")}>Gerar PDF</button>
@@ -577,6 +578,55 @@ function Dashboard({ id, onBack, theme }) {
       </div>
       <div className="no-present"><Quality profile={data.perfil} /></div>
       <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>
+    </div>
+  );
+}
+
+const relevanceLabel = (score) => (score >= 70 ? "Alta" : score >= 40 ? "Média" : "Baixa");
+
+function FocusPicker({ id, onDone }) {
+  const [doc, setDoc] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const { busy, error, run } = useAction();
+  useEffect(() => {
+    run(async () => {
+      const loaded = await api.get(`/api/analises/${id}`);
+      setDoc(loaded);
+      setSelected(loaded.focos_escolhidos || []);
+    });
+  }, [id, run]);
+  if (!doc) return <div className="page narrow"><Notice error={error} /><p className="muted">Carregando...</p></div>;
+  const items = doc.focos || [];
+  const toggle = (key) => setSelected((old) => (old.includes(key) ? old.filter((item) => item !== key) : [...old, key]));
+  const apply = (ids) => run(async () => { await api.post(`/api/analises/${id}/foco`, { ids }); onDone(); });
+  return (
+    <div className="page narrow">
+      <header className="page-head">
+        <div>
+          <span className="step-label">Base limpa e organizada</span>
+          <h1>Onde focar a análise?</h1>
+          <p className="muted">Os pontos abaixo foram ranqueados por regras estatísticas. Escolha o que é relevante para esta entrega.</p>
+        </div>
+      </header>
+      <Notice error={error} />
+      {!items.length && <section className="card"><p>Nenhum padrão forte foi encontrado. Siga com o painel padrão ou crie consultas próprias.</p></section>}
+      {!!items.length && <div className="actions start"><button onClick={() => setSelected(items.slice(0, 3).map((item) => item.id))}>Selecionar os 3 mais relevantes</button>{!!selected.length && <button onClick={() => setSelected([])}>Limpar seleção</button>}</div>}
+      <div className="focus-list">
+        {items.map((item) => (
+          <label className={`focus-card ${selected.includes(item.id) ? "on" : ""}`} key={item.id}>
+            <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} />
+            <span className="focus-body">
+              <span className="focus-top"><span className="kind">{item.tipo_nome}</span><span className="score">Relevância {relevanceLabel(item.relevancia)} · {item.relevancia}<i><b style={{ width: `${item.relevancia}%` }} /></i></span></span>
+              <strong>{item.titulo}</strong>
+              <span className="why">{item.por_que}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="actions sticky-actions">
+        <button disabled={busy} onClick={() => apply([])}>Usar painel padrão</button>
+        <button className="primary" disabled={busy || !selected.length} onClick={() => apply(selected)}>{busy ? "Montando..." : `Montar painel com ${selected.length} ${selected.length === 1 ? "ponto" : "pontos"}`}</button>
+      </div>
     </div>
   );
 }
@@ -709,8 +759,9 @@ export default function App() {
         <button onClick={quit}>Encerrar</button>
       </nav>
       {view.name === "home" && <Home onOpen={(id) => setView({ name: "painel", id })} onNew={() => setView({ name: "nova" })} />}
-      {view.name === "nova" && <NewAnalysis onCancel={() => setView({ name: "home" })} onCreated={(id) => setView({ name: "painel", id })} />}
-      {view.name === "painel" && <Dashboard id={view.id} theme={mode} onBack={() => setView({ name: "home" })} />}
+      {view.name === "nova" && <NewAnalysis onCancel={() => setView({ name: "home" })} onCreated={(id) => setView({ name: "foco", id })} />}
+      {view.name === "foco" && <FocusPicker id={view.id} onDone={() => setView({ name: "painel", id: view.id })} />}
+      {view.name === "painel" && <Dashboard id={view.id} theme={mode} onBack={() => setView({ name: "home" })} onFocus={() => setView({ name: "foco", id: view.id })} />}
       {view.name === "identidade" && <Identity />}
       {view.name === "auditoria" && <Audit />}
     </div>

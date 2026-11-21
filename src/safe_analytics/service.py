@@ -17,6 +17,7 @@ from .audit import AuditLog
 from .cleaning import clean_source, export_clean, normalize_options
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
+from .insights import suggest_focus
 from .privacy import ACTIONS, apply_privacy, detect_personal
 from .profiler import profile_source
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
@@ -235,7 +236,10 @@ class Service:
             panels = {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
             filters = self._filter_options(source, profile)
             source_hash = source.sha256
-        previous = doc.get("resultado") or {}
+            previous = doc.get("resultado") or {}
+            # Recalcula os pontos relevantes so quando os dados mudam, pois varre a base inteira.
+            if "focos" not in doc or previous.get("fonte_hash") != source_hash:
+                doc["focos"] = suggest_focus(source, profile)
         # Listas, e nao tuplas, para comparar igual depois de voltar do JSON.
         fingerprint = [source_hash, [[key, panels[key]["sha256"]] for key in sorted(panels)]]
         changed = previous.get("impressao") != fingerprint
@@ -341,6 +345,30 @@ class Service:
                 raise PermissionError("Informe a senha do banco.")
             doc["paineis"] = clean
             self.audit.append("paineis_alterados", analise=analysis_id, quantidade=len(clean))
+            self._execute(doc, self._db_passwords.get(analysis_id))
+            self._save(doc)
+        return self.get(analysis_id)
+
+    def choose_focus(self, analysis_id: str, ids: list[str]) -> dict:
+        """Monta o painel com os pontos escolhidos. Lista vazia volta ao painel padrao."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            available = {item["id"]: item for item in doc.get("focos", [])}
+            if set(ids) - set(available):
+                raise ValueError("Ponto de foco inválido.")
+            standard = default_panels(doc["resultado"]["perfil"])
+            standard_ids = {panel["id"] for panel in standard}
+            custom = [p for p in doc["paineis"] if p["id"] not in standard_ids and not p["id"].startswith("f_")]
+            if ids:
+                chosen = [panel for item in doc["focos"] if item["id"] in ids for panel in item["paineis"]]
+                panels = [p for p in standard if p["tipo"] == "indicador"] + chosen + custom
+            else:
+                panels = standard + custom
+            doc["paineis"] = self._validated_panels(panels)
+            doc["focos_escolhidos"] = [item["id"] for item in doc["focos"] if item["id"] in ids]
+            self.audit.append("foco_definido", analise=analysis_id, pontos=len(ids), tipos=sorted({available[i]["tipo"] for i in ids}))
             self._execute(doc, self._db_passwords.get(analysis_id))
             self._save(doc)
         return self.get(analysis_id)

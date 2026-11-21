@@ -155,6 +155,11 @@ def _quality_rows(profile: dict) -> list[list[str]]:
     return rows
 
 
+def _chosen_focus(doc: dict) -> list[dict]:
+    chosen = set(doc.get("focos_escolhidos") or [])
+    return [item for item in doc.get("focos") or [] if item["id"] in chosen]
+
+
 def _credit_lines(theme: dict) -> list[str]:
     analyst = " · ".join(item for item in (theme.get("autor"), theme.get("cargo"), theme.get("contato")) if item)
     lines = []
@@ -210,6 +215,11 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
     story += [Paragraph(escape(line), body) for line in _credit_lines(theme)]
     story += [Spacer(1, 0.8 * cm), Paragraph("Resumo", h1)]
     story += [Paragraph(escape(line), body) for line in _summary_lines(doc)]
+    focus = _chosen_focus(doc)
+    if focus:
+        story.append(Paragraph("Foco da análise", h1))
+        for item in focus:
+            story += [Paragraph(escape(f"{item['tipo_nome']}: {item['titulo']}"), h2), Paragraph(escape(item["por_que"]), body)]
     story.append(PageBreak())
 
     story.append(Paragraph("Resultados", h1))
@@ -332,6 +342,12 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
     document.add_heading("Resumo", 1)
     for line in _summary_lines(doc):
         document.add_paragraph(line, style="List Bullet")
+    focus = _chosen_focus(doc)
+    if focus:
+        document.add_heading("Foco da análise", 1)
+        for item in focus:
+            document.add_heading(f"{item['tipo_nome']}: {item['titulo']}", 2)
+            document.add_paragraph(item["por_que"])
     document.add_page_break()
 
     document.add_heading("Resultados", 1)

@@ -27,7 +27,7 @@ Os tempos foram medidos em um computador com 4 núcleos e 7,8 GB de RAM, com out
 
 - Os modelos e as análises avançadas dos estudos, como a nota de dívida do CNPJ.
 - A tabela SCR do estudo CNPJ.
-- SQL Server e Oracle em servidor real.
+- Oracle em servidor real.
 - Execução em um computador limpo e em um pen drive físico.
 
 ## Divergência encontrada no estudo da ANAC

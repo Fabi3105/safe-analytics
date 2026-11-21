@@ -149,6 +149,10 @@ def create_app(service: Service, login_token: str, port: int, on_exit: Callable[
             raise HTTPException(400, "Preencha a identificação antes de criar a análise.")
         return _guard(service.create, nome, fonte, decisoes, higienizacao)
 
+    @app.post("/api/analises/{analysis_id}/foco")
+    def choose_focus(analysis_id: str, ids: list[str] = Body(embed=True)):
+        return _guard(service.choose_focus, analysis_id, ids)
+
     @app.post("/api/analises/{analysis_id}/base")
     def export_base(analysis_id: str, formato: str = Body(embed=True)):
         return _guard(service.export_base, analysis_id, formato)

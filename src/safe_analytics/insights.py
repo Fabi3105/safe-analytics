@@ -1,0 +1,319 @@
+"""Ranqueia os pontos mais relevantes da base para o analista escolher o foco.
+
+Tudo e calculado por regras estatisticas fixas e reproduziveis, sem IA. A pontuacao
+usa tamanho de efeito, e nao valor-p, porque em bases grandes quase tudo e "significativo".
+"""
+
+from __future__ import annotations
+
+import hashlib
+import calendar
+import math
+import re
+import statistics
+
+from .analysis import is_additive
+from .connectors import VIEW_NAME, Source
+
+MAX_ITEMS = 12
+MAX_PER_KIND = 3
+MIN_GROUP = 30
+MAX_NULLS = 0.5
+MIN_ATYPICAL = 0.25
+TIME_PART = re.compile(r"(^|_)(ano|mes|dia|trimestre|semestre|semana|year|month|day|quarter|week)($|_)", re.IGNORECASE)
+KINDS = {
+    "concentracao": "Concentração",
+    "diferenca": "Diferença entre grupos",
+    "tendencia": "Tendência",
+    "atipico": "Período atípico",
+    "correlacao": "Relação entre medidas",
+    "extremos": "Valores extremos",
+    "cuidado": "Cuidado com os dados",
+}
+
+
+def _q(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _num(value: float, digits: int = 0) -> str:
+    text = f"{value:,.{digits}f}"
+    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _pct(value: float) -> str:
+    return f"{_num(value * 100, 1)}%"
+
+
+def _item(kind: str, columns: list[str], title: str, why: str, score: float, panels: list[dict]) -> dict:
+    key = hashlib.sha256(f"{kind}|{'|'.join(columns)}".encode("utf-8")).hexdigest()[:12]
+    built = [{"id": f"f_{key}_{index}", **panel} for index, panel in enumerate(panels)]
+    return {
+        "id": key, "tipo": kind, "tipo_nome": KINDS[kind], "colunas": columns, "titulo": title,
+        "por_que": why, "relevancia": round(max(0.0, min(100.0, score))), "paineis": built,
+    }
+
+
+def _columns(profile: dict) -> tuple[list[dict], list[dict], list[dict]]:
+    columns = profile["detalhe_colunas"]
+    # Colunas majoritariamente vazias entram so como alerta: um padrao nelas nao representa a base.
+    metrics = sorted((c for c in columns if c["classe"] == "metrica" and c["distintos"] > 1 and c["taxa_nulos"] <= MAX_NULLS), key=lambda c: c["taxa_nulos"])[:5]
+    dims = sorted((c for c in columns if c["classe"] == "dimensao" and 2 <= c["distintos"] <= 200 and c["taxa_nulos"] <= MAX_NULLS and not TIME_PART.search(c["nome"])),
+                  key=lambda c: (c["taxa_nulos"], c["distintos"]))[:6]
+    times = [c for c in columns if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP")) and c["distintos"] > 1][:2]
+    return metrics, dims, times
+
+
+def _concentration(con, dim: dict, metric: dict | None) -> dict | None:
+    d = _q(dim["nome"])
+    additive = metric is not None and (metric["estatisticas"].get("min") or 0) >= 0 and is_additive(metric["nome"])
+    measure = f"sum({_q(metric['nome'])})" if additive else "count(*)"
+    label = metric["nome"] if additive else "registros"
+    rows = con.execute(f"SELECT {d}::VARCHAR, {measure}::DOUBLE FROM {VIEW_NAME} WHERE {d} IS NOT NULL GROUP BY 1 HAVING {measure} > 0 ORDER BY 2 DESC").fetchall()
+    if len(rows) < 3:
+        return None
+    total = sum(row[1] for row in rows)
+    count = math.ceil(len(rows) * 0.2)
+    top_share = sum(row[1] for row in rows[:count]) / total
+    first_share = rows[0][1] / total
+    baseline = count / len(rows)
+    if top_share < 0.5 and first_share < 0.3:
+        return None
+    score = 100 * (top_share - baseline) / (1 - baseline)
+    why = f"{rows[0][0]} responde por {_pct(first_share)} de {label}, entre {len(rows)} grupos de {dim['nome']}."
+    if count > 1:
+        why += f" Os {count} maiores somam {_pct(top_share)}."
+    sql = f"SELECT {d}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15"
+    return _item("concentracao", [dim["nome"], label], f"Concentração de {label} em {dim['nome']}", why, score,
+                 [{"titulo": f"Concentração de {label} por {dim['nome']}", "tipo": "barra", "sql": sql}])
+
+
+def _group_difference(con, dim: dict, metric: dict, large: bool = False) -> dict | None:
+    """Compara medianas e limita a variancia entre p1 e p99 para extremos nao esconderem o efeito."""
+    d, v = _q(dim["nome"]), _q(metric["nome"])
+    median = "approx_quantile({}, 0.5)" if large else "median({})"
+    base = f"SELECT {d}::VARCHAR AS g, {v}::DOUBLE AS v FROM {VIEW_NAME} WHERE {d} IS NOT NULL AND {v} IS NOT NULL AND isfinite({v}::DOUBLE)"
+    row = con.execute(f"""
+        WITH b AS ({base}),
+        q AS (SELECT approx_quantile(v, 0.01) lo, approx_quantile(v, 0.99) hi FROM b),
+        c AS (SELECT g, v, least(greatest(v, lo), hi) w FROM b, q),
+        k AS (SELECT g FROM c GROUP BY 1 HAVING count(*) >= {MIN_GROUP}),
+        f AS (SELECT c.* FROM c JOIN k USING (g)),
+        s AS (SELECT g, count(*) n, avg(w) m, {median.format('v')} med FROM f GROUP BY 1),
+        t AS (SELECT avg(w) gm, var_pop(w) tv, count(*) tn FROM f)
+        SELECT sum(n * (m - gm) * (m - gm)) / nullif(any_value(tn) * any_value(tv), 0), count(*),
+               arg_max(g, med), max(med), arg_min(g, med), min(med),
+               arg_max(g, m), max(m), arg_min(g, m), min(m)
+        FROM s, t""").fetchone()
+    if row[0] is None or row[1] < 2 or row[0] < 0.01:
+        return None
+    eta, _groups, high, high_value, low, low_value = row[:6]
+    word, function = "mediana", median.format(v)
+    if high_value == low_value:
+        # Medianas iguais (comum em notas de 1 a 5) nao mostram a diferenca: usa a media.
+        high, high_value, low, low_value = row[6:]
+        word, function = "média", f"avg({v})"
+    ratio = f" ({_num(high_value / low_value, 1)} vezes)" if low_value > 0 and high_value / low_value >= 1.1 else ""
+    why = f"A {word} em {high} é {_num(high_value, 2)}, contra {_num(low_value, 2)} em {low}{ratio}. {dim['nome']} explica {_pct(eta)} da variação."
+    verb = "muda bastante" if eta >= 0.06 else "varia pouco"
+    sql = (f"SELECT {d}::VARCHAR AS categoria, {function} AS {word.replace('é', 'e')} FROM {VIEW_NAME} WHERE {d} IS NOT NULL AND {v} IS NOT NULL "
+           f"GROUP BY 1 HAVING count(*) >= {MIN_GROUP} ORDER BY 2 DESC LIMIT 15")
+    return _item("diferenca", [dim["nome"], metric["nome"]], f"{metric['nome']} {verb} entre {dim['nome']}", why, 90 * min(1, eta / 0.14) + 10,
+                 [{"titulo": f"{word.capitalize()} de {metric['nome']} por {dim['nome']}", "tipo": "barra", "sql": sql}])
+
+
+def _monthly(con, time_col: dict, metric: dict | None) -> tuple[list[tuple[str, float]], str, str]:
+    t = _q(time_col["nome"])
+    if metric is None:
+        measure, label = "count(*)", "registros"
+    elif is_additive(metric["nome"]):
+        measure, label = f"sum({_q(metric['nome'])})", metric["nome"]
+    else:
+        measure, label = f"avg({_q(metric['nome'])})", f"média de {metric['nome']}"
+    sql = f"SELECT strftime(date_trunc('month', {t}), '%Y-%m') AS periodo, {measure} AS total FROM {VIEW_NAME} WHERE {t} IS NOT NULL GROUP BY 1 ORDER BY 1"
+    rows = [(row[0], float(row[1])) for row in con.execute(sql).fetchall() if row[1] is not None]
+    # Primeiro e ultimo mes podem estar incompletos e criariam quedas falsas.
+    edges = con.execute(f"SELECT min({t})::DATE, max({t})::DATE FROM {VIEW_NAME}").fetchone()
+    if rows and edges[0].day > 3:
+        rows = rows[1:]
+    if rows and edges[1].day < 28:
+        rows = rows[:-1]
+    return rows, label, sql
+
+
+def _typical_months(rows: list[tuple[str, float]]) -> list[tuple[int, str, float]]:
+    """Remove meses atipicos para um pico isolado nao esconder nem criar uma tendencia."""
+    values = [row[1] for row in rows]
+    median = statistics.median(values)
+    mad = statistics.median(abs(value - median) for value in values)
+    return [(index, month, value) for index, (month, value) in enumerate(rows)
+            if mad == 0 or abs(0.6745 * (value - median) / mad) <= 3.5]
+
+
+def _trend(rows: list[tuple[str, float]], label: str, sql: str, time_name: str) -> dict | None:
+    if len(rows) < 6:
+        return None
+    typical = _typical_months(rows)
+    if len(typical) < 6:
+        return None
+    rows = [(month, value) for _index, month, value in typical]
+    values = [row[1] for row in rows]
+    third = max(2, len(values) // 3)
+    first, last = statistics.fmean(values[:third]), statistics.fmean(values[-third:])
+    if first <= 0:
+        return None
+    change = last / first - 1
+    x = [index for index, _month, _value in typical]
+    if statistics.pstdev(values) == 0:
+        return None
+    fit = statistics.correlation(x, values) ** 2
+    if abs(change) < 0.1 or fit < 0.3:
+        return None
+    direction = "alta" if change > 0 else "queda"
+    why = (f"{label} está em {direction}: o último terço do período ({rows[-third][0]} a {rows[-1][0]}) ficou {_pct(abs(change))} "
+           f"{'acima' if change > 0 else 'abaixo'} do primeiro. A tendência explica {_pct(fit)} da variação mensal.")
+    return _item("tendencia", [time_name, label], f"{label} em {direction} ao longo do tempo", why, min(100, abs(change) * 120) * (0.5 + fit / 2),
+                 [{"titulo": f"Evolução mensal de {label}", "tipo": "linha", "sql": sql}])
+
+
+def value_gap(value: float, reference: float) -> float:
+    return value / reference - 1
+
+
+def _atypical(rows: list[tuple[str, float]], label: str, sql: str, time_name: str) -> dict | None:
+    if len(rows) < 12:
+        return None
+    # Totais sao comparados por dia para fevereiro nao parecer uma queda.
+    per_day = not label.startswith("média de")
+    adjusted = [(month, value / calendar.monthrange(int(month[:4]), int(month[5:7]))[1] if per_day else value) for month, value in rows]
+    values = [row[1] for row in adjusted]
+    median = statistics.median(values)
+    mad = statistics.median(abs(v - median) for v in values)
+    if mad == 0 or median <= 0:
+        return None
+    scored = sorted(((0.6745 * (value - median) / mad, month, value) for month, value in adjusted), key=lambda item: abs(value_gap(item[2], median)), reverse=True)
+    flagged = [item for item in scored if abs(item[0]) > 3.5 and abs(value_gap(item[2], median)) >= MIN_ATYPICAL]
+    if not flagged:
+        return None
+    z, month, value = flagged[0]
+    gap = abs(value_gap(value, median))
+    basis = "da média diária típica" if per_day else "do mês típico"
+    why = (f"{month} ficou {_pct(gap)} {'acima' if z > 0 else 'abaixo'} {basis} de {label}. "
+           f"{len(flagged)} de {len(rows)} meses fogem do padrão. Pode ser um evento real ou erro de carga.")
+    item = _item("atipico", [time_name, label, "atipico"], f"Mês atípico em {label}: {month}", why, 30 + min(gap, 1) * 70,
+                 [{"titulo": f"Meses atípicos de {label}", "tipo": "linha", "sql": sql}])
+    item["periodo"] = month
+    return item
+
+
+def _correlations(con, metrics: list[dict]) -> list[dict]:
+    found = []
+    for index, left in enumerate(metrics):
+        for right in metrics[index + 1:]:
+            a, b = _q(left["nome"]), _q(right["nome"])
+            r = con.execute(f"SELECT corr({a}::DOUBLE, {b}::DOUBLE) FROM {VIEW_NAME}").fetchone()[0]
+            if r is None or not math.isfinite(r) or abs(r) < 0.5:
+                continue
+            redundant = abs(r) >= 0.98
+            sense = "sobem juntas" if r > 0 else "se movem em direções opostas"
+            why = (f"{left['nome']} e {right['nome']} têm correlação de {_num(r, 2)}: {sense}. "
+                   + ("As colunas podem ser redundantes." if redundant else "Correlação não prova causa."))
+            sql = (f"WITH a AS (SELECT {a}::DOUBLE x, {b}::DOUBLE y FROM {VIEW_NAME} WHERE {a} IS NOT NULL AND {b} IS NOT NULL), "
+                   "f AS (SELECT x, y, ntile(10) OVER (ORDER BY x) AS d FROM (SELECT * FROM a USING SAMPLE reservoir(200000 ROWS) REPEATABLE (42))) "
+                   "SELECT round(avg(x), 2) AS faixa, avg(y) AS media FROM f GROUP BY d ORDER BY d")
+            found.append(_item("correlacao", [left["nome"], right["nome"]], f"{left['nome']} e {right['nome']} andam juntas", why, abs(r) * (55 if redundant else 85),
+                               [{"titulo": f"Média de {right['nome']} por faixa de {left['nome']}", "tipo": "linha", "sql": sql}]))
+    return found
+
+
+def _extremes(con, metric: dict) -> dict | None:
+    stats = metric["estatisticas"]
+    q1, q3 = stats.get("p25"), stats.get("p75")
+    if q1 is None or q3 is None or q3 <= q1:
+        return None
+    high = q3 + 3 * (q3 - q1)
+    low = q1 - 3 * (q3 - q1)
+    v = _q(metric["nome"])
+    condition = f"({v}::DOUBLE > {high!r} OR {v}::DOUBLE < {low!r})"
+    count, part, total, rows = con.execute(
+        f"SELECT count(*) FILTER ({condition}), sum(abs({v}::DOUBLE)) FILTER ({condition}), sum(abs({v}::DOUBLE)), count({v}) FROM {VIEW_NAME} WHERE isfinite({v}::DOUBLE)"
+    ).fetchone()
+    if not count or not total or not rows:
+        return None
+    share = (part or 0) / total
+    row_share = count / rows
+    if row_share < 0.001 or share < 0.05:
+        return None
+    why = f"{_pct(row_share)} dos registros têm {metric['nome']} extremo e representam {_pct(share)} do total. Verifique se são casos reais antes de usar médias."
+    sql = (f"SELECT CASE WHEN {condition} THEN 'Extremos' ELSE 'Demais' END AS categoria, sum(abs({v}::DOUBLE)) AS valor "
+           f"FROM {VIEW_NAME} WHERE {v} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC")
+    return _item("extremos", [metric["nome"]], f"Poucos valores extremos pesam em {metric['nome']}", why, min(100, share * 160 + 15),
+                 [{"titulo": f"Peso dos valores extremos em {metric['nome']}", "tipo": "barra", "sql": sql}])
+
+
+def _caution(profile: dict) -> list[dict]:
+    """Agrupa as colunas com alerta em um unico ponto, para nao ocupar a lista inteira."""
+    flagged = [c for c in profile["detalhe_colunas"] if c["classe"] != "protegida" and any(p["severidade"] == "alerta" for p in c["problemas"])]
+    if not flagged:
+        return []
+    flagged.sort(key=lambda c: c["taxa_nulos"], reverse=True)
+    shown = flagged[:12]
+    parts = [
+        "SELECT '" + c["nome"].replace("'", "''") + f"' AS categoria, 100.0 * count({_q(c['nome'])}) / count(*) AS valor FROM {VIEW_NAME}"
+        for c in shown
+    ]
+    sql = f"SELECT * FROM ({' UNION ALL '.join(parts)}) ORDER BY valor"
+    names = ", ".join(c["nome"] for c in flagged[:4]) + (f" e mais {len(flagged) - 4}" if len(flagged) > 4 else "")
+    worst = flagged[0]
+    why = (f"{len(flagged)} coluna(s) têm apontamento grave: {names}. A mais incompleta tem {_pct(worst['taxa_nulos'])} de vazios. "
+           "Revise antes de usá-las em conclusões.")
+    return [_item("cuidado", [c["nome"] for c in flagged], "Colunas que exigem revisão", why, 25 + worst["taxa_nulos"] * 45,
+                  [{"titulo": "Preenchimento das colunas com alerta (%)", "tipo": "barra", "sql": sql}])]
+
+
+def suggest_focus(source: Source, profile: dict) -> list[dict]:
+    """Retorna os pontos ordenados por relevancia. Uma regra que falha nao derruba as demais."""
+    con = source.con
+    metrics, dims, times = _columns(profile)
+    items: list[dict] = []
+
+    def attempt(function, *args):
+        try:
+            result = function(*args)
+        except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+            return
+        if isinstance(result, list):
+            items.extend(result)
+        elif result:
+            items.append(result)
+
+    for dim in dims:
+        attempt(_concentration, con, dim, metrics[0] if metrics else None)
+        for metric in metrics[:3]:
+            attempt(_group_difference, con, dim, metric, bool(profile.get("estatisticas_aproximadas")))
+    for time_col in times[:1]:
+        for metric in [None, *metrics[:2]]:
+            try:
+                rows, label, sql = _monthly(con, time_col, metric)
+            except Exception:
+                continue
+            attempt(_trend, rows, label, sql, time_col["nome"])
+            attempt(_atypical, rows, label, sql, time_col["nome"])
+    attempt(_correlations, con, metrics)
+    for metric in metrics:
+        attempt(_extremes, con, metric)
+    attempt(_caution, profile)
+
+    selected: list[dict] = []
+    per_kind: dict[str, int] = {}
+    months: set[str] = set()
+    for item in sorted(items, key=lambda entry: (-entry["relevancia"], entry["id"])):
+        if per_kind.get(item["tipo"], 0) >= MAX_PER_KIND or item.get("periodo") in months:
+            continue
+        if item.get("periodo"):
+            months.add(item["periodo"])
+        per_kind[item["tipo"]] = per_kind.get(item["tipo"], 0) + 1
+        selected.append(item)
+        if len(selected) == MAX_ITEMS:
+            break
+    return selected

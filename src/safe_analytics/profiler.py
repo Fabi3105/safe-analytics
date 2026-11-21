@@ -16,7 +16,7 @@ TEMPORAL = re.compile(r"^(DATE|TIMESTAMP|TIME)")
 STRUCTURAL = re.compile(r"(\[\]$|^STRUCT|^MAP|^UNION|^JSON)")
 ID_NAME = re.compile(r"(^|_)(id|uuid|codigo|cod|chave|key|cpf|cnpj)($|_)", re.IGNORECASE)
 
-METRIC_NAME = re.compile(r"(^|_)(qtd|qtde|quantidade|quantity|qty|valor|value|total|preco|price|custo|cost|receita|revenue|saldo|peso|volume|montante)($|_)", re.IGNORECASE)
+METRIC_NAME = re.compile(r"(^|_)(qtd|qtde|quantidade|quantity|qty|valor|value|total|preco|price|custo|cost|receita|revenue|saldo|peso|volume|montante|prazo|tempo|dias|horas|minutos|duracao|idade|nota|taxa|percentual|indice|score)($|_)", re.IGNORECASE)
 
 PLACEHOLDERS = ("n/a", "na", "nd", "n/d", "null", "none", "tbd", "test", "teste", "xxx", "-", "?", "sem informacao")
 NUMBER_TEXT = r"^\s*-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?\s*$|^\s*-?\d+\.\d+\s*$"
