@@ -11,6 +11,10 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
 5. **Apresenta** um dashboard interativo que verifica novos dados a cada 15 minutos.
 6. **Entrega** relatórios PDF e Word com identidade visual, e a base higienizada com dicionário de dados.
 
+## Validação
+
+O programa reproduziu 33 de 33 indicadores publicados em dois estudos com bases públicas, em tabelas de até 73,8 milhões de linhas. Veja [VALIDACAO.md](VALIDACAO.md).
+
 ## Bancos de dados
 
 | Banco | Situação do teste |
