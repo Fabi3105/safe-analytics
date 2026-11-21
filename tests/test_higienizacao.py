@@ -70,6 +70,15 @@ def test_conversao_nao_perde_valor_invalido(tmp_path):
         assert source.con.execute("SELECT count(*) FROM dados WHERE v = 'abc'").fetchone()[0] == 1
 
 
+def test_horarios_com_e_sem_fracao_de_segundo(tmp_path):
+    path = tmp_path / "horarios.csv"
+    path.write_text("Partida\n2024-01-01 10:00:00\n2024-01-01 10:00:00.000000001\nnull\n", encoding="utf-8")
+    with open_source(path, all_text=True) as source:
+        clean_source(source)
+        assert source.con.execute("DESCRIBE dados").fetchone()[1] == "TIMESTAMP_NS"
+        assert source.con.execute("SELECT count(partida), count(DISTINCT partida) FROM dados").fetchone() == (2, 2)
+
+
 @pytest.mark.parametrize("fmt", ["parquet", "csv", "xlsx", "sqlite", "duckdb"])
 def test_exportacao(dirty, tmp_path, fmt):
     folder = tmp_path / "saida"

@@ -39,6 +39,7 @@ INT_RE = r"^-?\d+$"
 BR_DECIMAL = r"^-?(\d{1,3}(\.\d{3})+|\d+),\d+$"
 GROUPED = r"^-?\d{1,3}(\.\d{3})+$"
 DOT_DECIMAL = r"^-?\d+\.\d+$"
+ISO_FRACTION = r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,9})?$"
 
 
 def _q(name: str) -> str:
@@ -113,6 +114,13 @@ def _infer_type(con, expression: str) -> tuple[str, str | None, str | None]:
     booleans = con.execute(f"SELECT count(*) FILTER (lower(v) IN ('true', 'false')) FROM {base}").fetchone()[0]
     if booleans == total:
         return "BOOLEAN", f"CAST({expression} AS BOOLEAN)", "convertida para booleano"
+    # Horarios com e sem fracao de segundo na mesma coluna, sem arredondar nanossegundos.
+    iso, fractional, valid = con.execute(
+        f"SELECT count(*) FILTER (regexp_matches(v, '{ISO_FRACTION}')), count(*) FILTER (contains(v, '.')), "
+        f"count(try_cast(v AS TIMESTAMP_NS)) FROM {base}"
+    ).fetchone()
+    if fractional and iso == total and valid == total:
+        return "TIMESTAMP_NS", f"CAST({expression} AS TIMESTAMP_NS)", "convertida para data e hora com fração de segundo"
     for pattern, kind in DATE_FORMATS:
         parsed = con.execute(f"SELECT count(try_strptime(v, '{pattern}')) FROM {base}").fetchone()[0]
         if parsed == total:

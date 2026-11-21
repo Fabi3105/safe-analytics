@@ -67,7 +67,7 @@ function Unlock({ exists, onDone }) {
   );
 }
 
-function FileBrowser({ onPick, extensions = "" }) {
+function FileBrowser({ onPick, onPickFolder, extensions = "" }) {
   const [folder, setFolder] = useState({ caminho: "", pai: null, itens: [] });
   const { busy, error, run } = useAction();
   const open = useCallback((path) => run(async () => setFolder(await api.get(`/api/arquivos?caminho=${encodeURIComponent(path)}&extensoes=${encodeURIComponent(extensions)}`))), [run, extensions]);
@@ -76,7 +76,8 @@ function FileBrowser({ onPick, extensions = "" }) {
     <div className="browser">
       <div className="browser-path">
         <button type="button" disabled={folder.pai === null || busy} onClick={() => open(folder.pai)}>Voltar</button>
-        <code>{folder.caminho || "Unidades deste computador"}</code>
+        <code className="grow">{folder.caminho || "Unidades deste computador"}</code>
+        {onPickFolder && folder.caminho && <button type="button" onClick={() => onPickFolder(folder.caminho)}>Usar esta pasta</button>}
       </div>
       <Notice error={error} />
       <ul>
@@ -99,6 +100,9 @@ function SourceStep({ onNext }) {
   const [mode, setMode] = useState("arquivo");
   const [file, setFile] = useState("");
   const [sheet, setSheet] = useState("");
+  const [isFolder, setIsFolder] = useState(false);
+  const [pattern, setPattern] = useState("");
+  const [skipLines, setSkipLines] = useState(0);
   const [types, setTypes] = useState([]);
   const [conn, setConn] = useState({ tipo: "postgresql", host: "localhost", porta: 5432, banco: "", usuario: "", senha: "", caminho: "", odbc: "", tls: false });
   const [tables, setTables] = useState(null);
@@ -110,7 +114,7 @@ function SourceStep({ onNext }) {
   const set = (key, value) => { setConn((old) => ({ ...old, [key]: value })); setTables(null); };
   const connect = () => run(async () => setTables(await api.post("/api/tabelas", { conexao: conn })));
   const next = () => {
-    if (mode === "arquivo") return onNext({ tipo: "arquivo", caminho: file, ...(sheet ? { aba: sheet } : {}) });
+    if (mode === "arquivo") return onNext({ tipo: "arquivo", caminho: file, linhas_ignoradas: Number(skipLines) || 0, ...(sheet ? { aba: sheet } : {}), ...(isFolder && pattern ? { padrao: pattern } : {}) });
     const base = { tipo: "banco", conexao: conn };
     if (sql.trim()) return onNext({ ...base, sql });
     const table = tables[Number(picked)];
@@ -126,8 +130,14 @@ function SourceStep({ onNext }) {
       </div>
       {mode === "arquivo" ? (
         <>
-          <FileBrowser onPick={setFile} />
-          {file && <p className="notice good"><b>Selecionado:</b> <code>{file}</code></p>}
+          <FileBrowser onPick={(path) => { setFile(path); setIsFolder(false); }} onPickFolder={(path) => { setFile(path); setIsFolder(true); }} />
+          {file && <p className="notice good"><b>{isFolder ? "Pasta selecionada" : "Selecionado"}:</b> <code>{file}</code></p>}
+          {file && (
+            <div className="grid-form">
+              {isFolder && <label>Padrão de nome (opcional)<input value={pattern} placeholder="vendas_*.csv" onChange={(e) => setPattern(e.target.value)} /></label>}
+              <label>Linhas antes do cabeçalho<input type="number" min="0" max="1000" value={skipLines} onChange={(e) => setSkipLines(e.target.value)} /></label>
+            </div>
+          )}
           {/\.xls[xm]$/i.test(file) && <label>Aba do Excel (vazio usa a primeira)<input value={sheet} onChange={(e) => setSheet(e.target.value)} /></label>}
         </>
       ) : (

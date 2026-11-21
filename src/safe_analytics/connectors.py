@@ -15,7 +15,11 @@ import pyarrow as pa
 from openpyxl import load_workbook
 
 VIEW_NAME = "dados"
-SUPPORTED = {".csv", ".tsv", ".txt", ".parquet", ".json", ".jsonl", ".ndjson", ".xlsx", ".xlsm"}
+FAMILY = {
+    ".csv": "texto", ".tsv": "texto", ".txt": "texto", ".parquet": "parquet", ".json": "json",
+    ".jsonl": "json", ".ndjson": "json", ".xlsx": "excel", ".xlsm": "excel",
+}
+SUPPORTED = set(FAMILY)
 
 
 def _sql_str(value: str) -> str:
@@ -103,7 +107,33 @@ class Source:
         self.close()
 
 
-def new_engine(allowed_file: Path | None, memory_limit: str | None = None) -> tuple[duckdb.DuckDBPyConnection, Path]:
+def _resolve_files(path: Path, pattern: str | None) -> list[Path]:
+    """Um arquivo, ou todos os arquivos de uma pasta que seguem o mesmo formato."""
+    if path.is_file():
+        return [path]
+    if pattern and (".." in pattern or Path(pattern).is_absolute()):
+        raise ValueError("Padrão de nome inválido.")
+    files = sorted(p for p in path.rglob(pattern or "*") if p.is_file() and p.suffix.lower() in SUPPORTED)
+    if not files:
+        raise ValueError("Nenhum arquivo compatível na pasta.")
+    families = {FAMILY[p.suffix.lower()] for p in files}
+    if "excel" in families:
+        raise ValueError("Para Excel, selecione um arquivo por vez.")
+    if len(families) > 1:
+        raise ValueError("A pasta mistura formatos. Informe um padrão de nome.")
+    return files
+
+
+def _folder_fingerprint(root: Path, files: list[Path]) -> str:
+    """Identifica o conjunto sem reler dezenas de GB a cada atualizacao."""
+    digest = hashlib.sha256()
+    for item in files:
+        stat = item.stat()
+        digest.update(f"{item.relative_to(root).as_posix()}|{stat.st_size}|{stat.st_mtime_ns}\n".encode("utf-8"))
+    return digest.hexdigest()
+
+
+def new_engine(allowed_file: Path | list[Path] | None, memory_limit: str | None = None) -> tuple[duckdb.DuckDBPyConnection, Path]:
     temp_dir = Path(tempfile.mkdtemp(prefix="safe-analytics-"))
     try:
         con = duckdb.connect(
@@ -118,7 +148,8 @@ def new_engine(allowed_file: Path | None, memory_limit: str | None = None) -> tu
         con.execute("SET temp_file_encryption=true")
         # A ordem importa: o motor recusa mudar as listas depois do bloqueio.
         if allowed_file is not None:
-            con.execute(f"SET allowed_paths=[{_sql_str(str(allowed_file))}]")
+            allowed = allowed_file if isinstance(allowed_file, list) else [allowed_file]
+            con.execute(f"SET allowed_paths=[{', '.join(_sql_str(str(item)) for item in allowed)}]")
         con.execute(f"SET allowed_directories=[{_sql_str(str(temp_dir))}]")
         con.execute("SET enable_external_access=false")
         return con, temp_dir
@@ -127,35 +158,47 @@ def new_engine(allowed_file: Path | None, memory_limit: str | None = None) -> tu
         raise
 
 
-def open_source(path: str | Path, sheet: str | None = None, memory_limit: str | None = None, all_text: bool = False) -> Source:
-    """Com all_text, o CSV entra como texto para a higienizacao decidir os tipos.
+def open_source(
+    path: str | Path, sheet: str | None = None, memory_limit: str | None = None, all_text: bool = False,
+    pattern: str | None = None, skip_lines: int = 0,
+) -> Source:
+    """Abre um arquivo ou uma pasta com varias partes do mesmo formato.
 
+    Com all_text, o CSV entra como texto para a higienizacao decidir os tipos.
     A deteccao automatica leria "1.234" (mil duzentos e trinta e quatro) como 1,234.
     """
     file_path = Path(path).resolve(strict=True)
-    suffix = file_path.suffix.lower()
+    if not 0 <= int(skip_lines) <= 1000:
+        raise ValueError("Linhas a ignorar devem ficar entre 0 e 1000.")
+    files = _resolve_files(file_path, pattern)
+    suffix = files[0].suffix.lower()
     if suffix not in SUPPORTED:
         raise ValueError(f"Formato nao suportado: {suffix or '(sem extensao)'}")
 
-    con, temp_dir = new_engine(file_path, memory_limit)
+    con, temp_dir = new_engine(files, memory_limit)
     try:
-        quoted = _sql_str(str(file_path))
+        quoted = "[" + ", ".join(_sql_str(str(item)) for item in files) + "]"
+        merge = ", union_by_name=true" if len(files) > 1 else ""
         if suffix in {".xlsx", ".xlsm"}:
             con.register("_excel", _excel_to_arrow(file_path, sheet))
             con.execute(f"CREATE TABLE {VIEW_NAME} AS SELECT * FROM _excel")
             con.unregister("_excel")
         elif suffix == ".parquet":
-            con.execute(f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_parquet({quoted})")
+            con.execute(f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_parquet({quoted}{merge})")
         elif suffix in {".json", ".jsonl", ".ndjson"}:
-            con.execute(f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_json_auto({quoted})")
+            con.execute(f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_json_auto({quoted}{merge})")
         else:
-            encoding = detect_encoding(file_path)
+            encodings = {detect_encoding(item) for item in files}
+            if len(encodings) > 1:
+                raise ValueError("Os arquivos da pasta usam codificações diferentes.")
+            skip = f", skip={int(skip_lines)}" if skip_lines else ""
             con.execute(
-                f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_csv({quoted}, "
-                f"auto_detect=true, sample_size=-1, all_varchar={str(all_text).lower()}, encoding={_sql_str(encoding)})"
+                f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_csv({quoted}, auto_detect=true, sample_size=-1, "
+                f"all_varchar={str(all_text).lower()}, encoding={_sql_str(encodings.pop())}{skip}{merge})"
             )
         con.execute("SET lock_configuration=true")
-        return Source(file_path, file_sha256(file_path), con, temp_dir)
+        fingerprint = file_sha256(file_path) if file_path.is_file() else _folder_fingerprint(file_path, files)
+        return Source(file_path, fingerprint, con, temp_dir)
     except Exception:
         con.close()
         shutil.rmtree(temp_dir, ignore_errors=True)

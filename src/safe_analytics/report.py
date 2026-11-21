@@ -162,7 +162,7 @@ def _summary_lines(doc: dict) -> list[str]:
          f"{_fmt(cleaning.get('colunas_convertidas', 0))} colunas convertidas, "
          f"{_fmt(cleaning.get('duplicatas_removidas', 0))} duplicatas removidas"),
         f"Colunas: {profile['colunas']}",
-        f"Linhas duplicadas: {_fmt(profile['linhas_duplicadas'])}",
+        "Linhas duplicadas: " + ("não calculado (base grande)" if profile["linhas_duplicadas"] is None else _fmt(profile["linhas_duplicadas"])),
         f"Apontamentos de qualidade: {profile['total_problemas']}",
         "Proteção aplicada: " + (", ".join(f"{k} em {v} coluna(s)" for k, v in decisions.items() if v) or "nenhuma coluna alterada"),
         f"Dados de: {result['atualizado_em'][:19].replace('T', ' ')} UTC",

@@ -42,11 +42,13 @@ def _one(source: Source, sql: str) -> tuple:
     return source.con.execute(sql).fetchone()
 
 
-def _numeric(source: Source, col: str) -> dict:
+def _numeric(source: Source, col: str, large: bool = False) -> dict:
+    # Em tabelas grandes, percentis aproximados evitam ordenar dezenas de milhoes de valores.
+    quantile = "approx_quantile" if large else "quantile_cont"
     row = _one(
         source,
         f"""SELECT min({col})::DOUBLE, max({col})::DOUBLE, avg({col})::DOUBLE, stddev_samp({col})::DOUBLE,
-        quantile_cont({col}::DOUBLE, [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99]),
+        {quantile}({col}::DOUBLE, [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99]),
         count(*) FILTER ({col} = 0), count(*) FILTER ({col} < 0)
         FROM {VIEW_NAME} WHERE {col} IS NOT NULL AND NOT isnan({col}::DOUBLE)""",
     )
@@ -131,8 +133,10 @@ def _issues(col: dict, rows: int) -> list[dict]:
 def profile_source(source: Source, top_n: int = 5) -> dict:
     rows = _one(source, f"SELECT count(*) FROM {VIEW_NAME}")[0]
     schema = source.con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()
-    duplicates = _one(source, f"SELECT {rows} - count(*) FROM (SELECT DISTINCT * FROM {VIEW_NAME})")[0]
-    distinct_fn = "approx_count_distinct({})" if rows > APPROX_DISTINCT_ROWS else "count(DISTINCT {})"
+    large = rows > APPROX_DISTINCT_ROWS
+    # Em tabelas grandes a checagem exata de duplicatas fica para a higienizacao, se escolhida.
+    duplicates = None if large else _one(source, f"SELECT {rows} - count(*) FROM (SELECT DISTINCT * FROM {VIEW_NAME})")[0]
+    distinct_fn = "approx_count_distinct({})" if large else "count(DISTINCT {})"
 
     columns = []
     for entry in schema:
@@ -142,7 +146,7 @@ def profile_source(source: Source, top_n: int = 5) -> dict:
         nulls = rows - non_null
         stats: dict[str, Any] = {}
         if non_null and NUMERIC.match(dtype):
-            stats = _numeric(source, col)
+            stats = _numeric(source, col, large)
         elif non_null and dtype == "VARCHAR":
             stats = _text(source, col)
         elif non_null and TEMPORAL.match(dtype):
@@ -155,7 +159,7 @@ def profile_source(source: Source, top_n: int = 5) -> dict:
             stats = {"verdadeiros": _one(source, f"SELECT count(*) FILTER ({col}) FROM {VIEW_NAME}")[0]}
 
         top = []
-        if non_null and not STRUCTURAL.search(dtype):
+        if non_null and not STRUCTURAL.search(dtype) and (not large or distinct <= 100_000):
             top = [
                 {"valor": _clean(value), "contagem": count}
                 for value, count in source.con.execute(
@@ -180,6 +184,7 @@ def profile_source(source: Source, top_n: int = 5) -> dict:
         "linhas": rows,
         "colunas": len(columns),
         "linhas_duplicadas": duplicates,
+        "estatisticas_aproximadas": large,
         "classes": classes,
         "total_problemas": sum(len(c["problemas"]) for c in columns) + (1 if duplicates else 0),
         "detalhe_colunas": columns,

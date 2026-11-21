@@ -56,7 +56,8 @@ def cmd_profile(args: argparse.Namespace) -> int:
     )
     print(f"Linhas: {result['linhas']}")
     print(f"Colunas: {result['colunas']}")
-    print(f"Linhas duplicadas: {result['linhas_duplicadas']}")
+    duplicates = result["linhas_duplicadas"]
+    print(f"Linhas duplicadas: {'não calculado (base grande)' if duplicates is None else duplicates}")
     print(f"Problemas de qualidade: {result['total_problemas']}")
     print(f"Colunas protegidas: {sum(summary.values())}")
     print("Perfil salvo no cofre criptografado.")

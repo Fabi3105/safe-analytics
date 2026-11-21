@@ -76,7 +76,10 @@ class Service:
 
     def _open(self, fonte: dict, secret: dict | None):
         if fonte["tipo"] == "arquivo":
-            return open_source(fonte["caminho"], sheet=fonte.get("aba"), all_text=True)
+            return open_source(
+                fonte["caminho"], sheet=fonte.get("aba"), all_text=True,
+                pattern=fonte.get("padrao") or None, skip_lines=int(fonte.get("linhas_ignoradas") or 0),
+            )
         return open_database(self._config(fonte, secret), table=fonte.get("tabela"), schema=fonte.get("esquema"), sql=fonte.get("sql"))
 
     def database_types(self) -> list[dict]:
@@ -157,7 +160,7 @@ class Service:
             self.audit.append("base_exportada", analise=analysis_id, formato=formato, sha256=result["sha256"], linhas=result["linhas"], privacidade=doc.get("privacidade_resumo"))
             return result
 
-    def create(self, nome: str, fonte: dict, decisoes: dict[str, str], higienizacao: dict | None = None) -> dict:
+    def create(self, nome: str, fonte: dict, decisoes: dict[str, str], higienizacao: dict | None = None, paineis: list[dict] | None = None) -> dict:
         self.require_vault()
         if not nome.strip():
             raise ValueError("Informe um nome para a análise.")
@@ -168,7 +171,7 @@ class Service:
         doc = {
             "id": analysis_id, "nome": nome.strip()[:120], "fonte": clean, "decisoes": decisoes,
             "higienizacao": normalize_options(higienizacao),
-            "chave_pseudonimo": secrets.token_hex(32), "paineis": [], "resultado": None,
+            "chave_pseudonimo": secrets.token_hex(32), "paineis": self._validated_panels(paineis) if paineis else [], "resultado": None,
             "atualizacao": {"ativa": True, "minutos": REFRESH_MINUTES}, "criado_em": _now().isoformat(),
         }
         if secret:
@@ -269,7 +272,8 @@ class Service:
             self._save(doc)
         return self.get(analysis_id)
 
-    def update_panels(self, analysis_id: str, paineis: list[dict]) -> dict:
+    @staticmethod
+    def _validated_panels(paineis: list[dict]) -> list[dict]:
         clean = []
         seen = set()
         for panel in paineis:
@@ -283,6 +287,10 @@ class Service:
             clean.append({"id": panel_id, "titulo": str(panel.get("titulo") or "Sem título")[:120], "tipo": panel["tipo"], "sql": str(panel["sql"])})
         if not clean:
             raise ValueError("Mantenha ao menos um painel.")
+        return clean
+
+    def update_panels(self, analysis_id: str, paineis: list[dict]) -> dict:
+        clean = self._validated_panels(paineis)
         with self.lock:
             doc = self._load(analysis_id)
             if self._needs_secret(doc):
