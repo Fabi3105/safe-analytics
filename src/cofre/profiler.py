@@ -1,0 +1,182 @@
+"""Perfil generico de qualquer tabela: estrutura, classificacao e qualidade."""
+
+from __future__ import annotations
+
+import math
+import re
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from .connectors import VIEW_NAME, Source
+
+NUMERIC = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|DOUBLE|DECIMAL)")
+INTEGER = re.compile(r"^U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)")
+TEMPORAL = re.compile(r"^(DATE|TIMESTAMP|TIME)")
+STRUCTURAL = re.compile(r"(\[\]$|^STRUCT|^MAP|^UNION|^JSON)")
+ID_NAME = re.compile(r"(^|_)(id|uuid|codigo|cod|chave|key|cpf|cnpj)($|_)", re.IGNORECASE)
+
+PLACEHOLDERS = ("n/a", "na", "nd", "n/d", "null", "none", "tbd", "test", "teste", "xxx", "-", "?", "sem informacao")
+NUMBER_TEXT = r"^\s*-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?\s*$|^\s*-?\d+\.\d+\s*$"
+DATE_TEXT = r"^\s*(\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})"
+APPROX_DISTINCT_ROWS = 5_000_000
+
+
+def _ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _clean(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        value = float(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    return value
+
+
+def _one(source: Source, sql: str) -> tuple:
+    return source.con.execute(sql).fetchone()
+
+
+def _numeric(source: Source, col: str) -> dict:
+    row = _one(
+        source,
+        f"""SELECT min({col})::DOUBLE, max({col})::DOUBLE, avg({col})::DOUBLE, stddev_samp({col})::DOUBLE,
+        quantile_cont({col}::DOUBLE, [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99]),
+        count(*) FILTER ({col} = 0), count(*) FILTER ({col} < 0)
+        FROM {VIEW_NAME} WHERE {col} IS NOT NULL AND NOT isnan({col}::DOUBLE)""",
+    )
+    q = row[4] or [None] * 7
+    return {
+        "min": _clean(row[0]), "max": _clean(row[1]), "media": _clean(row[2]), "desvio": _clean(row[3]),
+        "p01": _clean(q[0]), "p05": _clean(q[1]), "p25": _clean(q[2]), "mediana": _clean(q[3]),
+        "p75": _clean(q[4]), "p95": _clean(q[5]), "p99": _clean(q[6]),
+        "zeros": row[5], "negativos": row[6],
+    }
+
+
+def _text(source: Source, col: str) -> dict:
+    items = ", ".join("'" + p.replace("'", "''") + "'" for p in PLACEHOLDERS)
+    row = _one(
+        source,
+        f"""SELECT min(length({col})), max(length({col})), avg(length({col})),
+        count(*) FILTER (trim({col}) = ''),
+        count(*) FILTER ({col} <> trim({col})),
+        count(*) FILTER (lower(trim({col})) IN ({items})),
+        count(*) FILTER (regexp_matches({col}, '{NUMBER_TEXT}')),
+        count(*) FILTER (regexp_matches({col}, '{DATE_TEXT}'))
+        FROM {VIEW_NAME} WHERE {col} IS NOT NULL""",
+    )
+    return {
+        "tam_min": row[0], "tam_max": row[1], "tam_medio": _clean(row[2]), "vazios": row[3],
+        "espacos_borda": row[4], "placeholders": row[5], "parece_numero": row[6], "parece_data": row[7],
+    }
+
+
+def _classify(name: str, dtype: str, distinct: int, non_null: int, stats: dict) -> str:
+    ratio = distinct / non_null if non_null else 0
+    if dtype == "BOOLEAN":
+        return "booleano"
+    if TEMPORAL.match(dtype):
+        return "temporal"
+    if STRUCTURAL.search(dtype):
+        return "estrutural"
+    if NUMERIC.match(dtype):
+        if INTEGER.match(dtype) and ID_NAME.search(name):
+            return "identificador"
+        if INTEGER.match(dtype) and distinct <= 20 and ratio < 0.5:
+            return "dimensao"
+        return "metrica"
+    if ID_NAME.search(name) or (ratio >= 0.99 and non_null > 20 and (stats.get("tam_max") or 0) <= 40):
+        return "identificador"
+    if distinct <= 50 or ratio < 0.05:
+        return "dimensao"
+    return "texto"
+
+
+def _issues(col: dict, rows: int) -> list[dict]:
+    found = []
+    add = lambda severity, code, count=None: found.append({"severidade": severity, "codigo": code, "ocorrencias": count})
+    non_null = rows - col["nulos"]
+    if col["taxa_nulos"] > 0.20:
+        add("alerta", "muitos_nulos", col["nulos"])
+    elif col["taxa_nulos"] > 0.05:
+        add("aviso", "nulos_relevantes", col["nulos"])
+    if non_null and col["distintos"] == 1 and rows > 1:
+        add("aviso", "coluna_constante")
+    stats = col["estatisticas"]
+    for key, code in (("placeholders", "valores_placeholder"), ("espacos_borda", "espacos_nas_bordas"), ("vazios", "textos_vazios")):
+        if stats.get(key):
+            add("aviso", code, stats[key])
+    if non_null and stats.get("parece_numero", 0) / non_null >= 0.95:
+        add("alerta", "numero_armazenado_como_texto", stats["parece_numero"])
+    if non_null and stats.get("parece_data", 0) / non_null >= 0.95:
+        add("alerta", "data_armazenada_como_texto", stats["parece_data"])
+    if stats.get("futuras"):
+        add("aviso", "datas_futuras", stats["futuras"])
+    if col["classe"] == "identificador" and col["distintos"] < non_null and rows <= APPROX_DISTINCT_ROWS:
+        add("alerta", "identificador_com_duplicatas", non_null - col["distintos"])
+    if stats.get("desvio") and stats.get("media") is not None and stats.get("mediana") is not None:
+        if abs(stats["media"] - stats["mediana"]) / stats["desvio"] > 0.5:
+            add("aviso", "distribuicao_assimetrica")
+    return found
+
+
+def profile_source(source: Source, top_n: int = 5) -> dict:
+    rows = _one(source, f"SELECT count(*) FROM {VIEW_NAME}")[0]
+    schema = source.con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()
+    duplicates = _one(source, f"SELECT {rows} - count(*) FROM (SELECT DISTINCT * FROM {VIEW_NAME})")[0]
+    distinct_fn = "approx_count_distinct({})" if rows > APPROX_DISTINCT_ROWS else "count(DISTINCT {})"
+
+    columns = []
+    for entry in schema:
+        name, dtype = entry[0], entry[1]
+        col = _ident(name)
+        non_null, distinct = _one(source, f"SELECT count({col}), {distinct_fn.format(col)} FROM {VIEW_NAME}")
+        nulls = rows - non_null
+        stats: dict[str, Any] = {}
+        if non_null and NUMERIC.match(dtype):
+            stats = _numeric(source, col)
+        elif non_null and dtype == "VARCHAR":
+            stats = _text(source, col)
+        elif non_null and TEMPORAL.match(dtype):
+            low, high = _one(source, f"SELECT min({col}), max({col}) FROM {VIEW_NAME}")
+            stats = {"min": _clean(low), "max": _clean(high)}
+            if dtype.startswith(("DATE", "TIMESTAMP")):
+                future = f"{col}::TIMESTAMP > now()::TIMESTAMP"
+                stats["futuras"] = _one(source, f"SELECT count(*) FILTER ({future}) FROM {VIEW_NAME}")[0]
+        elif non_null and dtype == "BOOLEAN":
+            stats = {"verdadeiros": _one(source, f"SELECT count(*) FILTER ({col}) FROM {VIEW_NAME}")[0]}
+
+        top = []
+        if non_null and not STRUCTURAL.search(dtype):
+            top = [
+                {"valor": _clean(value), "contagem": count}
+                for value, count in source.con.execute(
+                    f"SELECT {col}, count(*) c FROM {VIEW_NAME} WHERE {col} IS NOT NULL "
+                    f"GROUP BY 1 ORDER BY c DESC, 1 LIMIT {int(top_n)}"
+                ).fetchall()
+            ]
+
+        item = {
+            "nome": name, "tipo": dtype, "classe": _classify(name, dtype, distinct, non_null, stats),
+            "nulos": nulls, "taxa_nulos": nulls / rows if rows else 0, "distintos": distinct,
+            "estatisticas": stats, "mais_frequentes": top,
+        }
+        item["problemas"] = _issues(item, rows)
+        columns.append(item)
+
+    classes: dict[str, int] = {}
+    for item in columns:
+        classes[item["classe"]] = classes.get(item["classe"], 0) + 1
+    return {
+        "arquivo_sha256": source.sha256,
+        "linhas": rows,
+        "colunas": len(columns),
+        "linhas_duplicadas": duplicates,
+        "classes": classes,
+        "total_problemas": sum(len(c["problemas"]) for c in columns) + (1 if duplicates else 0),
+        "detalhe_colunas": columns,
+    }

@@ -1,0 +1,60 @@
+# Ambiente e caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+node_modules/
+
+# Area local de trabalho: dados, resultados, relatorios e auditoria
+workspace/
+data/
+dados/
+outputs/
+reports/
+relatorios/
+
+# Formatos de dados e documentos gerados
+*.csv
+*.tsv
+*.txt.gz
+*.parquet
+*.feather
+*.arrow
+*.avro
+*.orc
+*.json.gz
+*.jsonl
+*.ndjson
+*.xlsx
+*.xlsm
+*.xls
+*.ods
+*.db
+*.sqlite
+*.sqlite3
+*.duckdb
+*.duckdb.wal
+*.bak
+*.dump
+*.sql.gz
+*.pdf
+*.docx
+*.pptx
+
+# Credenciais
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*
+credentials.*
+
+# Configuracoes locais
+.claude/settings.local.json
+.vscode/
