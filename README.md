@@ -1,4 +1,4 @@
-# Cofre Analytics
+# Safe Analytics
 
 Software local para analisar dados sigilosos de empresas. Conecta a arquivos e bancos de dados, analisa, apresenta dashboards e gera relatórios, sem IA e sem enviar dados para fora da máquina.
 
@@ -27,8 +27,8 @@ git config core.hooksPath .githooks
 ## Uso
 
 ```powershell
-.\.venv\Scripts\cofre.exe perfil caminho\do\arquivo.csv
-.\.venv\Scripts\cofre.exe verificar-auditoria
+.\.venv\Scripts\safe-analytics.exe perfil caminho\do\arquivo.csv
+.\.venv\Scripts\safe-analytics.exe verificar-auditoria
 ```
 
 O terminal mostra apenas contagens. O perfil completo, que contém valores dos dados, fica em `workspace/perfis/`, pasta ignorada pelo Git.

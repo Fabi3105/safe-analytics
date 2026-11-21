@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "cofre-analytics"
+name = "safe-analytics"
 version = "0.1.0"
 description = "Analise local e auditavel de dados sigilosos, sem IA e sem chamadas externas."
 readme = "README.md"
@@ -18,10 +18,10 @@ dependencies = [
 dev = ["pytest>=8"]
 
 [project.scripts]
-cofre = "cofre.cli:main"
+safe-analytics = "safe_analytics.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cofre"]
+packages = ["src/safe_analytics"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

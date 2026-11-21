@@ -102,7 +102,7 @@ def open_source(path: str | Path, sheet: str | None = None, memory_limit: str = 
     if suffix not in SUPPORTED:
         raise ValueError(f"Formato nao suportado: {suffix or '(sem extensao)'}")
 
-    temp_dir = Path(tempfile.mkdtemp(prefix="cofre-"))
+    temp_dir = Path(tempfile.mkdtemp(prefix="safe-analytics-"))
     con = None
     try:
         con = duckdb.connect(

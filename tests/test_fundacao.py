@@ -6,10 +6,10 @@ import duckdb
 import pytest
 from openpyxl import Workbook
 
-from cofre.audit import AuditLog
-from cofre.cli import main
-from cofre.connectors import open_source
-from cofre.profiler import profile_source
+from safe_analytics.audit import AuditLog
+from safe_analytics.cli import main
+from safe_analytics.connectors import open_source
+from safe_analytics.profiler import profile_source
 from guard_commit import check_content, check_path
 
 SEGREDO = "VALOR_SINTETICO_SIGILOSO"
@@ -123,6 +123,6 @@ def test_guarda_de_commit():
     assert check_path("clientes.csv")
     assert check_path("dados/x.txt")
     assert check_path(".env.prod")
-    assert check_path("src/cofre/cli.py") is None
+    assert check_path("src/safe_analytics/cli.py") is None
     assert check_content(b"postgres://u" + b":abc123@host/db")
     assert check_content(b"def f():\n    return 1\n") is None

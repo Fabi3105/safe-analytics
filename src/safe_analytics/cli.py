@@ -52,7 +52,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="cofre", description="Analise local de dados sigilosos.")
+    parser = argparse.ArgumentParser(prog="safe-analytics", description="Analise local de dados sigilosos.")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--workspace", default="workspace", help="pasta local de resultados")
     parser.add_argument("--debug", action="store_true", help="mostra o erro completo, que pode conter dados")
