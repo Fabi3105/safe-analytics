@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fileToBase64, fmt, fmtDate, fmtSize } from "./api.js";
-import Chart from "./Chart.jsx";
+import Chart, { chartChoices, chartSeries } from "./Chart.jsx";
 
 const ACTIONS = [
   ["manter", "Manter original"],
@@ -155,33 +155,54 @@ function Unlock({ exists, onDone }) {
   );
 }
 
-function FileBrowser({ onPick, onPickFolder, extensions = "" }) {
+function FileBrowser({ onSelect, onPickFolder, selected = [], extensions = "" }) {
   const [folder, setFolder] = useState({ caminho: "", pai: null, itens: [] });
   const { busy, error, run } = useAction();
   const open = useCallback((path) => run(async () => setFolder(await api.get(`/api/arquivos?caminho=${encodeURIComponent(path)}&extensoes=${encodeURIComponent(extensions)}`))), [run, extensions]);
   useEffect(() => { open(""); }, [open]);
+  const visible = folder.itens.filter((item) => !item.pasta).map((item) => item.caminho);
+  const allMarked = visible.length > 0 && visible.every((item) => selected.includes(item));
+  const toggle = (path) => onSelect(selected.includes(path) ? selected.filter((item) => item !== path) : [...selected, path]);
+  const toggleAll = () => onSelect(allMarked ? selected.filter((item) => !visible.includes(item)) : [...new Set([...selected, ...visible])]);
   return (
     <div className="browser">
       <div className="browser-path">
         <button type="button" disabled={folder.pai === null || busy} onClick={() => open(folder.pai)}>Voltar</button>
         <code className="grow">{folder.caminho || "Unidades deste computador"}</code>
+        {visible.length > 1 && <button type="button" onClick={toggleAll}>{allMarked ? "Desmarcar todos" : "Marcar todos"}</button>}
         {onPickFolder && folder.caminho && <button type="button" onClick={() => onPickFolder(folder.caminho)}>Usar esta pasta</button>}
       </div>
       <Notice error={error} />
       <ul>
         {folder.itens.map((item) => (
           <li key={item.caminho}>
-            <button type="button" onClick={() => (item.pasta ? open(item.caminho) : onPick(item.caminho))}>
-              <span className={item.pasta ? "ico folder" : "ico file"} aria-hidden="true" />
-              <span className="grow">{item.nome}</span>
-              <span className="muted">{item.pasta ? "Pasta" : fmtSize(item.tamanho)}</span>
-            </button>
+            {item.pasta ? (
+              <button type="button" onClick={() => open(item.caminho)}>
+                <span className="ico folder" aria-hidden="true" />
+                <span className="grow">{item.nome}</span>
+                <span className="muted">Pasta</span>
+              </button>
+            ) : (
+              <label className={`file-row ${selected.includes(item.caminho) ? "on" : ""}`}>
+                <input type="checkbox" checked={selected.includes(item.caminho)} onChange={() => toggle(item.caminho)} />
+                <span className="ico file" aria-hidden="true" />
+                <span className="grow">{item.nome}</span>
+                <span className="muted">{fmtSize(item.tamanho)}</span>
+              </label>
+            )}
           </li>
         ))}
         {!folder.itens.length && !busy && <li className="muted pad">Nenhum arquivo compatível nesta pasta.</li>}
       </ul>
     </div>
   );
+}
+
+function SelectionNotice({ folder, files }) {
+  if (folder) return <p className="notice good"><b>Pasta selecionada:</b> <code>{folder}</code></p>;
+  if (!files.length) return null;
+  const names = files.map((item) => item.split(/[\\/]/).pop());
+  return <p className="notice good"><b>{files.length === 1 ? "1 arquivo selecionado" : `${files.length} arquivos selecionados`}:</b> <code>{names.slice(0, 6).join(", ")}{names.length > 6 ? ` e mais ${names.length - 6}` : ""}</code></p>;
 }
 
 const normalizeName = (text) => String(text).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -213,9 +234,15 @@ function JoinBuilder({ onNext }) {
   const [accepted, setAccepted] = useState(false);
   const { busy, error, run } = useAction();
   const invalidate = () => { setPreview(null); setAccepted(false); };
-  const pick = (caminho, pasta) => {
-    const base = caminho.split(/[\\/]/).filter(Boolean).pop().replace(/\.[^.]+$/, "");
-    setDraft({ caminho, pasta, apelido: normalizeName(base).slice(0, 30) || "fonte", padrao: "", linhas_ignoradas: 0, aba: "" });
+  const baseName = (caminho) => normalizeName(caminho.split(/[\\/]/).filter(Boolean).pop().replace(/\.[^.]+$/, "")).slice(0, 30) || "fonte";
+  const pickFolder = (caminho) => setDraft({ caminho, pasta: true, arquivos: [], apelido: baseName(caminho), padrao: "", linhas_ignoradas: 0, aba: "" });
+  const pickFiles = (arquivos) => {
+    if (!arquivos.length) { setDraft(null); return; }
+    setDraft((old) => ({
+      padrao: "", linhas_ignoradas: 0, aba: "", ...(old?.pasta ? {} : old), pasta: false, caminho: arquivos[0], arquivos,
+      // Com vários arquivos, tira o final numérico: vendas_2025_01 vira vendas.
+      apelido: old?.nomeEditado ? old.apelido : arquivos.length > 1 ? baseName(arquivos[0]).replace(/(_\d+)+$/, "") || "fonte" : baseName(arquivos[0]),
+    }));
   };
   const add = () => run(async () => {
     if (tables.some((t) => t.apelido === normalizeName(draft.apelido))) throw new Error("Use um nome diferente para cada fonte.");
@@ -240,7 +267,7 @@ function JoinBuilder({ onNext }) {
   };
   const setLink = (name, change) => { setLinks((old) => ({ ...old, [name]: { ...old[name], ...change } })); invalidate(); };
   const payload = () => ({
-    tabelas: tables.map(({ apelido, caminho, padrao, linhas_ignoradas, aba }) => ({ apelido, caminho, padrao, linhas_ignoradas, aba })),
+    tabelas: tables.map(({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba }) => ({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba })),
     ligacoes: tables.slice(1).map((t) => links[t.apelido]),
   });
   const check = () => run(async () => { setPreview(await api.post("/api/cruzamento/previa", payload())); setAccepted(false); });
@@ -254,7 +281,7 @@ function JoinBuilder({ onNext }) {
           {tables.map((t, index) => (
             <li key={t.apelido}>
               <span className="join-index">{index + 1}</span>
-              <span className="grow"><b>{t.apelido}</b>{index === 0 && <span className="tag good">Principal</span>}<small>{fmt(t.linhas)} linhas · {t.colunas.length} colunas{t.pasta ? " · pasta" : ""}</small></span>
+              <span className="grow"><b>{t.apelido}</b>{index === 0 && <span className="tag good">Principal</span>}<small>{fmt(t.linhas)} linhas · {t.colunas.length} colunas{t.pasta ? " · pasta" : t.arquivos?.length > 1 ? ` · ${t.arquivos.length} arquivos` : ""}</small></span>
               <button type="button" aria-label={`Remover ${t.apelido}`} onClick={() => remove(t.apelido)}>Remover</button>
             </li>
           ))}
@@ -262,12 +289,12 @@ function JoinBuilder({ onNext }) {
       )}
       {browsing ? (
         <div className="stack join-add">
-          <FileBrowser onPick={(path) => pick(path, false)} onPickFolder={(path) => pick(path, true)} />
+          <FileBrowser selected={draft?.arquivos || []} onSelect={pickFiles} onPickFolder={pickFolder} />
           {draft && (
             <div className="stack">
-              <p className="notice good"><b>{draft.pasta ? "Pasta" : "Arquivo"}:</b> <code>{draft.caminho}</code></p>
+              <SelectionNotice folder={draft.pasta ? draft.caminho : ""} files={draft.arquivos || []} />
               <div className="grid-form">
-                <label>Nome desta fonte<input value={draft.apelido} maxLength={30} onChange={(e) => setDraft({ ...draft, apelido: e.target.value })} /></label>
+                <label>Nome desta fonte<input value={draft.apelido} maxLength={30} onChange={(e) => setDraft({ ...draft, apelido: e.target.value, nomeEditado: true })} /></label>
                 <label>Linhas antes do cabeçalho<input type="number" min="0" max="1000" value={draft.linhas_ignoradas} onChange={(e) => setDraft({ ...draft, linhas_ignoradas: e.target.value })} /></label>
                 {draft.pasta && <label>Padrão de nome (opcional)<input value={draft.padrao} placeholder="vendas_*.csv" onChange={(e) => setDraft({ ...draft, padrao: e.target.value })} /></label>}
                 {/\.xls[xm]$/i.test(draft.caminho) && <label>Aba do Excel (vazio usa a primeira)<input value={draft.aba} onChange={(e) => setDraft({ ...draft, aba: e.target.value })} /></label>}
@@ -322,6 +349,7 @@ function SourceStep({ onNext }) {
   const [file, setFile] = useState("");
   const [sheet, setSheet] = useState("");
   const [isFolder, setIsFolder] = useState(false);
+  const [pickedFiles, setPickedFiles] = useState([]);
   const [pattern, setPattern] = useState("");
   const [skipLines, setSkipLines] = useState(0);
   const [types, setTypes] = useState([]);
@@ -335,7 +363,7 @@ function SourceStep({ onNext }) {
   const set = (key, value) => { setConn((old) => ({ ...old, [key]: value })); setTables(null); };
   const connect = () => run(async () => setTables(await api.post("/api/tabelas", { conexao: conn })));
   const next = () => {
-    if (mode === "arquivo") return onNext({ tipo: "arquivo", caminho: file, linhas_ignoradas: Number(skipLines) || 0, ...(sheet ? { aba: sheet } : {}), ...(isFolder && pattern ? { padrao: pattern } : {}) });
+    if (mode === "arquivo") return onNext({ tipo: "arquivo", caminho: file, ...(isFolder ? {} : { arquivos: pickedFiles }), linhas_ignoradas: Number(skipLines) || 0, ...(sheet ? { aba: sheet } : {}), ...(isFolder && pattern ? { padrao: pattern } : {}) });
     const base = { tipo: "banco", conexao: conn };
     if (sql.trim()) return onNext({ ...base, sql });
     const table = tables[Number(picked)];
@@ -352,8 +380,9 @@ function SourceStep({ onNext }) {
       </div>
       {mode === "cruzar" ? <JoinBuilder onNext={onNext} /> : mode === "arquivo" ? (
         <>
-          <FileBrowser onPick={(path) => { setFile(path); setIsFolder(false); }} onPickFolder={(path) => { setFile(path); setIsFolder(true); }} />
-          {file && <p className="notice good"><b>{isFolder ? "Pasta selecionada" : "Selecionado"}:</b> <code>{file}</code></p>}
+          <p className="muted small">Marque um ou vários arquivos, ou use a pasta inteira. Arquivos marcados precisam ter o mesmo formato e colunas parecidas.</p>
+          <FileBrowser selected={pickedFiles} onSelect={(list) => { setPickedFiles(list); setFile(list[0] || ""); setIsFolder(false); }} onPickFolder={(path) => { setPickedFiles([]); setFile(path); setIsFolder(true); }} />
+          <SelectionNotice folder={isFolder ? file : ""} files={pickedFiles} />
           {file && (
             <div className="grid-form">
               {isFolder && <label>Padrão de nome (opcional)<input value={pattern} placeholder="vendas_*.csv" onChange={(e) => setPattern(e.target.value)} /></label>}
@@ -534,24 +563,162 @@ function PanelEditor({ panel, onSave, onDelete, onClose, busy }) {
   );
 }
 
-function PanelCard({ panel, result, onSave, onDelete, busy, theme }) {
-  const [view, setView] = useState("grafico");
+function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
   const [editing, setEditing] = useState(false);
-  const chartable = result && !result.erro && panel.tipo !== "tabela" && result.colunas.length >= 2 && result.linhas.some((r) => typeof r[1] === "number");
+  const [tuning, setTuning] = useState(false);
+  const series = result && !result.erro ? chartSeries(panel, result) : null;
+  const isChart = !!series && panel.tipo !== "tabela";
+  const visual = panel.visual || {};
+  const choices = result && !result.erro ? chartChoices(panel, result) : [];
+  const change = (patch) => onVisual(panel.id, panel.tipo, { ...visual, ...patch });
   return (
     <article className={`card panel ${panel.tipo === "tabela" ? "span-2" : ""}`}>
       <header>
         <h3>{panel.titulo}</h3>
         <div className="mini no-present">
-          {chartable && <button onClick={() => setView(view === "grafico" ? "tabela" : "grafico")}>{view === "grafico" ? "Tabela" : "Gráfico"}</button>}
+          {choices.length > 1 && (
+            <select aria-label={`Tipo de gráfico: ${panel.titulo}`} value={panel.tipo} onChange={(e) => onVisual(panel.id, e.target.value, visual)}>
+              {choices.map((item) => <option key={item.value} value={item.value} disabled={item.disabled}>{item.label}</option>)}
+            </select>
+          )}
+          {isChart && <button aria-expanded={tuning} onClick={() => setTuning(!tuning)}>Ajustar</button>}
           <button onClick={() => setEditing(!editing)}>SQL</button>
         </div>
       </header>
+      {tuning && isChart && (
+        <div className="tune no-present">
+          <label>Ordenar
+            <select value={visual.ordem || "original"} onChange={(e) => change({ ordem: e.target.value })}>
+              <option value="original">Original</option><option value="maior">Maior para menor</option><option value="menor">Menor para maior</option><option value="rotulo">Por nome ou período</option>
+            </select>
+          </label>
+          {panel.tipo !== "rosca" && (
+            <label>Mostrar
+              <select value={visual.limite || 0} onChange={(e) => change({ limite: Number(e.target.value) })}>
+                <option value={0}>Todos</option><option value={5}>Primeiros 5</option><option value={10}>Primeiros 10</option><option value={15}>Primeiros 15</option><option value={20}>Primeiros 20</option>
+              </select>
+            </label>
+          )}
+          {result.colunas.length > 2 && (
+            <>
+              <label>Categoria<select value={series.x} onChange={(e) => change({ x: e.target.value })}>{result.colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label>Valor<select value={series.y} onChange={(e) => change({ y: e.target.value })}>{series.numericas.map((c) => <option key={c}>{c}</option>)}</select></label>
+            </>
+          )}
+          {panel.tipo !== "rosca" && <label className="check"><input type="checkbox" checked={!!visual.rotulos} onChange={(e) => change({ rotulos: e.target.checked })} />Mostrar valores</label>}
+        </div>
+      )}
       {result?.erro && <p className="notice critical"><b>Erro:</b> {result.erro}</p>}
-      {result && !result.erro && (chartable && view === "grafico" ? <Chart panel={panel} result={result} theme={theme} /> : <ResultTable result={result} />)}
+      {result && !result.erro && (isChart ? <Chart panel={panel} result={result} theme={theme} /> : <ResultTable result={result} />)}
+      {isChart && panel.tipo !== "rosca" && series.valores.length < series.total && <p className="muted small">Mostrando {series.valores.length} de {series.total} itens.</p>}
       {result?.sha256 && <p className="hash" title={result.sha256}>SHA-256 {result.sha256.slice(0, 16)}…</p>}
       {editing && <PanelEditor panel={panel} busy={busy} onClose={() => setEditing(false)} onDelete={() => onDelete(panel.id)} onSave={async (draft) => { if (await onSave(draft)) setEditing(false); }} />}
     </article>
+  );
+}
+
+const BASE_FORMATS = [["parquet", "Parquet"], ["csv", "CSV"], ["xlsx", "Excel"], ["sqlite", "SQLite"], ["duckdb", "DuckDB"]];
+
+function ExportDialog({ id, job, onClose, onDone }) {
+  const isBase = job.tipo === "base";
+  const [formato, setFormato] = useState(job.formato);
+  const [pasta, setPasta] = useState("");
+  const [typed, setTyped] = useState("");
+  const [folder, setFolder] = useState(null);
+  const [nome, setNome] = useState("");
+  const [check, setCheck] = useState(null);
+  const [problem, setProblem] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [overwrite, setOverwrite] = useState(false);
+  const [newFolder, setNewFolder] = useState("");
+  const { busy, error, run } = useAction();
+  const go = useCallback(async (path) => {
+    setProblem("");
+    try {
+      const listed = await api.get(`/api/arquivos?caminho=${encodeURIComponent(path)}&extensoes=__nenhuma__`);
+      setFolder(listed);
+      setPasta(listed.caminho);
+      setTyped(listed.caminho);
+      setConfirmed(false);
+    } catch (failure) {
+      setProblem(failure.message);
+    }
+  }, []);
+  useEffect(() => { api.get("/api/destino/padrao").then((d) => go(d.pasta)).catch((e) => setProblem(e.message)); }, [go]);
+  useEffect(() => {
+    const onKey = (event) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  useEffect(() => {
+    if (!pasta) { setCheck(null); return undefined; }
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const info = await api.post(`/api/analises/${id}/destino`, { pasta, tipo: job.tipo, formato, nome: nome || null });
+        if (!active) return;
+        setCheck(info);
+        setProblem("");
+        if (!nome) setNome(info.nome.replace(/\.[^.]+$/, ""));
+      } catch (failure) {
+        if (active) { setCheck(null); setProblem(failure.message); }
+      }
+    }, 220);
+    return () => { active = false; clearTimeout(timer); };
+  }, [id, job.tipo, pasta, formato, nome]);
+  const create = () => run(async () => { const made = await api.post("/api/pastas", { pai: pasta, nome: newFolder }); setNewFolder(""); await go(made.pasta); });
+  const save = () => run(async () => {
+    const url = `/api/analises/${id}/${isBase ? "base" : "relatorio"}`;
+    onDone(job.tipo, await api.post(url, { formato, destino: pasta, nome, confirmado: confirmed, sobrescrever: overwrite }));
+  });
+  const blocked = !check || !check.gravavel || (check.exige_confirmacao && !confirmed) || (check.existe && !overwrite) || !nome.trim();
+  return (
+    <div className="modal-back" role="presentation">
+      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
+        <header><h2 id="export-title">{isBase ? "Exportar base higienizada" : `Salvar relatório ${formato === "pdf" ? "PDF" : "Word"}`}</h2><button aria-label="Fechar" onClick={onClose}>×</button></header>
+        <div className="modal-body">
+          <label>Pasta ou servidor
+            <span className="path-row">
+              <input value={typed} placeholder="D:\Relatorios ou \\servidor\pasta" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(typed); }} />
+              <button type="button" onClick={() => go(typed)}>Ir</button>
+            </span>
+          </label>
+          <div className="browser">
+            <div className="browser-path">
+              <button type="button" disabled={!folder || folder.pai === null} onClick={() => (folder.pai ? go(folder.pai) : api.get("/api/arquivos?extensoes=__nenhuma__").then((d) => { setFolder(d); setPasta(""); setTyped(""); }))}>Voltar</button>
+              <code className="grow">{folder?.caminho || "Unidades deste computador"}</code>
+            </div>
+            <ul className="short">
+              {folder?.itens.map((item) => <li key={item.caminho}><button type="button" onClick={() => go(item.caminho)}><span className="ico folder" aria-hidden="true" /><span className="grow">{item.nome}</span></button></li>)}
+              {folder && !folder.itens.length && <li className="muted pad">Nenhuma subpasta.</li>}
+            </ul>
+          </div>
+          {pasta && (
+            <div className="path-row">
+              <input aria-label="Nome da nova pasta" value={newFolder} placeholder="Nova pasta" maxLength={80} onChange={(e) => setNewFolder(e.target.value)} />
+              <button type="button" disabled={!newFolder.trim() || busy} onClick={create}>Criar pasta</button>
+            </div>
+          )}
+          <div className="grid-form">
+            <label>Nome do arquivo<input value={nome} maxLength={120} onChange={(e) => { setNome(e.target.value); setOverwrite(false); }} /></label>
+            {isBase ? (
+              <label>Formato<select value={formato} onChange={(e) => { setFormato(e.target.value); setOverwrite(false); }}>{BASE_FORMATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+            ) : <label>Formato<input value={formato === "pdf" ? "PDF" : "Word (.docx)"} readOnly /></label>}
+          </div>
+          {check && (
+            <div className="risk" aria-live="polite">
+              <p className="risk-title"><b>Destino:</b> {check.tipo_nome}{check.espaco_livre != null ? ` · ${fmtSize(check.espaco_livre)} livres` : ""}</p>
+              {check.avisos.map((item) => <p key={item.texto} className={`notice ${item.severidade === "critico" ? "critical" : "warning"}`}><b>{item.severidade === "critico" ? "▲ Crítico:" : "● Atenção:"}</b> {item.texto}</p>)}
+              {isBase && <p className="muted small">Um dicionário de dados será salvo junto com a base.</p>}
+              {check.existe && <label className="check"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />Já existe um arquivo com este nome. Substituir</label>}
+              {check.exige_confirmacao && check.gravavel && <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />Li os avisos e autorizo salvar neste destino</label>}
+            </div>
+          )}
+          <Notice error={problem || error} />
+        </div>
+        <footer><button onClick={onClose}>Cancelar</button><button className="primary" disabled={blocked || busy} onClick={save}>{busy ? "Salvando..." : "Salvar aqui"}</button></footer>
+      </section>
+    </div>
   );
 }
 
@@ -583,7 +750,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
   const [sliced, setSliced] = useState(null);
   const [adding, setAdding] = useState(false);
   const [report, setReport] = useState(null);
-  const [baseFormat, setBaseFormat] = useState("parquet");
+  const [exportJob, setExportJob] = useState(null);
   const [exported, setExported] = useState(null);
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [presenting, setPresenting] = useState(false);
@@ -634,10 +801,15 @@ function Dashboard({ id, onBack, theme, onFocus }) {
   const savePanel = (draft) => save(doc.paineis.some((p) => p.id === draft.id) ? doc.paineis.map((p) => (p.id === draft.id ? draft : p)) : [...doc.paineis, draft]);
   const deletePanel = (panelId) => save(doc.paineis.filter((p) => p.id !== panelId));
   const refresh = () => run(async () => { setDoc(await api.post(`/api/analises/${id}/atualizar`, { senha: password || null })); setPassword(""); });
-  const build = (formato) => run(async () => setReport(await api.post(`/api/analises/${id}/relatorio`, { formato })));
-  const exportBase = () => run(async () => setExported(await api.post(`/api/analises/${id}/base`, { formato: baseFormat })));
+  const finishExport = (tipo, result) => { if (tipo === "base") setExported(result); else setReport(result); setExportJob(null); };
+  const changeVisual = async (panelId, tipo, visual) => {
+    setDoc((old) => ({ ...old, paineis: old.paineis.map((p) => (p.id === panelId ? { ...p, tipo, visual } : p)) }));
+    await run(async () => {
+      const saved = await api.patch(`/api/analises/${id}/paineis/${panelId}/visual`, { tipo, visual });
+      setDoc((old) => ({ ...old, paineis: old.paineis.map((p) => (p.id === panelId ? { ...p, tipo: saved.tipo, visual: saved.visual } : p)) }));
+    });
+  };
   const cleaningLog = doc.higienizacao_registro;
-  const unprotected = !Object.values(doc.privacidade_resumo || {}).some(Boolean);
   return (
     <div className="page">
       <section className="hero">
@@ -664,19 +836,15 @@ function Dashboard({ id, onBack, theme, onFocus }) {
           <button onClick={onFocus}>Foco da análise</button>
           <button onClick={present}>Apresentar</button>
           <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
-          <button disabled={busy} onClick={() => build("pdf")}>Gerar PDF</button>
-          <button disabled={busy} onClick={() => build("docx")}>Gerar Word</button>
-          <span className="joined">
-            <select aria-label="Formato da base" value={baseFormat} onChange={(e) => setBaseFormat(e.target.value)}>
-              <option value="parquet">Parquet</option><option value="csv">CSV</option><option value="xlsx">Excel</option><option value="sqlite">SQLite</option><option value="duckdb">DuckDB</option>
-            </select>
-            <button disabled={busy} onClick={exportBase}>Exportar base</button>
-          </span>
+          <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "pdf" })}>Gerar PDF</button>
+          <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "docx" })}>Gerar Word</button>
+          <button disabled={busy} onClick={() => setExportJob({ tipo: "base", formato: "parquet" })}>Exportar base</button>
           <button className="primary" onClick={() => setAdding(!adding)}>Novo painel</button>
         </div>
       </header>
       {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
-      {exported && <p className="notice good"><b>Base salva no drive:</b> <code>{exported.caminho}</code><br /><b>Dicionário:</b> <code>{exported.dicionario}</code>{unprotected && <><br /><b>Atenção:</b> esta base não tem máscara e o arquivo exportado não é criptografado.</>}</p>}
+      {exportJob && <ExportDialog id={id} job={exportJob} onClose={() => setExportJob(null)} onDone={finishExport} />}
+      {exported && <p className="notice good"><b>Base salva em:</b> <code>{exported.caminho}</code><br /><b>Dicionário:</b> <code>{exported.dicionario}</code></p>}
       <Notice error={error || doc.erro_atualizacao} />
       {doc.precisa_senha && (
         <p className="notice warning inline"><b>Atualização pausada:</b> a senha do banco não é salva.
@@ -684,7 +852,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
           <button disabled={!password || busy} onClick={refresh}>Reconectar</button>
         </p>
       )}
-      {report && <p className="notice good"><b>Relatório salvo no drive:</b> <code>{report.caminho}</code></p>}
+      {report && <p className="notice good"><b>Relatório salvo em:</b> <code>{report.caminho}</code></p>}
       {adding && <section className="card"><PanelEditor busy={busy} panel={{ id: `p_${Date.now()}`, titulo: "Novo painel", tipo: "tabela", sql: "SELECT * FROM dados LIMIT 50" }} onClose={() => setAdding(false)} onSave={async (d) => { if (await savePanel(d)) setAdding(false); }} /></section>}
       {!!data.filtros?.length && (
         <div className="filters" role="group" aria-label="Filtros">
@@ -708,7 +876,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
         ))}
       </div>
       <div className={`panels ${busy ? "dim" : ""}`}>
-        {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} />)}
+        {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} />)}
       </div>
       <div className="no-present"><Quality profile={data.perfil} /></div>
       <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>

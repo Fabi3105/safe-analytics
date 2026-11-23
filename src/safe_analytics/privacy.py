@@ -92,6 +92,11 @@ def detect_personal(source: Source, sample: int = 1000) -> list[dict]:
     return result
 
 
+def personal_columns(names: list[str]) -> list[str]:
+    """Colunas cujo nome indica dado pessoal. Nao le nenhum valor."""
+    return [name for name in names if any(re.search(pattern, _norm(name)) for _label, pattern, _action in NAME_RULES)]
+
+
 def apply_privacy(source: Source, decisions: dict[str, str], key: str) -> dict:
     """Materializa a tabela protegida. O original deixa de existir no motor."""
     schema = [row[0] for row in source.con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()]

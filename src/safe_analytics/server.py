@@ -171,8 +171,25 @@ def create_app(
         return _guard(service.choose_focus, analysis_id, ids)
 
     @app.post("/api/analises/{analysis_id}/base")
-    def export_base(analysis_id: str, formato: str = Body(embed=True)):
-        return _guard(service.export_base, analysis_id, formato)
+    def export_base(analysis_id: str, formato: str = Body(), destino: str | None = Body(default=None), nome: str | None = Body(default=None),
+                    confirmado: bool = Body(default=False), sobrescrever: bool = Body(default=False)):
+        return _guard(service.export_base, analysis_id, formato, destino, nome, confirmado, sobrescrever)
+
+    @app.post("/api/analises/{analysis_id}/destino")
+    def destination(analysis_id: str, pasta: str = Body(), tipo: str = Body(), formato: str = Body(), nome: str | None = Body(default=None)):
+        return _guard(service.destination_check, analysis_id, pasta, tipo, formato, nome)
+
+    @app.get("/api/destino/padrao")
+    def default_destination():
+        return _guard(service.default_destination)
+
+    @app.post("/api/pastas")
+    def new_folder(pai: str = Body(), nome: str = Body()):
+        return _guard(service.new_folder, pai, nome)
+
+    @app.patch("/api/analises/{analysis_id}/paineis/{panel_id}/visual")
+    def panel_visual(analysis_id: str, panel_id: str, tipo: str = Body(), visual: dict = Body(default={})):
+        return _guard(service.update_visual, analysis_id, panel_id, tipo, visual)
 
     @app.get("/api/analises/{analysis_id}")
     def detail(analysis_id: str):
@@ -200,8 +217,9 @@ def create_app(
         return {"ok": True}
 
     @app.post("/api/analises/{analysis_id}/relatorio")
-    def report(analysis_id: str, formato: str = Body(embed=True)):
-        return _guard(service.build_report, analysis_id, formato)
+    def report(analysis_id: str, formato: str = Body(), destino: str | None = Body(default=None), nome: str | None = Body(default=None),
+               confirmado: bool = Body(default=False), sobrescrever: bool = Body(default=False)):
+        return _guard(service.build_report, analysis_id, formato, destino, nome, confirmado, sobrescrever)
 
     @app.get("/api/tema")
     def theme():

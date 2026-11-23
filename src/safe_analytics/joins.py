@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import shutil
-from pathlib import Path
 
 from .cleaning import snake_case
 from .connectors import (
-    VIEW_NAME, Source, _folder_fingerprint, _resolve_files, create_relation, file_sha256, new_engine,
+    VIEW_NAME, Source, _folder_fingerprint, create_relation, file_sha256, new_engine, resolve_selection,
 )
 
 MAX_TABLES = 8
@@ -41,6 +40,7 @@ def _normalize_tables(tabelas: list[dict]) -> list[dict]:
         seen.add(name)
         result.append({
             "apelido": name, "caminho": str(table.get("caminho") or ""), "padrao": table.get("padrao") or None,
+            "arquivos": [str(item) for item in table.get("arquivos") or []],
             "aba": table.get("aba") or None, "linhas_ignoradas": int(table.get("linhas_ignoradas") or 0),
         })
     return result
@@ -68,8 +68,7 @@ def _ordered_links(tables: list[dict], ligacoes: list[dict]) -> list[dict]:
 def _open_relations(tables: list[dict], memory_limit: str | None = None):
     resolved = []
     for table in tables:
-        path = Path(table["caminho"]).resolve(strict=True)
-        resolved.append((path, _resolve_files(path, table["padrao"])))
+        resolved.append(resolve_selection(table["arquivos"] or table["caminho"], table["padrao"]))
     every_file = [item for _path, files in resolved for item in files]
     con, temp_dir = new_engine(every_file, memory_limit)
     try:

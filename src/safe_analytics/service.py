@@ -6,20 +6,23 @@ import base64
 import binascii
 import re
 import secrets
+import shutil
+import tempfile
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
-from .analysis import TYPES, default_panels, run_panel
+from .analysis import CHART_TYPES, TYPES, clean_visual, default_panels, run_panel
 from .audit import AuditLog
-from .cleaning import clean_source, export_clean, normalize_options
+from .cleaning import FORMATS, clean_source, export_clean, normalize_options
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
+from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join
-from .privacy import ACTIONS, apply_privacy, detect_personal
+from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
 from .sqlguard import validate_select
@@ -40,6 +43,7 @@ class Service:
         self.workspace = Path(workspace).resolve()
         self.vault: Vault | None = None
         self.identified = False
+        self.last_destination: str | None = None
         self.audit = AuditLog(self.workspace / "auditoria.jsonl")
         self.lock = threading.RLock()
         # Senhas de banco ficam so na memoria e somem ao encerrar.
@@ -94,6 +98,7 @@ class Service:
             theme = self.theme()
             theme.update(cor_primaria=DEFAULT_THEME["cor_primaria"], cor_secundaria=DEFAULT_THEME["cor_secundaria"], modelo_docx=None)
             self.require_vault().write_json("tema", theme)
+            self.last_destination = None  # a pasta do cliente anterior nao pode ser sugerida ao proximo
         self.require_vault().write_json("identificacao", merged)
         self.identified = True
         return merged
@@ -131,7 +136,7 @@ class Service:
             return open_join(fonte["tabelas"], fonte["ligacoes"])
         if fonte["tipo"] == "arquivo":
             return open_source(
-                fonte["caminho"], sheet=fonte.get("aba"), all_text=True,
+                fonte.get("arquivos") or fonte["caminho"], sheet=fonte.get("aba"), all_text=True,
                 pattern=fonte.get("padrao") or None, skip_lines=int(fonte.get("linhas_ignoradas") or 0),
             )
         return open_database(self._config(fonte, secret), table=fonte.get("tabela"), schema=fonte.get("esquema"), sql=fonte.get("sql"))
@@ -201,17 +206,76 @@ class Service:
         summary = apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
         return summary, clean_source(source, doc.get("higienizacao"))
 
-    def export_base(self, analysis_id: str, formato: str) -> dict:
+    # Destino das exportacoes
+    def default_destination(self) -> dict:
+        self.require_vault()
+        if self.last_destination and Path(self.last_destination).is_dir():
+            return {"pasta": self.last_destination}
+        folder = self.workspace.parent / "exportados"
+        folder.mkdir(parents=True, exist_ok=True)
+        return {"pasta": str(folder)}
+
+    def new_folder(self, pai: str, nome: str) -> dict:
+        self.require_vault()
+        return {"pasta": create_folder(pai, nome)}
+
+    @staticmethod
+    def _suggested_name(doc: dict, tipo: str) -> str:
+        safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
+        middle = "_base_higienizada" if tipo == "base" else ""
+        return f"{safe}{middle}_{datetime.now():%Y%m%d_%H%M%S}"
+
+    def destination_check(self, analysis_id: str, pasta: str, tipo: str, formato: str, nome: str | None = None) -> dict:
+        """Avisa sobre o destino e sobre dados pessoais antes de gravar qualquer arquivo."""
+        doc = self._load(analysis_id)
+        if tipo not in {"base", "relatorio"} or formato not in (FORMATS if tipo == "base" else {"pdf", "docx"}):
+            raise ValueError("Formato inválido.")
+        info = inspect_folder(pasta, self.workspace)
+        name = safe_filename(nome or self._suggested_name(doc, tipo), formato)
+        target = Path(info["pasta"]) / name
+        exists = target.exists() or (tipo == "base" and target.with_name(f"{target.stem}_dicionario.csv").exists())
+        columns = (doc.get("resultado") or {}).get("perfil", {}).get("detalhe_colunas", [])
+        kept = personal_columns([col["nome"] for col in columns if col["classe"] != "protegida"])
+        if kept:
+            shown = ", ".join(kept[:4]) + (f" e mais {len(kept) - 4}" if len(kept) > 4 else "")
+            if tipo == "base":
+                info["avisos"].append({"severidade": "critico", "texto": f"A base contém possíveis dados pessoais sem máscara: {shown}."})
+            else:
+                info["avisos"].append({"severidade": "atencao", "texto": f"O relatório pode exibir dados de colunas sem máscara: {shown}."})
+        info.update(nome=name, existe=exists, exige_confirmacao=any(item["severidade"] == "critico" for item in info["avisos"]))
+        return info
+
+    def _export_target(self, analysis_id: str, doc: dict, tipo: str, formato: str, destino: str | None, nome: str | None,
+                       confirmado: bool, sobrescrever: bool) -> tuple[Path, str]:
+        if destino is None:
+            folder = self.workspace.parent / "exportados"
+            folder.mkdir(parents=True, exist_ok=True)
+            return folder / safe_filename(nome or self._suggested_name(doc, tipo), formato), "padrao"
+        check = self.destination_check(analysis_id, destino, tipo, formato, nome)
+        if not check["gravavel"]:
+            raise ValueError("Sem permissão para gravar nesta pasta.")
+        if check["exige_confirmacao"] and not confirmado:
+            raise ValueError("Confirme os avisos de segurança para salvar.")
+        if check["existe"] and not sobrescrever:
+            raise FileExistsError("Já existe um arquivo com este nome.")
+        return Path(check["pasta"]) / check["nome"], check["tipo"]
+
+    def export_base(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
+                    confirmado: bool = False, sobrescrever: bool = False) -> dict:
         with self.lock:
             doc = self._load(analysis_id)
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
-            safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
-            stem = f"{safe}_base_higienizada_{datetime.now():%Y%m%d_%H%M%S}"
+            if formato not in FORMATS:
+                raise ValueError("Formato inválido.")
+            target, kind = self._export_target(analysis_id, doc, "base", formato, destino, nome, confirmado, sobrescrever)
             with self._open(doc["fonte"], self._db_passwords.get(analysis_id)) as source:
                 _, log = self._prepare(source, doc)
-                result = export_clean(source, self.workspace.parent / "exportados", stem, formato, log, doc["decisoes"])
-            self.audit.append("base_exportada", analise=analysis_id, formato=formato, sha256=result["sha256"], linhas=result["linhas"], privacidade=doc.get("privacidade_resumo"))
+                result = export_clean(source, target.parent, target.stem, formato, log, doc["decisoes"], sobrescrever)
+            if destino is not None:
+                self.last_destination = str(target.parent)
+            # A auditoria registra o tipo de destino, e nao o caminho, que pode revelar o cliente.
+            self.audit.append("base_exportada", analise=analysis_id, formato=formato, sha256=result["sha256"], linhas=result["linhas"], privacidade=doc.get("privacidade_resumo"), destino_tipo=kind)
             return result
 
     def create(self, nome: str, fonte: dict, decisoes: dict[str, str], higienizacao: dict | None = None, paineis: list[dict] | None = None) -> dict:
@@ -349,7 +413,10 @@ class Service:
                 raise ValueError("Painel duplicado.")
             seen.add(panel_id)
             validate_select(str(panel.get("sql", "")), "duckdb", {"dados"})
-            clean.append({"id": panel_id, "titulo": str(panel.get("titulo") or "Sem título")[:120], "tipo": panel["tipo"], "sql": str(panel["sql"])})
+            item = {"id": panel_id, "titulo": str(panel.get("titulo") or "Sem título")[:120], "tipo": panel["tipo"], "sql": str(panel["sql"])}
+            if panel.get("visual"):
+                item["visual"] = clean_visual(panel["visual"])
+            clean.append(item)
         if not clean:
             raise ValueError("Mantenha ao menos um painel.")
         return clean
@@ -365,6 +432,22 @@ class Service:
             self._execute(doc, self._db_passwords.get(analysis_id))
             self._save(doc)
         return self.get(analysis_id)
+
+    def update_visual(self, analysis_id: str, panel_id: str, tipo: str, visual: dict) -> dict:
+        """Troca so a forma de exibir. Nao reexecuta a consulta nem altera o hash do resultado."""
+        if tipo not in CHART_TYPES:
+            raise ValueError("Tipo de gráfico inválido.")
+        with self.lock:
+            doc = self._load(analysis_id)
+            panel = next((item for item in doc["paineis"] if item["id"] == panel_id), None)
+            if panel is None:
+                raise KeyError(panel_id)
+            if panel["tipo"] == "indicador":
+                raise ValueError("Indicadores não têm tipo de gráfico.")
+            panel["tipo"] = tipo
+            panel["visual"] = clean_visual(visual)
+            self._save(doc)
+        return {"id": panel_id, "tipo": tipo, "visual": panel["visual"]}
 
     def choose_focus(self, analysis_id: str, ids: list[str]) -> dict:
         """Monta o painel com os pontos escolhidos. Lista vazia volta ao painel padrao."""
@@ -383,6 +466,9 @@ class Service:
                 panels = [p for p in standard if p["tipo"] == "indicador"] + chosen + custom
             else:
                 panels = standard + custom
+            # Mantem o tipo de grafico que o usuario ja escolheu para o mesmo painel.
+            current = {panel["id"]: panel for panel in doc["paineis"]}
+            panels = [{**panel, "tipo": current[panel["id"]]["tipo"], "visual": current[panel["id"]].get("visual")} if panel["id"] in current else panel for panel in panels]
             doc["paineis"] = self._validated_panels(panels)
             doc["focos_escolhidos"] = [item["id"] for item in doc["focos"] if item["id"] in ids]
             self.audit.append("foco_definido", analise=analysis_id, pontos=len(ids), tipos=sorted({available[i]["tipo"] for i in ids}))
@@ -490,23 +576,27 @@ class Service:
             raise ValueError("Arquivo acima de 8 MB.")
         return raw
 
-    def build_report(self, analysis_id: str, formato: str) -> dict:
+    def build_report(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
+                     confirmado: bool = False, sobrescrever: bool = False) -> dict:
         doc = self._load(analysis_id)
         if not doc.get("resultado"):
             raise ValueError("A análise ainda não tem resultado.")
         if formato not in {"pdf", "docx"}:
             raise ValueError("Formato inválido.")
-        folder = self.workspace.parent / "exportados"
-        folder.mkdir(parents=True, exist_ok=True)
-        safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
-        output = folder / f"{safe}_{datetime.now():%Y%m%d_%H%M%S}.{formato}"
+        target, kind = self._export_target(analysis_id, doc, "relatorio", formato, destino, nome, confirmado, sobrescrever)
         identity = doc.get("identificacao") or {}
         theme = {
             **self.theme(), "autor": identity.get("analista", ""), "cargo": identity.get("cargo", ""),
             "contato": identity.get("contato", ""), "empresa": identity.get("empresa", ""), "logo": identity.get("logo"),
         }
-        (build_pdf if formato == "pdf" else build_docx)(doc, theme, output)
-        from .connectors import file_sha256
-        digest = file_sha256(output)
-        self.audit.append("relatorio_gerado", analise=analysis_id, formato=formato, sha256=digest, versao_dados=doc["resultado"]["versao"])
-        return {"caminho": str(output), "sha256": digest}
+        work = Path(tempfile.mkdtemp(prefix="safe-analytics-saida-"))
+        try:
+            draft = work / f"relatorio.{formato}"
+            (build_pdf if formato == "pdf" else build_docx)(doc, theme, draft)
+            digest = deliver(draft, target, sobrescrever)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if destino is not None:
+            self.last_destination = str(target.parent)
+        self.audit.append("relatorio_gerado", analise=analysis_id, formato=formato, sha256=digest, versao_dados=doc["resultado"]["versao"], destino_tipo=kind)
+        return {"caminho": str(target), "sha256": digest}

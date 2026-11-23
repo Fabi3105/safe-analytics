@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import codecs
 import hashlib
+import os
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ FAMILY = {
     ".jsonl": "json", ".ndjson": "json", ".xlsx": "excel", ".xlsm": "excel",
 }
 SUPPORTED = set(FAMILY)
+MAX_SELECTED = 1000
 
 
 def _sql_str(value: str) -> str:
@@ -70,6 +72,8 @@ def _unique_headers(raw: tuple) -> list[str]:
 def _excel_to_arrow(path: Path, sheet: str | None) -> pa.Table:
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
+        if sheet and sheet not in workbook.sheetnames:
+            raise ValueError("Aba do Excel não encontrada.")
         worksheet = workbook[sheet] if sheet else workbook.worksheets[0]
         rows = worksheet.iter_rows(values_only=True)
         headers = _unique_headers(next(rows, ()))
@@ -116,12 +120,28 @@ def _resolve_files(path: Path, pattern: str | None) -> list[Path]:
     files = sorted(p for p in path.rglob(pattern or "*") if p.is_file() and p.suffix.lower() in SUPPORTED)
     if not files:
         raise ValueError("Nenhum arquivo compatível na pasta.")
-    families = {FAMILY[p.suffix.lower()] for p in files}
-    if "excel" in families:
-        raise ValueError("Para Excel, selecione um arquivo por vez.")
-    if len(families) > 1:
+    if len({FAMILY[p.suffix.lower()] for p in files}) > 1:
         raise ValueError("A pasta mistura formatos. Informe um padrão de nome.")
     return files
+
+
+def resolve_selection(selection: str | Path | list, pattern: str | None = None) -> tuple[Path, list[Path]]:
+    """Aceita um arquivo, uma pasta ou uma lista de arquivos escolhidos um a um."""
+    if not isinstance(selection, (list, tuple)):
+        path = Path(selection).resolve(strict=True)
+        return path, _resolve_files(path, pattern)
+    files = list(dict.fromkeys(Path(item).resolve(strict=True) for item in selection))
+    if not files or len(files) > MAX_SELECTED:
+        raise ValueError(f"Selecione de 1 a {MAX_SELECTED} arquivos.")
+    if any(not item.is_file() or item.suffix.lower() not in SUPPORTED for item in files):
+        raise ValueError("A seleção tem um arquivo em formato não suportado.")
+    if len({FAMILY[item.suffix.lower()] for item in files}) > 1:
+        raise ValueError("Selecione arquivos do mesmo formato. Para formatos diferentes, use Cruzar arquivos.")
+    try:
+        root = Path(os.path.commonpath(files))
+    except ValueError:  # arquivos em unidades diferentes
+        root = files[0].parent
+    return root, sorted(files)
 
 
 def _folder_fingerprint(root: Path, files: list[Path]) -> str:
@@ -129,7 +149,8 @@ def _folder_fingerprint(root: Path, files: list[Path]) -> str:
     digest = hashlib.sha256()
     for item in files:
         stat = item.stat()
-        digest.update(f"{item.relative_to(root).as_posix()}|{stat.st_size}|{stat.st_mtime_ns}\n".encode("utf-8"))
+        name = item.relative_to(root).as_posix() if item.is_relative_to(root) else item.name
+        digest.update(f"{name}|{stat.st_size}|{stat.st_mtime_ns}\n".encode("utf-8"))
     return digest.hexdigest()
 
 
@@ -164,9 +185,12 @@ def create_relation(con, name: str, files: list[Path], sheet: str | None, all_te
     quoted = "[" + ", ".join(_sql_str(str(item)) for item in files) + "]"
     merge = ", union_by_name=true" if len(files) > 1 else ""
     if suffix in {".xlsx", ".xlsm"}:
-        con.register("_excel", _excel_to_arrow(files[0], sheet))
-        con.execute(f"CREATE TABLE {name} AS SELECT * FROM _excel")
-        con.unregister("_excel")
+        for index, item in enumerate(files):
+            con.register(f"_excel{index}", _excel_to_arrow(item, sheet))
+        union = " UNION ALL BY NAME ".join(f"SELECT * FROM _excel{index}" for index in range(len(files)))
+        con.execute(f"CREATE TABLE {name} AS {union}")
+        for index in range(len(files)):
+            con.unregister(f"_excel{index}")
     elif suffix == ".parquet":
         con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_parquet({quoted}{merge})")
     elif suffix in {".json", ".jsonl", ".ndjson"}:
@@ -183,7 +207,7 @@ def create_relation(con, name: str, files: list[Path], sheet: str | None, all_te
 
 
 def open_source(
-    path: str | Path, sheet: str | None = None, memory_limit: str | None = None, all_text: bool = False,
+    path: str | Path | list, sheet: str | None = None, memory_limit: str | None = None, all_text: bool = False,
     pattern: str | None = None, skip_lines: int = 0,
 ) -> Source:
     """Abre um arquivo ou uma pasta com varias partes do mesmo formato.
@@ -191,10 +215,9 @@ def open_source(
     Com all_text, o CSV entra como texto para a higienizacao decidir os tipos.
     A deteccao automatica leria "1.234" (mil duzentos e trinta e quatro) como 1,234.
     """
-    file_path = Path(path).resolve(strict=True)
     if not 0 <= int(skip_lines) <= 1000:
         raise ValueError("Linhas a ignorar devem ficar entre 0 e 1000.")
-    files = _resolve_files(file_path, pattern)
+    file_path, files = resolve_selection(path, pattern)
     suffix = files[0].suffix.lower()
     if suffix not in SUPPORTED:
         raise ValueError(f"Formato nao suportado: {suffix or '(sem extensao)'}")

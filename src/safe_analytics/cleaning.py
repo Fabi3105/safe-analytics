@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import re
-import shutil
 import sqlite3
 import unicodedata
 from datetime import date, datetime, time
@@ -15,7 +14,8 @@ import duckdb
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
-from .connectors import VIEW_NAME, Source, file_sha256
+from .connectors import VIEW_NAME, Source
+from .delivery import deliver
 
 DEFAULTS = {
     "padronizar_nomes": True,
@@ -238,7 +238,7 @@ def _to_excel(con, target: Path) -> None:
     workbook.save(target)
 
 
-def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, decisions: dict[str, str]) -> dict:
+def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, decisions: dict[str, str], overwrite: bool = False) -> dict:
     if fmt not in FORMATS:
         raise ValueError("Formato inválido.")
     folder.mkdir(parents=True, exist_ok=True)
@@ -261,15 +261,19 @@ def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, d
             output.execute("CREATE TABLE dados AS SELECT * FROM read_parquet(?)", [str(middle)])
         finally:
             output.close()
-    shutil.move(str(work), target)
-
     dictionary = folder / f"{stem}_dicionario.csv"
+    if not overwrite and (target.exists() or dictionary.exists()):
+        raise FileExistsError("Já existe um arquivo com este nome.")
+    digest = deliver(work, target, overwrite)
+
+    draft = source.temp_dir / "dicionario.csv"
     profile = {row[0]: row[1] for row in con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()}
-    with dictionary.open("w", encoding="utf-8-sig", newline="") as handle:
+    with draft.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle, delimiter=";")
         writer.writerow(["coluna_original", "coluna_final", "tipo_original", "tipo_final", "protecao", "valores_ajustados", "valores_anulados", "observacao"])
         for item in log["colunas"]:
             action = decisions.get(item["original"], "manter")
             final_type = profile.get(item["final"], item["tipo_final"]) if item["final"] else ""
             writer.writerow([item["original"], item["final"] or "(removida)", item["tipo_original"], final_type, action, item["ajustados"], item["anulados"], item["observacao"] or ""])
-    return {"caminho": str(target), "dicionario": str(dictionary), "sha256": file_sha256(target), "linhas": log["linhas_saida"]}
+    deliver(draft, dictionary, overwrite)
+    return {"caminho": str(target), "dicionario": str(dictionary), "sha256": digest, "linhas": log["linhas_saida"]}

@@ -31,7 +31,10 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image as RLImage
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from .analysis import chart_series, clean_visual, donut_slices, is_number, is_part_of_whole
 from .brand import CYAN, NAVY, SIGNATURE, mark_png
+
+DONUT_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 
 DEFAULT_THEME = {
     "empresa": "", "titulo": "Relatório de Análise de Dados", "autor": "", "rodape": "Documento confidencial",
@@ -105,41 +108,69 @@ def _compact(value: float) -> str:
 
 
 def _chart(panel: dict, result: dict, color: str) -> bytes | None:
-    if panel["tipo"] not in {"linha", "barra", "histograma"} or len(result["colunas"]) < 2 or not result["linhas"]:
+    kind = panel["tipo"]
+    if kind not in {"linha", "area", "barra", "coluna", "histograma", "rosca"}:
         return None
-    rows = [r for r in result["linhas"] if isinstance(r[1], (int, float))]
-    if not rows:
+    series = chart_series(panel, result, apply_limit=kind != "rosca")
+    if not series:
         return None
-    labels = [_fmt(r[0]) if panel["tipo"] == "histograma" else str(r[0]) for r in rows]
-    values = [r[1] for r in rows]
+    if kind == "rosca" and not is_part_of_whole(panel, series["valores"]):
+        kind = "barra"
+        series = chart_series(panel, result)
+    labels = [_fmt(item) if is_number(item) else str(item) for item in series["rotulos"]]
+    values = series["valores"]
+    show_values = clean_visual(panel.get("visual"))["rotulos"]
     figure, axis = plt.subplots(figsize=(7.2, 3.1), dpi=170)
-    if panel["tipo"] == "linha":
-        axis.plot(labels, values, color=color, linewidth=1.8)
+    if kind == "rosca":
+        names, parts = donut_slices(labels, values)
+        colors = [("#898781" if name == "Outros" else DONUT_COLORS[index]) for index, name in enumerate(names)]
+        wedges, _texts, autotexts = axis.pie(parts, colors=colors, startangle=90, counterclock=False, autopct="%1.1f%%", pctdistance=0.8,
+                                             wedgeprops={"width": 0.38, "edgecolor": "white", "linewidth": 1.5}, textprops={"fontsize": 6.5, "color": "white"})
+        for text in autotexts:
+            text.set_text(text.get_text().replace(".", ","))
+        axis.legend(wedges, [name[:30] for name in names], loc="center left", bbox_to_anchor=(1, 0.5), frameon=False, fontsize=7)
+        axis.set_aspect("equal")
+        figure.tight_layout()
+        buffer = io.BytesIO()
+        figure.savefig(buffer, format="png")
+        plt.close(figure)
+        return buffer.getvalue()
+    if kind in {"linha", "area"}:
+        positions = list(range(len(values)))
+        axis.plot(positions, values, color=color, linewidth=1.8)
+        if kind == "area":
+            axis.fill_between(positions, values, color=color, alpha=0.16, linewidth=0)
         step = max(1, len(labels) // 10)
         axis.set_xticks(range(0, len(labels), step), labels[::step], rotation=35, ha="right", fontsize=7)
-    elif panel["tipo"] == "barra":
-        shown = list(zip(labels, values))[:12][::-1]
-        axis.barh([s[0][:28] for s in shown], [s[1] for s in shown], color=color, height=0.68)
+    elif kind == "barra":
+        shown = list(zip(labels, values))[:20][::-1]
+        bars = axis.barh([s[0][:28] for s in shown], [s[1] for s in shown], color=color, height=0.68)
         axis.tick_params(axis="y", labelsize=7)
+        if show_values:
+            axis.bar_label(bars, labels=[_compact(s[1]) for s in shown], fontsize=6.5, padding=2, color="#52514e")
     else:
-        axis.bar(range(len(values)), values, color=color, width=0.88)
-        step = max(1, len(labels) // 8)
-        axis.set_xticks(range(0, len(labels), step), labels[::step], rotation=30, ha="right", fontsize=7)
+        bars = axis.bar(range(len(values)), values, color=color, width=0.88 if kind == "histograma" else 0.62)
+        step = max(1, len(labels) // (8 if kind == "histograma" else 12))
+        axis.set_xticks(range(0, len(labels), step), [item[:18] for item in labels[::step]], rotation=30, ha="right", fontsize=7)
+        if show_values and len(values) <= 24:
+            axis.bar_label(bars, labels=[_compact(v) for v in values], fontsize=6.5, padding=2, color="#52514e")
     for side in ("top", "right"):
         axis.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         axis.spines[side].set_color("#c3c2b7")
-    axis.grid(axis="x" if panel["tipo"] == "barra" else "y", color="#e1e0d9", linewidth=0.6)
+    axis.grid(axis="x" if kind == "barra" else "y", color="#e1e0d9", linewidth=0.6)
     axis.set_axisbelow(True)
     axis.tick_params(colors="#52514e", labelsize=7, length=0)
-    value_axis = axis.xaxis if panel["tipo"] == "barra" else axis.yaxis
+    value_axis = axis.xaxis if kind == "barra" else axis.yaxis
     value_axis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
     # Eixo a partir de zero para uma pequena variacao nao parecer uma grande queda.
     if min(values) >= 0:
-        if panel["tipo"] == "barra":
+        if kind == "barra":
             axis.set_xlim(left=0)
         else:
             axis.set_ylim(bottom=0)
+    if len(values) < series["total"]:
+        figure.text(0.995, 0.012, f"Mostrando {len(values)} de {series['total']}", ha="right", fontsize=6, color="#52514e")
     figure.tight_layout()
     buffer = io.BytesIO()
     figure.savefig(buffer, format="png")

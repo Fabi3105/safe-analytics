@@ -13,7 +13,11 @@ from .connectors import VIEW_NAME, Source
 from .sqlguard import UnsafeSQL, validate_select
 
 MAX_ROWS = 2000
-TYPES = {"indicador", "linha", "barra", "histograma", "tabela"}
+CHART_TYPES = {"barra", "coluna", "linha", "area", "rosca", "histograma", "tabela"}
+TYPES = CHART_TYPES | {"indicador"}
+ORDERS = {"original", "maior", "menor", "rotulo"}
+NOT_PART_OF_WHOLE = re.compile(r"\b(avg|mean|median|quantile\w*|approx_quantile|stddev\w*|var_\w+|corr|min|max)\s*\(", re.IGNORECASE)
+MAX_SLICES = 6
 NON_ADDITIVE = re.compile(
     r"(^|_)(prazo|tempo|dias?|horas?|minutos?|segundos?|duracao|idade|nota|taxa|percentual|porcentagem|pct|perc|media|mediana"
     r"|indice|score|unitario|unitaria|unit|ano|mes|latitude|longitude|lat|lon|temperatura|rate|ratio|age|avg|mean)($|_)",
@@ -75,6 +79,60 @@ def default_panels(profile: dict) -> list[dict]:
                                f"f AS (SELECT {col}::DOUBLE v, lo, hi FROM {VIEW_NAME}, b WHERE {col} BETWEEN lo AND hi AND hi > lo) "
                                "SELECT round(lo + least(floor((v - lo) / (hi - lo) * 20), 19) * (hi - lo) / 20, 2) AS faixa, count(*) AS registros FROM f GROUP BY 1 ORDER BY 1")})
     return panels
+
+
+def clean_visual(value) -> dict:
+    """Preferencias de exibicao do grafico. Nunca alteram a consulta nem o resultado."""
+    data = value if isinstance(value, dict) else {}
+    try:
+        limit = max(0, min(int(data.get("limite") or 0), 200))
+    except (TypeError, ValueError):
+        limit = 0
+    clean = {"ordem": data.get("ordem") if data.get("ordem") in ORDERS else "original", "limite": limit, "rotulos": bool(data.get("rotulos"))}
+    for key in ("x", "y"):
+        if isinstance(data.get(key), str) and data[key]:
+            clean[key] = data[key][:200]
+    return clean
+
+
+def is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def chart_series(panel: dict, result: dict, apply_limit: bool = True) -> dict | None:
+    """Escolhe colunas, ordena e limita, com as mesmas regras da tela do dashboard."""
+    columns = result.get("colunas") or []
+    if len(columns) < 2 or not result.get("linhas"):
+        return None
+    visual = clean_visual(panel.get("visual"))
+    x = columns.index(visual["x"]) if visual.get("x") in columns else 0
+    numeric = [i for i in range(len(columns)) if i != x and any(is_number(row[i]) for row in result["linhas"])]
+    if not numeric:
+        return None
+    y = columns.index(visual["y"]) if visual.get("y") in columns and columns.index(visual["y"]) in numeric else numeric[0]
+    rows = [(row[x], row[y]) for row in result["linhas"] if is_number(row[y])]
+    if visual["ordem"] == "maior":
+        rows.sort(key=lambda item: item[1], reverse=True)
+    elif visual["ordem"] == "menor":
+        rows.sort(key=lambda item: item[1])
+    elif visual["ordem"] == "rotulo":
+        rows.sort(key=lambda item: (not is_number(item[0]), item[0] if is_number(item[0]) else str(item[0])))
+    total = len(rows)
+    if apply_limit and visual["limite"]:
+        rows = rows[: visual["limite"]]
+    return {"rotulos": [row[0] for row in rows], "valores": [row[1] for row in rows], "total": total, "x": columns[x], "y": columns[y]}
+
+
+def is_part_of_whole(panel: dict, values: list) -> bool:
+    """Rosca so faz sentido para partes que somam um todo, e nao para medias."""
+    return len(values) >= 2 and min(values) >= 0 and sum(values) > 0 and not NOT_PART_OF_WHOLE.search(panel.get("sql", ""))
+
+
+def donut_slices(labels: list, values: list) -> tuple[list[str], list[float]]:
+    pairs = sorted(zip((str(item) for item in labels), values), key=lambda item: item[1], reverse=True)
+    if len(pairs) > MAX_SLICES:
+        pairs = pairs[: MAX_SLICES - 1] + [("Outros", sum(item[1] for item in pairs[MAX_SLICES - 1:]))]
+    return [item[0] for item in pairs], [item[1] for item in pairs]
 
 
 def _json_value(value):

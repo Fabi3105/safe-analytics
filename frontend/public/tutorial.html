@@ -103,12 +103,14 @@ footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-alig
   <section id="principal">
     <h2><span class="n">3</span>Adicione a fonte principal</h2>
     <ol>
-      <li>Navegue até o arquivo e clique nele. Se forem vários arquivos iguais, entre na pasta e clique em <b>Usar esta pasta</b>.</li>
-      <li>Em <b>Padrão de nome</b>, limite quais arquivos entram. No exemplo, <code>vendas_*.csv</code> pega todos os meses. O <code>*</code> significa "qualquer texto".</li>
+      <li><b>Para usar alguns arquivos da pasta,</b> marque a caixa de cada um. Você pode marcar dois, três ou quantos precisar, desde que tenham o mesmo formato.</li>
+      <li><b>Para usar todos,</b> clique em <b>Marcar todos</b> ou em <b>Usar esta pasta</b>. Com a pasta, arquivos novos entram sozinhos nas próximas atualizações.</li>
+      <li>Ao usar a pasta, o <b>Padrão de nome</b> limita quais arquivos entram. No exemplo, <code>vendas_*.csv</code> pega todos os meses. O <code>*</code> significa "qualquer texto".</li>
       <li>Se o arquivo tiver título ou data acima dos nomes das colunas, informe quantas linhas pular em <b>Linhas antes do cabeçalho</b>.</li>
       <li>Dê um nome curto à fonte e clique em <b>Adicionar fonte principal</b>.</li>
     </ol>
-    <figure><img src="tutorial/02-principal.png" alt="Pasta de vendas selecionada com padrão de nome" loading="lazy"><figcaption>Doze arquivos mensais entram como uma única fonte chamada vendas.</figcaption></figure>
+    <figure><img src="tutorial/02b-varios-arquivos.png" alt="Três arquivos marcados dentro da pasta de vendas" loading="lazy"><figcaption>Seleção de apenas três meses dentro de uma pasta com doze arquivos.</figcaption></figure>
+    <figure><img src="tutorial/02-principal.png" alt="Pasta de vendas selecionada com padrão de nome" loading="lazy"><figcaption>Com a pasta inteira, os doze arquivos mensais entram como uma única fonte. O restante do tutorial usa esta opção.</figcaption></figure>
   </section>
 
   <section id="outras">
@@ -179,6 +181,13 @@ footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-alig
     <p>Com a base limpa, o programa ranqueia o que mais chama atenção, por regras estatísticas. Marque o que importa para a entrega e clique em <b>Montar painel</b>.</p>
     <figure><img src="tutorial/08-foco.png" alt="Lista de pontos relevantes" loading="lazy"><figcaption>Relevância estatística não substitui o conhecimento do negócio: a escolha é sua.</figcaption></figure>
     <figure><img src="tutorial/09-dashboard.png" alt="Dashboard da análise cruzada" loading="lazy"><figcaption>O dashboard, com filtros por qualquer fonte cruzada.</figcaption></figure>
+    <h3>Troque o tipo de gráfico</h3>
+    <p>Cada painel tem uma lista com os tipos disponíveis: barras, colunas, linha, área, histograma, rosca e tabela. Em <b>Ajustar</b>, você escolhe a ordem, quantos itens mostrar e se os valores aparecem no gráfico. A escolha vale também para o PDF e o Word.</p>
+    <p class="tip">Algumas opções ficam bloqueadas para evitar leitura errada: <b>linha e área</b> exigem período ou faixa, e <b>rosca</b> só aceita somas e contagens, nunca médias.</p>
+    <div class="compare">
+      <figure><img src="tutorial/11-ajustes.png" alt="Gráfico de colunas com ajustes" loading="lazy"><figcaption>Colunas em ordem crescente, com os valores visíveis.</figcaption></figure>
+      <figure><img src="tutorial/12-rosca.png" alt="Gráfico de rosca por região" loading="lazy"><figcaption>Rosca para mostrar a participação no total.</figcaption></figure>
+    </div>
   </section>
 
   <section id="entregar">
@@ -188,8 +197,11 @@ footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-alig
       <li><b>Gerar PDF ou Word:</b> relatório com a identificação do analista e da empresa.</li>
       <li><b>Apresentar:</b> dashboard em tela cheia para reuniões.</li>
     </ul>
-    <p>Os arquivos ficam na pasta <code>exportados</code>, ao lado do <code>SafeAnalytics.exe</code>.</p>
-    <p class="warn"><b>Os arquivos exportados não são criptografados.</b> Guarde em um drive protegido, como BitLocker To Go. Ao terminar, clique em <b>Encerrar</b> e aguarde a janela fechar antes de remover o drive.</p>
+    <h3>Escolha onde salvar</h3>
+    <p>Ao exportar, abre uma janela para navegar até a pasta, criar uma nova ou digitar o endereço de um servidor, como <code>\\servidor\pasta</code>. Assim o arquivo pode ir direto para o local aprovado pela empresa, sem passar pelo pen drive.</p>
+    <p>A janela analisa o destino antes de salvar e avisa, por exemplo, se a pasta sincroniza com a nuvem, se é uma pasta de rede ou se a base ainda tem dados pessoais sem máscara. Nos casos críticos, é preciso confirmar para continuar.</p>
+    <figure><img src="tutorial/10-exportar.png" alt="Janela para escolher o destino com avisos de segurança" loading="lazy"><figcaption>A janela de exportação, com os avisos do destino escolhido.</figcaption></figure>
+    <p class="warn"><b>Os arquivos exportados não são criptografados.</b> Prefira uma pasta com acesso controlado. Ao terminar, clique em <b>Encerrar</b> e aguarde a janela fechar antes de remover o drive.</p>
   </section>
 
   <section id="problemas">
