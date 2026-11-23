@@ -241,6 +241,18 @@ body.presenting .top, body.presenting .no-present, body.presenting .hash { displ
 body.presenting .page { max-width: none; padding: 18px 26px; }
 body.presenting .chart { height: 320px; }
 
+.nav-link { display: inline-flex; align-items: center; min-height: 34px; padding: 6px 13px; border-radius: 7px; color: #c9d6e8; font-weight: 500; text-decoration: none; }
+.nav-link:hover { background: rgba(255, 255, 255, 0.16); color: #ffffff; }
+.join-sources { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.join-sources li { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); }
+.join-sources b { margin-right: 7px; }
+.join-sources small { display: block; color: var(--text-muted); font-size: 12px; }
+.join-index { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: #0f2747; color: #ffffff; font-size: 12px; font-weight: 700; }
+.join-add { padding: 12px; border: 1px dashed var(--axis); border-radius: 8px; }
+.join-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.join-wide { grid-column: 1 / -1; }
+.join-result { display: flex; flex-direction: column; gap: 9px; padding: 13px 14px; border: 1px solid var(--accent); border-radius: 8px; }
+.join-result label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
 .step-label { color: var(--accent); font-size: 12.5px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
 .focus-list { display: flex; flex-direction: column; gap: 8px; }
 .focus-card { flex-direction: row; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-weight: 400; cursor: pointer; }
@@ -267,7 +279,7 @@ body.presenting .chart { height: 320px; }
 .preview h3 { font-size: 20px; }
 
 @media (max-width: 900px) {
-  .panels, .choice, .grid-form { grid-template-columns: minmax(0, 1fr); }
+  .panels, .choice, .grid-form, .join-grid { grid-template-columns: minmax(0, 1fr); }
   .local { display: none; }
   .welcome { grid-template-columns: minmax(0, 1fr); }
   .welcome-brand { padding: 24px 16px; border-right: 0; border-bottom: 3px solid #22b8cf; }

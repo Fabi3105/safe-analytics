@@ -94,6 +94,11 @@ def _infer_type(con, expression: str) -> tuple[str, str | None, str | None]:
         FROM {base}""").fetchone()
     if not total:
         return "VARCHAR", None, None
+    # Datas vem antes da regra de zeros: 01/02/2025 comeca com zero e nao e um codigo.
+    if ints < total:
+        temporal = _infer_temporal(con, expression, base, total)
+        if temporal:
+            return temporal
     if leading:
         return "VARCHAR", None, "mantida como texto: possui zeros à esquerda"
     if ints == total and longest <= 15:
@@ -114,6 +119,10 @@ def _infer_type(con, expression: str) -> tuple[str, str | None, str | None]:
     booleans = con.execute(f"SELECT count(*) FILTER (lower(v) IN ('true', 'false')) FROM {base}").fetchone()[0]
     if booleans == total:
         return "BOOLEAN", f"CAST({expression} AS BOOLEAN)", "convertida para booleano"
+    return "VARCHAR", None, None
+
+
+def _infer_temporal(con, expression: str, base: str, total: int) -> tuple[str, str, str] | None:
     # Horarios com e sem fracao de segundo na mesma coluna, sem arredondar nanossegundos.
     iso, fractional, valid = con.execute(
         f"SELECT count(*) FILTER (regexp_matches(v, '{ISO_FRACTION}')), count(*) FILTER (contains(v, '.')), "
@@ -125,7 +134,7 @@ def _infer_type(con, expression: str) -> tuple[str, str | None, str | None]:
         parsed = con.execute(f"SELECT count(try_strptime(v, '{pattern}')) FROM {base}").fetchone()[0]
         if parsed == total:
             return kind, f"CAST(strptime({expression}, '{pattern}') AS {kind})", f"convertida para data ({pattern})"
-    return "VARCHAR", None, None
+    return None
 
 
 def clean_source(source: Source, options: dict | None = None) -> dict:

@@ -19,6 +19,8 @@
 - **Software de segurança da empresa** pode bloquear a execução pelo drive ou monitorar a máquina.
 - **Bancos sem sessão de leitura:** em SQL Server, Firebird e ODBC a proteção principal é o validador. Use sempre um usuário com permissão apenas de leitura.
 - **Bancos são copiados para o motor durante a análise**, em temporários cifrados. Bases muito grandes devem usar uma consulta com filtro.
+- **Cruzamento:** as chaves originais são comparadas no motor isolado antes da proteção. As tabelas de origem são descartadas do motor assim que a base cruzada é criada.
+- **O `SafeAnalytics.exe` não tem assinatura digital.** O Windows ou o antivírus da empresa podem alertar ou bloquear a execução.
 - **Mascaramento reduz o risco, mas não garante anonimização.** Combinações de colunas ainda podem identificar pessoas, e a detecção automática pode falhar. Revise a lista antes de executar.
 - **CSV exportado** preserva os valores. Um texto iniciado por `=` pode ser interpretado como fórmula se aberto em planilha.
 - **A auditoria** detecta alterações pontuais, mas quem controla o drive pode reescrever a cadeia inteira. Para prova contra terceiros, guarde o hash final fora do drive.

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import io
+import re
 import shutil
 import subprocess
 import sys
@@ -12,7 +15,12 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from PIL import Image
+
+from gerar_exemplo import gerar as gerar_exemplo
+
 ROOT = Path(__file__).resolve().parents[1]
+CSC = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 PY_VERSION = "3.12.10"
 PY_URL = f"https://www.python.org/ftp/python/{PY_VERSION}/python-{PY_VERSION}-embed-amd64.zip"
 # Conferido contra o MD5 do python.org e a assinatura digital da Python Software Foundation.
@@ -49,9 +57,12 @@ endlocal
 README = """SAFE ANALYTICS - VERSAO PORTATIL
 
 1. Copie esta pasta inteira para um drive em NTFS ou exFAT.
-2. Abra "Abrir Safe Analytics.bat".
+2. Abra "SafeAnalytics.exe".
 3. Crie ou digite a senha do cofre.
 4. Para sair, clique em Encerrar e aguarde a janela fechar antes de remover o drive.
+
+Para cruzar varios arquivos, veja "Tutorial - Cruzar arquivos.html".
+Se a empresa bloquear o .exe, use "Iniciar pelo prompt (alternativo).bat".
 
 Resultados ficam cifrados em "workspace". Relatorios ficam em "exportados" e NAO sao cifrados.
 A senha do cofre nao pode ser recuperada.
@@ -74,6 +85,30 @@ def download(cache: Path) -> Path:
 def dependencies() -> list[str]:
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     return data["project"]["dependencies"]
+
+
+def build_exe(target: Path) -> None:
+    """Compila o inicializador com o .NET Framework que acompanha o Windows."""
+    if not CSC.exists():
+        raise SystemExit("Compilador C# do Windows nao encontrado.")
+    sys.path.insert(0, str(ROOT / "src"))
+    from safe_analytics.brand import mark_png
+    work = ROOT / "build"
+    work.mkdir(exist_ok=True)
+    icon = work / "safe-analytics.ico"
+    Image.open(io.BytesIO(mark_png(256))).save(icon, format="ICO", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    subprocess.run([
+        str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/out:{target}", f"/win32icon:{icon}",
+        "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", str(ROOT / "launcher/SafeAnalytics.cs"),
+    ], check=True)
+
+
+def standalone_tutorial(path: Path) -> str:
+    """Embute as imagens para o tutorial abrir sozinho, fora do programa."""
+    def embed(match: re.Match) -> str:
+        data = base64.b64encode((path.parent / match.group(1)).read_bytes()).decode()
+        return f'src="data:image/png;base64,{data}"'
+    return re.sub(r'src="(tutorial/[^"]+\.png)"', embed, path.read_text(encoding="utf-8"))
 
 
 def build(output: Path) -> None:
@@ -107,8 +142,13 @@ def build(output: Path) -> None:
         str(python_dir / "python.exe"), "-B", "-m", "compileall", "-q", "-j", "0",
         "--invalidation-mode", "unchecked-hash", str(lib_dir), str(app_dir),
     ], check=False)
-    (output / "Abrir Safe Analytics.bat").write_text(LAUNCHER.replace("\n", "\r\n"), encoding="ascii")
+    build_exe(output / "SafeAnalytics.exe")
+    gerar_exemplo(output / "Exemplo")
+    (output / "Iniciar pelo prompt (alternativo).bat").write_text(LAUNCHER.replace("\n", "\r\n"), encoding="ascii")
     (output / "LEIA-ME.txt").write_text(README.replace("\n", "\r\n"), encoding="utf-8")
+    tutorial = ROOT / "frontend/public/tutorial.html"
+    if tutorial.exists():
+        (output / "Tutorial - Cruzar arquivos.html").write_text(standalone_tutorial(tutorial), encoding="utf-8")
     size = sum(p.stat().st_size for p in output.rglob("*") if p.is_file())
     print(f"Pacote criado em {output} ({size / 1024**2:.0f} MB)")
 

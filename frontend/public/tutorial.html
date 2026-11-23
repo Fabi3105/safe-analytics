@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutorial: cruzar arquivos | Safe Analytics</title>
+<style>
+:root { color-scheme: light; --page: #f6f7f9; --surface: #ffffff; --ink: #101828; --ink-2: #475467; --line: #dfe3e8; --navy: #0f2747; --blue: #1c5cab; --cyan: #22b8cf; --warn-bg: #fff6df; --warn-ink: #6f4b00; --good-bg: #e7f6e7; --good-ink: #075e07; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #0d1117; --surface: #171c24; --ink: #eef1f5; --ink-2: #b7c0cc; --line: #2c3440; --blue: #6aa8f0; --warn-bg: #3a2e12; --warn-ink: #fbd67a; --good-bg: #15331a; --good-ink: #8fe39a; } }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.6 "Segoe UI", system-ui, sans-serif; }
+header.top { background: var(--navy); border-bottom: 3px solid var(--cyan); color: #fff; }
+.wrap { width: min(920px, 100%); margin: 0 auto; padding: 0 20px; }
+.brand { display: flex; align-items: center; gap: 10px; padding-top: 24px; font-size: 19px; }
+.brand b { font-weight: 700; }
+header h1 { max-width: 720px; margin: 34px 0 10px; font-size: clamp(30px, 5vw, 42px); line-height: 1.12; letter-spacing: -.015em; }
+header p { max-width: 680px; margin: 0; padding-bottom: 34px; color: #d6e0ee; font-size: 18px; }
+nav { margin: 26px 0; padding: 16px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+nav strong { display: block; margin-bottom: 6px; }
+nav ol { columns: 2; margin: 0; padding-left: 22px; }
+a { color: var(--blue); }
+section { margin: 0 0 18px; padding: 24px 26px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); scroll-margin-top: 14px; }
+h2 { display: flex; align-items: center; gap: 11px; margin: 0 0 10px; font-size: 23px; line-height: 1.25; }
+.n { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--navy); color: #fff; font-size: 15px; font-weight: 700; }
+@media (prefers-color-scheme: dark) { .n { background: var(--blue); color: #08111d; } }
+h3 { margin: 18px 0 5px; font-size: 17px; }
+p { margin: 0 0 10px; }
+ul, ol { margin: 0 0 11px; padding-left: 23px; }
+li { margin-bottom: 4px; }
+code { padding: 1px 5px; border-radius: 4px; background: rgba(127, 137, 150, .16); font: .9em Consolas, monospace; overflow-wrap: anywhere; }
+figure { margin: 15px 0 4px; }
+img { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto; border: 1px solid var(--line); border-radius: 8px; }
+figcaption { margin-top: 6px; color: var(--ink-2); font-size: 13.5px; text-align: center; }
+.tip, .warn, .ok { margin: 13px 0 4px; padding: 11px 14px; border-radius: 8px; font-size: 15px; }
+.tip { border-left: 4px solid var(--cyan); background: rgba(34, 184, 207, .11); }
+.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.ok { background: var(--good-bg); color: var(--good-ink); }
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.compare div { padding: 13px 15px; border: 1px solid var(--line); border-radius: 8px; }
+.compare strong { display: block; color: var(--blue); }
+.table { overflow-x: auto; margin: 10px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th { background: var(--navy); color: #fff; text-align: left; }
+th, td { padding: 8px 10px; border: 1px solid var(--line); vertical-align: top; }
+footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-align: center; }
+@media (max-width: 640px) { nav ol { columns: 1; } .compare { grid-template-columns: minmax(0, 1fr); } section { padding: 19px 16px; } }
+@media print { nav { display: none; } section { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true"><path fill="#fff" d="M50 4 88 16V48C88 72 71 88 50 96 29 88 12 72 12 48V16Z"/><rect x="29" y="57" width="11" height="17" rx="2" fill="#0f2747"/><rect x="44.5" y="45" width="11" height="29" rx="2" fill="#0f2747"/><rect x="60" y="31" width="11" height="43" rx="2" fill="#22b8cf"/></svg>
+      <span><b>Safe</b> Analytics</span>
+    </div>
+    <h1>Como cruzar vários arquivos e higienizar a base</h1>
+    <p>Junte vendas, clientes, produtos ou qualquer outra tabela em uma única base limpa, conferida e pronta para análise.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <nav aria-label="Etapas">
+    <strong>Neste tutorial</strong>
+    <ol>
+      <li><a href="#conceito">Empilhar ou cruzar</a></li>
+      <li><a href="#preparar">Preparar os arquivos</a></li>
+      <li><a href="#principal">Adicionar a fonte principal</a></li>
+      <li><a href="#outras">Adicionar as outras fontes</a></li>
+      <li><a href="#ligar">Ligar as fontes</a></li>
+      <li><a href="#verificar">Verificar o cruzamento</a></li>
+      <li><a href="#proteger">Proteger dados pessoais</a></li>
+      <li><a href="#higienizar">Higienizar e executar</a></li>
+      <li><a href="#focar">Escolher o foco</a></li>
+      <li><a href="#entregar">Exportar e entregar</a></li>
+      <li><a href="#problemas">Resolver problemas</a></li>
+    </ol>
+  </nav>
+
+  <section id="conceito">
+    <h2><span class="n">1</span>Empilhar ou cruzar?</h2>
+    <p>São duas operações diferentes, e o programa faz as duas na mesma tela:</p>
+    <div class="compare">
+      <div><strong>Empilhar: mais linhas</strong>Arquivos com as <b>mesmas colunas</b>, como uma venda por mês. Selecione a <b>pasta</b> e todos viram uma só fonte.</div>
+      <div><strong>Cruzar: mais colunas</strong>Arquivos com <b>informações diferentes</b> que têm um código em comum, como vendas e cadastro de clientes.</div>
+    </div>
+    <p class="tip"><b>Para praticar:</b> a pasta <code>Exemplo</code>, ao lado do <code>SafeAnalytics.exe</code>, traz vendas de 12 meses, clientes e produtos, todos fictícios. Este tutorial usa essa base.</p>
+  </section>
+
+  <section id="preparar">
+    <h2><span class="n">2</span>Prepare os arquivos</h2>
+    <ul>
+      <li><b>Formatos aceitos:</b> CSV, TSV, TXT, Excel (<code>.xlsx</code>, <code>.xlsm</code>), Parquet e JSON. Cada fonte pode ter um formato diferente.</li>
+      <li><b>Identifique a chave:</b> a coluna que existe nos dois arquivos, como código do cliente, CPF, CNPJ ou código do produto.</li>
+      <li><b>Escolha a fonte principal:</b> é a tabela que define o que cada linha representa. Para analisar vendas, a principal é a de vendas.</li>
+      <li><b>Até 8 fontes</b> podem ser cruzadas em uma análise. Bancos de dados ainda não entram nesta tela: exporte a tabela para arquivo.</li>
+    </ul>
+    <p class="tip">Abra o <code>SafeAnalytics.exe</code>, entre com sua senha e preencha a identificação. Depois clique em <b>Nova análise</b> e na aba <b>Cruzar arquivos</b>.</p>
+    <figure><img src="tutorial/01-cruzar.png" alt="Aba Cruzar arquivos com o navegador de pastas" loading="lazy"><figcaption>A aba Cruzar arquivos, na primeira etapa da nova análise.</figcaption></figure>
+  </section>
+
+  <section id="principal">
+    <h2><span class="n">3</span>Adicione a fonte principal</h2>
+    <ol>
+      <li>Navegue até o arquivo e clique nele. Se forem vários arquivos iguais, entre na pasta e clique em <b>Usar esta pasta</b>.</li>
+      <li>Em <b>Padrão de nome</b>, limite quais arquivos entram. No exemplo, <code>vendas_*.csv</code> pega todos os meses. O <code>*</code> significa "qualquer texto".</li>
+      <li>Se o arquivo tiver título ou data acima dos nomes das colunas, informe quantas linhas pular em <b>Linhas antes do cabeçalho</b>.</li>
+      <li>Dê um nome curto à fonte e clique em <b>Adicionar fonte principal</b>.</li>
+    </ol>
+    <figure><img src="tutorial/02-principal.png" alt="Pasta de vendas selecionada com padrão de nome" loading="lazy"><figcaption>Doze arquivos mensais entram como uma única fonte chamada vendas.</figcaption></figure>
+  </section>
+
+  <section id="outras">
+    <h2><span class="n">4</span>Adicione as outras fontes</h2>
+    <p>Clique em <b>+ Adicionar outra fonte</b>, selecione o arquivo e confirme em <b>Adicionar fonte</b>. Repita para cada tabela. No exemplo, adicione <code>clientes.csv</code> e <code>produtos.xlsx</code>.</p>
+    <p>Em Excel com várias abas, informe o nome da aba. Se ficar vazio, o programa usa a primeira.</p>
+  </section>
+
+  <section id="ligar">
+    <h2><span class="n">5</span>Diga como as fontes se ligam</h2>
+    <p>O programa sugere as colunas quando os nomes são parecidos. Confira cada bloco <b>Como ligar</b>:</p>
+    <div class="table"><table>
+      <thead><tr><th>Campo</th><th>O que escolher</th></tr></thead>
+      <tbody>
+        <tr><td><b>Ligar à fonte</b></td><td>A fonte que já tem a chave, normalmente a principal.</td></tr>
+        <tr><td><b>Colunas</b></td><td>A chave em cada lado. Os nomes podem ser diferentes.</td></tr>
+        <tr><td><b>Comparar como: Texto</b></td><td>Ignora maiúsculas e espaços. <code>p001</code> encontra <code>P001</code>.</td></tr>
+        <tr><td><b>Comparar como: Só números</b></td><td>Ignora pontuação, letras e zeros à esquerda. <code>C-00123</code> encontra <code>123</code>. Ideal para CPF, CNPJ e códigos.</td></tr>
+        <tr><td><b>Manter todas as linhas</b></td><td><b>Recomendado.</b> Nenhuma linha da principal se perde, mesmo sem correspondência.</td></tr>
+        <tr><td><b>Manter só as que encontraram</b></td><td>Descarta as linhas sem correspondência. Use só quando for intencional.</td></tr>
+      </tbody>
+    </table></div>
+    <figure><img src="tutorial/03-ligacoes.png" alt="Três fontes adicionadas e blocos de ligação" loading="lazy"><figcaption>Vendas é a principal. Clientes e produtos se ligam a ela.</figcaption></figure>
+  </section>
+
+  <section id="verificar">
+    <h2><span class="n">6</span>Verifique antes de continuar</h2>
+    <p>Clique em <b>Verificar cruzamento</b>. O programa só libera o botão <b>Continuar</b> depois dessa conferência, que mostra contagens e nunca os valores.</p>
+    <p>No exemplo, a primeira tentativa falha de propósito: vendas grava <code>C-00123</code> e clientes grava <code>123</code>.</p>
+    <figure><img src="tutorial/04-sem-correspondencia.png" alt="Verificação com 0% de cobertura em clientes" loading="lazy"><figcaption>Cobertura de 0%: as chaves estão em formatos diferentes.</figcaption></figure>
+    <p>A correção é mudar <b>Comparar como</b> para <b>Só números</b> no bloco de clientes e verificar de novo:</p>
+    <figure><img src="tutorial/05-verificado.png" alt="Verificação com 98,12% de cobertura e ligações consistentes" loading="lazy"><figcaption>Agora 98,12% das vendas encontram o cliente. Os outros 1,88% não existem no cadastro.</figcaption></figure>
+    <h3>Como ler o resultado</h3>
+    <ul>
+      <li><b>Cobertura:</b> quanto da fonte principal encontrou par. Investigue quando estiver baixa.</li>
+      <li><b>Chaves repetidas:</b> o mesmo código aparece mais de uma vez na fonte secundária.</li>
+      <li><b>Linhas após o cruzamento:</b> deve ser igual às linhas da principal na maioria dos casos.</li>
+    </ul>
+    <p class="warn"><b>Atenção à multiplicação de linhas.</b> Se um cliente aparece duas vezes no cadastro, cada venda dele vira duas, e o faturamento fica inflado. O programa avisa e exige sua confirmação. O normal é corrigir o cadastro antes de seguir.</p>
+  </section>
+
+  <section id="proteger">
+    <h2><span class="n">7</span>Decida a proteção dos dados pessoais</h2>
+    <p>O cruzamento acontece primeiro, com as chaves originais. Depois o programa aponta as colunas sensíveis e pergunta o que fazer.</p>
+    <ul>
+      <li><b>Pseudonimizar:</b> troca o valor por um código. Permite contar pessoas distintas sem identificá-las.</li>
+      <li><b>Mascarar:</b> esconde quase todo o valor.</li>
+      <li><b>Remover:</b> tira a coluna da análise.</li>
+      <li><b>Manter original:</b> use só quando a entrega exigir o dado real.</li>
+    </ul>
+    <figure><img src="tutorial/06-protecao.png" alt="Tela de proteção com ações por coluna" loading="lazy"><figcaption>Revise coluna por coluna: a detecção automática ajuda, mas pode falhar.</figcaption></figure>
+  </section>
+
+  <section id="higienizar">
+    <h2><span class="n">8</span>Higienize e execute</h2>
+    <p>Dê um nome à análise e escolha as regras. O arquivo original <b>nunca é alterado</b>.</p>
+    <ul>
+      <li><b>Padronizar nomes:</b> <code>Codigo Produto</code> vira <code>codigo_produto</code>.</li>
+      <li><b>Remover espaços e tratar vazios:</b> textos como <code>N/A</code> e <code>null</code> viram valor ausente.</li>
+      <li><b>Converter tipos:</b> <code>1.234,56</code> vira número e <code>31/01/2025</code> vira data, só quando toda a coluna converte sem perda.</li>
+      <li><b>Remover duplicatas:</b> vem desligado, porque duas vendas iguais podem ser legítimas.</li>
+    </ul>
+    <figure><img src="tutorial/07-higienizacao.png" alt="Regras de higienização" loading="lazy"><figcaption>As regras recomendadas já vêm marcadas.</figcaption></figure>
+  </section>
+
+  <section id="focar">
+    <h2><span class="n">9</span>Escolha o foco da análise</h2>
+    <p>Com a base limpa, o programa ranqueia o que mais chama atenção, por regras estatísticas. Marque o que importa para a entrega e clique em <b>Montar painel</b>.</p>
+    <figure><img src="tutorial/08-foco.png" alt="Lista de pontos relevantes" loading="lazy"><figcaption>Relevância estatística não substitui o conhecimento do negócio: a escolha é sua.</figcaption></figure>
+    <figure><img src="tutorial/09-dashboard.png" alt="Dashboard da análise cruzada" loading="lazy"><figcaption>O dashboard, com filtros por qualquer fonte cruzada.</figcaption></figure>
+  </section>
+
+  <section id="entregar">
+    <h2><span class="n">10</span>Exporte e entregue</h2>
+    <ul>
+      <li><b>Exportar base:</b> escolha Parquet, CSV, Excel, SQLite ou DuckDB. O programa também gera um <b>dicionário de dados</b> com o que mudou em cada coluna.</li>
+      <li><b>Gerar PDF ou Word:</b> relatório com a identificação do analista e da empresa.</li>
+      <li><b>Apresentar:</b> dashboard em tela cheia para reuniões.</li>
+    </ul>
+    <p>Os arquivos ficam na pasta <code>exportados</code>, ao lado do <code>SafeAnalytics.exe</code>.</p>
+    <p class="warn"><b>Os arquivos exportados não são criptografados.</b> Guarde em um drive protegido, como BitLocker To Go. Ao terminar, clique em <b>Encerrar</b> e aguarde a janela fechar antes de remover o drive.</p>
+  </section>
+
+  <section id="problemas">
+    <h2><span class="n">11</span>Resolver problemas</h2>
+    <div class="table"><table>
+      <thead><tr><th>O que aparece</th><th>Causa provável</th><th>O que fazer</th></tr></thead>
+      <tbody>
+        <tr><td>Cobertura de 0%</td><td>Coluna errada ou formato diferente</td><td>Confira as colunas e teste <b>Só números</b></td></tr>
+        <tr><td>Cobertura baixa</td><td>Cadastro incompleto ou períodos diferentes</td><td>Confirme se os arquivos cobrem o mesmo período</td></tr>
+        <tr><td>Linhas multiplicadas</td><td>Chave repetida na fonte secundária</td><td>Corrija ou deduplique o cadastro antes de cruzar</td></tr>
+        <tr><td>Coluna com nome estranho</td><td>Título acima do cabeçalho</td><td>Ajuste <b>Linhas antes do cabeçalho</b></td></tr>
+        <tr><td>"A pasta mistura formatos"</td><td>Arquivos de tipos diferentes na pasta</td><td>Use um <b>Padrão de nome</b>, como <code>*.csv</code></td></tr>
+        <tr><td>Número continua como texto</td><td>Um valor inválido ou ponto ambíguo, como <code>1.234</code></td><td>Veja a observação no dicionário de dados</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</main>
+<footer>Safe Analytics · Todos os dados deste tutorial são fictícios.</footer>
+</body>
+</html>

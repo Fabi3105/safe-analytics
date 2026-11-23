@@ -4,7 +4,7 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
 
 ## O que faz
 
-1. **Conecta** a arquivos (CSV, TSV, TXT, Excel, Parquet, JSON) ou bancos de dados, sempre em leitura.
+1. **Conecta** a arquivos (CSV, TSV, TXT, Excel, Parquet, JSON) ou bancos de dados, sempre em leitura, e **cruza várias fontes** por colunas-chave, medindo cobertura e multiplicação de linhas antes de executar.
 2. **Protege** dados pessoais, com uma pergunta antes de cada análise: manter, mascarar, pseudonimizar ou remover.
 3. **Higieniza** a base com regras escolhidas pelo usuário e registra cada ajuste.
 4. **Ressalta** os pontos mais relevantes da base, por regras estatísticas, para o analista escolher o foco.
@@ -27,10 +27,12 @@ O programa reproduziu 33 de 33 indicadores publicados em dois estudos com bases 
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics` para um drive em NTFS ou exFAT.
-2. Abra `Abrir Safe Analytics.bat`.
+1. Copie a pasta `SafeAnalytics-0.3` inteira para um drive em NTFS ou exFAT.
+2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.
+
+O pacote traz `Tutorial - Cruzar arquivos.html` e a pasta `Exemplo`, com dados fictícios para praticar. Se a política da empresa bloquear o `.exe`, use `Iniciar pelo prompt (alternativo).bat`.
 
 ## Desenvolvimento
 

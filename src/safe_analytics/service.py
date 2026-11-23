@@ -18,6 +18,7 @@ from .cleaning import clean_source, export_clean, normalize_options
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
 from .insights import suggest_focus
+from .joins import describe_table, open_join, preview_join
 from .privacy import ACTIONS, apply_privacy, detect_personal
 from .profiler import profile_source
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
@@ -117,7 +118,17 @@ class Service:
         secret = {key: clean["conexao"].pop(key) for key in ("senha", "odbc") if clean["conexao"].get(key)}
         return clean, secret
 
+    def join_columns(self, tabela: dict) -> dict:
+        self.require_vault()
+        return describe_table(tabela)
+
+    def join_preview(self, tabelas: list[dict], ligacoes: list[dict]) -> dict:
+        self.require_vault()
+        return preview_join(tabelas, ligacoes)
+
     def _open(self, fonte: dict, secret: dict | None):
+        if fonte["tipo"] == "cruzamento":
+            return open_join(fonte["tabelas"], fonte["ligacoes"])
         if fonte["tipo"] == "arquivo":
             return open_source(
                 fonte["caminho"], sheet=fonte.get("aba"), all_text=True,
@@ -210,6 +221,12 @@ class Service:
         if set(decisoes.values()) - ACTIONS:
             raise ValueError("Ação de privacidade inválida.")
         clean, secret = self.split_secret(fonte)
+        if clean["tipo"] == "cruzamento":
+            check = preview_join(clean["tabelas"], clean["ligacoes"])
+            if check["sem_correspondencia"]:
+                raise ValueError("Há uma ligação sem nenhuma chave em comum.")
+            if check["multiplica"] and not clean.get("aceitar_multiplicacao"):
+                raise ValueError("O cruzamento multiplica linhas. Confirme para continuar.")
         analysis_id = uuid.uuid4().hex
         doc = {
             "id": analysis_id, "nome": nome.strip()[:120], "fonte": clean, "decisoes": decisoes,

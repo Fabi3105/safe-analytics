@@ -16,7 +16,7 @@ MAX_ROWS = 2000
 TYPES = {"indicador", "linha", "barra", "histograma", "tabela"}
 NON_ADDITIVE = re.compile(
     r"(^|_)(prazo|tempo|dias?|horas?|minutos?|segundos?|duracao|idade|nota|taxa|percentual|porcentagem|pct|perc|media|mediana"
-    r"|indice|score|ano|mes|latitude|longitude|lat|lon|temperatura|rate|ratio|age|avg|mean)($|_)",
+    r"|indice|score|unitario|unitaria|unit|ano|mes|latitude|longitude|lat|lon|temperatura|rate|ratio|age|avg|mean)($|_)",
     re.IGNORECASE,
 )
 

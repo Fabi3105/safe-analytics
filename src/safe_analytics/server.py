@@ -46,7 +46,10 @@ def _guard(call: Callable, *args, **kwargs):
         raise HTTPException(500, f"Não foi possível concluir ({type(error).__name__}).") from error
 
 
-def create_app(service: Service, login_token: str, port: int, on_exit: Callable[[], None] | None = None) -> FastAPI:
+def create_app(
+    service: Service, login_token: str, port: int, on_exit: Callable[[], None] | None = None,
+    on_presence: Callable[[], None] | None = None,
+) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     session = secrets.token_urlsafe(32)
     state: dict[str, Any] = {"token": login_token}
@@ -134,6 +137,20 @@ def create_app(service: Service, login_token: str, port: int, on_exit: Callable[
     @app.post("/api/tabelas")
     def tables(conexao: dict = Body(embed=True)):
         return _guard(service.tables, conexao)
+
+    @app.post("/api/cruzamento/colunas")
+    def join_columns(tabela: dict = Body(embed=True)):
+        return _guard(service.join_columns, tabela)
+
+    @app.post("/api/cruzamento/previa")
+    def join_preview(tabelas: list[dict] = Body(), ligacoes: list[dict] = Body()):
+        return _guard(service.join_preview, tabelas, ligacoes)
+
+    @app.get("/api/presenca")
+    async def presence():
+        if on_presence:
+            on_presence()
+        return {"ok": True}
 
     @app.post("/api/privacidade")
     def privacy(fonte: dict = Body(embed=True)):

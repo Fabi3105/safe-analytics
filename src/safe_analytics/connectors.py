@@ -158,6 +158,30 @@ def new_engine(allowed_file: Path | list[Path] | None, memory_limit: str | None 
         raise
 
 
+def create_relation(con, name: str, files: list[Path], sheet: str | None, all_text: bool, skip_lines: int) -> None:
+    """Expoe um arquivo, ou varias partes do mesmo formato, como uma tabela do motor."""
+    suffix = files[0].suffix.lower()
+    quoted = "[" + ", ".join(_sql_str(str(item)) for item in files) + "]"
+    merge = ", union_by_name=true" if len(files) > 1 else ""
+    if suffix in {".xlsx", ".xlsm"}:
+        con.register("_excel", _excel_to_arrow(files[0], sheet))
+        con.execute(f"CREATE TABLE {name} AS SELECT * FROM _excel")
+        con.unregister("_excel")
+    elif suffix == ".parquet":
+        con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_parquet({quoted}{merge})")
+    elif suffix in {".json", ".jsonl", ".ndjson"}:
+        con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_json_auto({quoted}{merge})")
+    else:
+        encodings = {detect_encoding(item) for item in files}
+        if len(encodings) > 1:
+            raise ValueError("Os arquivos da pasta usam codificações diferentes.")
+        skip = f", skip={int(skip_lines)}" if skip_lines else ""
+        con.execute(
+            f"CREATE VIEW {name} AS SELECT * FROM read_csv({quoted}, auto_detect=true, sample_size=-1, "
+            f"all_varchar={str(all_text).lower()}, encoding={_sql_str(encodings.pop())}{skip}{merge})"
+        )
+
+
 def open_source(
     path: str | Path, sheet: str | None = None, memory_limit: str | None = None, all_text: bool = False,
     pattern: str | None = None, skip_lines: int = 0,
@@ -177,25 +201,7 @@ def open_source(
 
     con, temp_dir = new_engine(files, memory_limit)
     try:
-        quoted = "[" + ", ".join(_sql_str(str(item)) for item in files) + "]"
-        merge = ", union_by_name=true" if len(files) > 1 else ""
-        if suffix in {".xlsx", ".xlsm"}:
-            con.register("_excel", _excel_to_arrow(file_path, sheet))
-            con.execute(f"CREATE TABLE {VIEW_NAME} AS SELECT * FROM _excel")
-            con.unregister("_excel")
-        elif suffix == ".parquet":
-            con.execute(f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_parquet({quoted}{merge})")
-        elif suffix in {".json", ".jsonl", ".ndjson"}:
-            con.execute(f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_json_auto({quoted}{merge})")
-        else:
-            encodings = {detect_encoding(item) for item in files}
-            if len(encodings) > 1:
-                raise ValueError("Os arquivos da pasta usam codificações diferentes.")
-            skip = f", skip={int(skip_lines)}" if skip_lines else ""
-            con.execute(
-                f"CREATE VIEW {VIEW_NAME} AS SELECT * FROM read_csv({quoted}, auto_detect=true, sample_size=-1, "
-                f"all_varchar={str(all_text).lower()}, encoding={_sql_str(encodings.pop())}{skip}{merge})"
-            )
+        create_relation(con, VIEW_NAME, files, sheet, all_text, skip_lines)
         con.execute("SET lock_configuration=true")
         fingerprint = file_sha256(file_path) if file_path.is_file() else _folder_fingerprint(file_path, files)
         return Source(file_path, fingerprint, con, temp_dir)

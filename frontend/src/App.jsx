@@ -184,6 +184,139 @@ function FileBrowser({ onPick, onPickFolder, extensions = "" }) {
   );
 }
 
+const normalizeName = (text) => String(text).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const KEY_HINT = /(^|_)(id|cod|codigo|chave|cpf|cnpj|key)($|_)/;
+
+function suggestLink(leftTable, rightTable) {
+  const pairs = [];
+  leftTable.colunas.forEach((left) => rightTable.colunas.forEach((right) => {
+    const a = normalizeName(left);
+    const b = normalizeName(right);
+    if (a === b) pairs.push({ left, right, score: KEY_HINT.test(a) ? 3 : 1 });
+    else if (KEY_HINT.test(a) && KEY_HINT.test(b) && (a.endsWith(b) || b.endsWith(a))) pairs.push({ left, right, score: 2 });
+  }));
+  pairs.sort((x, y) => y.score - x.score);
+  const best = pairs[0];
+  const digits = best && /(cpf|cnpj|cep|telefone)/.test(normalizeName(best.left));
+  return {
+    esquerda: leftTable.apelido, direita: rightTable.apelido, coluna_esquerda: best?.left || leftTable.colunas[0],
+    coluna_direita: best?.right || rightTable.colunas[0], tipo: "esquerda", normalizacao: digits ? "digitos" : "texto",
+  };
+}
+
+function JoinBuilder({ onNext }) {
+  const [tables, setTables] = useState([]);
+  const [links, setLinks] = useState({});
+  const [draft, setDraft] = useState(null);
+  const [browsing, setBrowsing] = useState(true);
+  const [preview, setPreview] = useState(null);
+  const [accepted, setAccepted] = useState(false);
+  const { busy, error, run } = useAction();
+  const invalidate = () => { setPreview(null); setAccepted(false); };
+  const pick = (caminho, pasta) => {
+    const base = caminho.split(/[\\/]/).filter(Boolean).pop().replace(/\.[^.]+$/, "");
+    setDraft({ caminho, pasta, apelido: normalizeName(base).slice(0, 30) || "fonte", padrao: "", linhas_ignoradas: 0, aba: "" });
+  };
+  const add = () => run(async () => {
+    if (tables.some((t) => t.apelido === normalizeName(draft.apelido))) throw new Error("Use um nome diferente para cada fonte.");
+    const info = await api.post("/api/cruzamento/colunas", { tabela: { ...draft, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 } });
+    const table = { ...draft, apelido: info.apelido, colunas: info.colunas, linhas: info.linhas, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 };
+    if (tables.length) setLinks((old) => ({ ...old, [table.apelido]: suggestLink(tables[0], table) }));
+    setTables((old) => [...old, table]);
+    setDraft(null);
+    setBrowsing(false);
+    invalidate();
+  });
+  const remove = (name) => {
+    const rest = tables.filter((t) => t.apelido !== name);
+    const next = {};
+    rest.slice(1).forEach((t) => {
+      const current = links[t.apelido];
+      next[t.apelido] = current && current.esquerda !== name && rest[0].apelido !== t.apelido ? current : suggestLink(rest[0], t);
+    });
+    setTables(rest);
+    setLinks(next);
+    invalidate();
+  };
+  const setLink = (name, change) => { setLinks((old) => ({ ...old, [name]: { ...old[name], ...change } })); invalidate(); };
+  const payload = () => ({
+    tabelas: tables.map(({ apelido, caminho, padrao, linhas_ignoradas, aba }) => ({ apelido, caminho, padrao, linhas_ignoradas, aba })),
+    ligacoes: tables.slice(1).map((t) => links[t.apelido]),
+  });
+  const check = () => run(async () => { setPreview(await api.post("/api/cruzamento/previa", payload())); setAccepted(false); });
+  const ready = preview && !preview.sem_correspondencia && (!preview.multiplica || accepted);
+  const byName = (name) => tables.find((t) => t.apelido === name);
+  return (
+    <div className="stack">
+      <p className="muted">Adicione a <b>fonte principal</b> primeiro: cada linha dela será uma linha da análise. Depois adicione as fontes que completam essas informações.</p>
+      {!!tables.length && (
+        <ol className="join-sources">
+          {tables.map((t, index) => (
+            <li key={t.apelido}>
+              <span className="join-index">{index + 1}</span>
+              <span className="grow"><b>{t.apelido}</b>{index === 0 && <span className="tag good">Principal</span>}<small>{fmt(t.linhas)} linhas · {t.colunas.length} colunas{t.pasta ? " · pasta" : ""}</small></span>
+              <button type="button" aria-label={`Remover ${t.apelido}`} onClick={() => remove(t.apelido)}>Remover</button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {browsing ? (
+        <div className="stack join-add">
+          <FileBrowser onPick={(path) => pick(path, false)} onPickFolder={(path) => pick(path, true)} />
+          {draft && (
+            <div className="stack">
+              <p className="notice good"><b>{draft.pasta ? "Pasta" : "Arquivo"}:</b> <code>{draft.caminho}</code></p>
+              <div className="grid-form">
+                <label>Nome desta fonte<input value={draft.apelido} maxLength={30} onChange={(e) => setDraft({ ...draft, apelido: e.target.value })} /></label>
+                <label>Linhas antes do cabeçalho<input type="number" min="0" max="1000" value={draft.linhas_ignoradas} onChange={(e) => setDraft({ ...draft, linhas_ignoradas: e.target.value })} /></label>
+                {draft.pasta && <label>Padrão de nome (opcional)<input value={draft.padrao} placeholder="vendas_*.csv" onChange={(e) => setDraft({ ...draft, padrao: e.target.value })} /></label>}
+                {/\.xls[xm]$/i.test(draft.caminho) && <label>Aba do Excel (vazio usa a primeira)<input value={draft.aba} onChange={(e) => setDraft({ ...draft, aba: e.target.value })} /></label>}
+              </div>
+              <div className="actions start"><button type="button" className="primary" disabled={busy || !draft.apelido.trim()} onClick={add}>{busy ? "Lendo colunas..." : tables.length ? "Adicionar fonte" : "Adicionar fonte principal"}</button></div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="actions start"><button type="button" disabled={tables.length >= 8} onClick={() => setBrowsing(true)}>+ Adicionar outra fonte</button></div>
+      )}
+      {tables.slice(1).map((t) => {
+        const link = links[t.apelido];
+        const options = tables.filter((other) => other.apelido !== t.apelido && tables.indexOf(other) < tables.indexOf(t));
+        return (
+          <fieldset className="id-group" key={t.apelido}>
+            <legend>Como ligar {t.apelido}</legend>
+            <div className="join-grid">
+              <label>Ligar à fonte<select value={link.esquerda} onChange={(e) => setLink(t.apelido, { esquerda: e.target.value, coluna_esquerda: byName(e.target.value).colunas[0] })}>{options.map((o) => <option key={o.apelido}>{o.apelido}</option>)}</select></label>
+              <label>Coluna em {link.esquerda}<select value={link.coluna_esquerda} onChange={(e) => setLink(t.apelido, { coluna_esquerda: e.target.value })}>{byName(link.esquerda).colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label>Coluna em {t.apelido}<select value={link.coluna_direita} onChange={(e) => setLink(t.apelido, { coluna_direita: e.target.value })}>{t.colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label>Comparar como<select value={link.normalizacao} onChange={(e) => setLink(t.apelido, { normalizacao: e.target.value })}><option value="texto">Texto (ignora maiúsculas e espaços)</option><option value="digitos">Só números (CPF, CNPJ, códigos)</option></select></label>
+              <label className="join-wide">Linhas sem correspondência<select value={link.tipo} onChange={(e) => setLink(t.apelido, { tipo: e.target.value })}><option value="esquerda">Manter todas as linhas (recomendado)</option><option value="interna">Manter só as que encontraram correspondência</option></select></label>
+            </div>
+          </fieldset>
+        );
+      })}
+      <Notice error={error} />
+      {tables.length >= 2 && <div className="actions start"><button type="button" disabled={busy} onClick={check}>{busy ? "Verificando..." : "Verificar cruzamento"}</button></div>}
+      {preview && (
+        <section className="join-result">
+          <h3>Resultado da verificação</h3>
+          <p>{fmt(preview.linhas_principal)} linhas na fonte principal → <b>{fmt(preview.linhas_resultado)} linhas</b> após o cruzamento.</p>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Ligação</th><th className="num">Encontraram</th><th className="num">Cobertura</th><th className="num">Chaves repetidas</th></tr></thead>
+              <tbody>{preview.ligacoes.map((item) => <tr key={item.direita}><td>{item.esquerda} → {item.direita}</td><td className="num">{fmt(item.com_correspondencia)} de {fmt(item.linhas_esquerda)}</td><td className="num">{fmt(item.taxa * 100)}%</td><td className="num">{fmt(item.chaves_repetidas_direita)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          {preview.avisos.map((item) => <p className={`notice ${item.severidade === "critico" ? "critical" : "warning"}`} key={item.texto}><b>{item.severidade === "critico" ? "▲ Crítico:" : "● Atenção:"}</b> {item.texto}</p>)}
+          {!preview.avisos.length && <p className="notice good"><b>✓ Ligações consistentes.</b> Nenhuma linha será multiplicada.</p>}
+          {preview.multiplica && <label className="check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />Entendo que linhas serão multiplicadas e quero continuar</label>}
+        </section>
+      )}
+      <div className="actions"><button type="button" className="primary" disabled={!ready} onClick={() => onNext({ tipo: "cruzamento", ...payload(), aceitar_multiplicacao: accepted })}>Continuar</button></div>
+    </div>
+  );
+}
+
 function SourceStep({ onNext }) {
   const [mode, setMode] = useState("arquivo");
   const [file, setFile] = useState("");
@@ -214,9 +347,10 @@ function SourceStep({ onNext }) {
       <h2>1. Escolha a fonte de dados</h2>
       <div className="segmented" role="tablist">
         <button role="tab" aria-selected={mode === "arquivo"} onClick={() => setMode("arquivo")}>Arquivo</button>
+        <button role="tab" aria-selected={mode === "cruzar"} onClick={() => setMode("cruzar")}>Cruzar arquivos</button>
         <button role="tab" aria-selected={mode === "banco"} onClick={() => setMode("banco")}>Banco de dados</button>
       </div>
-      {mode === "arquivo" ? (
+      {mode === "cruzar" ? <JoinBuilder onNext={onNext} /> : mode === "arquivo" ? (
         <>
           <FileBrowser onPick={(path) => { setFile(path); setIsFolder(false); }} onPickFolder={(path) => { setFile(path); setIsFolder(true); }} />
           {file && <p className="notice good"><b>{isFolder ? "Pasta selecionada" : "Selecionado"}:</b> <code>{file}</code></p>}
@@ -268,8 +402,8 @@ function SourceStep({ onNext }) {
           )}
         </>
       )}
-      <Notice error={error} />
-      <div className="actions"><button className="primary" disabled={!ready} onClick={next}>Continuar</button></div>
+      {mode !== "cruzar" && <Notice error={error} />}
+      {mode !== "cruzar" && <div className="actions"><button className="primary" disabled={!ready} onClick={next}>Continuar</button></div>}
     </section>
   );
 }
@@ -649,7 +783,7 @@ function Home({ onOpen, onNew }) {
       <div className="list">
         {items?.map((item) => (
           <article className="card row" key={item.id}>
-            <button className="grow plain" onClick={() => onOpen(item.id)}><b>{item.nome}</b><span className="muted">{fmt(item.linhas)} registros · {item.fonte === "banco" ? "Banco de dados" : "Arquivo"} · {fmtDate(item.atualizado_em)}</span></button>
+            <button className="grow plain" onClick={() => onOpen(item.id)}><b>{item.nome}</b><span className="muted">{fmt(item.linhas)} registros · {item.fonte === "banco" ? "Banco de dados" : item.fonte === "cruzamento" ? "Arquivos cruzados" : "Arquivo"} · {fmtDate(item.atualizado_em)}</span></button>
             {item.precisa_senha && <span className="tag warning">● requer senha</span>}
             <button className="danger" onClick={() => remove(item)}>Excluir</button>
           </article>
@@ -732,6 +866,13 @@ export default function App() {
   const refresh = useCallback(() => api.get("/api/estado").then(setStatus).catch((e) => setFatal(e.message)), []);
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
+    // Avisa que a janela segue aberta. Ao fechar, o programa se encerra sozinho.
+    const beat = () => { api.get("/api/presenca").catch(() => {}); };
+    beat();
+    const timer = setInterval(beat, 15000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
     if (mode === "auto") document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", mode);
     try { localStorage.setItem("modo", mode); } catch { /* preferencia opcional */ }
@@ -751,7 +892,7 @@ export default function App() {
     <div className="shell">
       <nav className="top">
         <button className="brand plain" onClick={() => setView({ name: "home" })}><Logo /></button>
-        <div className="tabs">{nav.map(([name, label]) => <button key={name} aria-current={view.name === name ? "page" : undefined} onClick={() => setView({ name })}>{label}</button>)}</div>
+        <div className="tabs">{nav.map(([name, label]) => <button key={name} aria-current={view.name === name ? "page" : undefined} onClick={() => setView({ name })}>{label}</button>)}<a className="nav-link" href="/tutorial.html" target="_blank" rel="noopener">Tutorial</a></div>
         <span className="grow" />
         <button onClick={() => setStatus((old) => ({ ...old, identificado: false }))}>Trocar cliente</button>
         <span className="local"><i />Somente neste computador</span>

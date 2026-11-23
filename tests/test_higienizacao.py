@@ -70,6 +70,16 @@ def test_conversao_nao_perde_valor_invalido(tmp_path):
         assert source.con.execute("SELECT count(*) FROM dados WHERE v = 'abc'").fetchone()[0] == 1
 
 
+def test_data_brasileira_com_zero_a_esquerda_e_data(tmp_path):
+    path = tmp_path / "datas.csv"
+    path.write_text("dia;cep\n01/02/2025;01001000\n09/12/2025;02002000\n", encoding="utf-8")
+    with open_source(path, all_text=True) as source:
+        clean_source(source)
+        types = {row[0]: row[1] for row in source.con.execute("DESCRIBE dados").fetchall()}
+        assert types == {"dia": "DATE", "cep": "VARCHAR"}
+        assert str(source.con.execute("SELECT min(dia) FROM dados").fetchone()[0]) == "2025-02-01"
+
+
 def test_horarios_com_e_sem_fracao_de_segundo(tmp_path):
     path = tmp_path / "horarios.csv"
     path.write_text("Partida\n2024-01-01 10:00:00\n2024-01-01 10:00:00.000000001\nnull\n", encoding="utf-8")
