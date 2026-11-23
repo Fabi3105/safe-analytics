@@ -21,6 +21,7 @@
 - **Bancos são copiados para o motor durante a análise**, em temporários cifrados. Bases muito grandes devem usar uma consulta com filtro.
 - **Cruzamento:** as chaves originais são comparadas no motor isolado antes da proteção. As tabelas de origem são descartadas do motor assim que a base cruzada é criada.
 - **O `SafeAnalytics.exe` não tem assinatura digital.** O Windows ou o antivírus da empresa podem alertar ou bloquear a execução.
+- **O dossiê de auditoria apoia o auditor, mas não é uma opinião de auditoria** e não atesta conformidade a normas. A amostra de teste exibe identificadores e valores de registros, então o dossiê deve ser tratado como confidencial.
 - **Mascaramento reduz o risco, mas não garante anonimização.** Combinações de colunas ainda podem identificar pessoas, e a detecção automática pode falhar. Revise a lista antes de executar.
 - **CSV exportado** preserva os valores. Um texto iniciado por `=` pode ser interpretado como fórmula se aberto em planilha.
 - **A auditoria** detecta alterações pontuais, mas quem controla o drive pode reescrever a cadeia inteira. Para prova contra terceiros, guarde o hash final fora do drive.

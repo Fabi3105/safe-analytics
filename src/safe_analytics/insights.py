@@ -219,7 +219,7 @@ def _correlations(con, metrics: list[dict]) -> list[dict]:
             why = (f"{left['nome']} e {right['nome']} têm correlação de {_num(r, 2)}: {sense}. "
                    + ("As colunas podem ser redundantes." if redundant else "Correlação não prova causa."))
             sql = (f"WITH a AS (SELECT {a}::DOUBLE x, {b}::DOUBLE y FROM {VIEW_NAME} WHERE {a} IS NOT NULL AND {b} IS NOT NULL), "
-                   "f AS (SELECT x, y, ntile(10) OVER (ORDER BY x) AS d FROM (SELECT * FROM a USING SAMPLE reservoir(200000 ROWS) REPEATABLE (42))) "
+                   "f AS (SELECT x, y, ntile(10) OVER (ORDER BY x) AS d FROM (SELECT * FROM a ORDER BY hash(x, y) LIMIT 200000)) "
                    "SELECT round(avg(x), 2) AS faixa, avg(y) AS media FROM f GROUP BY d ORDER BY d")
             found.append(_item("correlacao", [left["nome"], right["nome"]], f"{left['nome']} e {right['nome']} andam juntas", why, abs(r) * (55 if redundant else 85),
                                [{"titulo": f"Média de {right['nome']} por faixa de {left['nome']}", "tipo": "linha", "sql": sql}]))

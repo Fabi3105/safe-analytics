@@ -1,0 +1,537 @@
+"""Embasamento estatistico do dossie de auditoria.
+
+Cada achado recebe metodo, hipotese, estatistica, valor-p ajustado, tamanho de efeito, intervalo de
+confianca e ressalvas. A classificacao usa regras fixas e publicadas no proprio dossie.
+"""
+
+from __future__ import annotations
+
+import calendar
+import hashlib
+import json
+import math
+import platform
+import statistics as pystats
+from datetime import datetime, timezone
+
+import duckdb
+import numpy as np
+import scipy
+from scipy import stats
+
+from . import __version__
+from .analysis import run_panel
+from .audit_checks import audit_points, build_checklist, integrity, manual_changes, reconcile, robustness, sensitivity, test_sample
+from .connectors import VIEW_NAME, Source
+from .insights import _monthly, _typical_months
+from .privacy import personal_columns
+
+ALPHA = 0.05
+CONFIDENCE = 0.95
+MAX_SAMPLE = 200_000
+BOOTSTRAP_ROWS = 20_000
+BOOTSTRAP_RUNS = 1000
+SEED = 42
+MIN_GROUP = 30
+BANDS = {
+    "epsilon2": (0.01, 0.06, 0.14), "tau": (0.1, 0.3, 0.5), "r": (0.1, 0.3, 0.5),
+    "hhi": (0.05, 0.15, 0.25), "desvio": (0.1, 0.25, 0.5), "peso": (0.02, 0.05, 0.15),
+}
+BAND_NAMES = ("Desprezível", "Pequeno", "Moderado", "Grande")
+
+
+def _q(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _clean(value):
+    if value is None:
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _br(value: float, digits: int = 2) -> str:
+    text = f"{value:,.{digits}f}"
+    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _band(value: float, kind: str) -> str:
+    limits = BANDS[kind]
+    size = abs(value)
+    return BAND_NAMES[sum(size >= limit for limit in limits)]
+
+
+def _sample(con, expressions: list[str], where: str, distinct: bool = False) -> tuple[dict, int, int]:
+    """Amostra deterministica por hash: repetir a auditoria gera exatamente os mesmos numeros."""
+    if distinct:
+        columns = ", ".join(f"{expr} AS c{index}" for index, expr in enumerate(expressions))
+        data = con.execute(f"SELECT DISTINCT {columns} FROM {VIEW_NAME} WHERE {where}").fetchnumpy()
+        size = len(next(iter(data.values()))) if data else 0
+        return data, size, size
+    total = con.execute(f"SELECT count(*) FROM {VIEW_NAME} WHERE {where}").fetchone()[0]
+    columns = ", ".join(f"{expr} AS c{index}" for index, expr in enumerate(expressions))
+    order = f"ORDER BY hash({', '.join(expressions)}, {SEED}), {', '.join(expressions)} LIMIT {MAX_SAMPLE}" if total > MAX_SAMPLE else ""
+    data = con.execute(f"SELECT {columns} FROM {VIEW_NAME} WHERE {where} {order}").fetchnumpy()
+    return data, total, len(next(iter(data.values()))) if data else 0
+
+
+def _wilson(successes: int, trials: int) -> dict | None:
+    if not trials:
+        return None
+    interval = stats.binomtest(int(successes), int(trials)).proportion_ci(CONFIDENCE, method="wilson")
+    return {"nivel": CONFIDENCE, "inferior": float(interval.low), "superior": float(interval.high), "unidade": "proporcao"}
+
+
+def _result(item: dict, method: str, hypothesis: str, n: int, total: int, statistic: dict | None, p: float | None,
+            effect: dict, interval: dict | None, reading: str, caveats: list[str]) -> dict:
+    if total > n:
+        caveats = [*caveats, f"Teste feito em amostra determinística de {n:,} de {total:,} registros.".replace(",", ".")]
+    return {
+        "id": item["id"], "tipo": item["tipo"], "tipo_nome": item["tipo_nome"], "titulo": item["titulo"], "achado": item["por_que"],
+        "colunas": item["colunas"], "metodo": method, "hipotese": hypothesis, "n": n, "n_total": total, "estatistica": statistic,
+        "p": _clean(p), "p_ajustado": None, "efeito": effect, "intervalo": interval, "leitura": reading, "ressalvas": caveats,
+    }
+
+
+def _from_secondary(column: str, secondary: tuple[str, ...]) -> str | None:
+    return next((alias for alias in secondary if column.startswith(f"{alias}_")), None)
+
+
+def _groups(con, item: dict, secondary: tuple[str, ...] = ()) -> dict | None:
+    dim, metric = item["colunas"]
+    d, v = _q(dim), _q(metric)
+    origin = _from_secondary(metric, secondary)
+    # Atributo de cadastro se repete a cada linha cruzada. Testar as repeticoes inflaria a significancia.
+    data, total, n = _sample(con, [f"{d}::VARCHAR", f"{v}::DOUBLE"], f"{d} IS NOT NULL AND {v} IS NOT NULL AND isfinite({v}::DOUBLE)", distinct=bool(origin))
+    labels, values = data["c0"].astype(str), np.asarray(data["c1"], dtype=float)
+    names, counts = np.unique(labels, return_counts=True)
+    minimum = 3 if origin else MIN_GROUP
+    groups = {name: values[labels == name] for name, size in zip(names, counts) if size >= minimum}
+    if len(groups) < 2:
+        return None
+    used = sum(len(group) for group in groups.values())
+    if len({float(x) for x in np.unique(np.concatenate(list(groups.values())))}) < 2:
+        return None
+    h, p = stats.kruskal(*groups.values())
+    epsilon = float(h) / (used - 1)
+    medians = {name: float(np.median(group)) for name, group in groups.items()}
+    high, low = max(medians, key=medians.get), min(medians, key=medians.get)
+    u = stats.mannwhitneyu(groups[high], groups[low], alternative="two-sided")
+    biserial = 2 * float(u.statistic) / (len(groups[high]) * len(groups[low])) - 1
+    rng = np.random.default_rng(SEED)
+    a, b = groups[high], groups[low]
+    if len(a) > 5000:
+        a = rng.choice(a, 5000, replace=False)
+    if len(b) > 5000:
+        b = rng.choice(b, 5000, replace=False)
+    boots = [np.median(rng.choice(a, len(a))) - np.median(rng.choice(b, len(b))) for _ in range(BOOTSTRAP_RUNS)]
+    low_ci, high_ci = np.percentile(boots, [2.5, 97.5])
+    return _result(
+        item, "Kruskal-Wallis, com Mann-Whitney entre o maior e o menor grupo",
+        f"H0: a distribuição de {metric} é igual em todos os grupos de {dim}.", used, total,
+        {"nome": "H", "valor": float(h), "gl": len(groups) - 1},
+        float(p), {"nome": "ε² (variação explicada pelos postos)", "valor": epsilon, "banda": _band(epsilon, "epsilon2"), "regua": "epsilon2"},
+        {"nivel": CONFIDENCE, "inferior": float(low_ci), "superior": float(high_ci), "unidade": f"diferença de medianas ({high} − {low})"},
+        f"{high} tem mediana {_br(medians[high])} e {low}, {_br(medians[low])}. A correlação bisserial entre esses dois grupos é {_br(biserial)}.",
+        ["Associação entre grupos não prova causa.", "Teste não paramétrico: não exige distribuição normal.",
+         *([f"{metric} vem da fonte {origin} e se repete nas linhas cruzadas. O teste usou só os {used} valores distintos, para não inflar a significância."] if origin else [])],
+    )
+
+
+def _concentration(con, item: dict) -> dict | None:
+    dim, label = item["colunas"]
+    d = _q(dim)
+    is_count = label == "registros"
+    measure = "count(*)" if is_count else f"sum({_q(label)})"
+    rows = con.execute(f"SELECT {d}::VARCHAR, {measure}::DOUBLE FROM {VIEW_NAME} WHERE {d} IS NOT NULL GROUP BY 1 HAVING {measure} > 0 ORDER BY 2 DESC, 1").fetchall()
+    if len(rows) < 2:
+        return None
+    values = np.array([row[1] for row in rows], dtype=float)
+    shares = values / values.sum()
+    hhi = float((shares ** 2).sum())
+    normalized = (hhi - 1 / len(shares)) / (1 - 1 / len(shares))
+    top, top_share = rows[0][0], float(shares[0])
+    effect = {"nome": "HHI normalizado (0 = igual, 1 = total concentração)", "valor": normalized, "banda": _band(normalized, "hhi"), "regua": "hhi"}
+    reading = f"{top} concentra {_br(top_share * 100, 1)}% do total. O índice HHI é {_br(hhi * 10000, 0)} em uma escala até 10.000."
+    if is_count:
+        chi, p = stats.chisquare(values)
+        total = int(values.sum())
+        return _result(item, "Qui-quadrado de aderência à distribuição uniforme, com intervalo de Wilson", f"H0: os registros se distribuem igualmente entre os grupos de {dim}.",
+                       total, total, {"nome": "χ²", "valor": float(chi), "gl": len(values) - 1}, float(p), effect,
+                       {**_wilson(int(values[0]), total), "unidade": f"participação de {top}"}, reading, ["Grupos naturalmente desiguais também geram concentração."])
+    v = _q(label)
+    data, total, n = _sample(con, [f"{d}::VARCHAR", f"{v}::DOUBLE"], f"{d} IS NOT NULL AND {v} IS NOT NULL AND isfinite({v}::DOUBLE)")
+    labels, amounts = data["c0"].astype(str), np.asarray(data["c1"], dtype=float)
+    rng = np.random.default_rng(SEED)
+    if n > BOOTSTRAP_ROWS:
+        chosen = rng.choice(n, BOOTSTRAP_ROWS, replace=False)
+        labels, amounts = labels[chosen], amounts[chosen]
+    flags = labels == top
+    boots = []
+    for _ in range(BOOTSTRAP_RUNS):
+        draw = rng.integers(0, len(amounts), len(amounts))
+        whole = amounts[draw].sum()
+        if whole > 0:
+            boots.append(amounts[draw][flags[draw]].sum() / whole)
+    low, high = np.percentile(boots, [2.5, 97.5])
+    return _result(item, "Índice HHI, com intervalo por bootstrap percentil", "Medida descritiva de concentração, sem teste de hipótese.", n, total, None, None, effect,
+                   {"nivel": CONFIDENCE, "inferior": float(low), "superior": float(high), "unidade": f"participação de {top}"}, reading,
+                   ["Concentração pode refletir o porte natural dos grupos."])
+
+
+def _metric_from_label(label: str, profile: dict) -> dict | None:
+    if label == "registros":
+        return None
+    name = label.removeprefix("média de ")
+    return next((col for col in profile["detalhe_colunas"] if col["nome"] == name), None)
+
+
+def _month_rows(con, item: dict, profile: dict):
+    time_name, label = item["colunas"][:2]
+    time_col = next(col for col in profile["detalhe_colunas"] if col["nome"] == time_name)
+    return _monthly(con, time_col, _metric_from_label(label, profile))[0], label
+
+
+def _trend(con, item: dict, profile: dict) -> dict | None:
+    rows, label = _month_rows(con, item, profile)
+    typical = _typical_months(rows)
+    if len(typical) < 6:
+        return None
+    x = np.array([entry[0] for entry in typical], dtype=float)
+    y = np.array([entry[2] for entry in typical], dtype=float)
+    tau, p = stats.kendalltau(x, y)
+    slope, _intercept, low, high = stats.theilslopes(y, x, CONFIDENCE)
+    median = float(np.median(y))
+    residual = y - (slope * x + _intercept)
+    lag = float(np.corrcoef(residual[:-1], residual[1:])[0, 1]) if len(y) > 3 and np.std(residual[:-1]) and np.std(residual[1:]) else 0.0
+    caveats = ["Tendência passada não garante o comportamento futuro."]
+    if abs(lag) > 0.4:
+        caveats.append(f"Autocorrelação dos resíduos de {_br(lag)}: o valor-p pode estar subestimado.")
+    if len(y) < 24:
+        caveats.append("Menos de 24 meses: não é possível separar tendência de sazonalidade anual.")
+    pct = slope / median * 100 if median else 0
+    return _result(item, "Mann-Kendall (τ de Kendall), com inclinação de Theil-Sen", f"H0: não há tendência monotônica em {label} ao longo do tempo.", len(y), len(rows),
+                   {"nome": "τ", "valor": float(tau)}, float(p), {"nome": "|τ|", "valor": abs(float(tau)), "banda": _band(float(tau), "tau"), "regua": "tau"},
+                   {"nivel": CONFIDENCE, "inferior": float(low), "superior": float(high), "unidade": "variação por mês"},
+                   f"A inclinação mediana é de {_br(slope)} por mês, cerca de {_br(pct, 1)}% do mês típico.", caveats)
+
+
+def _atypical(con, item: dict, profile: dict) -> dict | None:
+    rows, label = _month_rows(con, item, profile)
+    per_day = not label.startswith("média de")
+    adjusted = [(m, v / calendar.monthrange(int(m[:4]), int(m[5:7]))[1] if per_day else v) for m, v in rows]
+    values = [entry[1] for entry in adjusted]
+    median = pystats.median(values)
+    mad = pystats.median(abs(v - median) for v in values)
+    if not mad or not median:
+        return None
+    scored = [(0.6745 * (value - median) / mad, month, value) for month, value in adjusted]
+    z, month, value = next((entry for entry in scored if entry[1] == item.get("periodo")), max(scored, key=lambda entry: abs(entry[0])))
+    gap = value / median - 1
+    return _result(item, "Z-score modificado de Iglewicz-Hoaglin (limite 3,5)", "Medida descritiva: identifica meses distantes do padrão, sem teste de hipótese.", len(rows), len(rows),
+                   {"nome": "z modificado", "valor": float(z)}, None, {"nome": "Desvio frente ao mês típico", "valor": abs(gap), "banda": _band(gap, "desvio"), "regua": "desvio"}, None,
+                   f"{month} ficou {_br(abs(gap) * 100, 1)}% {'acima' if gap > 0 else 'abaixo'} do mês típico.",
+                   ["Verifique se é evento real, mudança de sistema ou erro de carga antes de concluir."])
+
+
+def _correlation(con, item: dict, secondary: tuple[str, ...] = ()) -> dict | None:
+    left, right = item["colunas"]
+    a, b = _q(left), _q(right)
+    data, total, n = _sample(con, [f"{a}::DOUBLE", f"{b}::DOUBLE"], f"{a} IS NOT NULL AND {b} IS NOT NULL AND isfinite({a}::DOUBLE) AND isfinite({b}::DOUBLE)")
+    x, y = np.asarray(data["c0"], dtype=float), np.asarray(data["c1"], dtype=float)
+    if n < 4 or np.std(x) == 0 or np.std(y) == 0:
+        return None
+    pearson = stats.pearsonr(x, y)
+    interval = pearson.confidence_interval(CONFIDENCE)
+    spearman = stats.spearmanr(x, y)
+    caveats = ["Correlação não prova causa."]
+    repeated = _from_secondary(left, secondary) or _from_secondary(right, secondary)
+    if repeated:
+        caveats.append(f"Uma das medidas vem da fonte {repeated} e se repete nas linhas cruzadas: as observações não são independentes e o valor-p pode estar subestimado.")
+    if abs(pearson.statistic - spearman.statistic) > 0.15:
+        caveats.append("Pearson e Spearman divergem: a relação pode não ser linear ou sofrer efeito de extremos.")
+    return _result(item, "Correlação de Pearson com intervalo de Fisher, conferida por Spearman", f"H0: não há correlação linear entre {left} e {right}.", n, total,
+                   {"nome": "r", "valor": float(pearson.statistic)}, float(pearson.pvalue),
+                   {"nome": "|r|", "valor": abs(float(pearson.statistic)), "banda": _band(float(pearson.statistic), "r"), "regua": "r"},
+                   {"nivel": CONFIDENCE, "inferior": float(interval.low), "superior": float(interval.high), "unidade": "r de Pearson"},
+                   f"Pearson {_br(pearson.statistic)}, Spearman {_br(spearman.statistic)}. A relação linear explica {_br(pearson.statistic ** 2 * 100, 1)}% da variação.", caveats)
+
+
+def _extremes(con, item: dict, profile: dict) -> dict | None:
+    name = item["colunas"][0]
+    col = next(c for c in profile["detalhe_colunas"] if c["nome"] == name)
+    q1, q3 = col["estatisticas"].get("p25"), col["estatisticas"].get("p75")
+    if q1 is None or q3 is None or q3 <= q1:
+        return None
+    high, low = q3 + 3 * (q3 - q1), q1 - 3 * (q3 - q1)
+    v = _q(name)
+    flag = f"({v}::DOUBLE > {high!r} OR {v}::DOUBLE < {low!r})"
+    k, n, part, whole = con.execute(f"SELECT count(*) FILTER ({flag}), count(*), sum(abs({v}::DOUBLE)) FILTER ({flag}), sum(abs({v}::DOUBLE)) FROM {VIEW_NAME} WHERE {v} IS NOT NULL AND isfinite({v}::DOUBLE)").fetchone()
+    if not n or not whole:
+        return None
+    share = (part or 0) / whole
+    return _result(item, "Cercas de Tukey (3 × intervalo interquartil), com intervalo de Wilson", "Medida descritiva: identifica valores muito distantes do centro.", n, n, None, None,
+                   {"nome": "Peso dos extremos no total", "valor": share, "banda": _band(share, "peso"), "regua": "peso"},
+                   {**_wilson(k, n), "unidade": "proporção de registros extremos"},
+                   f"{_br(k, 0)} registros extremos, {_br(k / n * 100)}% do total, somam {_br(share * 100, 1)}% do valor.",
+                   ["Extremos podem ser casos legítimos. Confirme antes de remover ou usar médias."])
+
+
+def _caution(item: dict, profile: dict) -> dict:
+    flagged = [c for c in profile["detalhe_colunas"] if c["nome"] in item["colunas"]]
+    worst = max((c["taxa_nulos"] for c in flagged), default=0)
+    return _result(item, "Regra de completude e consistência do perfil", "Limitação dos dados, sem teste de hipótese.", profile["linhas"], profile["linhas"], None, None,
+                   {"nome": "Maior taxa de vazios", "valor": worst, "banda": _band(worst, "peso"), "regua": "peso"}, None,
+                   f"{len(flagged)} coluna(s) precisam de revisão antes de sustentar conclusões.", ["Conclusões que usem estas colunas devem citar a limitação."])
+
+
+def evaluate_findings(source: Source, profile: dict, items: list[dict], chosen: list[str], secondary: tuple[str, ...] = ()) -> list[dict]:
+    """Avalia todos os pontos e corrige os valores-p por multiplas comparacoes (Benjamini-Hochberg)."""
+    con = source.con
+    results = []
+    for item in items:
+        try:
+            if item["tipo"] == "diferenca":
+                entry = _groups(con, item, secondary)
+            elif item["tipo"] == "concentracao":
+                entry = _concentration(con, item)
+            elif item["tipo"] == "tendencia":
+                entry = _trend(con, item, profile)
+            elif item["tipo"] == "atipico":
+                entry = _atypical(con, item, profile)
+            elif item["tipo"] == "correlacao":
+                entry = _correlation(con, item, secondary)
+            elif item["tipo"] == "extremos":
+                entry = _extremes(con, item, profile)
+            else:
+                entry = _caution(item, profile)
+        except (duckdb.Error, ValueError, StopIteration, ZeroDivisionError, FloatingPointError):
+            entry = None
+        if entry is None:
+            entry = _result(item, "Não avaliado", "Os dados não atendem às condições mínimas do método.", 0, 0, None, None,
+                            {"nome": "Sem medida", "valor": 0.0, "banda": "Desprezível", "regua": "peso"}, None,
+                            "Este ponto não pôde ser sustentado estatisticamente.", ["Trate como observação, não como conclusão."])
+            entry["nao_avaliado"] = True
+        entry["escolhido"] = item["id"] in chosen
+        results.append(entry)
+    tested = [entry for entry in results if entry["p"] is not None]
+    if tested:
+        adjusted = stats.false_discovery_control([max(entry["p"], 1e-300) for entry in tested], method="bh")
+        for entry, value in zip(tested, adjusted):
+            entry["p_ajustado"] = float(value)
+    for entry in results:
+        entry.update(_classify(entry))
+    order = {"Alta": 0, "Moderada": 1, "Baixa": 2, "Limitação": 3, "Não sustentada": 4}
+    return sorted(results, key=lambda e: (not e["escolhido"], order[e["relevancia"]]))
+
+
+def _classify(entry: dict) -> dict:
+    band = entry["efeito"]["banda"]
+    by_band = {"Grande": "Alta", "Moderado": "Moderada", "Pequeno": "Baixa", "Desprezível": "Baixa"}
+    if entry.get("nao_avaliado"):
+        return {"sustentacao": "Não avaliado", "relevancia": "Não sustentada"}
+    if entry["tipo"] == "cuidado":
+        return {"sustentacao": "Limitação dos dados", "relevancia": "Limitação"}
+    if entry["p_ajustado"] is None:
+        return {"sustentacao": "Descritivo", "relevancia": by_band[band]}
+    if entry["p_ajustado"] >= ALPHA:
+        return {"sustentacao": "Não significativo", "relevancia": "Não sustentada"}
+    return {"sustentacao": "Significativo", "relevancia": by_band[band]}
+
+
+def describe_metrics(source: Source, profile: dict) -> list[dict]:
+    rows = []
+    columns = [c for c in profile["detalhe_colunas"] if c["classe"] == "metrica"][:10]
+    for col in columns:
+        v = _q(col["nome"])
+        median = "approx_quantile" if profile.get("estatisticas_aproximadas") else "quantile_cont"
+        n, mean, sd, q, low, high, skew, kurt = source.con.execute(
+            f"SELECT count({v}), avg({v}::DOUBLE), stddev_samp({v}::DOUBLE), {median}({v}::DOUBLE, [0.25, 0.5, 0.75]), min({v}::DOUBLE), max({v}::DOUBLE), skewness({v}::DOUBLE), kurtosis({v}::DOUBLE) "
+            f"FROM {VIEW_NAME} WHERE {v} IS NULL OR isfinite({v}::DOUBLE)"
+        ).fetchone()
+        if not n:
+            continue
+        margin = float(stats.t.ppf(0.975, n - 1) * sd / math.sqrt(n)) if n > 1 and sd is not None else None
+        skew = _clean(skew)
+        rows.append({
+            "coluna": col["nome"], "n": n, "vazios": col["nulos"], "media": _clean(mean), "ic_inferior": _clean(mean - margin) if margin is not None else None,
+            "ic_superior": _clean(mean + margin) if margin is not None else None, "desvio": _clean(sd), "q1": _clean(q[0]), "mediana": _clean(q[1]), "q3": _clean(q[2]),
+            "minimo": _clean(low), "maximo": _clean(high), "assimetria": skew, "curtose": _clean(kurt),
+            "cv": _clean(sd / abs(mean)) if sd is not None and mean else None,
+            "medida_recomendada": "Mediana" if skew is not None and abs(skew) > 1 else "Média",
+        })
+    return rows
+
+
+def _canonical(rows: list) -> str:
+    """Ignora a ordem de empates e ruido de ponto flutuante de somas paralelas."""
+    def value(item):
+        return float(f"{item:.9g}") if isinstance(item, float) else item
+    normalized = sorted(json.dumps([value(item) for item in row], ensure_ascii=False, default=str) for row in rows)
+    return hashlib.sha256("\n".join(normalized).encode("utf-8")).hexdigest()
+
+
+def check_reproducibility(source: Source, doc: dict) -> dict:
+    stored = doc["resultado"]["paineis"]
+    same_source = source.sha256 == doc["resultado"]["fonte_hash"]
+    rows = []
+    for panel in doc["paineis"]:
+        before = stored.get(panel["id"]) or {}
+        after = run_panel(source, panel)
+        if after.get("erro") or before.get("erro"):
+            status = "Com erro"
+        elif _canonical(before.get("linhas", [])) == _canonical(after["linhas"]):
+            status = "Reproduzido"
+        else:
+            status = "Fonte alterada" if not same_source else "Divergente"
+        rows.append({"id": panel["id"], "titulo": panel["titulo"], "sql": panel["sql"], "linhas": len(after.get("linhas", [])), "sha256": before.get("sha256"), "status": status})
+    counts = {name: sum(1 for row in rows if row["status"] == name) for name in ("Reproduzido", "Divergente", "Fonte alterada", "Com erro")}
+    return {"fonte_inalterada": same_source, "paineis": rows, "contagem": counts, "total": len(rows)}
+
+
+def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
+    columns = [c for c in profile["detalhe_colunas"] if c["classe"] != "protegida"]
+    rows = max(profile["linhas"], 1)
+    completeness = 1 - (sum(c["taxa_nulos"] for c in columns) / len(columns) if columns else 0)
+    clean_columns = sum(1 for c in columns if not any(p["severidade"] == "alerta" for p in c["problemas"]))
+    dimensions = [
+        {"nome": "Completude", "nota": completeness * 100, "leitura": f"Em média, {completeness * 100:.1f}% das células analisadas estão preenchidas.".replace(".", ",", 1)},
+        {"nome": "Consistência", "nota": clean_columns / len(columns) * 100 if columns else 0, "leitura": f"{clean_columns} de {len(columns)} colunas sem apontamento grave."},
+    ]
+    if profile["linhas_duplicadas"] is not None:
+        unique = 1 - profile["linhas_duplicadas"] / rows
+        dimensions.append({"nome": "Unicidade", "nota": unique * 100, "leitura": f"{profile['linhas_duplicadas']} linhas totalmente duplicadas."})
+    adjusted = cleaning.get("valores_anulados", 0)
+    cells = rows * max(len(profile["detalhe_colunas"]), 1)
+    dimensions.append({"nome": "Validade", "nota": (1 - adjusted / cells) * 100, "leitura": f"{adjusted} valores inválidos ou de preenchimento foram tratados como ausentes."})
+    if joins:
+        coverage = min(item["taxa"] for item in joins)
+        dimensions.append({"nome": "Cobertura do cruzamento", "nota": coverage * 100, "leitura": f"A pior ligação encontra correspondência em {coverage * 100:.1f}% das linhas.".replace(".", ",", 1)})
+    score = sum(item["nota"] for item in dimensions) / len(dimensions)
+    return {"nota": score, "faixa": "Alta" if score >= 90 else "Adequada" if score >= 75 else "Baixa" if score >= 60 else "Insuficiente", "dimensoes": dimensions}
+
+
+def _period(source: Source, profile: dict) -> dict | None:
+    times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))]
+    if not times:
+        return None
+    col = times[0]
+    low, high = source.con.execute(f"SELECT min({_q(col['nome'])})::DATE, max({_q(col['nome'])})::DATE FROM {VIEW_NAME}").fetchone()
+    if low is None:
+        return None
+    months = (high.year - low.year) * 12 + high.month - low.month + 1
+    return {"coluna": col["nome"], "inicio": low.isoformat(), "fim": high.isoformat(), "meses": months}
+
+
+def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findings: list[dict], summary: dict, joins: list[dict]) -> list[dict]:
+    selected = [f for f in findings if f["escolhido"]] or findings
+    supported = [f for f in selected if f["relevancia"] in {"Alta", "Moderada"}]
+    rows = profile["linhas"]
+    criteria = [
+        {"criterio": "Volume de dados", "resultado": f"{rows:,} registros".replace(",", "."), "avaliacao": "Adequado" if rows >= 1000 else "Atenção" if rows >= 100 else "Insuficiente",
+         "porque": "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."},
+        {"criterio": "Abrangência temporal", "resultado": f"{period['meses']} meses" if period else "Sem coluna de data",
+         "avaliacao": "Não aplicável" if not period else "Adequado" if period["meses"] >= 24 else "Atenção", "porque": "Dois anos permitem separar tendência de sazonalidade anual."},
+        {"criterio": "Aptidão dos dados", "resultado": f"{fit['nota']:.1f} de 100 ({fit['faixa']})".replace(".", ",", 1), "avaliacao": "Adequado" if fit["nota"] >= 75 else "Atenção" if fit["nota"] >= 60 else "Insuficiente",
+         "porque": "Resume completude, consistência, unicidade, validade e cobertura."},
+        {"criterio": "Sustentação dos achados", "resultado": f"{len(supported)} de {len(selected)} com relevância alta ou moderada", "avaliacao": "Adequado" if supported else "Atenção",
+         "porque": "Considera significância após correção e tamanho do efeito."},
+        {"criterio": "Reprodutibilidade", "resultado": f"{summary['contagem']['Reproduzido']} de {summary['total']} painéis reproduzidos",
+         "avaliacao": "Adequado" if summary["contagem"]["Reproduzido"] == summary["total"] else "Insuficiente" if summary["contagem"]["Divergente"] else "Atenção",
+         "porque": "Os resultados foram recalculados a partir da fonte e comparados aos registrados."},
+    ]
+    if joins:
+        worst = min(item["taxa"] for item in joins)
+        criteria.append({"criterio": "Cobertura do cruzamento", "resultado": f"{worst * 100:.1f}% na pior ligação".replace(".", ",", 1), "avaliacao": "Adequado" if worst >= 0.95 else "Atenção" if worst >= 0.7 else "Insuficiente",
+                         "porque": "Baixa cobertura pode gerar viés: as linhas sem par podem ser diferentes das demais."})
+    return criteria
+
+
+def _opinion(criteria: list[dict], chain_ok: bool, summary: dict) -> dict:
+    reasons = []
+    if not chain_ok:
+        reasons.append("A trilha de auditoria apresenta alteração.")
+    if summary["contagem"]["Divergente"]:
+        reasons.append(f"{summary['contagem']['Divergente']} painel(éis) não reproduziram o resultado registrado com a mesma fonte.")
+    reasons += [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["avaliacao"] == "Insuficiente" and item["criterio"] != "Reprodutibilidade"]
+    if reasons:
+        return {"situacao": "Não apta", "motivos": reasons}
+    warnings = [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["avaliacao"] == "Atenção"]
+    if not summary["fonte_inalterada"]:
+        warnings.append("A fonte mudou desde a última atualização da análise.")
+    if summary["contagem"]["Com erro"]:
+        warnings.append(f"{summary['contagem']['Com erro']} painel(éis) com erro de execução.")
+    if warnings:
+        return {"situacao": "Apta com ressalvas", "motivos": warnings}
+    return {"situacao": "Apta", "motivos": ["Todos os critérios objetivos foram atendidos."]}
+
+
+CRITERIA_TEXT = [
+    {"termo": "Valor-p ajustado", "definicao": "Probabilidade de observar um resultado tão extremo se não houvesse efeito, corrigida por Benjamini-Hochberg porque vários testes são feitos ao mesmo tempo. Considera-se significativo abaixo de 0,05."},
+    {"termo": "Tamanho de efeito", "definicao": "Mede a importância prática. Em bases grandes, efeitos mínimos ficam significativos, por isso a relevância depende do efeito e não só do valor-p."},
+    {"termo": "Intervalo de confiança de 95%", "definicao": "Faixa de valores compatíveis com os dados, considerando a variação amostral."},
+    {"termo": "ε² (Kruskal-Wallis)", "definicao": "Pequeno a partir de 0,01, moderado de 0,06 e grande de 0,14."},
+    {"termo": "r e τ", "definicao": "Pequeno a partir de 0,1, moderado de 0,3 e grande de 0,5, em valor absoluto."},
+    {"termo": "HHI normalizado", "definicao": "Pequeno a partir de 0,05, moderado de 0,15 e grande de 0,25."},
+    {"termo": "Relevância", "definicao": "Alta para efeito grande, moderada para efeito moderado e baixa para efeito pequeno. Testes não significativos ficam como não sustentados."},
+    {"termo": "Situação da análise", "definicao": "Não apta se houver divergência, trilha alterada ou critério insuficiente. Apta com ressalvas se houver critério em atenção. Apta nos demais casos."},
+    {"termo": "Conciliação", "definicao": "Compara linhas, preenchimento e somas da fonte bruta com a base analisada, por um cálculo independente da higienização."},
+    {"termo": "Materialidade de referência", "definicao": "0,5% do maior total somável. É um ponto de partida: o auditor deve aplicar a materialidade definida para o trabalho."},
+    {"termo": "Lei de Benford", "definicao": "Distribuição esperada do primeiro dígito em valores de várias ordens de grandeza. Pelo MAD de Nigrini: até 0,006 próxima, até 0,012 aceitável, até 0,015 marginal, acima disso não conformidade."},
+    {"termo": "V de Cramér", "definicao": "Mede a associação entre estar vazio e pertencer a um grupo. A partir de 0,1, com valor-p abaixo de 0,05, os vazios são tratados como concentrados."},
+    {"termo": "Replicação em duas metades", "definicao": "A base é dividida por hash. O achado é estável se a direção e a ordem dos grupos se repetem nas duas partes."},
+    {"termo": "Referências", "definicao": "Conceitos inspirados em ISA 500 (evidência), ISA 520 (procedimentos analíticos), ISA 530 (amostragem) e nas dimensões de qualidade do DAMA-DMBOK. O dossiê não atesta conformidade a essas normas."},
+    {"termo": "População ou amostra", "definicao": "Se a base contém todos os registros do período, ela é um censo: o valor-p indica se o padrão é distinguível de variação aleatória, e o tamanho de efeito é a principal medida."},
+]
+
+
+def build_dossier(doc: dict, source: Source, events: list[dict], chain: tuple, joins: list[dict], controls: dict, sources: list[dict]) -> dict:
+    result = doc["resultado"]
+    profile = result["perfil"]
+    cleaning = doc.get("higienizacao_registro") or {}
+    findings = evaluate_findings(source, profile, doc.get("focos") or [], doc.get("focos_escolhidos") or [], tuple(item["direita"] for item in joins))
+    reproduction = check_reproducibility(source, doc)
+    fit = fitness(profile, cleaning, joins)
+    period = _period(source, profile)
+    criteria = _relevance_of_analysis(profile, period, fit, findings, reproduction, joins)
+    chain_ok, chain_total, chain_bad = chain
+    opinion = _opinion(criteria, chain_ok, reproduction)
+    selected = [f for f in findings if f["escolhido"]] or findings
+    caveats = list(dict.fromkeys(item for finding in selected for item in finding["ressalvas"]))
+    if profile.get("estatisticas_aproximadas"):
+        caveats.insert(0, "Base grande: percentis e contagens de distintos do perfil são aproximados, e duplicatas não foram calculadas.")
+    protected = {k: v for k, v in doc.get("decisoes", {}).items() if v != "manter"}
+    if protected:
+        caveats.append("Colunas protegidas não participam dos testes estatísticos.")
+    identity = doc.get("identificacao") or {}
+    kept_personal = personal_columns([c["nome"] for c in profile["detalhe_colunas"] if c["classe"] != "protegida"])
+    dossier = {
+        "gerado_em": datetime.now(timezone.utc).isoformat(), "versao_dados": result["versao"],
+        "ambiente": {"safe_analytics": __version__, "python": platform.python_version(), "duckdb": duckdb.__version__, "scipy": scipy.__version__, "numpy": np.__version__},
+        "identificacao": {"analise": doc["nome"], "empresa": identity.get("empresa", ""), "analista": identity.get("analista", ""), "cargo": identity.get("cargo", ""), "contato": identity.get("contato", "")},
+        "parecer": {**opinion, "aptidao": fit["nota"], "achados_relevantes": sum(1 for f in selected if f["relevancia"] in {"Alta", "Moderada"}), "achados_total": len(selected),
+                    "reproduzidos": reproduction["contagem"]["Reproduzido"], "paineis": reproduction["total"], "trilha_integra": chain_ok},
+        "escopo": {"linhas": profile["linhas"], "colunas": profile["colunas"], "periodo": period, "fonte_hash": result["fonte_hash"], "dados_de": result["atualizado_em"], "aproximado": bool(profile.get("estatisticas_aproximadas"))},
+        "criterios_analise": criteria, "aptidao": fit,
+        "tratamento": {"protecao": [{"coluna": k, "acao": v} for k, v in protected.items()], "higienizacao": {key: value for key, value in cleaning.items() if key != "colunas"},
+                       "colunas": cleaning.get("colunas", []), "cruzamento": joins},
+        "resultados": findings, "descritivas": describe_metrics(source, profile), "reprodutibilidade": reproduction, "ressalvas": caveats,
+        "trilha": {"integra": chain_ok, "eventos_totais": chain_total, "primeiro_invalido": chain_bad, "eventos": events}, "glossario": CRITERIA_TEXT,
+        "linhagem": sources, "conciliacao": reconcile(controls, source, cleaning, doc.get("decisoes", {}), {c["nome"] for c in profile["detalhe_colunas"] if c["classe"] == "metrica"}), "integridade": integrity(source, profile, joins),
+        "robustez": robustness(source, selected), "sensibilidade": sensitivity(source, profile), "amostra": test_sample(source, profile),
+        "alteracoes_manuais": manual_changes(doc), "pessoais_sem_mascara": kept_personal,
+    }
+    checklist = build_checklist(dossier)
+    dossier["checklist"] = checklist
+    dossier["pontos"] = audit_points(checklist)
+    # O parecer considera tambem os procedimentos de auditoria, e nao so os testes estatisticos.
+    blocking = [f"{item['pergunta']} {item['evidencia']}" for item in checklist if item["status"] == "Não conforme" and item["critico"]]
+    attention = sum(1 for item in checklist if item["status"] == "Atenção")
+    if blocking:
+        reasons = dossier["parecer"]["motivos"] if dossier["parecer"]["situacao"] == "Não apta" else []
+        dossier["parecer"].update(situacao="Não apta", motivos=list(dict.fromkeys([*reasons, *blocking])))
+    elif attention and dossier["parecer"]["situacao"] == "Apta":
+        dossier["parecer"].update(situacao="Apta com ressalvas", motivos=[f"{attention} item(ns) do checklist em atenção. Veja os pontos de auditoria."])
+    dossier["parecer"]["checklist"] = {name: sum(1 for item in checklist if item["status"] == name) for name in ("Conforme", "Atenção", "Não conforme", "Não aplicável")}
+    return dossier

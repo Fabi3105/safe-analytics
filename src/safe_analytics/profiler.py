@@ -122,7 +122,8 @@ def _issues(col: dict, rows: int) -> list[dict]:
         add("alerta", "data_armazenada_como_texto", stats["parece_data"])
     if stats.get("futuras"):
         add("aviso", "datas_futuras", stats["futuras"])
-    if col["classe"] == "identificador" and col["distintos"] < non_null and rows <= APPROX_DISTINCT_ROWS:
+    # Codigo que se repete muito referencia outra tabela: nao e uma chave com defeito.
+    if col["classe"] == "identificador" and non_null * 0.5 <= col["distintos"] < non_null and rows <= APPROX_DISTINCT_ROWS:
         add("alerta", "identificador_com_duplicatas", non_null - col["distintos"])
     if stats.get("desvio") and stats.get("media") is not None and stats.get("mediana") is not None:
         if abs(stats["media"] - stats["mediana"]) / stats["desvio"] > 0.5:

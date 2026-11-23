@@ -231,9 +231,24 @@ def create_app(
 
     @app.get("/api/auditoria")
     def audit():
-        _guard(service.require_vault)
-        ok, total, bad = service.audit.verify()
-        return {"integra": ok, "eventos": total, "primeiro_invalido": bad}
+        return _guard(service.audit_overview)
+
+    @app.get("/api/auditoria/{analysis_id}")
+    def dossier(analysis_id: str):
+        return {"dossie": _guard(service.get_dossier, analysis_id)}
+
+    @app.post("/api/auditoria/{analysis_id}")
+    def generate_dossier(analysis_id: str):
+        return {"dossie": _guard(service.generate_dossier, analysis_id)}
+
+    @app.put("/api/auditoria/{analysis_id}/revisao")
+    def save_review(analysis_id: str, revisor: str = Body(), decisao: str = Body(), comentario: str = Body(default="")):
+        return {"dossie": _guard(service.save_review, analysis_id, revisor, decisao, comentario)}
+
+    @app.post("/api/auditoria/{analysis_id}/exportar")
+    def export_dossier(analysis_id: str, formato: str = Body(), destino: str | None = Body(default=None), nome: str | None = Body(default=None),
+                       confirmado: bool = Body(default=False), sobrescrever: bool = Body(default=False)):
+        return _guard(service.export_dossier, analysis_id, formato, destino, nome, confirmado, sobrescrever)
 
     @app.post("/api/encerrar")
     def stop():

@@ -18,6 +18,7 @@ TYPES = CHART_TYPES | {"indicador"}
 ORDERS = {"original", "maior", "menor", "rotulo"}
 NOT_PART_OF_WHOLE = re.compile(r"\b(avg|mean|median|quantile\w*|approx_quantile|stddev\w*|var_\w+|corr|min|max)\s*\(", re.IGNORECASE)
 MAX_SLICES = 6
+PERIOD_LABEL = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$")
 NON_ADDITIVE = re.compile(
     r"(^|_)(prazo|tempo|dias?|horas?|minutos?|segundos?|duracao|idade|nota|taxa|percentual|porcentagem|pct|perc|media|mediana"
     r"|indice|score|unitario|unitaria|unit|ano|mes|latitude|longitude|lat|lon|temperatura|rate|ratio|age|avg|mean)($|_)",
@@ -126,6 +127,38 @@ def chart_series(panel: dict, result: dict, apply_limit: bool = True) -> dict | 
 def is_part_of_whole(panel: dict, values: list) -> bool:
     """Rosca so faz sentido para partes que somam um todo, e nao para medias."""
     return len(values) >= 2 and min(values) >= 0 and sum(values) > 0 and not NOT_PART_OF_WHOLE.search(panel.get("sql", ""))
+
+
+def label_kind(labels: list) -> str:
+    """Natureza do eixo: periodo, faixa numerica ou categoria."""
+    if labels and all(is_number(item) for item in labels):
+        return "faixa"
+    def temporal(item) -> bool:
+        text = str(item)
+        return bool(PERIOD_LABEL.match(text)) and 1900 <= int(text[:4]) <= 2100
+    return "tempo" if labels and all(temporal(item) for item in labels) else "categoria"
+
+
+def compatible_charts(panel: dict, result: dict) -> list[str]:
+    """Somente os graficos que representam corretamente estes dados."""
+    series = chart_series(panel, result, apply_limit=False)
+    if not series or len(series["valores"]) < 2:
+        return ["tabela"]
+    kind = label_kind(series["rotulos"])
+    if kind == "tempo":
+        return ["linha", "area", "coluna", "tabela"]
+    if kind == "faixa":
+        return ["histograma", "coluna", "linha", "tabela"]
+    charts = ["barra", "coluna"]
+    if len(series["valores"]) <= MAX_SLICES and is_part_of_whole(panel, series["valores"]):
+        charts.append("rosca")
+    return [*charts, "tabela"]
+
+
+def resolve_chart(panel: dict, result: dict) -> str:
+    """Mantem a escolha quando compativel. Se um filtro a invalidar, usa o primeiro tipo adequado."""
+    options = compatible_charts(panel, result)
+    return panel["tipo"] if panel["tipo"] in options else options[0]
 
 
 def donut_slices(labels: list, values: list) -> tuple[list[str], list[float]]:

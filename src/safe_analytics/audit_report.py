@@ -1,0 +1,381 @@
+"""Exporta o dossie de auditoria em PDF e Word, a partir de uma unica estrutura de conteudo."""
+
+from __future__ import annotations
+
+import base64
+import io
+from datetime import datetime
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from docx import Document
+from docx.shared import Cm, Pt, RGBColor
+from PIL import Image
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
+from reportlab.lib.utils import ImageReader
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
+
+ACTIONS = {"mascarar": "Mascarada", "pseudonimizar": "Pseudonimizada", "remover": "Removida"}
+
+
+def num(value, digits: int = 2) -> str:
+    if value is None:
+        return "–"
+    if isinstance(value, bool):
+        return "Sim" if value else "Não"
+    if isinstance(value, int):
+        return f"{value:,}".replace(",", ".")
+    text = f"{value:,.{digits}f}"
+    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def p_value(value) -> str:
+    if value is None:
+        return "Não se aplica"
+    return "< 0,001" if value < 0.001 else num(value, 3)
+
+
+def _interval(item: dict) -> str:
+    interval = item.get("intervalo")
+    if not interval:
+        return "Não se aplica"
+    if interval.get("unidade", "").startswith(("participação", "proporç")) or interval.get("unidade") == "proporcao":
+        return f"{num(interval['inferior'] * 100, 1)}% a {num(interval['superior'] * 100, 1)}% ({interval['unidade']})"
+    return f"{num(interval['inferior'])} a {num(interval['superior'])} ({interval['unidade']})"
+
+
+def _statistic(item: dict) -> str:
+    stat = item.get("estatistica")
+    if not stat:
+        return "Não se aplica"
+    extra = f", gl = {stat['gl']}" if stat.get("gl") is not None else ""
+    return f"{stat['nome']} = {num(stat['valor'], 3)}{extra}"
+
+
+def blocks(dossier: dict) -> list[tuple]:
+    """Conteudo em ordem de leitura do auditor: conclusao, base, resultados e como reproduzir."""
+    opinion, scope, fit = dossier["parecer"], dossier["escopo"], dossier["aptidao"]
+    out: list[tuple] = [("h1", "1. Síntese para o auditor")]
+    out.append(("verdict", opinion["situacao"]))
+    out.append(("bullets", opinion["motivos"]))
+    out.append(("table", [["Indicador", "Resultado"],
+                          ["Aptidão dos dados", f"{num(opinion['aptidao'], 1)} de 100 ({fit['faixa']})"],
+                          ["Achados com relevância alta ou moderada", f"{opinion['achados_relevantes']} de {opinion['achados_total']}"],
+                          ["Painéis reproduzidos a partir da fonte", f"{opinion['reproduzidos']} de {opinion['paineis']}"],
+                          ["Trilha de auditoria", "Íntegra" if opinion["trilha_integra"] else "Alterada"]], [9, 8]))
+    counts = opinion.get("checklist", {})
+    out.append(("p", f"Checklist: {counts.get('Conforme', 0)} conformes, {counts.get('Atenção', 0)} em atenção, {counts.get('Não conforme', 0)} não conformes e {counts.get('Não aplicável', 0)} não aplicáveis."))
+    out.append(("p", "Esta síntese aplica critérios objetivos, descritos na seção 13. Ela apoia o julgamento do auditor e não substitui uma opinião de auditoria."))
+    points = dossier.get("pontos", [])
+    out.append(("h2", "Pontos de auditoria"))
+    if points:
+        out.append(("table", [["Sev.", "Ponto", "Evidência", "Risco", "Recomendação"]] + [[p["severidade"], p["ponto"], p["evidencia"], p["risco"], p["recomendacao"]] for p in points], [1.2, 3.8, 4.4, 3.8, 3.8]))
+    else:
+        out.append(("p", "Nenhum ponto em aberto."))
+
+    out.append(("h1", "2. Checklist do auditor"))
+    out.append(("table", [["Área", "Pergunta", "Situação", "Evidência", "Seção"]] + [[c["area"], c["pergunta"], c["status"], c["evidencia"], c["secao"]] for c in dossier.get("checklist", [])], [2, 5.2, 2, 6.6, 1.2]))
+
+    out.append(("h1", "3. Escopo e relevância da análise"))
+    period = scope.get("periodo")
+    out.append(("p", f"A análise cobre {num(scope['linhas'])} registros e {scope['colunas']} colunas" +
+                (f", de {period['inicio']} a {period['fim']} ({period['meses']} meses, pela coluna {period['coluna']})." if period else ", sem coluna de data para definir o período.")))
+    out.append(("table", [["Critério", "Resultado", "Avaliação", "Por que importa"]] + [[c["criterio"], c["resultado"], c["avaliacao"], c["porque"]] for c in dossier["criterios_analise"]], [3.6, 4.2, 2.2, 7]))
+
+    out.append(("h1", "4. Linhagem e conciliação"))
+    out.append(("h2", "Inventário das fontes"))
+    inventory = [[s["fonte"], f["arquivo"], num(f["bytes"]), f["modificado_em"].replace("T", " "), (f["sha256"] or "não calculado")[:20] + "…"] for s in dossier["linhagem"] for f in s["arquivos"]]
+    if inventory:
+        out.append(("table", [["Fonte", "Arquivo", "Bytes", "Modificado (UTC)", "SHA-256"]] + inventory[:60], [2.4, 5, 2, 3.2, 4.4]))
+    for s in dossier["linhagem"]:
+        if s.get("consulta"):
+            out.append(("code", f"{s['tipo']}: {s['fonte']}", s["consulta"]))
+    rec = dossier["conciliacao"]
+    out.append(("h2", "Conciliação entre a fonte e a base analisada"))
+    out.append(("p", f"Origem: {num(rec['linhas_origem'])} linhas. Duplicatas removidas: {num(rec['duplicatas_removidas'])}. Base analisada: {num(rec['linhas_final'])} linhas. Diferença não explicada: {num(rec['linhas_diferenca'])}."))
+    if rec["materialidade"] is not None:
+        out.append(("p", f"Materialidade de referência: {num(rec['materialidade'])}, equivalente a {num(rec['materialidade_pct'] * 100, 1)}% do total de {rec['base_materialidade']}. O auditor deve substituí-la pelo critério do trabalho."))
+    out.append(("table", [["Coluna", "Preench. origem", "Tratados", "Preench. final", "Soma origem", "Soma final", "Diferença", "Situação"]] + [[r["coluna"], num(r["origem_preenchidos"]), num(r["anulados"]), num(r["final_preenchidos"]), num(r["soma_origem"]), num(r["soma_final"]), num(r["diferenca"]), r["status"]] for r in rec["colunas"]], [3.6, 1.7, 1.3, 1.7, 2.5, 2.5, 1.6, 2.1]))
+
+    out.append(("h1", "5. Aptidão e integridade dos dados"))
+    out.append(("table", [["Dimensão", "Nota", "Leitura"]] + [[d["nome"], num(d["nota"], 1), d["leitura"]] for d in fit["dimensoes"]], [4.2, 1.8, 11]))
+    integ = dossier["integridade"]
+    if integ["chaves"]:
+        out.append(("h2", "Chaves"))
+        out.append(("table", [["Coluna", "Preenchidos", "Distintos", "Repetidos", "Vazios", "Leitura"]] + [[k["coluna"], num(k["preenchidos"]), num(k["distintos"]), num(k["repetidos"]), num(k["vazios"]), k["leitura"]] for k in integ["chaves"]], [4.2, 2, 2, 1.8, 1.4, 5.6]))
+    business = integ["duplicadas_negocio"]
+    out.append(("h2", "Duplicatas"))
+    exact = integ["duplicadas_exatas"]
+    out.append(("p", ("Duplicatas exatas não calculadas em base grande." if exact is None else f"Duplicatas exatas: {num(exact)}.") + (f" Linhas iguais ignorando {', '.join(business['ignorando'])}: {num(business['linhas'])} ({num(business['taxa'] * 100, 2)}%)." if business else "")))
+    if integ["orfaos"]:
+        out.append(("h2", "Registros órfãos no cruzamento"))
+        out.append(("table", [["Ligação", "Sem correspondência", "Taxa", "Chaves repetidas"]] + [[o["ligacao"], num(o["sem_correspondencia"]), f"{num(o['taxa'] * 100, 2)}%", num(o["chaves_repetidas"])] for o in integ["orfaos"]], [7, 4, 3, 3]))
+    period_check = integ["periodo"]
+    if period_check:
+        out.append(("h2", "Completude temporal"))
+        out.append(("p", f"{period_check['meses_esperados']} meses esperados em {period_check['coluna']}. Ausentes: {', '.join(period_check['meses_ausentes']) or 'nenhum'}. Queda acima de 50%: {', '.join(period_check['meses_com_queda']) or 'nenhum'}. Datas futuras: {num(period_check['datas_futuras'])}."))
+    if integ["vazios"]:
+        out.append(("h2", "Padrão dos valores vazios"))
+        out.append(("table", [["Coluna", "Vazios", "Agrupado por", "Valor-p", "V de Cramér", "Leitura"]] + [[m["coluna"], f"{num(m['taxa_vazios'] * 100, 1)}%", m["agrupado_por"], p_value(m["p"]), num(m["v_cramer"], 3), m["leitura"]] for m in integ["vazios"]], [4, 1.5, 3.4, 1.7, 1.7, 4.7]))
+    if integ["negativos"]:
+        out.append(("h2", "Valores negativos"))
+        out.append(("table", [["Coluna", "Negativos", "Taxa"]] + [[n["coluna"], num(n["negativos"]), f"{num(n['taxa'] * 100, 2)}%"] for n in integ["negativos"]], [9, 4, 4]))
+    if integ["benford"]:
+        out.append(("h2", "Lei de Benford (primeiro dígito)"))
+        out.append(("table", [["Coluna", "n", "MAD", "Valor-p", "Leitura"]] + [[b["coluna"], num(b.get("n")), num(b.get("mad"), 4), p_value(b.get("p")), b["leitura"]] for b in integ["benford"]], [5, 2.4, 2, 2.2, 5.4]))
+        out.append(("p", "Limites de Nigrini para o MAD. Um desvio é indício para investigar e não prova erro ou fraude."))
+
+    out.append(("h1", "6. Tratamento aplicado"))
+    cleaning = dossier["tratamento"]["higienizacao"]
+    if cleaning:
+        out.append(("p", f"Entraram {num(cleaning.get('linhas_entrada'))} linhas e saíram {num(cleaning.get('linhas_saida'))}. Foram ajustados {num(cleaning.get('valores_ajustados'))} valores, "
+                         f"{num(cleaning.get('valores_anulados'))} foram tratados como ausentes, {num(cleaning.get('colunas_convertidas'))} colunas mudaram de tipo e {num(cleaning.get('duplicatas_removidas'))} duplicatas foram removidas."))
+    joins = dossier["tratamento"]["cruzamento"]
+    if joins:
+        out.append(("h2", "Cruzamento de fontes"))
+        out.append(("table", [["Ligação", "Encontraram", "Cobertura", "Chaves repetidas"]] + [[f"{j['esquerda']} → {j['direita']}", f"{num(j['com_correspondencia'])} de {num(j['linhas_esquerda'])}", f"{num(j['taxa'] * 100, 1)}%", num(j["chaves_repetidas_direita"])] for j in joins], [6, 5, 3, 3]))
+    protection = dossier["tratamento"]["protecao"]
+    if protection:
+        out.append(("h2", "Proteção de dados pessoais"))
+        out.append(("table", [["Coluna", "Tratamento"]] + [[p["coluna"], ACTIONS.get(p["acao"], p["acao"])] for p in protection], [10, 7]))
+    changed = [c for c in dossier["tratamento"]["colunas"] if c.get("ajustados") or c.get("tipo_original") != c.get("tipo_final") or c.get("observacao")]
+    if changed:
+        out.append(("h2", "Colunas alteradas"))
+        out.append(("table", [["Coluna", "Tipo original", "Tipo final", "Ajustados", "Observação"]] + [[c.get("final") or c["original"], c["tipo_original"], c.get("tipo_final") or "Removida", num(c.get("ajustados", 0)), c.get("observacao") or "–"] for c in changed[:40]], [4.6, 2.4, 2.8, 1.8, 5.4]))
+
+    out.append(("h1", "7. Relevância dos resultados"))
+    findings = dossier["resultados"]
+    out.append(("table", [["Achado", "Foco", "Valor-p aj.", "Efeito", "Relevância"]] + [[f["titulo"], "Sim" if f["escolhido"] else "Não", p_value(f["p_ajustado"]), f"{f['efeito']['banda']} ({num(f['efeito']['valor'], 3)})", f["relevancia"]] for f in findings], [7.4, 1.2, 2.2, 3.6, 2.6]))
+    for index, item in enumerate(findings, start=1):
+        out.append(("finding", f"7.{index} {item['titulo']}", [
+            ["Achado", item["achado"]], ["Relevância", f"{item['relevancia']} · {item['sustentacao']}"], ["Hipótese", item["hipotese"]], ["Método", item["metodo"]],
+            ["Observações", f"{num(item['n'])}" + (f" de {num(item['n_total'])}" if item["n_total"] > item["n"] else "")], ["Estatística", _statistic(item)],
+            ["Valor-p", f"{p_value(item['p'])} (ajustado: {p_value(item['p_ajustado'])})"], ["Tamanho de efeito", f"{item['efeito']['nome']}: {num(item['efeito']['valor'], 3)} ({item['efeito']['banda']})"],
+            ["Intervalo de 95%", _interval(item)], ["Leitura", item["leitura"]], ["Ressalvas", " ".join(item["ressalvas"])],
+        ]))
+
+    out.append(("h1", "8. Base estatística e robustez"))
+    if dossier["descritivas"]:
+        out.append(("table", [["Medida", "n", "Média (IC 95%)", "Mediana (Q1 a Q3)", "Desvio", "Assimetria", "Usar"]] + [[d["coluna"], num(d["n"]), f"{num(d['media'])} ({num(d['ic_inferior'])} a {num(d['ic_superior'])})", f"{num(d['mediana'])} ({num(d['q1'])} a {num(d['q3'])})", num(d["desvio"]), num(d["assimetria"]), d["medida_recomendada"]] for d in dossier["descritivas"]], [3.6, 1.6, 4, 3.6, 1.6, 1.4, 1.4]))
+        out.append(("p", "Quando a assimetria passa de 1 em valor absoluto, a mediana representa melhor o valor típico do que a média."))
+    else:
+        out.append(("p", "A base não tem medidas numéricas."))
+    if dossier["sensibilidade"]:
+        out.append(("h2", "Sensibilidade a valores extremos"))
+        out.append(("table", [["Medida", "Extremos", "Média", "Média sem extremos", "Variação", "Leitura"]] + [[s["coluna"], num(s["extremos"]), num(s["media"]), num(s["media_sem_extremos"]), f"{num(s['variacao'] * 100, 1)}%", s["leitura"]] for s in dossier["sensibilidade"]], [4.6, 1.8, 2.6, 3, 1.8, 3.2]))
+    if dossier["robustez"]:
+        out.append(("h2", "Replicação dos achados em duas metades"))
+        out.append(("table", [["Achado", "Resultado", "Detalhe"]] + [[r["titulo"], "Estável" if r["estavel"] else "Instável", r["detalhe"]] for r in dossier["robustez"]], [8, 2, 7]))
+
+    out.append(("h1", "9. Reprodutibilidade e consultas manuais"))
+    if dossier["alteracoes_manuais"]:
+        out.append(("h2", "Painéis criados ou alterados pelo analista"))
+        out.append(("table", [["Painel", "Origem"]] + [[m["titulo"], m["origem"]] for m in dossier["alteracoes_manuais"]], [11, 6]))
+    reproduction = dossier["reprodutibilidade"]
+    out.append(("p", ("A fonte é a mesma da última atualização. " if reproduction["fonte_inalterada"] else "A fonte mudou desde a última atualização. ") + "Cada painel foi recalculado e comparado ao resultado registrado."))
+    out.append(("table", [["Painel", "Situação", "Linhas", "SHA-256"]] + [[r["titulo"], r["status"], num(r["linhas"]), (r["sha256"] or "–")[:16] + "…"] for r in reproduction["paineis"]], [8, 3, 1.6, 4.4]))
+    out.append(("h2", "Consultas para reprodução"))
+    for row in reproduction["paineis"]:
+        out.append(("code", row["titulo"], row["sql"]))
+    env = dossier["ambiente"]
+    out.append(("p", f"Hash da fonte: {scope['fonte_hash']}. Ambiente: Safe Analytics {env['safe_analytics']}, Python {env['python']}, DuckDB {env['duckdb']}, SciPy {env['scipy']}, NumPy {env['numpy']}."))
+
+    out.append(("h1", "10. Amostra para teste de detalhe"))
+    sample = dossier["amostra"]
+    if sample["disponivel"]:
+        out.append(("p", f"{sample['metodo']} Rastreie cada registro de {sample['coluna_chave']} até o documento de origem e confira {sample['coluna_valor']}."))
+        out.append(("table", [["Registro", "Valor", "Motivo", "Conferido", "Observação"]] + [[i["registro"], num(i["valor"]), i["motivo"], "", ""] for i in sample["itens"]], [4, 3, 4.2, 1.8, 4]))
+    else:
+        out.append(("p", sample["motivo"]))
+
+    out.append(("h1", "11. Ressalvas e trilha"))
+    out.append(("bullets", dossier["ressalvas"] or ["Nenhuma ressalva adicional."]))
+    trail = dossier["trilha"]
+    out.append(("p", f"Trilha {'íntegra' if trail['integra'] else 'ALTERADA'}, com {num(trail['eventos_totais'])} eventos no cofre. Os eventos desta análise estão abaixo."))
+    out.append(("table", [["Quando (UTC)", "Evento", "Detalhe", "Hash"]] + [[e["quando"][:19].replace("T", " "), e["evento"], e["detalhe"], e["hash"][:12] + "…"] for e in trail["eventos"][-60:]], [3.4, 4.2, 6.8, 2.6]))
+
+    out.append(("h1", "12. Revisão do auditor"))
+    review = dossier.get("revisao")
+    if review:
+        out.append(("table", [["Campo", "Registro"], ["Revisor", review["revisor"]], ["Decisão", review["decisao"]], ["Data (UTC)", review["registrado_em"][:19].replace("T", " ")], ["Comentário", review["comentario"] or "–"], ["Hash do dossiê revisado", review["dossie_sha256"]]], [5, 12]))
+    else:
+        out.append(("table", [["Campo", "Registro"], ["Revisor", ""], ["Decisão", "( ) Aprovado   ( ) Aprovado com ressalvas   ( ) Reprovado"], ["Data", ""], ["Comentário", ""], ["Assinatura", ""]], [5, 12]))
+    if dossier.get("sha256"):
+        out.append(("p", f"Hash deste dossiê: {dossier['sha256']}"))
+
+    out.append(("h1", "13. Critérios e glossário"))
+    out.append(("table", [["Termo", "Definição"]] + [[g["termo"], g["definicao"]] for g in dossier["glossario"]], [4.4, 12.6]))
+    return out
+
+
+def build_audit_pdf(dossier: dict, output: Path, logo: str | None, footer: str) -> Path:
+    base = getSampleStyleSheet()
+    navy = colors.HexColor(NAVY)
+    title = ParagraphStyle("AT", parent=base["Title"], alignment=0, fontName="Helvetica-Bold", fontSize=24, leading=29, textColor=navy)
+    h1 = ParagraphStyle("A1", parent=base["Heading1"], fontName="Helvetica-Bold", fontSize=15, spaceBefore=13, spaceAfter=7, textColor=colors.HexColor(BLUE))
+    h2 = ParagraphStyle("A2", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=10.5, spaceBefore=8, spaceAfter=4, textColor=navy)
+    body = ParagraphStyle("AB", parent=base["BodyText"], fontName="Helvetica", fontSize=9.3, leading=13.4)
+    cell = ParagraphStyle("AC", parent=body, fontSize=7.4, leading=9.3)
+    mono = ParagraphStyle("AM", parent=body, fontName="Courier", fontSize=6.3, leading=8, wordWrap="CJK")
+    verdict = ParagraphStyle("AV", parent=body, fontName="Helvetica-Bold", fontSize=14, leading=18, textColor=colors.white, backColor=navy, borderPadding=(8, 10, 8, 10), spaceBefore=6, spaceAfter=14)
+
+    def grid(rows: list[list], widths: list[float], header: bool = True) -> Table:
+        data = [[Paragraph(escape(str(value)), cell) for value in row] for row in rows]
+        item = Table(data, colWidths=[w * cm for w in widths], repeatRows=1 if header else 0)
+        style = [("LINEBELOW", (0, 0), (-1, -1), 0.25, colors.HexColor("#d9dde3")), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
+        if header:
+            style.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e9edf3")))
+        else:
+            style.append(("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f3f6")))
+        item.setStyle(TableStyle(style))
+        return item
+
+    identity = dossier["identificacao"]
+    story: list = [Spacer(1, 4.2 * cm), Paragraph("Dossiê de Auditoria", title), Paragraph(escape(identity["analise"]), h1)]
+    credit = [f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", "Analista: " + " · ".join(x for x in (identity["analista"], identity["cargo"], identity["contato"]) if x) if identity["analista"] else "",
+              f"Dados de: {dossier['escopo']['dados_de'][:19].replace('T', ' ')} UTC · versão {dossier['versao_dados']}", f"Emitido em: {datetime.now():%d/%m/%Y %H:%M}"]
+    story += [Paragraph(escape(line), body) for line in credit if line] + [Spacer(1, 0.6 * cm)]
+    first = True
+    for block in blocks(dossier):
+        kind = block[0]
+        if kind == "h1":
+            if not first and block[1].split(".")[0] in {"2", "7", "9", "13"}:
+                story.append(PageBreak())
+            first = False
+            story.append(Paragraph(escape(block[1]), h1))
+        elif kind == "h2":
+            story.append(Paragraph(escape(block[1]), h2))
+        elif kind == "p":
+            story.append(Paragraph(escape(block[1]), body))
+        elif kind == "verdict":
+            story.append(Paragraph(escape(f"Situação da análise: {block[1]}"), verdict))
+        elif kind == "bullets":
+            story += [Paragraph("• " + escape(text), body) for text in block[1]]
+        elif kind == "table":
+            story += [grid(block[1], block[2]), Spacer(1, 0.25 * cm)]
+        elif kind == "finding":
+            story.append(KeepTogether([Paragraph(escape(block[1]), h2), grid(block[2], [3.4, 13.6], header=False), Spacer(1, 0.25 * cm)]))
+        elif kind == "code":
+            story.append(KeepTogether([Paragraph(escape(block[1]), ParagraphStyle("AK", parent=cell, fontName="Helvetica-Bold")), Paragraph(escape(block[2]), mono), Spacer(1, 0.14 * cm)]))
+
+    def on_page(canvas, document):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(colors.HexColor("#52514e"))
+        canvas.drawImage(ImageReader(io.BytesIO(mark_png(128))), 2 * cm, 0.95 * cm, width=0.45 * cm, height=0.45 * cm, mask="auto")
+        canvas.drawString(2.6 * cm, 1.1 * cm, SIGNATURE)
+        canvas.drawCentredString(A4[0] / 2, 1.1 * cm, footer or "Documento confidencial")
+        canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, f"Página {document.page}")
+        canvas.restoreState()
+
+    def on_cover(canvas, document):
+        band = 4.6 * cm
+        canvas.saveState()
+        canvas.setFillColor(navy)
+        canvas.rect(0, A4[1] - band, A4[0], band, stroke=0, fill=1)
+        canvas.setFillColor(colors.HexColor(CYAN))
+        canvas.rect(0, A4[1] - band - 0.09 * cm, A4[0], 0.09 * cm, stroke=0, fill=1)
+        canvas.drawImage(ImageReader(io.BytesIO(mark_png(256, on_dark=True))), 2 * cm, A4[1] - 3.3 * cm, width=2 * cm, height=2 * cm, mask="auto")
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 20)
+        canvas.drawString(4.3 * cm, A4[1] - 2.5 * cm, "Safe")
+        offset = canvas.stringWidth("Safe ", "Helvetica-Bold", 20)
+        canvas.setFont("Helvetica", 20)
+        canvas.drawString(4.3 * cm + offset, A4[1] - 2.5 * cm, "Analytics")
+        if logo:
+            raw = base64.b64decode(logo)
+            with Image.open(io.BytesIO(raw)) as picture:
+                ratio = picture.height / picture.width
+            height = min(2.2 * cm, 4.6 * cm * ratio)
+            width = height / ratio
+            x, y = A4[0] - 2 * cm - width, A4[1] - band / 2 - height / 2
+            canvas.setFillColor(colors.white)
+            canvas.roundRect(x - 0.25 * cm, y - 0.25 * cm, width + 0.5 * cm, height + 0.5 * cm, 4, stroke=0, fill=1)
+            canvas.drawImage(ImageReader(io.BytesIO(raw)), x, y, width=width, height=height, mask="auto")
+        canvas.restoreState()
+        on_page(canvas, document)
+
+    SimpleDocTemplate(str(output), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm, bottomMargin=1.9 * cm,
+                      title=f"Dossiê de Auditoria: {identity['analise']}", author=identity["analista"]).build(story, onFirstPage=on_cover, onLaterPages=on_page)
+    return output
+
+
+def build_audit_docx(dossier: dict, output: Path, logo: str | None, footer: str) -> Path:
+    document = Document()
+    section = document.sections[0]
+    section.page_width, section.page_height = Cm(21), Cm(29.7)
+    section.left_margin = section.right_margin = Cm(2)
+    document.styles["Normal"].font.name = "Calibri"
+    document.styles["Normal"].font.size = Pt(10)
+    for style, size, color in (("Title", 26, NAVY), ("Heading 1", 15, BLUE), ("Heading 2", 11.5, NAVY)):
+        document.styles[style].font.name = "Calibri"
+        document.styles[style].font.size = Pt(size)
+        document.styles[style].font.color.rgb = RGBColor.from_string(color[1:].upper())
+
+    def table(rows: list[list]) -> None:
+        item = document.add_table(rows=len(rows), cols=len(rows[0]))
+        item.style = "Table Grid"
+        for r_index, row in enumerate(rows):
+            for c_index, value in enumerate(row):
+                target = item.cell(r_index, c_index)
+                target.text = str(value)
+                for paragraph in target.paragraphs:
+                    for run in paragraph.runs:
+                        run.font.size = Pt(8)
+                        run.font.bold = r_index == 0
+
+    masthead = document.add_table(rows=1, cols=2)
+    run = masthead.cell(0, 0).paragraphs[0].add_run()
+    run.add_picture(io.BytesIO(mark_png(256)), height=Cm(1.5))
+    name = masthead.cell(0, 0).paragraphs[0].add_run("  Safe Analytics")
+    name.font.size, name.font.bold, name.font.color.rgb = Pt(18), True, RGBColor.from_string(NAVY[1:].upper())
+    if logo:
+        client = masthead.cell(0, 1).paragraphs[0]
+        client.alignment = 2
+        client.add_run().add_picture(io.BytesIO(base64.b64decode(logo)), height=Cm(1.8))
+    identity = dossier["identificacao"]
+    document.add_heading("Dossiê de Auditoria", 0)
+    document.add_heading(identity["analise"], 1)
+    for line in (f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", f"Analista: {identity['analista']}" if identity["analista"] else "", f"Emitido em: {datetime.now():%d/%m/%Y %H:%M}"):
+        if line:
+            document.add_paragraph(line)
+    for block in blocks(dossier):
+        kind = block[0]
+        if kind == "h1":
+            document.add_heading(block[1], 1)
+        elif kind == "h2":
+            document.add_heading(block[1], 2)
+        elif kind == "p":
+            document.add_paragraph(block[1])
+        elif kind == "verdict":
+            paragraph = document.add_paragraph()
+            verdict = paragraph.add_run(f"Situação da análise: {block[1]}")
+            verdict.bold, verdict.font.size = True, Pt(14)
+        elif kind == "bullets":
+            for text in block[1]:
+                document.add_paragraph(text, style="List Bullet")
+        elif kind == "table":
+            table(block[1])
+            document.add_paragraph()
+        elif kind == "finding":
+            document.add_heading(block[1], 2)
+            table(block[2])
+            document.add_paragraph()
+        elif kind == "code":
+            label = document.add_paragraph().add_run(block[1])
+            label.bold, label.font.size = True, Pt(8.5)
+            code = document.add_paragraph().add_run(block[2])
+            code.font.name, code.font.size = "Consolas", Pt(7.5)
+    paragraph = section.footer.paragraphs[0]
+    paragraph.add_run().add_picture(io.BytesIO(mark_png(128)), height=Cm(0.45))
+    text = paragraph.add_run(f"  {SIGNATURE}  ·  {footer or 'Documento confidencial'}")
+    text.font.size = Pt(8)
+    document.core_properties.title = f"Dossiê de Auditoria: {identity['analise']}"
+    document.core_properties.author = identity["analista"]
+    document.save(output)
+    return output

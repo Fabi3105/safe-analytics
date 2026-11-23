@@ -74,6 +74,7 @@ footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-alig
       <li><a href="#higienizar">Higienizar e executar</a></li>
       <li><a href="#focar">Escolher o foco</a></li>
       <li><a href="#entregar">Exportar e entregar</a></li>
+      <li><a href="#auditoria">Validar com o dossiê de auditoria</a></li>
       <li><a href="#problemas">Resolver problemas</a></li>
     </ol>
   </nav>
@@ -182,8 +183,16 @@ footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-alig
     <figure><img src="tutorial/08-foco.png" alt="Lista de pontos relevantes" loading="lazy"><figcaption>Relevância estatística não substitui o conhecimento do negócio: a escolha é sua.</figcaption></figure>
     <figure><img src="tutorial/09-dashboard.png" alt="Dashboard da análise cruzada" loading="lazy"><figcaption>O dashboard, com filtros por qualquer fonte cruzada.</figcaption></figure>
     <h3>Troque o tipo de gráfico</h3>
-    <p>Cada painel tem uma lista com os tipos disponíveis: barras, colunas, linha, área, histograma, rosca e tabela. Em <b>Ajustar</b>, você escolhe a ordem, quantos itens mostrar e se os valores aparecem no gráfico. A escolha vale também para o PDF e o Word.</p>
-    <p class="tip">Algumas opções ficam bloqueadas para evitar leitura errada: <b>linha e área</b> exigem período ou faixa, e <b>rosca</b> só aceita somas e contagens, nunca médias.</p>
+    <p>Cada painel lista <b>somente os gráficos compatíveis com aqueles dados</b>. Em <b>Ajustar</b>, você escolhe a ordem, quantos itens mostrar e se os valores aparecem no gráfico. A escolha vale também para o PDF e o Word.</p>
+    <div class="table"><table>
+      <thead><tr><th>Tipo de dado</th><th>Gráficos oferecidos</th></tr></thead>
+      <tbody>
+        <tr><td><b>Evolução no tempo</b></td><td>Linha, área, colunas e tabela</td></tr>
+        <tr><td><b>Categorias</b></td><td>Barras, colunas e tabela. Rosca só para somas ou contagens com até 6 categorias</td></tr>
+        <tr><td><b>Faixas numéricas</b></td><td>Histograma, colunas, linha e tabela</td></tr>
+        <tr><td><b>Um único item</b></td><td>Tabela</td></tr>
+      </tbody>
+    </table></div>
     <div class="compare">
       <figure><img src="tutorial/11-ajustes.png" alt="Gráfico de colunas com ajustes" loading="lazy"><figcaption>Colunas em ordem crescente, com os valores visíveis.</figcaption></figure>
       <figure><img src="tutorial/12-rosca.png" alt="Gráfico de rosca por região" loading="lazy"><figcaption>Rosca para mostrar a participação no total.</figcaption></figure>
@@ -204,8 +213,24 @@ footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-alig
     <p class="warn"><b>Os arquivos exportados não são criptografados.</b> Prefira uma pasta com acesso controlado. Ao terminar, clique em <b>Encerrar</b> e aguarde a janela fechar antes de remover o drive.</p>
   </section>
 
+  <section id="auditoria">
+    <h2><span class="n">11</span>Valide com o dossiê de auditoria</h2>
+    <p>No menu <b>Auditoria</b>, selecione a análise e clique em <b>Gerar dossiê</b>. O programa relê a fonte, concilia os totais e refaz os testes. O auditor encontra:</p>
+    <ul>
+      <li><b>Síntese e pontos de auditoria:</b> situação da análise, riscos e recomendações.</li>
+      <li><b>Checklist:</b> cada verificação com sua evidência.</li>
+      <li><b>Origem e conciliação:</b> arquivos com hash e totais da fonte contra a base analisada.</li>
+      <li><b>Integridade:</b> chaves, duplicatas, lacunas no tempo, padrão de vazios e Lei de Benford.</li>
+      <li><b>Resultados e base estatística:</b> hipótese, teste, valor-p ajustado, tamanho de efeito, intervalo de confiança e robustez.</li>
+      <li><b>Reprodução, amostra e trilha:</b> consultas, registros para conferir na origem e histórico de eventos.</li>
+      <li><b>Revisão:</b> o auditor registra a decisão, vinculada ao hash daquele dossiê.</li>
+    </ul>
+    <figure><img src="tutorial/13-auditoria.png" alt="Síntese do dossiê de auditoria" loading="lazy"><figcaption>A síntese do dossiê, com a situação da análise e os pontos que pedem ação.</figcaption></figure>
+    <p class="tip">O dossiê apoia o trabalho do auditor, mas não substitui a opinião profissional nem atesta conformidade a normas.</p>
+  </section>
+
   <section id="problemas">
-    <h2><span class="n">11</span>Resolver problemas</h2>
+    <h2><span class="n">12</span>Resolver problemas</h2>
     <div class="table"><table>
       <thead><tr><th>O que aparece</th><th>Causa provável</th><th>O que fazer</th></tr></thead>
       <tbody>

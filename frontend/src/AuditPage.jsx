@@ -1,0 +1,278 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { api, fmt, fmtDate, fmtSize } from "./api.js";
+
+const TABS = [
+  ["sintese", "Síntese"], ["checklist", "Checklist"], ["origem", "Origem e conciliação"], ["integridade", "Integridade"], ["resultados", "Resultados"],
+  ["estatistica", "Base estatística"], ["reproducao", "Reprodução"], ["amostra", "Amostra de teste"], ["trilha", "Trilha"], ["revisao", "Revisão"], ["criterios", "Critérios"],
+];
+const GOOD = new Set(["Apta", "Conforme", "Conciliado", "Reproduzido", "Adequado", "Estável", "Alta", "Significativo", "Aprovado", "Íntegra", "Candidata a chave única", "Conformidade próxima", "Conformidade aceitável", "Sem concentração relevante"]);
+const BAD = new Set(["Não apta", "Não conforme", "Divergente", "Insuficiente", "Não sustentada", "Reprovado", "Alterada", "Com erro", "Instável", "Não conformidade", "Não significativo"]);
+const NEUTRAL = new Set(["Não aplicável", "Descritivo", "Não avaliado", "Código de referência"]);
+const ACTIONS = { mascarar: "Mascarada", pseudonimizar: "Pseudonimizada", remover: "Removida" };
+
+function Status({ value }) {
+  if (NEUTRAL.has(value)) return <span className="tag neutral">– {value}</span>;
+  if (GOOD.has(value)) return <span className="tag good">✓ {value}</span>;
+  if (BAD.has(value)) return <span className="tag critical">▲ {value}</span>;
+  return <span className="tag warning">● {value}</span>;
+}
+
+const pct = (value, digits = 1) => (value === null || value === undefined ? "–" : `${(value * 100).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`);
+const num = (value, digits = 3) => (value === null || value === undefined ? "–" : value.toLocaleString("pt-BR", { maximumFractionDigits: digits }));
+const pValue = (value) => (value === null || value === undefined ? "Não se aplica" : value < 0.001 ? "< 0,001" : num(value));
+
+function Grid({ head, rows, numeric = [] }) {
+  return (
+    <div className="table-wrap audit-table">
+      <table>
+        <thead><tr>{head.map((item, index) => <th key={item} className={numeric.includes(index) ? "num" : ""}>{item}</th>)}</tr></thead>
+        <tbody>{rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c} className={numeric.includes(c) ? "num" : ""}>{cell}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function Block({ title, intro, children }) {
+  return <section className="card stack audit-block"><div><h2>{title}</h2>{intro && <p className="muted small">{intro}</p>}</div>{children}</section>;
+}
+
+function Summary({ d }) {
+  const o = d.parecer;
+  const c = o.checklist || {};
+  return (
+    <>
+      <section className={`verdict ${o.situacao === "Apta" ? "ok" : o.situacao === "Não apta" ? "bad" : "mid"}`}>
+        <span>Situação da análise</span>
+        <strong>{o.situacao}</strong>
+        <ul>{o.motivos.map((item) => <li key={item}>{item}</li>)}</ul>
+      </section>
+      <div className="kpis">
+        <article className="card kpi"><span>Aptidão dos dados</span><strong>{num(o.aptidao, 1)}</strong><small>de 100 · {d.aptidao.faixa}</small></article>
+        <article className="card kpi"><span>Checklist conforme</span><strong>{c["Conforme"] || 0} de {d.checklist.length}</strong><small>{c["Atenção"] || 0} em atenção · {c["Não conforme"] || 0} não conformes</small></article>
+        <article className="card kpi"><span>Achados sustentados</span><strong>{o.achados_relevantes} de {o.achados_total}</strong><small>relevância alta ou moderada</small></article>
+        <article className="card kpi"><span>Resultados reproduzidos</span><strong>{o.reproduzidos} de {o.paineis}</strong><small>recalculados da fonte</small></article>
+      </div>
+      <Block title="Pontos de auditoria" intro="Itens que pedem ação do auditor, do mais grave para o menos grave.">
+        {d.pontos.length ? <Grid head={["Severidade", "Ponto", "Evidência", "Risco", "Recomendação"]} rows={d.pontos.map((p) => [<Status key="s" value={p.severidade === "Alta" ? "Não conforme" : "Atenção"} />, p.ponto, p.evidencia, p.risco, p.recomendacao])} /> : <p className="notice good"><b>✓ Nenhum ponto em aberto.</b></p>}
+      </Block>
+      <Block title="Relevância da análise" intro="Critérios objetivos para julgar se a análise tem base suficiente.">
+        <Grid head={["Critério", "Resultado", "Avaliação", "Por que importa"]} rows={d.criterios_analise.map((c2) => [c2.criterio, c2.resultado, <Status key="s" value={c2.avaliacao} />, c2.porque])} />
+      </Block>
+    </>
+  );
+}
+
+function Checklist({ d }) {
+  return <Block title="Checklist do auditor" intro="Cada resposta traz a evidência que a sustenta."><Grid head={["Área", "Pergunta", "Situação", "Evidência"]} rows={d.checklist.map((c) => [c.area, c.pergunta, <Status key="s" value={c.status} />, c.evidencia])} /></Block>;
+}
+
+function Origin({ d }) {
+  const rec = d.conciliacao;
+  const files = d.linhagem.flatMap((s) => s.arquivos.map((f) => [s.fonte, f.arquivo, fmtSize(f.bytes), f.modificado_em.replace("T", " "), <code key="h" title={f.sha256 || ""}>{f.sha256 ? `${f.sha256.slice(0, 20)}…` : "não calculado"}</code>]));
+  const treatment = d.tratamento;
+  const changed = treatment.colunas.filter((c) => c.ajustados || c.tipo_original !== c.tipo_final || c.observacao);
+  return (
+    <>
+      <Block title="Inventário das fontes" intro="Quais arquivos entraram na análise, identificados por hash.">
+        {files.length ? <Grid head={["Fonte", "Arquivo", "Tamanho", "Modificado (UTC)", "SHA-256"]} rows={files} /> : d.linhagem.map((s) => <p key={s.fonte}><b>{s.tipo}:</b> <code>{s.consulta}</code></p>)}
+      </Block>
+      <Block title="Conciliação com a fonte" intro="Totais de controle lidos da fonte bruta e comparados com a base analisada.">
+        <p>Origem: <b>{fmt(rec.linhas_origem)}</b> linhas · duplicatas removidas: <b>{fmt(rec.duplicatas_removidas)}</b> · base analisada: <b>{fmt(rec.linhas_final)}</b> · diferença não explicada: <b>{fmt(rec.linhas_diferenca)}</b></p>
+        {rec.materialidade !== null && <p className="muted small">Materialidade de referência: {fmt(rec.materialidade)} ({pct(rec.materialidade_pct)} de {rec.base_materialidade}). Substitua pelo critério definido para o trabalho.</p>}
+        <Grid head={["Coluna", "Preench. origem", "Tratados", "Preench. final", "Soma origem", "Soma final", "Diferença", "Situação"]} numeric={[1, 2, 3, 4, 5, 6]} rows={rec.colunas.map((r) => [r.coluna, fmt(r.origem_preenchidos), fmt(r.anulados), fmt(r.final_preenchidos), fmt(r.soma_origem), fmt(r.soma_final), fmt(r.diferenca), <Status key="s" value={r.status} />])} />
+      </Block>
+      {!!treatment.cruzamento.length && <Block title="Cruzamento de fontes"><Grid head={["Ligação", "Encontraram", "Cobertura", "Chaves repetidas"]} numeric={[1, 2, 3]} rows={treatment.cruzamento.map((j) => [`${j.esquerda} → ${j.direita}`, `${fmt(j.com_correspondencia)} de ${fmt(j.linhas_esquerda)}`, pct(j.taxa), fmt(j.chaves_repetidas_direita)])} /></Block>}
+      {!!treatment.protecao.length && <Block title="Proteção de dados pessoais"><Grid head={["Coluna", "Tratamento"]} rows={treatment.protecao.map((p) => [p.coluna, ACTIONS[p.acao] || p.acao])} /></Block>}
+      {!!changed.length && <Block title="Transformações por coluna"><Grid head={["Coluna", "Tipo original", "Tipo final", "Ajustados", "Observação"]} numeric={[3]} rows={changed.map((c) => [c.final || c.original, c.tipo_original, c.tipo_final || "Removida", fmt(c.ajustados), c.observacao || "–"])} /></Block>}
+    </>
+  );
+}
+
+function Integrity({ d }) {
+  const i = d.integridade;
+  return (
+    <>
+      <Block title="Aptidão dos dados"><Grid head={["Dimensão", "Nota", "Leitura"]} numeric={[1]} rows={d.aptidao.dimensoes.map((x) => [x.nome, num(x.nota, 1), x.leitura])} /></Block>
+      {!!i.chaves.length && <Block title="Chaves"><Grid head={["Coluna", "Preenchidos", "Distintos", "Repetidos", "Vazios", "Leitura"]} numeric={[1, 2, 3, 4]} rows={i.chaves.map((k) => [k.coluna, fmt(k.preenchidos), fmt(k.distintos), fmt(k.repetidos), fmt(k.vazios), <Status key="s" value={k.leitura} />])} /></Block>}
+      <Block title="Duplicatas">
+        <p>{i.duplicadas_exatas === null ? "Duplicatas exatas não calculadas em base grande." : <>Duplicatas exatas: <b>{fmt(i.duplicadas_exatas)}</b>.</>} {i.duplicadas_negocio && <>Linhas iguais, exceto por {i.duplicadas_negocio.ignorando.join(", ")}: <b>{fmt(i.duplicadas_negocio.linhas)}</b> ({pct(i.duplicadas_negocio.taxa, 2)}).</>}</p>
+      </Block>
+      {!!i.orfaos.length && <Block title="Registros órfãos no cruzamento"><Grid head={["Ligação", "Sem correspondência", "Taxa", "Chaves repetidas"]} numeric={[1, 2, 3]} rows={i.orfaos.map((o) => [o.ligacao, fmt(o.sem_correspondencia), pct(o.taxa, 2), fmt(o.chaves_repetidas)])} /></Block>}
+      {i.periodo && <Block title="Completude temporal"><p><b>{i.periodo.meses_esperados}</b> meses esperados em {i.periodo.coluna}. Ausentes: {i.periodo.meses_ausentes.join(", ") || "nenhum"}. Queda acima de 50%: {i.periodo.meses_com_queda.join(", ") || "nenhum"}. Datas futuras: {fmt(i.periodo.datas_futuras)}.</p></Block>}
+      {!!i.vazios.length && <Block title="Padrão dos valores vazios" intro="Testa se os vazios se concentram em algum grupo ou período."><Grid head={["Coluna", "Vazios", "Agrupado por", "Valor-p", "V de Cramér", "Leitura"]} numeric={[1, 3, 4]} rows={i.vazios.map((m) => [m.coluna, pct(m.taxa_vazios), m.agrupado_por, pValue(m.p), num(m.v_cramer), <Status key="s" value={m.leitura} />])} /></Block>}
+      {!!i.negativos.length && <Block title="Valores negativos"><Grid head={["Coluna", "Negativos", "Taxa"]} numeric={[1, 2]} rows={i.negativos.map((n) => [n.coluna, fmt(n.negativos), pct(n.taxa, 2)])} /></Block>}
+      {!!i.benford.length && <Block title="Lei de Benford" intro="Compara o primeiro dígito com o padrão esperado. Desvio é indício para investigar, não prova de erro ou fraude."><Grid head={["Coluna", "n", "MAD", "Valor-p", "Leitura"]} numeric={[1, 2, 3]} rows={i.benford.map((b) => [b.coluna, fmt(b.n), num(b.mad, 4), pValue(b.p), <Status key="s" value={b.leitura} />])} /></Block>}
+    </>
+  );
+}
+
+function interval(item) {
+  const c = item.intervalo;
+  if (!c) return "Não se aplica";
+  const percent = /^(participação|proporç)/.test(c.unidade);
+  return `${percent ? pct(c.inferior) : num(c.inferior, 2)} a ${percent ? pct(c.superior) : num(c.superior, 2)} (${c.unidade})`;
+}
+
+function Findings({ d }) {
+  return (
+    <Block title="Relevância dos resultados" intro="Cada achado com hipótese, método, significância, tamanho de efeito e intervalo de confiança.">
+      <div className="findings">
+        {d.resultados.map((f, index) => (
+          <details key={f.id} open={index === 0}>
+            <summary><span className="grow"><b>{f.titulo}</b>{f.escolhido && <span className="tag good">Foco</span>}<small>{f.tipo_nome} · valor-p ajustado {pValue(f.p_ajustado)} · efeito {f.efeito.banda.toLowerCase()}</small></span><Status value={f.relevancia === "Moderada" ? "Moderada" : f.relevancia} /></summary>
+            <dl>
+              <dt>Achado</dt><dd>{f.achado}</dd><dt>Leitura</dt><dd>{f.leitura}</dd><dt>Hipótese</dt><dd>{f.hipotese}</dd><dt>Método</dt><dd>{f.metodo}</dd>
+              <dt>Observações</dt><dd>{fmt(f.n)}{f.n_total > f.n ? ` de ${fmt(f.n_total)}` : ""}</dd>
+              <dt>Estatística</dt><dd>{f.estatistica ? `${f.estatistica.nome} = ${num(f.estatistica.valor)}${f.estatistica.gl !== undefined ? `, gl = ${f.estatistica.gl}` : ""}` : "Não se aplica"}</dd>
+              <dt>Valor-p</dt><dd>{pValue(f.p)} · ajustado {pValue(f.p_ajustado)} <Status value={f.sustentacao} /></dd>
+              <dt>Efeito</dt><dd>{f.efeito.nome}: {num(f.efeito.valor)} ({f.efeito.banda})</dd><dt>Intervalo de 95%</dt><dd>{interval(f)}</dd>
+              <dt>Ressalvas</dt><dd>{f.ressalvas.join(" ")}</dd>
+            </dl>
+          </details>
+        ))}
+        {!d.resultados.length && <p className="muted">Nenhum padrão relevante foi identificado na base.</p>}
+      </div>
+    </Block>
+  );
+}
+
+function Statistics({ d }) {
+  return (
+    <>
+      <Block title="Estatística descritiva" intro="Quando a assimetria passa de 1, a mediana representa melhor o valor típico.">
+        {d.descritivas.length ? <Grid head={["Medida", "n", "Vazios", "Média", "IC 95%", "Mediana", "Q1 a Q3", "Desvio", "CV", "Assimetria", "Usar"]} numeric={[1, 2, 3, 5, 7, 8, 9]} rows={d.descritivas.map((x) => [x.coluna, fmt(x.n), fmt(x.vazios), num(x.media, 2), `${num(x.ic_inferior, 2)} a ${num(x.ic_superior, 2)}`, num(x.mediana, 2), `${num(x.q1, 2)} a ${num(x.q3, 2)}`, num(x.desvio, 2), num(x.cv, 2), num(x.assimetria, 2), x.medida_recomendada])} /> : <p className="muted">A base não tem medidas numéricas.</p>}
+      </Block>
+      {!!d.sensibilidade.length && <Block title="Sensibilidade a valores extremos" intro="Quanto a média muda ao retirar valores além de 3 intervalos interquartis."><Grid head={["Medida", "Extremos", "Média", "Sem extremos", "Variação", "Leitura"]} numeric={[1, 2, 3, 4]} rows={d.sensibilidade.map((s) => [s.coluna, fmt(s.extremos), num(s.media, 2), num(s.media_sem_extremos, 2), pct(s.variacao), <Status key="s" value={s.leitura === "Estável" ? "Estável" : "Sensível a extremos"} />])} /></Block>}
+      {!!d.robustez.length && <Block title="Replicação em duas metades" intro="A base é dividida em duas partes. Um achado real deve aparecer nas duas."><Grid head={["Achado", "Resultado", "Detalhe"]} rows={d.robustez.map((r) => [r.titulo, <Status key="s" value={r.estavel ? "Estável" : "Instável"} />, r.detalhe])} /></Block>}
+    </>
+  );
+}
+
+function Reproduction({ d }) {
+  const r = d.reprodutibilidade;
+  const env = d.ambiente;
+  return (
+    <>
+      <Block title="Reprodução dos resultados" intro={r.fonte_inalterada ? "A fonte é a mesma da última atualização. Cada painel foi recalculado e comparado." : "A fonte mudou desde a última atualização da análise."}>
+        <Grid head={["Painel", "Situação", "Linhas", "SHA-256"]} numeric={[2]} rows={r.paineis.map((p) => [p.titulo, <Status key="s" value={p.status} />, fmt(p.linhas), <code key="h" title={p.sha256 || ""}>{(p.sha256 || "–").slice(0, 16)}…</code>])} />
+        <p className="muted small">Hash da fonte: <code>{d.escopo.fonte_hash}</code><br />Ambiente: Safe Analytics {env.safe_analytics}, Python {env.python}, DuckDB {env.duckdb}, SciPy {env.scipy}, NumPy {env.numpy}</p>
+      </Block>
+      {!!d.alteracoes_manuais.length && <Block title="Consultas criadas ou alteradas pelo analista" intro="Merecem revisão de lógica, pois não vieram das regras automáticas."><Grid head={["Painel", "Origem"]} rows={d.alteracoes_manuais.map((m) => [m.titulo, m.origem])} /></Block>}
+      <Block title="Consultas para reprodução" intro="Execute sobre a base higienizada exportada para repetir cada número.">
+        {r.paineis.map((p) => <details className="sql" key={p.id}><summary>{p.titulo}</summary><pre>{p.sql}</pre></details>)}
+      </Block>
+    </>
+  );
+}
+
+function SampleTab({ d }) {
+  const s = d.amostra;
+  return <Block title="Amostra para teste de detalhe" intro="Rastreie estes registros até o documento de origem. A seleção é reproduzível.">{s.disponivel ? <><p>{s.metodo} Chave: <b>{s.coluna_chave}</b>. Valor: <b>{s.coluna_valor}</b>.</p><Grid head={["Registro", "Valor", "Motivo"]} numeric={[1]} rows={s.itens.map((i) => [i.registro, fmt(i.valor), i.motivo])} /></> : <p className="notice warning">{s.motivo}</p>}</Block>;
+}
+
+function Trail({ d }) {
+  const t = d.trilha;
+  return <Block title="Trilha de auditoria" intro="Eventos encadeados por hash. Alterar um evento quebra a cadeia."><p><Status value={t.integra ? "Íntegra" : "Alterada"} /> {fmt(t.eventos_totais)} eventos no cofre.{t.primeiro_invalido ? ` Primeiro inválido: ${t.primeiro_invalido}.` : ""}</p><Grid head={["Quando", "Evento", "Detalhe", "Hash"]} rows={[...t.eventos].reverse().map((e) => [fmtDate(e.quando), e.evento, e.detalhe, <code key="h" title={e.hash}>{e.hash.slice(0, 12)}…</code>])} /></Block>;
+}
+
+function Review({ d, id, onSaved }) {
+  const current = d.revisao;
+  const [revisor, setRevisor] = useState(current?.revisor || d.revisao_anterior?.revisor || "");
+  const [decisao, setDecisao] = useState(current?.decisao || "Aprovado");
+  const [comentario, setComentario] = useState(current?.comentario || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true); setError("");
+    try { onSaved((await api.put(`/api/auditoria/${id}/revisao`, { revisor, decisao, comentario })).dossie); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Block title="Revisão do auditor" intro="O parecer fica vinculado ao hash deste dossiê. Se a análise mudar, será preciso revisar de novo.">
+      {current && <p className="notice good"><b>{current.decisao}</b> por {current.revisor} em {fmtDate(current.registrado_em)}.</p>}
+      {!current && d.revisao_anterior && <p className="notice warning"><b>Revisão anterior não vale para esta versão:</b> {d.revisao_anterior.decisao} por {d.revisao_anterior.revisor}.</p>}
+      <div className="grid-form">
+        <label>Nome do revisor<input value={revisor} maxLength={120} onChange={(e) => setRevisor(e.target.value)} /></label>
+        <label>Decisão<select value={decisao} onChange={(e) => setDecisao(e.target.value)}><option>Aprovado</option><option>Aprovado com ressalvas</option><option>Reprovado</option></select></label>
+      </div>
+      <label>Comentário {decisao !== "Aprovado" && "(obrigatório)"}<textarea className="plain-text" rows={5} maxLength={4000} value={comentario} onChange={(e) => setComentario(e.target.value)} /></label>
+      {error && <p className="notice critical"><b>Erro:</b> {error}</p>}
+      <div className="actions"><button className="primary" disabled={busy || !revisor.trim()} onClick={save}>{busy ? "Registrando..." : "Registrar revisão"}</button></div>
+    </Block>
+  );
+}
+
+function Criteria({ d }) {
+  return <Block title="Critérios e glossário" intro="As regras usadas para classificar cada resultado."><Grid head={["Termo", "Definição"]} rows={d.glossario.map((g) => [g.termo, g.definicao])} /></Block>;
+}
+
+export default function AuditPage({ ExportDialog }) {
+  const [overview, setOverview] = useState(null);
+  const [id, setId] = useState("");
+  const [dossier, setDossier] = useState(null);
+  const [tab, setTab] = useState("sintese");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [job, setJob] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const loadOverview = useCallback(() => api.get("/api/auditoria").then(setOverview).catch((e) => setError(e.message)), []);
+  useEffect(() => { loadOverview(); }, [loadOverview]);
+  const open = async (next) => {
+    setId(next); setDossier(null); setSaved(null); setTab("sintese"); setError("");
+    if (!next) return;
+    try { setDossier((await api.get(`/api/auditoria/${next}`)).dossie); } catch (failure) { setError(failure.message); }
+  };
+  const generate = async () => {
+    setBusy(true); setError("");
+    try { await api.post(`/api/auditoria/${id}`); setDossier((await api.get(`/api/auditoria/${id}`)).dossie); await loadOverview(); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  };
+  const item = overview?.analises.find((a) => a.id === id);
+  return (
+    <div className="page audit-page">
+      <header className="page-head">
+        <div><h1>Auditoria</h1><p className="muted">Dossiê técnico para um auditor de dados validar a origem, o tratamento, os resultados e a reprodução da análise.</p></div>
+        {overview && <Status value={overview.integra ? "Íntegra" : "Alterada"} />}
+      </header>
+      {error && <p className="notice critical"><b>Erro:</b> {error}</p>}
+      <section className="card audit-select">
+        <label>Análise
+          <select value={id} onChange={(e) => open(e.target.value)}>
+            <option value="">Selecione...</option>
+            {overview?.analises.map((a) => <option key={a.id} value={a.id}>{a.nome}{a.empresa ? ` · ${a.empresa}` : ""}{a.situacao ? ` · ${a.situacao}` : ""}</option>)}
+          </select>
+        </label>
+        {id && <div className="actions">
+          <button className={dossier ? "" : "primary"} disabled={busy || item?.precisa_senha} onClick={generate}>{busy ? "Recalculando evidências..." : dossier ? "Gerar novamente" : "Gerar dossiê"}</button>
+          {dossier && <button onClick={() => setJob({ tipo: "auditoria", formato: "pdf" })}>Salvar PDF</button>}
+          {dossier && <button onClick={() => setJob({ tipo: "auditoria", formato: "docx" })}>Salvar Word</button>}
+        </div>}
+      </section>
+      {item?.precisa_senha && <p className="notice warning">Abra a análise e reconecte o banco antes de gerar o dossiê.</p>}
+      {item?.desatualizado && <p className="notice warning"><b>Dossiê desatualizado:</b> os dados mudaram depois da geração. Gere novamente.</p>}
+      {busy && <p className="muted">Relendo a fonte e refazendo os testes. Em bases grandes, isso pode levar alguns minutos.</p>}
+      {saved && <p className="notice good"><b>Dossiê salvo em:</b> <code>{saved.caminho}</code></p>}
+      {job && <ExportDialog id={id} job={job} onClose={() => setJob(null)} onDone={(_tipo, result) => { setSaved(result); setJob(null); }} />}
+      {dossier && (
+        <>
+          <p className="muted small">{dossier.identificacao.empresa} · Analista: {dossier.identificacao.analista || "–"} · {fmt(dossier.escopo.linhas)} registros · dossiê de {fmtDate(dossier.gerado_em)} · hash {dossier.sha256.slice(0, 16)}…</p>
+          <div className="audit-tabs" role="tablist">{TABS.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}{key === "revisao" && dossier.revisao ? " ✓" : ""}</button>)}</div>
+          {tab === "sintese" && <Summary d={dossier} />}
+          {tab === "checklist" && <Checklist d={dossier} />}
+          {tab === "origem" && <Origin d={dossier} />}
+          {tab === "integridade" && <Integrity d={dossier} />}
+          {tab === "resultados" && <Findings d={dossier} />}
+          {tab === "estatistica" && <Statistics d={dossier} />}
+          {tab === "reproducao" && <Reproduction d={dossier} />}
+          {tab === "amostra" && <SampleTab d={dossier} />}
+          {tab === "trilha" && <Trail d={dossier} />}
+          {tab === "revisao" && <Review d={dossier} id={id} onSaved={setDossier} />}
+          {tab === "criterios" && <Criteria d={dossier} />}
+        </>
+      )}
+      {id && !dossier && !busy && <section className="card empty"><h2>Dossiê ainda não gerado</h2><p className="muted">O programa vai reler a fonte, conciliar os totais e refazer os testes estatísticos.</p></section>}
+    </div>
+  );
+}

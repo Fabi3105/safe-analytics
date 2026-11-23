@@ -31,7 +31,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image as RLImage
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .analysis import chart_series, clean_visual, donut_slices, is_number, is_part_of_whole
+from .analysis import chart_series, clean_visual, donut_slices, is_number, resolve_chart
 from .brand import CYAN, NAVY, SIGNATURE, mark_png
 
 DONUT_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
@@ -108,15 +108,12 @@ def _compact(value: float) -> str:
 
 
 def _chart(panel: dict, result: dict, color: str) -> bytes | None:
-    kind = panel["tipo"]
-    if kind not in {"linha", "area", "barra", "coluna", "histograma", "rosca"}:
+    if panel["tipo"] == "indicador":
+        return None
+    kind = resolve_chart(panel, result)
+    if kind == "tabela":
         return None
     series = chart_series(panel, result, apply_limit=kind != "rosca")
-    if not series:
-        return None
-    if kind == "rosca" and not is_part_of_whole(panel, series["valores"]):
-        kind = "barra"
-        series = chart_series(panel, result)
     labels = [_fmt(item) if is_number(item) else str(item) for item in series["rotulos"]]
     values = series["valores"]
     show_values = clean_visual(panel.get("visual"))["rotulos"]

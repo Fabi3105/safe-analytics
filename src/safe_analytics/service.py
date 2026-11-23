@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import json
 import re
 import secrets
 import shutil
@@ -14,12 +16,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
-from .analysis import CHART_TYPES, TYPES, clean_visual, default_panels, run_panel
+from .analysis import CHART_TYPES, TYPES, clean_visual, compatible_charts, default_panels, run_panel
 from .audit import AuditLog
+from .audit_checks import lineage, source_controls
+from .audit_report import build_audit_docx, build_audit_pdf
 from .cleaning import FORMATS, clean_source, export_clean, normalize_options
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
 from .delivery import create_folder, deliver, inspect_folder, safe_filename
+from .evidence import build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
@@ -206,6 +211,94 @@ class Service:
         summary = apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
         return summary, clean_source(source, doc.get("higienizacao"))
 
+    # Dossie de auditoria
+    def audit_overview(self) -> dict:
+        vault = self.require_vault()
+        ok, total, bad = self.audit.verify()
+        items = []
+        for name in vault.list("analises"):
+            doc = vault.read_json(name)
+            saved = vault.read_json(f"auditorias/{doc['id']}")
+            current = (doc.get("resultado") or {}).get("versao")
+            items.append({
+                "id": doc["id"], "nome": doc["nome"], "empresa": (doc.get("identificacao") or {}).get("empresa", ""), "versao_dados": current,
+                "situacao": saved["parecer"]["situacao"] if saved else None, "gerado_em": saved["gerado_em"] if saved else None,
+                "desatualizado": bool(saved) and saved["versao_dados"] != current, "precisa_senha": self._needs_secret(doc),
+            })
+        return {"integra": ok, "eventos": total, "primeiro_invalido": bad, "analises": items}
+
+    def get_dossier(self, analysis_id: str) -> dict | None:
+        self._load(analysis_id)
+        dossier = self.require_vault().read_json(f"auditorias/{analysis_id}")
+        if dossier:
+            review = self.require_vault().read_json(f"revisoes/{analysis_id}")
+            # O parecer vale so para o dossie exato que o revisor leu.
+            dossier["revisao"] = review if review and review["dossie_sha256"] == dossier["sha256"] else None
+            dossier["revisao_anterior"] = review if review and review["dossie_sha256"] != dossier["sha256"] else None
+        return dossier
+
+    def save_review(self, analysis_id: str, revisor: str, decisao: str, comentario: str = "") -> dict:
+        dossier = self.get_dossier(analysis_id)
+        if not dossier:
+            raise ValueError("Gere o dossiê antes de registrar a revisão.")
+        if decisao not in {"Aprovado", "Aprovado com ressalvas", "Reprovado"}:
+            raise ValueError("Decisão inválida.")
+        name, note = str(revisor or "").strip()[:120], str(comentario or "").strip()[:4000]
+        if not name:
+            raise ValueError("Informe o nome do revisor.")
+        if decisao != "Aprovado" and not note:
+            raise ValueError("Justifique a decisão no comentário.")
+        review = {"revisor": name, "decisao": decisao, "comentario": note, "registrado_em": _now().isoformat(), "dossie_sha256": dossier["sha256"]}
+        self.require_vault().write_json(f"revisoes/{analysis_id}", review)
+        # A trilha guarda a decisao e o hash. O comentario fica so no cofre.
+        self.audit.append("revisao_registrada", analise=analysis_id, situacao=decisao, sha256=dossier["sha256"])
+        return self.get_dossier(analysis_id)
+
+    def generate_dossier(self, analysis_id: str) -> dict:
+        """Recalcula tudo a partir da fonte. Nada e copiado do resultado sem conferencia."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if not doc.get("resultado"):
+                raise ValueError("A análise ainda não tem resultado.")
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            fonte = doc["fonte"]
+            joins = preview_join(fonte["tabelas"], fonte["ligacoes"])["ligacoes"] if fonte["tipo"] == "cruzamento" else []
+            inventory = lineage(fonte)
+            # Totais de controle vem da fonte bruta, antes de qualquer protecao ou limpeza.
+            with self._open(fonte, self._db_passwords.get(analysis_id)) as raw:
+                controls = source_controls(raw, doc.get("higienizacao_registro") or {})
+            with self._open(fonte, self._db_passwords.get(analysis_id)) as source:
+                self._prepare(source, doc)
+                dossier = build_dossier(doc, source, self.audit.events_for(analysis_id), self.audit.verify(), joins, controls, inventory)
+            digest = hashlib.sha256(json.dumps(dossier, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+            dossier["sha256"] = digest
+            self.require_vault().write_json(f"auditorias/{analysis_id}", dossier)
+            self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao=dossier["parecer"]["situacao"], versao_dados=dossier["versao_dados"], versao=__version__)
+            return dossier
+
+    def export_dossier(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
+                       confirmado: bool = False, sobrescrever: bool = False) -> dict:
+        doc = self._load(analysis_id)
+        dossier = self.get_dossier(analysis_id)
+        if not dossier:
+            raise ValueError("Gere o dossiê antes de exportar.")
+        if formato not in {"pdf", "docx"}:
+            raise ValueError("Formato inválido.")
+        target, kind = self._export_target(analysis_id, doc, "auditoria", formato, destino, nome, confirmado, sobrescrever)
+        work = Path(tempfile.mkdtemp(prefix="safe-analytics-saida-"))
+        try:
+            draft = work / f"dossie.{formato}"
+            logo = (doc.get("identificacao") or {}).get("logo")
+            (build_audit_pdf if formato == "pdf" else build_audit_docx)(dossier, draft, logo, self.theme().get("rodape") or "")
+            digest = deliver(draft, target, sobrescrever)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if destino is not None:
+            self.last_destination = str(target.parent)
+        self.audit.append("dossie_exportado", analise=analysis_id, formato=formato, sha256=digest, versao_dados=dossier["versao_dados"], destino_tipo=kind)
+        return {"caminho": str(target), "sha256": digest}
+
     # Destino das exportacoes
     def default_destination(self) -> dict:
         self.require_vault()
@@ -222,13 +315,13 @@ class Service:
     @staticmethod
     def _suggested_name(doc: dict, tipo: str) -> str:
         safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
-        middle = "_base_higienizada" if tipo == "base" else ""
+        middle = {"base": "_base_higienizada", "auditoria": "_dossie_auditoria"}.get(tipo, "")
         return f"{safe}{middle}_{datetime.now():%Y%m%d_%H%M%S}"
 
     def destination_check(self, analysis_id: str, pasta: str, tipo: str, formato: str, nome: str | None = None) -> dict:
         """Avisa sobre o destino e sobre dados pessoais antes de gravar qualquer arquivo."""
         doc = self._load(analysis_id)
-        if tipo not in {"base", "relatorio"} or formato not in (FORMATS if tipo == "base" else {"pdf", "docx"}):
+        if tipo not in {"base", "relatorio", "auditoria"} or formato not in (FORMATS if tipo == "base" else {"pdf", "docx"}):
             raise ValueError("Formato inválido.")
         info = inspect_folder(pasta, self.workspace)
         name = safe_filename(nome or self._suggested_name(doc, tipo), formato)
@@ -241,7 +334,8 @@ class Service:
             if tipo == "base":
                 info["avisos"].append({"severidade": "critico", "texto": f"A base contém possíveis dados pessoais sem máscara: {shown}."})
             else:
-                info["avisos"].append({"severidade": "atencao", "texto": f"O relatório pode exibir dados de colunas sem máscara: {shown}."})
+                document = "O dossiê" if tipo == "auditoria" else "O relatório"
+                info["avisos"].append({"severidade": "atencao", "texto": f"{document} pode exibir dados de colunas sem máscara: {shown}."})
         info.update(nome=name, existe=exists, exige_confirmacao=any(item["severidade"] == "critico" for item in info["avisos"]))
         return info
 
@@ -444,8 +538,12 @@ class Service:
                 raise KeyError(panel_id)
             if panel["tipo"] == "indicador":
                 raise ValueError("Indicadores não têm tipo de gráfico.")
+            cleaned = clean_visual(visual)
+            result = (doc.get("resultado") or {}).get("paineis", {}).get(panel_id)
+            if result and not result.get("erro") and tipo not in compatible_charts({**panel, "visual": cleaned}, result):
+                raise ValueError("Este tipo de gráfico não é compatível com os dados do painel.")
             panel["tipo"] = tipo
-            panel["visual"] = clean_visual(visual)
+            panel["visual"] = cleaned
             self._save(doc)
         return {"id": panel_id, "tipo": tipo, "visual": panel["visual"]}
 

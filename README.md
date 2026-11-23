@@ -10,7 +10,8 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
 4. **Ressalta** os pontos mais relevantes da base, por regras estatísticas, para o analista escolher o foco.
 5. **Analisa** com painéis em SQL visível, editável e com hash de cada resultado.
 6. **Apresenta** um dashboard interativo com modo apresentação, que verifica novos dados a cada 15 minutos.
-7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente, e a base higienizada com dicionário de dados.
+7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente, e a base higienizada com dicionário de dados, na pasta ou no servidor escolhido, com avisos de segurança.
+8. **Audita** com um dossiê técnico: conciliação com a fonte, linhagem, integridade, testes estatísticos, robustez, reprodução, amostra para teste, checklist e registro do parecer do revisor.
 
 ## Validação
 
@@ -27,7 +28,7 @@ O programa reproduziu 33 de 33 indicadores publicados em dois estudos com bases 
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.3` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.4` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

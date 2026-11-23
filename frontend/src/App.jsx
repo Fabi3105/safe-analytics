@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fileToBase64, fmt, fmtDate, fmtSize } from "./api.js";
-import Chart, { chartChoices, chartSeries } from "./Chart.jsx";
+import AuditPage from "./AuditPage.jsx";
+import Chart from "./Chart.jsx";
+import { chartChoices, chartSeries, resolveChart } from "./chartRules.js";
 
 const ACTIONS = [
   ["manter", "Manter original"],
@@ -567,18 +569,22 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
   const [editing, setEditing] = useState(false);
   const [tuning, setTuning] = useState(false);
   const series = result && !result.erro ? chartSeries(panel, result) : null;
-  const isChart = !!series && panel.tipo !== "tabela";
+  const shown = result && !result.erro ? resolveChart(panel, result) : panel.tipo;
+  const isChart = !!series && shown !== "tabela";
   const visual = panel.visual || {};
   const choices = result && !result.erro ? chartChoices(panel, result) : [];
-  const change = (patch) => onVisual(panel.id, panel.tipo, { ...visual, ...patch });
+  const change = (patch) => {
+    const next = { ...visual, ...patch };
+    onVisual(panel.id, resolveChart({ ...panel, tipo: shown, visual: next }, result), next);
+  };
   return (
-    <article className={`card panel ${panel.tipo === "tabela" ? "span-2" : ""}`}>
+    <article className={`card panel ${shown === "tabela" ? "span-2" : ""}`}>
       <header>
         <h3>{panel.titulo}</h3>
         <div className="mini no-present">
           {choices.length > 1 && (
-            <select aria-label={`Tipo de gráfico: ${panel.titulo}`} value={panel.tipo} onChange={(e) => onVisual(panel.id, e.target.value, visual)}>
-              {choices.map((item) => <option key={item.value} value={item.value} disabled={item.disabled}>{item.label}</option>)}
+            <select aria-label={`Tipo de gráfico: ${panel.titulo}`} value={shown} onChange={(e) => onVisual(panel.id, e.target.value, visual)}>
+              {choices.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           )}
           {isChart && <button aria-expanded={tuning} onClick={() => setTuning(!tuning)}>Ajustar</button>}
@@ -592,7 +598,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
               <option value="original">Original</option><option value="maior">Maior para menor</option><option value="menor">Menor para maior</option><option value="rotulo">Por nome ou período</option>
             </select>
           </label>
-          {panel.tipo !== "rosca" && (
+          {shown !== "rosca" && (
             <label>Mostrar
               <select value={visual.limite || 0} onChange={(e) => change({ limite: Number(e.target.value) })}>
                 <option value={0}>Todos</option><option value={5}>Primeiros 5</option><option value={10}>Primeiros 10</option><option value={15}>Primeiros 15</option><option value={20}>Primeiros 20</option>
@@ -605,12 +611,12 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
               <label>Valor<select value={series.y} onChange={(e) => change({ y: e.target.value })}>{series.numericas.map((c) => <option key={c}>{c}</option>)}</select></label>
             </>
           )}
-          {panel.tipo !== "rosca" && <label className="check"><input type="checkbox" checked={!!visual.rotulos} onChange={(e) => change({ rotulos: e.target.checked })} />Mostrar valores</label>}
+          {shown !== "rosca" && <label className="check"><input type="checkbox" checked={!!visual.rotulos} onChange={(e) => change({ rotulos: e.target.checked })} />Mostrar valores</label>}
         </div>
       )}
       {result?.erro && <p className="notice critical"><b>Erro:</b> {result.erro}</p>}
-      {result && !result.erro && (isChart ? <Chart panel={panel} result={result} theme={theme} /> : <ResultTable result={result} />)}
-      {isChart && panel.tipo !== "rosca" && series.valores.length < series.total && <p className="muted small">Mostrando {series.valores.length} de {series.total} itens.</p>}
+      {result && !result.erro && (isChart ? <Chart panel={{ ...panel, tipo: shown }} result={result} theme={theme} /> : <ResultTable result={result} />)}
+      {isChart && shown !== "rosca" && series.valores.length < series.total && <p className="muted small">Mostrando {series.valores.length} de {series.total} itens.</p>}
       {result?.sha256 && <p className="hash" title={result.sha256}>SHA-256 {result.sha256.slice(0, 16)}…</p>}
       {editing && <PanelEditor panel={panel} busy={busy} onClose={() => setEditing(false)} onDelete={() => onDelete(panel.id)} onSave={async (draft) => { if (await onSave(draft)) setEditing(false); }} />}
     </article>
@@ -668,14 +674,14 @@ function ExportDialog({ id, job, onClose, onDone }) {
   }, [id, job.tipo, pasta, formato, nome]);
   const create = () => run(async () => { const made = await api.post("/api/pastas", { pai: pasta, nome: newFolder }); setNewFolder(""); await go(made.pasta); });
   const save = () => run(async () => {
-    const url = `/api/analises/${id}/${isBase ? "base" : "relatorio"}`;
+    const url = job.tipo === "auditoria" ? `/api/auditoria/${id}/exportar` : `/api/analises/${id}/${isBase ? "base" : "relatorio"}`;
     onDone(job.tipo, await api.post(url, { formato, destino: pasta, nome, confirmado: confirmed, sobrescrever: overwrite }));
   });
   const blocked = !check || !check.gravavel || (check.exige_confirmacao && !confirmed) || (check.existe && !overwrite) || !nome.trim();
   return (
     <div className="modal-back" role="presentation">
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
-        <header><h2 id="export-title">{isBase ? "Exportar base higienizada" : `Salvar relatório ${formato === "pdf" ? "PDF" : "Word"}`}</h2><button aria-label="Fechar" onClick={onClose}>×</button></header>
+        <header><h2 id="export-title">{isBase ? "Exportar base higienizada" : `Salvar ${job.tipo === "auditoria" ? "dossiê de auditoria" : "relatório"} ${formato === "pdf" ? "PDF" : "Word"}`}</h2><button aria-label="Fechar" onClick={onClose}>×</button></header>
         <div className="modal-body">
           <label>Pasta ou servidor
             <span className="path-row">
@@ -1009,22 +1015,6 @@ function Identity({ onChange }) {
   );
 }
 
-function Audit() {
-  const [state, setState] = useState(null);
-  const { error, run } = useAction();
-  useEffect(() => { run(async () => setState(await api.get("/api/auditoria"))); }, [run]);
-  return (
-    <div className="page narrow">
-      <header className="page-head"><h1>Auditoria</h1></header>
-      <Notice error={error} />
-      {state && <section className="card stack">
-        <p className={`notice ${state.integra ? "good" : "critical"}`}><b>{state.integra ? "✓ Trilha íntegra" : "▲ Trilha alterada"}</b> {state.integra ? `${fmt(state.eventos)} eventos verificados.` : `Primeiro evento inválido: ${state.primeiro_invalido}.`}</p>
-        <p className="muted">A trilha registra hashes, contagens e versões. Ela nunca guarda valores dos dados.</p>
-      </section>}
-    </div>
-  );
-}
-
 export default function App() {
   const [status, setStatus] = useState(null);
   const [fatal, setFatal] = useState("");
@@ -1072,7 +1062,7 @@ export default function App() {
       {view.name === "foco" && <FocusPicker id={view.id} onDone={() => setView({ name: "painel", id: view.id })} />}
       {view.name === "painel" && <Dashboard id={view.id} theme={mode} onBack={() => setView({ name: "home" })} onFocus={() => setView({ name: "foco", id: view.id })} />}
       {view.name === "identidade" && <Identity />}
-      {view.name === "auditoria" && <Audit />}
+      {view.name === "auditoria" && <AuditPage ExportDialog={ExportDialog} />}
     </div>
   );
 }

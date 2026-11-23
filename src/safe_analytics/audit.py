@@ -16,6 +16,36 @@ def _digest(entry: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+EVENT_NAMES = {
+    "analise_executada": "Análise executada", "paineis_alterados": "Painéis alterados", "foco_definido": "Foco definido",
+    "relatorio_gerado": "Relatório gerado", "base_exportada": "Base exportada", "identificacao_alterada": "Identificação alterada",
+    "analise_excluida": "Análise excluída", "dossie_gerado": "Dossiê de auditoria gerado", "dossie_exportado": "Dossiê de auditoria exportado",
+    "revisao_registrada": "Revisão do auditor registrada",
+}
+DESTINATIONS = {"padrao": "pasta padrão", "local": "disco local", "removivel": "drive removível", "rede": "rede", "nuvem": "pasta na nuvem"}
+
+
+def _describe(details: dict) -> str:
+    parts = []
+    if "linhas" in details:
+        parts.append(f"{details['linhas']} linhas")
+    if "colunas" in details:
+        parts.append(f"{details['colunas']} colunas")
+    if "versao_dados" in details:
+        parts.append(f"dados v{details['versao_dados']}")
+    if "formato" in details:
+        parts.append(str(details["formato"]).upper())
+    if "destino_tipo" in details:
+        parts.append(f"destino: {DESTINATIONS.get(details['destino_tipo'], details['destino_tipo'])}")
+    if "pontos" in details:
+        parts.append(f"{details['pontos']} pontos de foco")
+    if "quantidade" in details:
+        parts.append(f"{details['quantidade']} painéis")
+    if "situacao" in details:
+        parts.append(str(details["situacao"]))
+    return ", ".join(parts) or "–"
+
+
 class AuditLog:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -40,6 +70,20 @@ class AuditLog:
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
         return entry
+
+    def events_for(self, analysis_id: str) -> list[dict]:
+        """Eventos de uma analise, em linguagem de auditoria e sem valores dos dados."""
+        try:
+            entries = self._entries()
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return []
+        out = []
+        for entry in entries:
+            details = entry.get("detalhes", {})
+            if details.get("analise") != analysis_id:
+                continue
+            out.append({"seq": entry["seq"], "quando": entry["quando"], "evento": EVENT_NAMES.get(entry["evento"], entry["evento"]), "detalhe": _describe(details), "hash": entry["hash"]})
+        return out
 
     def verify(self) -> tuple[bool, int, int | None]:
         """Retorna (integro, total de eventos, primeira sequencia invalida)."""
