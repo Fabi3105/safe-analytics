@@ -41,6 +41,7 @@ DEFAULT_THEME = {
     "cor_primaria": "#1c5cab", "cor_secundaria": "#52514e", "logo": None, "modelo_docx": None,
 }
 MAX_TABLE_ROWS = 15
+MAX_CONCLUSIONS = 5
 
 
 def _luminance(hex_color: str) -> float:
@@ -212,8 +213,21 @@ def _summary_lines(doc: dict) -> list[str]:
         "Linhas duplicadas: " + ("não calculado (base grande)" if profile["linhas_duplicadas"] is None else _fmt(profile["linhas_duplicadas"])),
         f"Apontamentos de qualidade: {profile['total_problemas']}",
         "Proteção aplicada: " + (", ".join(f"{k} em {v} coluna(s)" for k, v in decisions.items() if v) or "nenhuma coluna alterada"),
-        f"Dados de: {result['atualizado_em'][:19].replace('T', ' ')} UTC",
+        f"Última atualização da análise: {result['atualizado_em'][:19].replace('T', ' ')} UTC",
     ]
+
+
+def _executive(doc: dict) -> dict | None:
+    """Reune o que o gestor precisa ler primeiro. So existe com indicadores de negocio."""
+    business = doc.get("negocio") or {}
+    results = doc["resultado"]["paineis"]
+    kpis = [[panel["titulo"], _fmt(results[panel["id"]]["linhas"][0][0])] for panel in doc["paineis"]
+            if panel["id"].startswith("n_") and panel["tipo"] == "indicador" and results.get(panel["id"], {}).get("linhas")]
+    if not kpis:
+        return None
+    period = business.get("periodo") or {}
+    scope = f"Período analisado: {period['rotulo']} ({period['meses']} meses completos)." if period.get("rotulo") else ""
+    return {"escopo": scope, "indicadores": kpis, "conclusoes": (business.get("conclusoes") or [])[:MAX_CONCLUSIONS], "limites": business.get("limites") or []}
 
 
 def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
@@ -241,7 +255,25 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
     story.append(Paragraph(escape(theme["titulo"]), title))
     story.append(Paragraph(escape(doc["nome"]), h1))
     story += [Paragraph(escape(line), body) for line in _credit_lines(theme)]
-    story += [Spacer(1, 0.8 * cm), Paragraph("Resumo", h1)]
+    executive = _executive(doc)
+    if executive:
+        story += [PageBreak(), Paragraph("Resumo executivo", h1)]
+        if executive["escopo"]:
+            story.append(Paragraph(escape(executive["escopo"]), body))
+        story += [Spacer(1, 0.2 * cm), table([["Indicador", "Valor"], *executive["indicadores"]], [11 * cm, 6 * cm])]
+        if executive["conclusoes"]:
+            story.append(Paragraph("Principais conclusões", h1))
+        for number, item in enumerate(executive["conclusoes"], 1):
+            block = [Paragraph(escape(f"{number}. {item['titulo']}"), h2), Paragraph(escape(item["o_que"]), body),
+                     Paragraph(f"<b>Por que importa:</b> {escape(item['por_que'])}", body), Paragraph(f"<b>Próximo passo sugerido:</b> {escape(item['acao'])}", body)]
+            if item.get("limite"):
+                block.append(Paragraph(f"<b>Cuidado:</b> {escape(item['limite'])}", body))
+            story.append(KeepTogether(block))
+        story.append(Paragraph("Limites desta leitura", h2))
+        story += [Paragraph(escape(line), body) for line in executive["limites"]]
+        story.append(Paragraph("Base analisada", h1))
+    else:
+        story += [Spacer(1, 0.8 * cm), Paragraph("Resumo", h1)]
     story += [Paragraph(escape(line), body) for line in _summary_lines(doc)]
     focus = _chosen_focus(doc)
     if focus:
@@ -253,7 +285,8 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
     story.append(Paragraph("Resultados", h1))
     panels = doc["paineis"]
     results = doc["resultado"]["paineis"]
-    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas")]
+    # Os indicadores de negocio ja aparecem no resumo executivo.
+    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas") and not (executive and p["id"].startswith("n_"))]
     if indicators:
         story.append(table([["Indicador", "Valor"], *indicators], [11 * cm, 6 * cm]))
     for panel in panels:
@@ -367,7 +400,28 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
     document.add_heading(doc["nome"], 1)
     for line in _credit_lines(theme):
         document.add_paragraph(line)
-    document.add_heading("Resumo", 1)
+    executive = _executive(doc)
+    if executive:
+        document.add_page_break()
+        document.add_heading("Resumo executivo", 1)
+        if executive["escopo"]:
+            document.add_paragraph(executive["escopo"])
+        add_table([["Indicador", "Valor"], *executive["indicadores"]])
+        if executive["conclusoes"]:
+            document.add_heading("Principais conclusões", 1)
+        for number, item in enumerate(executive["conclusoes"], 1):
+            document.add_heading(f"{number}. {item['titulo']}", 2)
+            document.add_paragraph(item["o_que"])
+            for label, key in (("Por que importa: ", "por_que"), ("Próximo passo sugerido: ", "acao"), ("Cuidado: ", "limite")):
+                if item.get(key):
+                    paragraph = document.add_paragraph()
+                    paragraph.add_run(label).bold = True
+                    paragraph.add_run(item[key])
+        document.add_heading("Limites desta leitura", 2)
+        for line in executive["limites"]:
+            document.add_paragraph(line, style="List Bullet")
+        document.add_page_break()
+    document.add_heading("Base analisada" if executive else "Resumo", 1)
     for line in _summary_lines(doc):
         document.add_paragraph(line, style="List Bullet")
     focus = _chosen_focus(doc)
@@ -380,7 +434,7 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
 
     document.add_heading("Resultados", 1)
     panels, results = doc["paineis"], doc["resultado"]["paineis"]
-    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas")]
+    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas") and not (executive and p["id"].startswith("n_"))]
     if indicators:
         add_table([["Indicador", "Valor"], *indicators])
     for panel in panels:

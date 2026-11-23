@@ -21,7 +21,8 @@ MAX_SLICES = 6
 PERIOD_LABEL = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$")
 NON_ADDITIVE = re.compile(
     r"(^|_)(prazo|tempo|dias?|horas?|minutos?|segundos?|duracao|idade|nota|taxa|percentual|porcentagem|pct|perc|media|mediana"
-    r"|indice|score|unitario|unitaria|unit|ano|mes|latitude|longitude|lat|lon|temperatura|rate|ratio|age|avg|mean)($|_)",
+    r"|indice|score|unitario|unitaria|unit|ano|mes|latitude|longitude|lat|lng|lon|temperatura|rate|ratio|age|avg|mean"
+    r"|parcelas?|installments?|sequencial|sequential|seq|principal)($|_)",
     re.IGNORECASE,
 )
 
@@ -43,7 +44,7 @@ def _pick(profile: dict, kind: str) -> list[dict]:
     return [c for c in profile["detalhe_colunas"] if c["classe"] == kind and c["distintos"] > 0]
 
 
-def default_panels(profile: dict) -> list[dict]:
+def default_panels(profile: dict, period: dict | None = None) -> list[dict]:
     """Cria um painel inicial por regras fixas, a partir da classificacao das colunas."""
     metrics = sorted(_pick(profile, "metrica"), key=lambda c: c["taxa_nulos"])[:3]
     dims = [c for c in _pick(profile, "dimensao") if 2 <= c["distintos"] <= 200]
@@ -56,13 +57,17 @@ def default_panels(profile: dict) -> list[dict]:
         panels.append({"id": f"p_soma_{index}", "titulo": f"{word} de {metric['nome']}", "tipo": "indicador", "sql": f"SELECT {function}({col}) AS valor FROM {VIEW_NAME}"})
     if times:
         col = _q(times[0]["nome"])
+        # Meses de ponta com volume residual criariam quedas falsas no grafico.
+        window = f"{col} IS NOT NULL"
+        if period and period.get("coluna") == times[0]["nome"] and period.get("meses_excluidos"):
+            window = f"{col} >= DATE '{period['inicio']}' AND {col} < DATE '{period['fim']}'"
         panels.append({"id": "p_tempo", "titulo": f"Registros por mês ({times[0]['nome']})", "tipo": "linha",
-                       "sql": f"SELECT strftime(date_trunc('month', {col}), '%Y-%m') AS periodo, count(*) AS registros FROM {VIEW_NAME} WHERE {col} IS NOT NULL GROUP BY 1 ORDER BY 1"})
+                       "sql": f"SELECT strftime(date_trunc('month', {col}), '%Y-%m') AS periodo, count(*) AS registros FROM {VIEW_NAME} WHERE {window} GROUP BY 1 ORDER BY 1"})
         if metrics:
             value = _q(metrics[0]["nome"])
             function, word = _aggregate(metrics[0]["nome"])
             panels.append({"id": "p_tempo_metrica", "titulo": f"{word} de {metrics[0]['nome']} por mês", "tipo": "linha",
-                           "sql": f"SELECT strftime(date_trunc('month', {col}), '%Y-%m') AS periodo, {function}({value}) AS total FROM {VIEW_NAME} WHERE {col} IS NOT NULL GROUP BY 1 ORDER BY 1"})
+                           "sql": f"SELECT strftime(date_trunc('month', {col}), '%Y-%m') AS periodo, {function}({value}) AS total FROM {VIEW_NAME} WHERE {window} GROUP BY 1 ORDER BY 1"})
     for index, dim in enumerate(dims):
         col = _q(dim["nome"])
         if metrics:

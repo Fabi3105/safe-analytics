@@ -95,7 +95,9 @@ footer { padding: 12px 0 40px; color: var(--ink-2); font-size: 13.5px; text-alig
       <li><b>Formatos aceitos:</b> CSV, TSV, TXT, Excel (<code>.xlsx</code>, <code>.xlsm</code>), Parquet e JSON. Cada fonte pode ter um formato diferente.</li>
       <li><b>Identifique a chave:</b> a coluna que existe nos dois arquivos, como código do cliente, CPF, CNPJ ou código do produto.</li>
       <li><b>Escolha a fonte principal:</b> é a tabela que define o que cada linha representa. Para analisar vendas, a principal é a de vendas.</li>
-      <li><b>Até 8 fontes</b> podem ser cruzadas em uma análise. Bancos de dados ainda não entram nesta tela: exporte a tabela para arquivo.</li>
+      <li><b>Até 16 fontes</b> podem ser cruzadas em uma análise. Bancos de dados ainda não entram nesta tela: exporte a tabela para arquivo.</li>
+      <li><b>Arquivos diferentes, como pedidos, itens e clientes:</b> marque todos e clique em <b>Detectar relações</b>. O programa encontra as chaves, escolhe a fonte principal e agrega as tabelas com várias linhas por chave, para não inflar os totais.</li>
+      <li><b>Partes da mesma tabela, como um arquivo por mês:</b> marque as partes e clique em <b>Empilhar como uma fonte</b>.</li>
     </ul>
     <p class="tip">Abra o <code>SafeAnalytics.exe</code>, entre com sua senha e preencha a identificação. Depois clique em <b>Nova análise</b> e na aba <b>Cruzar arquivos</b>.</p>
     <figure><img src="tutorial/01-cruzar.png" alt="Aba Cruzar arquivos com o navegador de pastas" loading="lazy"><figcaption>A aba Cruzar arquivos, na primeira etapa da nova análise.</figcaption></figure>

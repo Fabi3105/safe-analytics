@@ -17,6 +17,24 @@ O Safe Analytics foi executado sobre as bases públicas de dois estudos anterior
 
 Os tempos foram medidos em um computador com 4 núcleos e 7,8 GB de RAM, com outros programas abertos. Eles variam com a memória livre e são maiores em um pen drive.
 
+## Leitura de negócio com a base Olist (versão 0.5)
+
+Os 9 arquivos públicos foram selecionados juntos. O programa detectou as relações, ligou 7 arquivos, deixou fora a geolocalização e a tradução de categorias, que não têm coluna-chave em comum, e manteve 99.441 pedidos, sem multiplicar linhas. O período completo identificado foi de janeiro de 2017 a agosto de 2018, o mesmo do estudo.
+
+| Indicador | Estudo | Safe Analytics |
+|---|---:|---:|
+| Pedidos efetivos | 97.905 | 97.905 |
+| Vendas sem frete | 13.449.530 | 13.449.529,68 |
+| Frete sobre vendas | 16,6% | 16,6% |
+| Prazo mediano de entrega | 10 dias | 10 dias |
+| Entregas com atraso | 6,8% | 6,8% |
+| Nota média | 4,12 | 4,12 |
+| Nota no prazo | 4,29 | 4,29 |
+| Nota com atraso | 2,27 | 2,27 |
+| Participação dos 10% maiores vendedores | 67% | 67,3% |
+
+As conclusões automáticas coincidem com os achados centrais do estudo sobre atraso e nota, estagnação em 2018, baixa recompra e concentração em vendedores. Análises específicas do estudo, como classificação de comentários, retenção de lojistas e calibração de prazo, não são reproduzidas pelas regras automáticas.
+
 ## O que esta validação cobre
 
 - Leitura de várias partes, contagens, filtros, cálculos de atraso e proporções.

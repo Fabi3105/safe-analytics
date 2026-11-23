@@ -23,6 +23,8 @@ NAME_RULES = [
     ("Salário", r"(^|_)(salario|remuneracao|salary)($|_)", "manter"),
     ("Dado sensível", r"(^|_)(religiao|raca|etnia|orientacao_sexual|saude|diagnostico|biometria)($|_)", "remover"),
 ]
+NOT_PERSON = re.compile(r"(^|_)(products?|produtos?|categoria|category|marca|brand|item|itens|loja|store|filial|cidade|city|estado|state|departamento|setor)($|_)")
+PERSON = re.compile(r"(^|_)(cliente|customer|funcionario|colaborador|paciente|responsavel|pessoa|usuario|user|contato|contact)($|_)")
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE = re.compile(r"^\+?(55)?\s*\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}$")
 
@@ -30,6 +32,13 @@ PHONE = re.compile(r"^\+?(55)?\s*\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}$")
 def _norm(name: str) -> str:
     text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+
+
+def _rule_matches(label: str, pattern: str, normalized: str) -> bool:
+    """Nome de produto ou categoria nao e nome de pessoa. Na duvida, a coluna continua sinalizada."""
+    if not re.search(pattern, normalized):
+        return False
+    return not (label == "Nome" and NOT_PERSON.search(normalized) and not PERSON.search(normalized))
 
 
 def _check_digits(digits: str, weights: list[int]) -> int:
@@ -76,7 +85,7 @@ def detect_personal(source: Source, sample: int = 1000) -> list[dict]:
         normalized = _norm(name)
         category, action, origin = None, "manter", None
         for label, pattern, suggested in NAME_RULES:
-            if re.search(pattern, normalized):
+            if _rule_matches(label, pattern, normalized):
                 category, action, origin = label, suggested, "nome da coluna"
                 break
         if dtype == "VARCHAR" or dtype.startswith(("BIGINT", "HUGEINT", "UBIGINT")):
@@ -94,7 +103,7 @@ def detect_personal(source: Source, sample: int = 1000) -> list[dict]:
 
 def personal_columns(names: list[str]) -> list[str]:
     """Colunas cujo nome indica dado pessoal. Nao le nenhum valor."""
-    return [name for name in names if any(re.search(pattern, _norm(name)) for _label, pattern, _action in NAME_RULES)]
+    return [name for name in names if any(_rule_matches(label, pattern, _norm(name)) for label, pattern, _action in NAME_RULES)]
 
 
 def apply_privacy(source: Source, decisions: dict[str, str], key: str) -> dict:

@@ -146,6 +146,14 @@ def create_app(
     def join_preview(tabelas: list[dict] = Body(), ligacoes: list[dict] = Body()):
         return _guard(service.join_preview, tabelas, ligacoes)
 
+    @app.post("/api/cruzamento/sugerir")
+    def join_suggestion(arquivos: list[str] = Body(embed=True)):
+        return _guard(service.join_suggestion, arquivos)
+
+    @app.put("/api/analises/{analysis_id}/papeis")
+    def roles(analysis_id: str, papeis: dict = Body(embed=True)):
+        return _guard(service.update_roles, analysis_id, papeis)
+
     @app.get("/api/presenca")
     async def presence():
         if on_presence:

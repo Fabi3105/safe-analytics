@@ -22,6 +22,7 @@ FAMILY = {
 }
 SUPPORTED = set(FAMILY)
 MAX_SELECTED = 1000
+MIN_SHARED_COLUMNS = 0.5
 
 
 def _sql_str(value: str) -> str:
@@ -179,14 +180,45 @@ def new_engine(allowed_file: Path | list[Path] | None, memory_limit: str | None 
         raise
 
 
+def _file_columns(con, item: Path, skip_lines: int) -> list[str]:
+    """Le so o cabecalho de uma parte, sem trazer valores."""
+    suffix, path = item.suffix.lower(), _sql_str(str(item))
+    if suffix == ".parquet":
+        reader = f"read_parquet({path})"
+    elif suffix in {".json", ".jsonl", ".ndjson"}:
+        reader = f"read_json_auto({path})"
+    else:
+        skip = f", skip={int(skip_lines)}" if skip_lines else ""
+        reader = f"read_csv({path}, auto_detect=true, sample_size=100, all_varchar=true, encoding={_sql_str(detect_encoding(item))}{skip})"
+    return [row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {reader}").fetchall()]
+
+
+def require_same_structure(column_sets: list[list[str]]) -> None:
+    """Empilhar so faz sentido para partes da mesma tabela, como um arquivo por mes."""
+    first = {str(item).strip().lower() for item in column_sets[0]}
+    for columns in column_sets[1:]:
+        current = {str(item).strip().lower() for item in columns}
+        # Mede sobre o menor arquivo: uma coluna nova ao longo do tempo nao muda a natureza da tabela.
+        if len(first & current) / max(1, min(len(first), len(current))) < MIN_SHARED_COLUMNS:
+            raise ValueError(
+                "Os arquivos selecionados têm estruturas diferentes e não podem ser empilhados. "
+                "Em Cruzar arquivos, marque os arquivos e use Detectar relações."
+            )
+
+
 def create_relation(con, name: str, files: list[Path], sheet: str | None, all_text: bool, skip_lines: int) -> None:
     """Expoe um arquivo, ou varias partes do mesmo formato, como uma tabela do motor."""
     suffix = files[0].suffix.lower()
     quoted = "[" + ", ".join(_sql_str(str(item)) for item in files) + "]"
     merge = ", union_by_name=true" if len(files) > 1 else ""
+    if len(files) > 1 and suffix not in {".xlsx", ".xlsm"}:
+        require_same_structure([_file_columns(con, item, skip_lines) for item in files])
     if suffix in {".xlsx", ".xlsm"}:
-        for index, item in enumerate(files):
-            con.register(f"_excel{index}", _excel_to_arrow(item, sheet))
+        sheets = [_excel_to_arrow(item, sheet) for item in files]
+        if len(sheets) > 1:
+            require_same_structure([table.column_names for table in sheets])
+        for index, table in enumerate(sheets):
+            con.register(f"_excel{index}", table)
         union = " UNION ALL BY NAME ".join(f"SELECT * FROM _excel{index}" for index in range(len(files)))
         con.execute(f"CREATE TABLE {name} AS {union}")
         for index in range(len(files)):

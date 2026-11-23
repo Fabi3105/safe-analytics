@@ -12,8 +12,11 @@ import math
 import re
 import statistics
 
+from scipy import stats as scipy_stats
+
 from .analysis import is_additive
 from .connectors import VIEW_NAME, Source
+from .negocio import complete_period, period_filter
 
 MAX_ITEMS = 12
 MAX_PER_KIND = 3
@@ -21,6 +24,10 @@ MIN_GROUP = 30
 MAX_NULLS = 0.5
 MIN_ATYPICAL = 0.25
 TIME_PART = re.compile(r"(^|_)(ano|mes|dia|trimestre|semestre|semana|year|month|day|quarter|week)($|_)", re.IGNORECASE)
+# Colunas tecnicas: numeram linhas ou contam registros agregados pelo modelo.
+SEQUENCE = re.compile(r"(^|_)(seq|sequencial|sequential|sequencia|sequence)($|_)|_qtd_registros$", re.IGNORECASE)
+STATUS = re.compile(r"(^|_)(status|situacao)($|_)", re.IGNORECASE)
+RECENT_MONTHS = 8
 KINDS = {
     "concentracao": "Concentração",
     "diferenca": "Diferença entre grupos",
@@ -57,8 +64,9 @@ def _item(kind: str, columns: list[str], title: str, why: str, score: float, pan
 def _columns(profile: dict) -> tuple[list[dict], list[dict], list[dict]]:
     columns = profile["detalhe_colunas"]
     # Colunas majoritariamente vazias entram so como alerta: um padrao nelas nao representa a base.
-    metrics = sorted((c for c in columns if c["classe"] == "metrica" and c["distintos"] > 1 and c["taxa_nulos"] <= MAX_NULLS), key=lambda c: c["taxa_nulos"])[:5]
-    dims = sorted((c for c in columns if c["classe"] == "dimensao" and 2 <= c["distintos"] <= 200 and c["taxa_nulos"] <= MAX_NULLS and not TIME_PART.search(c["nome"])),
+    metrics = sorted((c for c in columns if c["classe"] == "metrica" and c["distintos"] > 1 and c["taxa_nulos"] <= MAX_NULLS and not SEQUENCE.search(c["nome"])), key=lambda c: c["taxa_nulos"])[:5]
+    # Situacao do registro quase sempre concentra em "concluido" e nao orienta uma decisao.
+    dims = sorted((c for c in columns if c["classe"] == "dimensao" and 2 <= c["distintos"] <= 200 and c["taxa_nulos"] <= MAX_NULLS and not TIME_PART.search(c["nome"]) and not STATUS.search(c["nome"])),
                   key=lambda c: (c["taxa_nulos"], c["distintos"]))[:6]
     times = [c for c in columns if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP")) and c["distintos"] > 1][:2]
     return metrics, dims, times
@@ -130,14 +138,11 @@ def _monthly(con, time_col: dict, metric: dict | None) -> tuple[list[tuple[str, 
         measure, label = f"sum({_q(metric['nome'])})", metric["nome"]
     else:
         measure, label = f"avg({_q(metric['nome'])})", f"média de {metric['nome']}"
-    sql = f"SELECT strftime(date_trunc('month', {t}), '%Y-%m') AS periodo, {measure} AS total FROM {VIEW_NAME} WHERE {t} IS NOT NULL GROUP BY 1 ORDER BY 1"
+    # Meses de ponta com volume residual ou cobertura parcial criariam tendencias e quedas falsas.
+    period = complete_period(con, time_col["nome"])
+    window = period_filter(time_col["nome"], period) if period and period["meses_excluidos"] else f"{t} IS NOT NULL"
+    sql = f"SELECT strftime(date_trunc('month', {t}), '%Y-%m') AS periodo, {measure} AS total FROM {VIEW_NAME} WHERE {window} GROUP BY 1 ORDER BY 1"
     rows = [(row[0], float(row[1])) for row in con.execute(sql).fetchall() if row[1] is not None]
-    # Primeiro e ultimo mes podem estar incompletos e criariam quedas falsas.
-    edges = con.execute(f"SELECT min({t})::DATE, max({t})::DATE FROM {VIEW_NAME}").fetchone()
-    if rows and edges[0].day > 3:
-        rows = rows[1:]
-    if rows and edges[1].day < 28:
-        rows = rows[:-1]
     return rows, label, sql
 
 
@@ -172,7 +177,20 @@ def _trend(rows: list[tuple[str, float]], label: str, sql: str, time_name: str) 
     direction = "alta" if change > 0 else "queda"
     why = (f"{label} está em {direction}: o último terço do período ({rows[-third][0]} a {rows[-1][0]}) ficou {_pct(abs(change))} "
            f"{'acima' if change > 0 else 'abaixo'} do primeiro. A tendência explica {_pct(fit)} da variação mensal.")
-    return _item("tendencia", [time_name, label], f"{label} em {direction} ao longo do tempo", why, min(100, abs(change) * 120) * (0.5 + fit / 2),
+    title = f"{label} em {direction} ao longo do tempo"
+    recent = values[-RECENT_MONTHS:]
+    if len(values) >= 12 and statistics.median(recent) > 0:
+        # Uma alta antiga nao pode esconder que a serie parou de crescer nos ultimos meses.
+        slope = scipy_stats.theilslopes(recent, range(len(recent)))[0] / statistics.median(recent)
+        moved = f"{label} {'subiu' if change > 0 else 'caiu'} {_pct(abs(change))} entre o primeiro e o último terço do período"
+        window = f"últimos {len(recent)} meses ({rows[-len(recent)][0]} a {rows[-1][0]})"
+        if scipy_stats.kendalltau(range(len(recent)), recent).pvalue >= 0.1 or abs(slope) < 0.01:
+            title = f"{label} estabilizou depois de {'subir' if change > 0 else 'cair'}"
+            why = f"{moved}, mas não há tendência clara nos {window}."
+        elif slope * change < 0:
+            title = f"{label} mudou de direção e agora está em {'queda' if slope < 0 else 'alta'}"
+            why = f"{moved}, mas nos {window} a variação típica foi de {_num(slope * 100, 1)}% ao mês."
+    return _item("tendencia", [time_name, label], title, why, min(100, abs(change) * 120) * (0.5 + fit / 2),
                  [{"titulo": f"Evolução mensal de {label}", "tipo": "linha", "sql": sql}])
 
 

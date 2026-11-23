@@ -227,6 +227,8 @@ function suggestLink(leftTable, rightTable) {
   };
 }
 
+const CARDINALITY = { "1:1": "um para um", "1:N": "um para muitos, agregada", "N:1": "muitos para um" };
+
 function JoinBuilder({ onNext }) {
   const [tables, setTables] = useState([]);
   const [links, setLinks] = useState({});
@@ -234,6 +236,7 @@ function JoinBuilder({ onNext }) {
   const [browsing, setBrowsing] = useState(true);
   const [preview, setPreview] = useState(null);
   const [accepted, setAccepted] = useState(false);
+  const [unlinked, setUnlinked] = useState([]);
   const { busy, error, run } = useAction();
   const invalidate = () => { setPreview(null); setAccepted(false); };
   const baseName = (caminho) => normalizeName(caminho.split(/[\\/]/).filter(Boolean).pop().replace(/\.[^.]+$/, "")).slice(0, 30) || "fonte";
@@ -252,6 +255,16 @@ function JoinBuilder({ onNext }) {
     const table = { ...draft, apelido: info.apelido, colunas: info.colunas, linhas: info.linhas, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 };
     if (tables.length) setLinks((old) => ({ ...old, [table.apelido]: suggestLink(tables[0], table) }));
     setTables((old) => [...old, table]);
+    setDraft(null);
+    setBrowsing(false);
+    invalidate();
+  });
+  const detect = () => run(async () => {
+    const model = await api.post("/api/cruzamento/sugerir", { arquivos: draft.arquivos });
+    if (!model.ligacoes.length) throw new Error("Não encontramos colunas-chave em comum entre os arquivos. Adicione as fontes e escolha as ligações manualmente.");
+    setTables(model.tabelas.map((t) => ({ ...t, pasta: false, padrao: "", aba: "", linhas_ignoradas: 0 })));
+    setLinks(Object.fromEntries(model.ligacoes.map((link) => [link.direita, link])));
+    setUnlinked(model.nao_ligadas);
     setDraft(null);
     setBrowsing(false);
     invalidate();
@@ -301,19 +314,23 @@ function JoinBuilder({ onNext }) {
                 {draft.pasta && <label>Padrão de nome (opcional)<input value={draft.padrao} placeholder="vendas_*.csv" onChange={(e) => setDraft({ ...draft, padrao: e.target.value })} /></label>}
                 {/\.xls[xm]$/i.test(draft.caminho) && <label>Aba do Excel (vazio usa a primeira)<input value={draft.aba} onChange={(e) => setDraft({ ...draft, aba: e.target.value })} /></label>}
               </div>
-              <div className="actions start"><button type="button" className="primary" disabled={busy || !draft.apelido.trim()} onClick={add}>{busy ? "Lendo colunas..." : tables.length ? "Adicionar fonte" : "Adicionar fonte principal"}</button></div>
+              {!tables.length && draft.arquivos?.length > 1 && <p className="muted small">Arquivos com colunas diferentes, como pedidos, itens e clientes, devem ser cruzados. Use <b>Detectar relações</b>. Partes da mesma tabela, como um arquivo por mês, podem ser adicionadas como uma fonte.</p>}
+              <div className="actions start">
+                {!tables.length && draft.arquivos?.length > 1 && <button type="button" className="primary" disabled={busy} onClick={detect}>{busy ? "Analisando..." : "Detectar relações"}</button>}
+                <button type="button" className={!tables.length && draft.arquivos?.length > 1 ? "" : "primary"} disabled={busy || !draft.apelido.trim()} onClick={add}>{busy ? "Lendo colunas..." : tables.length ? "Adicionar fonte" : draft.arquivos?.length > 1 ? "Empilhar como uma fonte" : "Adicionar fonte principal"}</button>
+              </div>
             </div>
           )}
         </div>
       ) : (
-        <div className="actions start"><button type="button" disabled={tables.length >= 8} onClick={() => setBrowsing(true)}>+ Adicionar outra fonte</button></div>
+        <div className="actions start"><button type="button" disabled={tables.length >= 16} onClick={() => setBrowsing(true)}>+ Adicionar outra fonte</button></div>
       )}
       {tables.slice(1).map((t) => {
         const link = links[t.apelido];
         const options = tables.filter((other) => other.apelido !== t.apelido && tables.indexOf(other) < tables.indexOf(t));
         return (
           <fieldset className="id-group" key={t.apelido}>
-            <legend>Como ligar {t.apelido}</legend>
+            <legend>Como ligar {t.apelido}{link.cardinalidade && <span className="tag good">{CARDINALITY[link.cardinalidade]}</span>}</legend>
             <div className="join-grid">
               <label>Ligar à fonte<select value={link.esquerda} onChange={(e) => setLink(t.apelido, { esquerda: e.target.value, coluna_esquerda: byName(e.target.value).colunas[0] })}>{options.map((o) => <option key={o.apelido}>{o.apelido}</option>)}</select></label>
               <label>Coluna em {link.esquerda}<select value={link.coluna_esquerda} onChange={(e) => setLink(t.apelido, { coluna_esquerda: e.target.value })}>{byName(link.esquerda).colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
@@ -324,6 +341,7 @@ function JoinBuilder({ onNext }) {
           </fieldset>
         );
       })}
+      {!!unlinked.length && <p className="notice warning"><b>● Fora do modelo:</b> {unlinked.join(", ")} não tem chave em comum com as demais fontes e não será usada.</p>}
       <Notice error={error} />
       {tables.length >= 2 && <div className="actions start"><button type="button" disabled={busy} onClick={check}>{busy ? "Verificando..." : "Verificar cruzamento"}</button></div>}
       {preview && (
@@ -337,6 +355,7 @@ function JoinBuilder({ onNext }) {
             </table>
           </div>
           {preview.avisos.map((item) => <p className={`notice ${item.severidade === "critico" ? "critical" : "warning"}`} key={item.texto}><b>{item.severidade === "critico" ? "▲ Crítico:" : "● Atenção:"}</b> {item.texto}</p>)}
+          {!!preview.regras?.length && <p className="muted small">Para não inflar totais: {preview.regras.map((item) => `${item.fonte} entra por ${item.regra === "soma" ? "soma" : "registro mais recente"} em cada linha de ${item.ligada_a}`).join("; ")}.</p>}
           {!preview.avisos.length && <p className="notice good"><b>✓ Ligações consistentes.</b> Nenhuma linha será multiplicada.</p>}
           {preview.multiplica && <label className="check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />Entendo que linhas serão multiplicadas e quero continuar</label>}
         </section>
@@ -750,6 +769,55 @@ function Quality({ profile }) {
   );
 }
 
+function RolesEditor({ business, columns, busy, onSave, onClose }) {
+  const [roles, setRoles] = useState(business.papeis || {});
+  const options = columns.filter((c) => c.classe !== "protegida");
+  return (
+    <div className="stack">
+      <p className="muted small">Confirme o que cada coluna representa. Os indicadores e as conclusões serão recalculados.</p>
+      <div className="grid-form">
+        {Object.entries(business.rotulos_papeis || {}).map(([role, label]) => (
+          <label key={role}>{label}
+            <select value={roles[role] || ""} onChange={(e) => setRoles((old) => ({ ...old, [role]: e.target.value }))}>
+              <option value="">Não existe nesta base</option>
+              {options.filter((c) => !role.startsWith("data_") || c.classe === "temporal").map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+      <div className="actions"><button type="button" onClick={onClose}>Cancelar</button><button type="button" className="primary" disabled={busy} onClick={() => onSave(roles)}>{busy ? "Recalculando..." : "Salvar e recalcular"}</button></div>
+    </div>
+  );
+}
+
+function ExecutiveSummary({ business, columns, busy, onSaveRoles }) {
+  const [editing, setEditing] = useState(false);
+  const items = business?.conclusoes || [];
+  if (!business) return null;
+  return (
+    <section className="card executive">
+      <div className="executive-head">
+        <div><h2>Resumo executivo</h2>{business.periodo && <p className="muted small">Período analisado: {business.periodo.rotulo}, {business.periodo.meses} meses completos</p>}</div>
+        <button className="no-present" onClick={() => setEditing(!editing)}>Ajustar colunas</button>
+      </div>
+      {editing && <RolesEditor business={business} columns={columns} busy={busy} onClose={() => setEditing(false)} onSave={async (papeis) => { if (await onSaveRoles(papeis)) setEditing(false); }} />}
+      {!items.length && <p className="muted">Não há colunas suficientes para conclusões de negócio. Use Ajustar colunas para indicar valor, data e cliente.</p>}
+      <ol className="conclusions">
+        {items.slice(0, 5).map((item) => (
+          <li key={item.id}>
+            <h3>{item.titulo}</h3>
+            <p>{item.o_que}</p>
+            <p><b>Por que importa:</b> {item.por_que}</p>
+            <p><b>Próximo passo sugerido:</b> {item.acao}</p>
+            {item.limite && <p className="muted small">Cuidado: {item.limite}</p>}
+          </li>
+        ))}
+      </ol>
+      {!!business.limites?.length && <details className="no-present"><summary>Limites desta leitura</summary><ul>{business.limites.map((line) => <li key={line}>{line}</li>)}</ul></details>}
+    </section>
+  );
+}
+
 function Dashboard({ id, onBack, theme, onFocus }) {
   const [doc, setDoc] = useState(null);
   const [filters, setFilters] = useState({});
@@ -816,6 +884,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
     });
   };
   const cleaningLog = doc.higienizacao_registro;
+  const saveRoles = (papeis) => run(async () => { setDoc(await api.put(`/api/analises/${id}/papeis`, { papeis })); return true; });
   return (
     <div className="page">
       <section className="hero">
@@ -881,6 +950,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
           </article>
         ))}
       </div>
+      <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} busy={busy} onSaveRoles={saveRoles} />
       <div className={`panels ${busy ? "dim" : ""}`}>
         {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} />)}
       </div>

@@ -26,7 +26,8 @@ from .databases import DATABASES, DatabaseConfig, list_tables, open_database
 from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .evidence import build_dossier
 from .insights import suggest_focus
-from .joins import describe_table, open_join, preview_join
+from .joins import describe_table, open_join, preview_join, suggest_model
+from .negocio import build_business, clean_roles, complete_period, detect_roles
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
@@ -135,6 +136,10 @@ class Service:
     def join_preview(self, tabelas: list[dict], ligacoes: list[dict]) -> dict:
         self.require_vault()
         return preview_join(tabelas, ligacoes)
+
+    def join_suggestion(self, arquivos: list[str]) -> dict:
+        self.require_vault()
+        return suggest_model(arquivos)
 
     def _open(self, fonte: dict, secret: dict | None):
         if fonte["tipo"] == "cruzamento":
@@ -385,6 +390,7 @@ class Service:
                 raise ValueError("Há uma ligação sem nenhuma chave em comum.")
             if check["multiplica"] and not clean.get("aceitar_multiplicacao"):
                 raise ValueError("O cruzamento multiplica linhas. Confirme para continuar.")
+            clean["regras_modelo"] = check["regras"]
         analysis_id = uuid.uuid4().hex
         doc = {
             "id": analysis_id, "nome": nome.strip()[:120], "fonte": clean, "decisoes": decisoes,
@@ -406,12 +412,15 @@ class Service:
             summary, cleaning = self._prepare(source, doc)
             profile = profile_source(source)
             self._mark_protected(profile, cleaning, doc["decisoes"])
-            if not doc["paineis"]:
-                doc["paineis"] = default_panels(profile)
-            panels = {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
-            filters = self._filter_options(source, profile)
             source_hash = source.sha256
             previous = doc.get("resultado") or {}
+            if "negocio" not in doc or previous.get("fonte_hash") != source_hash:
+                self._update_business(doc, source, profile)
+            self._refine_quality(profile, cleaning, (doc.get("negocio") or {}).get("papeis") or {})
+            if not doc["paineis"]:
+                doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"))
+            panels = {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
+            filters = self._filter_options(source, profile)
             # Recalcula os pontos relevantes so quando os dados mudam, pois varre a base inteira.
             if "focos" not in doc or previous.get("fonte_hash") != source_hash:
                 doc["focos"] = suggest_focus(source, profile)
@@ -435,6 +444,62 @@ class Service:
                 privacidade=summary, paineis={k: v["sha256"] for k, v in panels.items()}, versao=__version__,
             )
         return changed
+
+    @staticmethod
+    def _update_business(doc: dict, source, profile: dict) -> None:
+        """Recalcula a leitura de negocio e seus paineis, preservando escolhas do usuario."""
+        try:
+            roles = clean_roles(profile, doc["papeis_confirmados"]) if doc.get("papeis_confirmados") else detect_roles(profile)
+        except ValueError:  # a estrutura mudou e a escolha anterior nao vale mais
+            roles = detect_roles(profile)
+        business, panels = build_business(source.con, profile, roles)
+        doc["negocio"] = business
+        times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))]
+        period = complete_period(source.con, times[0]["nome"]) if times else None
+        doc["periodo_padrao"] = {**period, "coluna": times[0]["nome"]} if period else None
+        entity = any(roles.get(role) for role in ("pedido", "cliente", "vendedor", "produto"))
+        if not (roles.get("valor") and roles.get("data_evento") and entity):
+            doc["paineis"] = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
+            return
+        removed = set(doc.get("negocio_removidos") or [])
+        current = {panel["id"]: panel for panel in doc["paineis"]}
+        fresh = []
+        for panel in panels:
+            if panel["id"] in removed:
+                continue
+            previous = current.get(panel["id"])
+            fresh.append({**panel, "tipo": previous["tipo"], "visual": previous.get("visual")} if previous and previous.get("visual") else panel)
+        fresh = [{key: value for key, value in panel.items() if key != "visual" or value} for panel in fresh]
+        doc["paineis"] = fresh + [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
+
+    @staticmethod
+    def _refine_quality(profile: dict, cleaning: dict, roles: dict) -> None:
+        """Nao aponta como defeito o que e esperado: CEP com zero a esquerda e cliente que recompra."""
+        codes = {c["final"] for c in cleaning["colunas"] if c.get("final") and "zeros à esquerda" in (c.get("observacao") or "")}
+        references = {roles[role] for role in ("cliente", "vendedor", "produto") if roles.get(role)}
+        removed = 0
+        for column in profile["detalhe_colunas"]:
+            kept = [item for item in column["problemas"]
+                    if not (item["codigo"] == "numero_armazenado_como_texto" and column["nome"] in codes)
+                    and not (item["codigo"] == "identificador_com_duplicatas" and column["nome"] in references)]
+            removed += len(column["problemas"]) - len(kept)
+            column["problemas"] = kept
+        profile["total_problemas"] -= removed
+
+    def update_roles(self, analysis_id: str, papeis: dict) -> dict:
+        """O analista confirma ou corrige o significado das colunas."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            if not doc.get("resultado"):
+                raise ValueError("A análise ainda não tem resultado.")
+            doc["papeis_confirmados"] = clean_roles(doc["resultado"]["perfil"], papeis)
+            doc.pop("negocio", None)
+            self.audit.append("papeis_confirmados", analise=analysis_id, papeis=sorted(doc["papeis_confirmados"]))
+            self._execute(doc, self._db_passwords.get(analysis_id))
+            self._save(doc)
+        return self.get(analysis_id)
 
     @staticmethod
     def _mark_protected(profile: dict, cleaning: dict, decisions: dict[str, str]) -> None:
@@ -521,6 +586,10 @@ class Service:
             doc = self._load(analysis_id)
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
+            kept = {panel["id"] for panel in clean}
+            gone = {panel["id"] for panel in doc["paineis"] if panel["id"].startswith("n_") and panel["id"] not in kept}
+            # Um indicador retirado pelo usuario nao volta sozinho quando os dados mudam.
+            doc["negocio_removidos"] = sorted((set(doc.get("negocio_removidos") or []) | gone) - kept)
             doc["paineis"] = clean
             self.audit.append("paineis_alterados", analise=analysis_id, quantidade=len(clean))
             self._execute(doc, self._db_passwords.get(analysis_id))
@@ -556,8 +625,10 @@ class Service:
             available = {item["id"]: item for item in doc.get("focos", [])}
             if set(ids) - set(available):
                 raise ValueError("Ponto de foco inválido.")
-            standard = default_panels(doc["resultado"]["perfil"])
+            standard = default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"))
             standard_ids = {panel["id"] for panel in standard}
+            if any(panel["id"].startswith("n_") for panel in doc["paineis"]):
+                standard = []  # os indicadores de negocio ja ocupam o lugar do painel padrao
             custom = [p for p in doc["paineis"] if p["id"] not in standard_ids and not p["id"].startswith("f_")]
             if ids:
                 chosen = [panel for item in doc["focos"] if item["id"] in ids for panel in item["paineis"]]

@@ -357,3 +357,12 @@ textarea.plain-text { font-family: inherit; font-size: 14px; }
   .page, .top { padding-left: 16px; padding-right: 16px; }
   .filters label { width: 100%; }
 }
+
+.executive { display: grid; gap: 14px; margin: 16px 0; }
+.executive-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.executive-head h2 { margin: 0; }
+.executive-head p { margin: 2px 0 0; }
+.conclusions { display: grid; gap: 14px; margin: 0; padding-left: 22px; }
+.conclusions h3 { margin: 0 0 4px; font-size: 1rem; color: var(--accent); }
+.conclusions p { margin: 2px 0; line-height: 1.5; }
+.executive details ul { margin: 8px 0 0; padding-left: 20px; }
