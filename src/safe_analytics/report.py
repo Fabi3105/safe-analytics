@@ -42,6 +42,7 @@ DEFAULT_THEME = {
 }
 MAX_TABLE_ROWS = 15
 MAX_CONCLUSIONS = 5
+MAX_INVESTIGATIONS = 20
 
 
 def _luminance(hex_color: str) -> float:
@@ -176,11 +177,11 @@ def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     return buffer.getvalue()
 
 
-def _quality_rows(profile: dict) -> list[list[str]]:
+def _quality_rows(profile: dict, labels: dict | None = None) -> list[list[str]]:
     rows = [["Coluna", "Classe", "Nulos", "Problemas"]]
     for col in profile["detalhe_colunas"]:
         issues = ", ".join(p["codigo"].replace("_", " ") for p in col["problemas"]) or "Nenhum"
-        rows.append([col["nome"], col["classe"], f"{col['taxa_nulos'] * 100:.1f}%".replace(".", ","), issues])
+        rows.append([(labels or {}).get(col["nome"], col["nome"]), col["classe"], f"{col['taxa_nulos'] * 100:.1f}%".replace(".", ","), issues])
     return rows
 
 
@@ -228,6 +229,26 @@ def _executive(doc: dict) -> dict | None:
     period = business.get("periodo") or {}
     scope = f"Período analisado: {period['rotulo']} ({period['meses']} meses completos)." if period.get("rotulo") else ""
     return {"escopo": scope, "indicadores": kpis, "conclusoes": (business.get("conclusoes") or [])[:MAX_CONCLUSIONS], "limites": business.get("limites") or []}
+
+
+def _investigations(doc: dict) -> list[dict]:
+    """Perguntas marcadas para o relatorio, da mais antiga para a mais recente."""
+    current = doc["resultado"]["fonte_hash"]
+    chosen = [item for item in doc.get("investigacoes") or [] if item.get("no_relatorio", True)]
+    return [{**item, "desatualizada": item.get("fonte_hash") != current} for item in reversed(chosen[:MAX_INVESTIGATIONS])]
+
+
+def _evidence_line(item: dict) -> str:
+    evidence = item.get("evidencia") or {}
+    parts = [f"Método: {evidence.get('teste')}"] if evidence.get("teste") else []
+    p_value = evidence.get("valor_p")
+    if p_value is not None:
+        parts.append("valor-p " + ("menor que 0,001" if p_value < 0.001 else f"{p_value:.3f}".replace(".", ",")))
+    if evidence.get("efeito") is not None and evidence.get("efeito_nome"):
+        parts.append(f"{evidence['efeito_nome']} {evidence['efeito']:.3f}".replace(".", ",") + (f" ({evidence['leitura']})" if evidence.get("leitura") else ""))
+    if evidence.get("n"):
+        parts.append(f"n = {_fmt(evidence['n'])}")
+    return " · ".join(parts)
 
 
 def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
@@ -302,12 +323,29 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
             block.append(table(rows, [17 * cm / len(result["colunas"])] * len(result["colunas"])))
         story.append(KeepTogether(block))
 
-    story += [PageBreak(), Paragraph("Qualidade dos dados", h1), table(_quality_rows(doc["resultado"]["perfil"]), [4.5 * cm, 2.5 * cm, 1.6 * cm, 8.4 * cm])]
+    investigations = _investigations(doc)
+    if investigations:
+        story += [PageBreak(), Paragraph("Aprofundamentos", h1)]
+        for number, item in enumerate(investigations, 1):
+            block = [Paragraph(escape(f"{number}. {item['pergunta']}"), h2), Paragraph(f"<b>Resposta:</b> {escape(item['resposta'])}", body)]
+            block += [Paragraph(escape(line), body) for line in item.get("detalhes") or []]
+            if item.get("desatualizada"):
+                block.append(Paragraph("<b>Atenção:</b> os dados mudaram depois desta resposta. Refaça a pergunta antes de usar.", body))
+            story.append(KeepTogether(block))
+            png = _chart({**item["painel"], "id": item["id"]}, item["resultado"], primary) if item.get("painel") and item.get("resultado") else None
+            closing = [RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2)] if png else []
+            closing.append(Paragraph(escape(_evidence_line(item)), cell))
+            closing += [Paragraph(f"<b>Cuidado:</b> {escape(line)}", cell) for line in item.get("cuidados") or []]
+            story.append(KeepTogether(closing))
+    story += [PageBreak(), Paragraph("Qualidade dos dados", h1), table(_quality_rows(doc["resultado"]["perfil"], doc.get("rotulos")), [4.5 * cm, 2.5 * cm, 1.6 * cm, 8.4 * cm])]
     story += [PageBreak(), Paragraph("Anexo de verificação", h1), Paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.", body)]
     story.append(Paragraph(f"Hash da fonte: {escape(doc['resultado']['fonte_hash'])}", mono))
     for panel in panels:
         result = results.get(panel["id"], {})
         story.append(KeepTogether([Paragraph(escape(panel["titulo"]), h2), Paragraph(escape(panel["sql"]), mono), Paragraph(f"SHA-256: {escape(str(result.get('sha256')))}", mono)]))
+    for item in investigations:
+        if item.get("painel"):
+            story.append(KeepTogether([Paragraph(escape(f"Aprofundamento: {item['pergunta']}"), h2), Paragraph(escape(item["painel"]["sql"]), mono), Paragraph(f"SHA-256: {escape(str((item.get('resultado') or {}).get('sha256')))}", mono)]))
 
     footer = theme.get("rodape") or ""
 
@@ -450,9 +488,28 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
         elif result["linhas"]:
             add_table([result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]])
 
+    investigations = _investigations(doc)
+    if investigations:
+        document.add_page_break()
+        document.add_heading("Aprofundamentos", 1)
+        for number, item in enumerate(investigations, 1):
+            document.add_heading(f"{number}. {item['pergunta']}", 2)
+            answer = document.add_paragraph()
+            answer.add_run("Resposta: ").bold = True
+            answer.add_run(item["resposta"])
+            for line in item.get("detalhes") or []:
+                document.add_paragraph(line, style="List Bullet")
+            if item.get("desatualizada"):
+                document.add_paragraph().add_run("Atenção: os dados mudaram depois desta resposta. Refaça a pergunta antes de usar.").bold = True
+            png = _chart({**item["painel"], "id": item["id"]}, item["resultado"], theme["cor_primaria"]) if item.get("painel") and item.get("resultado") else None
+            if png:
+                document.add_picture(io.BytesIO(png), width=Cm(17))
+            document.add_paragraph(_evidence_line(item)).runs[0].font.size = Pt(8)
+            for line in item.get("cuidados") or []:
+                document.add_paragraph(f"Cuidado: {line}").runs[0].font.size = Pt(8)
     document.add_page_break()
     document.add_heading("Qualidade dos dados", 1)
-    add_table(_quality_rows(doc["resultado"]["perfil"]))
+    add_table(_quality_rows(doc["resultado"]["perfil"], doc.get("rotulos")))
     document.add_page_break()
     document.add_heading("Anexo de verificação", 1)
     document.add_paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.")
@@ -464,6 +521,14 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
         code.font.size = Pt(7.5)
         digest = document.add_paragraph().add_run(f"SHA-256: {results.get(panel['id'], {}).get('sha256')}")
         digest.font.size = Pt(7.5)
+    for item in investigations:
+        if item.get("painel"):
+            document.add_heading(f"Aprofundamento: {item['pergunta']}", 2)
+            code = document.add_paragraph().add_run(item["painel"]["sql"])
+            code.font.name = "Consolas"
+            code.font.size = Pt(7.5)
+            digest = document.add_paragraph().add_run(f"SHA-256: {(item.get('resultado') or {}).get('sha256')}")
+            digest.font.size = Pt(7.5)
 
     footer = document.sections[0].footer.paragraphs[0]
     footer.text = ""

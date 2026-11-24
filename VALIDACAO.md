@@ -35,6 +35,20 @@ Os 9 arquivos públicos foram selecionados juntos. O programa detectou as relaç
 
 As conclusões automáticas coincidem com os achados centrais do estudo sobre atraso e nota, estagnação em 2018, baixa recompra e concentração em vendedores. Análises específicas do estudo, como classificação de comentários, retenção de lojistas e calibração de prazo, não são reproduzidas pelas regras automáticas.
 
+## Perguntar aos dados em temas diferentes (versão 0.6)
+
+O módulo de perguntas foi executado em bases públicas de quatro temas, sem regras específicas para nenhum deles.
+
+| Tema | Base | Pergunta | Estudo | Safe Analytics |
+|---|---|---|---:|---:|
+| E-commerce | Olist | Lojistas sem venda nos 3 últimos meses | 55% | 54,4% |
+| Imóveis | Anúncios da Serra Gaúcha | Mediana do m² de apartamento em Gramado | 16.134 | 16.134,50 |
+| Imóveis | Anúncios da Serra Gaúcha | Mediana do m² de apartamento em Caxias do Sul | 6.127 | 6.127 |
+| Combustíveis | Coletas de GLP da ANP no RS | Evolução do preço, sem somar preços | Sem gabarito numérico | Alta de 0,5% ao mês |
+| Mercado municipal | 497 municípios do RS | Fatores e relações entre medidas | Sem gabarito numérico | Respondido |
+
+As linhas sem gabarito confirmam que a pergunta funciona naquele tipo de base, mas não confirmam o valor. O texto livre é interpretado por regras e nem toda frase será entendida, por isso o analista confere os campos antes de executar.
+
 ## O que esta validação cobre
 
 - Leitura de várias partes, contagens, filtros, cálculos de atraso e proporções.

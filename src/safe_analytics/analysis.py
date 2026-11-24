@@ -27,6 +27,10 @@ NON_ADDITIVE = re.compile(
 )
 
 
+UNIT_PRICE = re.compile(r"(^|_)(preco|price)($|_)", re.IGNORECASE)
+ORDER_ID = re.compile(r"(^|_)(order|pedido|venda|transacao)_(id|codigo|cod)($|_)|(^|_)(id|codigo|cod)_(order|pedido|venda|transacao)($|_)", re.IGNORECASE)
+
+
 def _q(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
@@ -36,8 +40,18 @@ def is_additive(name: str) -> bool:
     return not NON_ADDITIVE.search(name)
 
 
-def _aggregate(name: str) -> tuple[str, str]:
-    return ("sum", "Soma") if is_additive(name) else ("avg", "Média")
+def is_summable(name: str, profile: dict) -> bool:
+    """Preco sem pedido ou transacao e uma observacao, como pesquisa ou anuncio, e pede media."""
+    if not is_additive(name):
+        return False
+    if not UNIT_PRICE.search(name):
+        return True
+    return any(c["classe"] == "identificador" and ORDER_ID.search(c["nome"]) for c in profile["detalhe_colunas"])
+
+
+def _aggregate(name: str, profile: dict | None = None) -> tuple[str, str]:
+    summable = is_summable(name, profile) if profile else is_additive(name)
+    return ("sum", "Soma") if summable else ("avg", "Média")
 
 
 def _pick(profile: dict, kind: str) -> list[dict]:
@@ -53,7 +67,7 @@ def default_panels(profile: dict, period: dict | None = None) -> list[dict]:
     panels = [{"id": "p_total", "titulo": "Total de registros", "tipo": "indicador", "sql": f"SELECT count(*) AS valor FROM {VIEW_NAME}"}]
     for index, metric in enumerate(metrics):
         col = _q(metric["nome"])
-        function, word = _aggregate(metric["nome"])
+        function, word = _aggregate(metric["nome"], profile)
         panels.append({"id": f"p_soma_{index}", "titulo": f"{word} de {metric['nome']}", "tipo": "indicador", "sql": f"SELECT {function}({col}) AS valor FROM {VIEW_NAME}"})
     if times:
         col = _q(times[0]["nome"])
@@ -65,14 +79,14 @@ def default_panels(profile: dict, period: dict | None = None) -> list[dict]:
                        "sql": f"SELECT strftime(date_trunc('month', {col}), '%Y-%m') AS periodo, count(*) AS registros FROM {VIEW_NAME} WHERE {window} GROUP BY 1 ORDER BY 1"})
         if metrics:
             value = _q(metrics[0]["nome"])
-            function, word = _aggregate(metrics[0]["nome"])
+            function, word = _aggregate(metrics[0]["nome"], profile)
             panels.append({"id": "p_tempo_metrica", "titulo": f"{word} de {metrics[0]['nome']} por mês", "tipo": "linha",
                            "sql": f"SELECT strftime(date_trunc('month', {col}), '%Y-%m') AS periodo, {function}({value}) AS total FROM {VIEW_NAME} WHERE {window} GROUP BY 1 ORDER BY 1"})
     for index, dim in enumerate(dims):
         col = _q(dim["nome"])
         if metrics:
             value = _q(metrics[0]["nome"])
-            function, word = _aggregate(metrics[0]["nome"])
+            function, word = _aggregate(metrics[0]["nome"], profile)
             title, measure = f"{word} de {metrics[0]['nome']} por {dim['nome']}", f"{function}({value})"
         else:
             title, measure = f"Registros por {dim['nome']}", "count(*)"

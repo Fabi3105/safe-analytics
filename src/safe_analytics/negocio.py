@@ -35,12 +35,13 @@ ROLE_CLASSES = {
     "data_evento": {"temporal"}, "data_entrega": {"temporal"}, "data_prometida": {"temporal"},
 }
 FREIGHT = re.compile(r"(^|_)(frete|freight)($|_)", re.IGNORECASE)
+UNIT_PRICE = re.compile(r"(^|_)(preco|price)($|_)", re.IGNORECASE)
 PATTERNS = {
     "valor": [r"(^|_)(price|preco|receita|revenue|faturamento|gmv|sales)($|_)", r"(^|_)(valor|value|amount|montante|total)($|_)"],
     "frete": [FREIGHT.pattern],
     "nota": [r"(^|_)(review_score|score|rating|nota|avaliacao|satisfacao)($|_)"],
     "pedido": [r"(^|_)(order|pedido|venda|transacao)_(id|codigo|cod)($|_)", r"(^|_)(id|codigo|cod)_(order|pedido|venda|transacao)($|_)"],
-    "cliente": [r"(customer|cliente).*unique|unique.*(customer|cliente)", r"(^|_)(customer|cliente|cpf|cnpj)(_id|_codigo|_cod|$|_)"],
+    "cliente": [r"(customer|cliente).*unique|unique.*(customer|cliente)", r"(^|_)(customer|cliente|cpf)(_id|_codigo|_cod|$|_)"],
     "vendedor": [r"(^|_)(seller|vendedor|lojista|fornecedor|supplier)(_id|_codigo|_cod|$|_)"],
     "produto": [r"(^|_)(product|produto|sku)(_id|_codigo|_cod|$|_)"],
     "categoria": [r"(^|_)(category|categoria|segmento)($|_)"],
@@ -117,7 +118,19 @@ def detect_roles(profile: dict) -> dict:
         dates = [c for c in columns if _usable(c, "data_evento") and not EXCLUDE["data_evento"].search(c["nome"])]
         if dates:
             found["data_evento"] = min(dates, key=lambda c: c["taxa_nulos"])["nome"]
+    # Sem pedido ou transacao, preco e uma observacao (pesquisa, anuncio) e nao uma venda a somar.
+    if found.get("valor") and is_unit_price(found["valor"], profile):
+        del found["valor"]
     return found
+
+
+def is_unit_price(name: str, profile: dict) -> bool:
+    """Preco so vira receita quando existe um pedido ou transacao na mesma base."""
+    if not UNIT_PRICE.search(name):
+        return False
+    return not any(c["classe"] == "identificador" and re.search(PATTERNS["pedido"][0], c["nome"], re.IGNORECASE) or
+                   c["classe"] == "identificador" and re.search(PATTERNS["pedido"][1], c["nome"], re.IGNORECASE)
+                   for c in profile["detalhe_colunas"])
 
 
 def clean_roles(profile: dict, roles: dict) -> dict:

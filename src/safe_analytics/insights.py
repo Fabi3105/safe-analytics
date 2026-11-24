@@ -14,7 +14,7 @@ import statistics
 
 from scipy import stats as scipy_stats
 
-from .analysis import is_additive
+from .analysis import is_additive, is_summable
 from .connectors import VIEW_NAME, Source
 from .negocio import complete_period, period_filter
 
@@ -74,7 +74,7 @@ def _columns(profile: dict) -> tuple[list[dict], list[dict], list[dict]]:
 
 def _concentration(con, dim: dict, metric: dict | None) -> dict | None:
     d = _q(dim["nome"])
-    additive = metric is not None and (metric["estatisticas"].get("min") or 0) >= 0 and is_additive(metric["nome"])
+    additive = metric is not None and (metric["estatisticas"].get("min") or 0) >= 0 and metric.get("somavel", is_additive(metric["nome"]))
     measure = f"sum({_q(metric['nome'])})" if additive else "count(*)"
     label = metric["nome"] if additive else "registros"
     rows = con.execute(f"SELECT {d}::VARCHAR, {measure}::DOUBLE FROM {VIEW_NAME} WHERE {d} IS NOT NULL GROUP BY 1 HAVING {measure} > 0 ORDER BY 2 DESC").fetchall()
@@ -134,7 +134,7 @@ def _monthly(con, time_col: dict, metric: dict | None) -> tuple[list[tuple[str, 
     t = _q(time_col["nome"])
     if metric is None:
         measure, label = "count(*)", "registros"
-    elif is_additive(metric["nome"]):
+    elif metric.get("somavel", is_additive(metric["nome"])):
         measure, label = f"sum({_q(metric['nome'])})", metric["nome"]
     else:
         measure, label = f"avg({_q(metric['nome'])})", f"média de {metric['nome']}"
@@ -177,18 +177,19 @@ def _trend(rows: list[tuple[str, float]], label: str, sql: str, time_name: str) 
     direction = "alta" if change > 0 else "queda"
     why = (f"{label} está em {direction}: o último terço do período ({rows[-third][0]} a {rows[-1][0]}) ficou {_pct(abs(change))} "
            f"{'acima' if change > 0 else 'abaixo'} do primeiro. A tendência explica {_pct(fit)} da variação mensal.")
-    title = f"{label} em {direction} ao longo do tempo"
+    subject = "O volume de registros" if label == "registros" else label
+    title = f"{subject} em {direction} ao longo do tempo"
     recent = values[-RECENT_MONTHS:]
     if len(values) >= 12 and statistics.median(recent) > 0:
         # Uma alta antiga nao pode esconder que a serie parou de crescer nos ultimos meses.
         slope = scipy_stats.theilslopes(recent, range(len(recent)))[0] / statistics.median(recent)
-        moved = f"{label} {'subiu' if change > 0 else 'caiu'} {_pct(abs(change))} entre o primeiro e o último terço do período"
+        moved = f"{subject} {'subiu' if change > 0 else 'caiu'} {_pct(abs(change))} entre o primeiro e o último terço do período"
         window = f"últimos {len(recent)} meses ({rows[-len(recent)][0]} a {rows[-1][0]})"
         if scipy_stats.kendalltau(range(len(recent)), recent).pvalue >= 0.1 or abs(slope) < 0.01:
-            title = f"{label} estabilizou depois de {'subir' if change > 0 else 'cair'}"
+            title = f"{subject} estabilizou depois de {'subir' if change > 0 else 'cair'}"
             why = f"{moved}, mas não há tendência clara nos {window}."
         elif slope * change < 0:
-            title = f"{label} mudou de direção e agora está em {'queda' if slope < 0 else 'alta'}"
+            title = f"{subject} mudou de direção e agora está em {'queda' if slope < 0 else 'alta'}"
             why = f"{moved}, mas nos {window} a variação típica foi de {_num(slope * 100, 1)}% ao mês."
     return _item("tendencia", [time_name, label], title, why, min(100, abs(change) * 120) * (0.5 + fit / 2),
                  [{"titulo": f"Evolução mensal de {label}", "tipo": "linha", "sql": sql}])
@@ -293,6 +294,7 @@ def suggest_focus(source: Source, profile: dict) -> list[dict]:
     """Retorna os pontos ordenados por relevancia. Uma regra que falha nao derruba as demais."""
     con = source.con
     metrics, dims, times = _columns(profile)
+    metrics = [{**metric, "somavel": is_summable(metric["nome"], profile)} for metric in metrics]
     items: list[dict] = []
 
     def attempt(function, *args):

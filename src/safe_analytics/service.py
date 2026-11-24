@@ -27,7 +27,9 @@ from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .evidence import build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
-from .negocio import build_business, clean_roles, complete_period, detect_roles
+from .negocio import ROLES, build_business, clean_roles, complete_period, detect_roles
+from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, describe, interpret, suggest_questions
+from .rotulos import labels_for, relabel
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
@@ -38,6 +40,8 @@ REFRESH_MINUTES = 15
 MAX_UPLOAD = 8 * 1024 * 1024
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 IDENTITY_FIELDS = {"analista": 120, "cargo": 120, "contato": 160, "empresa": 160}
+MAX_QUESTIONS = 100
+QUESTION_IDLE_MINUTES = 10
 
 
 def _now() -> datetime:
@@ -56,6 +60,8 @@ class Service:
         self._db_passwords: dict[str, dict] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # Uma base aberta por vez, para perguntas em sequencia nao refazerem o cruzamento.
+        self._question_source: dict | None = None
 
     # Cofre
     def has_vault(self) -> bool:
@@ -74,6 +80,8 @@ class Service:
 
     def shutdown(self) -> None:
         self._stop.set()
+        with self.lock:
+            self._close_question_source()
         self._db_passwords.clear()
         self.identified = False
         self.vault = None
@@ -203,7 +211,132 @@ class Service:
 
     def get(self, analysis_id: str) -> dict:
         doc = self._load(analysis_id)
-        return {**self.public(doc), "precisa_senha": self._needs_secret(doc)}
+        return {**self.public(self._readable(doc)), "precisa_senha": self._needs_secret(doc)}
+
+    # Nomes legiveis
+    @staticmethod
+    def _labels(doc: dict) -> dict[str, str]:
+        columns = [c["nome"] for c in ((doc.get("resultado") or {}).get("perfil") or {}).get("detalhe_colunas", [])]
+        sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
+        return labels_for(columns, sources, doc.get("rotulos_personalizados"))
+
+    @classmethod
+    def _readable(cls, doc: dict) -> dict:
+        """Copia para exibicao. SQL, chaves e nomes usados nas consultas continuam tecnicos."""
+        labels = cls._labels(doc)
+        view = {**doc, "rotulos": labels, "rotulos_personalizados": doc.get("rotulos_personalizados") or {}}
+        view["paineis"] = [{**panel, "titulo": relabel(panel["titulo"], labels)} for panel in doc["paineis"]]
+        if doc.get("focos"):
+            view["focos"] = [{**item, "titulo": relabel(item["titulo"], labels), "por_que": relabel(item["por_que"], labels),
+                              "paineis": [{**panel, "titulo": relabel(panel["titulo"], labels)} for panel in item["paineis"]]} for item in doc["focos"]]
+        if doc.get("negocio"):
+            view["negocio"] = {**doc["negocio"], "conclusoes": [{**item, **{key: relabel(item.get(key), labels) for key in ("titulo", "o_que", "por_que", "acao", "limite")}} for item in doc["negocio"].get("conclusoes") or []]}
+        return view
+
+    def update_labels(self, analysis_id: str, rotulos: dict) -> dict:
+        """O analista pode renomear colunas para a apresentacao, sem alterar os dados."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            columns = {c["nome"] for c in ((doc.get("resultado") or {}).get("perfil") or {}).get("detalhe_colunas", [])}
+            if set(rotulos) - columns:
+                raise ValueError("Coluna inválida.")
+            doc["rotulos_personalizados"] = {key: str(value).strip()[:80] for key, value in rotulos.items() if str(value or "").strip()}
+            self._save(doc)
+            self.audit.append("rotulos_alterados", analise=analysis_id, quantidade=len(doc["rotulos_personalizados"]))
+        return self.get(analysis_id)
+
+    # Perguntas aos dados
+    def _close_question_source(self) -> None:
+        if self._question_source:
+            self._question_source["fonte"].close()
+            self._question_source = None
+
+    def _source_for_questions(self, doc: dict):
+        version = (doc["id"], (doc.get("resultado") or {}).get("versao"), json.dumps(doc.get("decisoes"), sort_keys=True), json.dumps(doc.get("higienizacao"), sort_keys=True))
+        if self._question_source and self._question_source["chave"] == version:
+            self._question_source["usado"] = _now()
+            return self._question_source["fonte"]
+        self._close_question_source()
+        source = self._open(doc["fonte"], self._db_passwords.get(doc["id"]))
+        try:
+            self._prepare(source, doc)
+        except Exception:
+            source.close()
+            raise
+        self._question_source = {"chave": version, "fonte": source, "usado": _now()}
+        return source
+
+    @staticmethod
+    def _question_roles(doc: dict) -> dict:
+        return (doc.get("negocio") or {}).get("papeis") or {}
+
+    def questions(self, analysis_id: str) -> dict:
+        doc = self._load(analysis_id)
+        if not doc.get("resultado"):
+            raise ValueError("A análise ainda não tem resultado.")
+        labels = self._labels(doc)
+        profile = doc["resultado"]["perfil"]
+        suggestions = [{**item, "titulo": describe(item["spec"], labels)} for item in doc.get("perguntas_sugeridas") or []] or suggest_questions(profile, self._question_roles(doc), labels)
+        columns = [{"nome": c["nome"], "rotulo": labels.get(c["nome"], c["nome"]), "classe": c["classe"], "distintos": c["distintos"], "numerica": c["estatisticas"].get("media") is not None and c["classe"] != "identificador",
+                    "data": c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))} for c in profile["detalhe_colunas"] if c["classe"] != "protegida" and c["distintos"] > 0]
+        current = doc["resultado"]["fonte_hash"]
+        history = [{**item, "desatualizada": item.get("fonte_hash") != current} for item in doc.get("investigacoes") or []]
+        return {"tipos": QUESTION_TYPES, "funcoes": FUNCTION_NAMES, "operadores": sorted(OPERATORS), "colunas": columns, "sugestoes": suggestions, "historico": history, "precisa_senha": self._needs_secret(doc)}
+
+    def interpret_question(self, analysis_id: str, texto: str) -> dict:
+        doc = self._load(analysis_id)
+        if not doc.get("resultado"):
+            raise ValueError("A análise ainda não tem resultado.")
+        return interpret(texto, doc["resultado"]["perfil"], self._question_roles(doc), self._labels(doc))
+
+    def ask(self, analysis_id: str, spec: dict) -> dict:
+        """Responde com a base local e guarda a resposta no cofre da analise."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if not doc.get("resultado"):
+                raise ValueError("A análise ainda não tem resultado.")
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            source = self._source_for_questions(doc)
+            answer = answer_question(source, doc["resultado"]["perfil"], spec, self._question_roles(doc), self._labels(doc))
+            item = {"id": uuid.uuid4().hex[:12], "criado_em": _now().isoformat(), "fonte_hash": doc["resultado"]["fonte_hash"], "versao_dados": doc["resultado"]["versao"], "no_relatorio": True, **answer}
+            doc["investigacoes"] = [item, *(doc.get("investigacoes") or [])][:MAX_QUESTIONS]
+            self._save(doc)
+            # A trilha guarda o tipo e o hash. O texto da resposta pode citar valores e fica so no cofre.
+            self.audit.append("pergunta_respondida", analise=analysis_id, tipo=answer["spec"]["tipo"], sha256=(answer.get("resultado") or {}).get("sha256"), versao_dados=doc["resultado"]["versao"])
+            return {**item, "desatualizada": False}
+
+    def update_question(self, analysis_id: str, question_id: str, no_relatorio: bool) -> dict:
+        with self.lock:
+            doc = self._load(analysis_id)
+            item = next((entry for entry in doc.get("investigacoes") or [] if entry["id"] == question_id), None)
+            if item is None:
+                raise KeyError(question_id)
+            item["no_relatorio"] = bool(no_relatorio)
+            self._save(doc)
+        return {"id": question_id, "no_relatorio": item["no_relatorio"]}
+
+    def delete_question(self, analysis_id: str, question_id: str) -> None:
+        with self.lock:
+            doc = self._load(analysis_id)
+            kept = [entry for entry in doc.get("investigacoes") or [] if entry["id"] != question_id]
+            if len(kept) == len(doc.get("investigacoes") or []):
+                raise KeyError(question_id)
+            doc["investigacoes"] = kept
+            self._save(doc)
+            self.audit.append("pergunta_excluida", analise=analysis_id)
+
+    def question_to_panel(self, analysis_id: str, question_id: str) -> dict:
+        doc = self._load(analysis_id)
+        item = next((entry for entry in doc.get("investigacoes") or [] if entry["id"] == question_id), None)
+        if item is None:
+            raise KeyError(question_id)
+        if not item.get("painel"):
+            raise ValueError("Esta resposta não tem gráfico.")
+        panel_id = f"q_{question_id}"
+        if any(panel["id"] == panel_id for panel in doc["paineis"]):
+            return self.get(analysis_id)
+        return self.update_panels(analysis_id, [*doc["paineis"], {"id": panel_id, **item["painel"]}])
 
     def version(self, analysis_id: str) -> dict:
         doc = self._load(analysis_id)
@@ -275,7 +408,7 @@ class Service:
                 controls = source_controls(raw, doc.get("higienizacao_registro") or {})
             with self._open(fonte, self._db_passwords.get(analysis_id)) as source:
                 self._prepare(source, doc)
-                dossier = build_dossier(doc, source, self.audit.events_for(analysis_id), self.audit.verify(), joins, controls, inventory)
+                dossier = build_dossier(self._readable(doc), source, self.audit.events_for(analysis_id), self.audit.verify(), joins, controls, inventory)
             digest = hashlib.sha256(json.dumps(dossier, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
             dossier["sha256"] = digest
             self.require_vault().write_json(f"auditorias/{analysis_id}", dossier)
@@ -408,6 +541,8 @@ class Service:
         return self.get(analysis_id)
 
     def _execute(self, doc: dict, secret: dict | None) -> bool:
+        if self._question_source and self._question_source["chave"][0] == doc["id"]:
+            self._close_question_source()  # a proxima pergunta precisa ler os dados atuais
         with self._open(doc["fonte"], secret) as source:
             summary, cleaning = self._prepare(source, doc)
             profile = profile_source(source)
@@ -416,6 +551,9 @@ class Service:
             previous = doc.get("resultado") or {}
             if "negocio" not in doc or previous.get("fonte_hash") != source_hash:
                 self._update_business(doc, source, profile)
+                sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
+                labels = labels_for([c["nome"] for c in profile["detalhe_colunas"]], sources, doc.get("rotulos_personalizados"))
+                doc["perguntas_sugeridas"] = suggest_questions(profile, doc["negocio"]["papeis"], labels, source.con)
             self._refine_quality(profile, cleaning, (doc.get("negocio") or {}).get("papeis") or {})
             if not doc["paineis"]:
                 doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"))
@@ -648,6 +786,8 @@ class Service:
     def delete(self, analysis_id: str) -> None:
         self._load(analysis_id)
         with self.lock:
+            if self._question_source and self._question_source["chave"][0] == analysis_id:
+                self._close_question_source()
             self.require_vault().delete(f"analises/{analysis_id}")
             self._db_passwords.pop(analysis_id, None)
             self.audit.append("analise_excluida", analise=analysis_id)
@@ -670,6 +810,10 @@ class Service:
             return 0
         moment = now or _now()
         count = 0
+        with self.lock:
+            # Nao mantem a base em memoria depois que o analista para de perguntar.
+            if self._question_source and _now() - self._question_source["usado"] > timedelta(minutes=QUESTION_IDLE_MINUTES):
+                self._close_question_source()
         for name in vault.list("analises"):
             if self._stop.is_set():
                 break
@@ -761,7 +905,7 @@ class Service:
         work = Path(tempfile.mkdtemp(prefix="safe-analytics-saida-"))
         try:
             draft = work / f"relatorio.{formato}"
-            (build_pdf if formato == "pdf" else build_docx)(doc, theme, draft)
+            (build_pdf if formato == "pdf" else build_docx)(self._readable(doc), theme, draft)
             digest = deliver(draft, target, sobrescrever)
         finally:
             shutil.rmtree(work, ignore_errors=True)

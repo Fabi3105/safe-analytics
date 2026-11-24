@@ -10,7 +10,8 @@
 - **Sem valores em logs:** terminal, auditoria e erros mostram contagens, hashes e categorias.
 - **Auditoria:** cada execução, relatório e exportação registra hash, contagens e versão.
 - **Git:** o hook de pre-commit bloqueia formatos de dados, pastas de dados, arquivos acima de 1 MB e credenciais conhecidas.
-- **Sem IA:** o produto não contém chamadas a modelos nem telemetria.
+- **Sem IA:** o produto não contém chamadas a modelos nem telemetria. O campo de perguntas é interpretado por regras locais.
+- **Perguntas aos dados:** colunas protegidas não podem ser usadas. Respostas ficam no cofre, a trilha guarda só tipo e hash, e a base aberta sai da memória após 10 minutos sem uso.
 
 ## Limites conhecidos
 

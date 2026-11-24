@@ -3,6 +3,7 @@ import { api, fileToBase64, fmt, fmtDate, fmtSize } from "./api.js";
 import AuditPage from "./AuditPage.jsx";
 import Chart from "./Chart.jsx";
 import { chartChoices, chartSeries, resolveChart } from "./chartRules.js";
+import Perguntas from "./Perguntas.jsx";
 
 const ACTIONS = [
   ["manter", "Manter original"],
@@ -747,17 +748,29 @@ function ExportDialog({ id, job, onClose, onDone }) {
   );
 }
 
-function Quality({ profile }) {
+function Quality({ profile, labels = {}, custom = {}, busy, onSaveLabels }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState({});
+  const start = () => { setDraft(Object.fromEntries(profile.detalhe_colunas.map((c) => [c.nome, labels[c.nome] || c.nome]))); setEditing(true); };
+  const save = async () => {
+    const changed = Object.fromEntries(Object.entries(draft).filter(([name, value]) => value.trim() && (value.trim() !== labels[name] || custom[name])));
+    if (await onSaveLabels(changed)) setEditing(false);
+  };
   return (
     <section className="card panel">
-      <header><h3>Qualidade dos dados</h3></header>
+      <header>
+        <h3>Qualidade dos dados</h3>
+        <div className="mini">
+          {editing ? <><button onClick={() => setEditing(false)}>Cancelar</button><button className="primary" disabled={busy} onClick={save}>Salvar nomes</button></> : <button onClick={start}>Renomear colunas</button>}
+        </div>
+      </header>
       <div className="table-wrap tall">
         <table>
           <thead><tr><th>Coluna</th><th>Classe</th><th className="num">Nulos</th><th className="num">Distintos</th><th>Apontamentos</th></tr></thead>
           <tbody>
             {profile.detalhe_colunas.map((c) => (
               <tr key={c.nome}>
-                <td>{c.nome}</td><td className="muted">{c.classe}</td>
+                <td title={c.nome}>{editing ? <input aria-label={`Nome de ${c.nome}`} maxLength={80} value={draft[c.nome] || ""} onChange={(e) => setDraft((old) => ({ ...old, [c.nome]: e.target.value }))} /> : labels[c.nome] || c.nome}</td><td className="muted">{c.classe}</td>
                 <td className="num">{fmt(c.taxa_nulos * 100)}%</td><td className="num">{fmt(c.distintos)}</td>
                 <td>{c.problemas.length ? c.problemas.map((p) => <span key={p.codigo} className={`tag ${p.severidade === "alerta" ? "critical" : "warning"}`}>{p.severidade === "alerta" ? "▲ " : "● "}{p.codigo.replaceAll("_", " ")}</span>) : <span className="tag good">✓ sem apontamentos</span>}</td>
               </tr>
@@ -769,7 +782,7 @@ function Quality({ profile }) {
   );
 }
 
-function RolesEditor({ business, columns, busy, onSave, onClose }) {
+function RolesEditor({ business, columns, labels = {}, busy, onSave, onClose }) {
   const [roles, setRoles] = useState(business.papeis || {});
   const options = columns.filter((c) => c.classe !== "protegida");
   return (
@@ -780,7 +793,7 @@ function RolesEditor({ business, columns, busy, onSave, onClose }) {
           <label key={role}>{label}
             <select value={roles[role] || ""} onChange={(e) => setRoles((old) => ({ ...old, [role]: e.target.value }))}>
               <option value="">Não existe nesta base</option>
-              {options.filter((c) => !role.startsWith("data_") || c.classe === "temporal").map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
+              {options.filter((c) => !role.startsWith("data_") || c.classe === "temporal").map((c) => <option key={c.nome} value={c.nome}>{labels[c.nome] || c.nome}</option>)}
             </select>
           </label>
         ))}
@@ -790,7 +803,7 @@ function RolesEditor({ business, columns, busy, onSave, onClose }) {
   );
 }
 
-function ExecutiveSummary({ business, columns, busy, onSaveRoles }) {
+function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles }) {
   const [editing, setEditing] = useState(false);
   const items = business?.conclusoes || [];
   if (!business) return null;
@@ -800,7 +813,7 @@ function ExecutiveSummary({ business, columns, busy, onSaveRoles }) {
         <div><h2>Resumo executivo</h2>{business.periodo && <p className="muted small">Período analisado: {business.periodo.rotulo}, {business.periodo.meses} meses completos</p>}</div>
         <button className="no-present" onClick={() => setEditing(!editing)}>Ajustar colunas</button>
       </div>
-      {editing && <RolesEditor business={business} columns={columns} busy={busy} onClose={() => setEditing(false)} onSave={async (papeis) => { if (await onSaveRoles(papeis)) setEditing(false); }} />}
+      {editing && <RolesEditor business={business} columns={columns} labels={labels} busy={busy} onClose={() => setEditing(false)} onSave={async (papeis) => { if (await onSaveRoles(papeis)) setEditing(false); }} />}
       {!items.length && <p className="muted">Não há colunas suficientes para conclusões de negócio. Use Ajustar colunas para indicar valor, data e cliente.</p>}
       <ol className="conclusions">
         {items.slice(0, 5).map((item) => (
@@ -829,9 +842,10 @@ function Dashboard({ id, onBack, theme, onFocus }) {
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [password, setPassword] = useState("");
+  const [asking, setAsking] = useState(false);
   const { busy, error, run } = useAction();
   const load = useCallback(() => run(async () => setDoc(await api.get(`/api/analises/${id}`))), [id, run]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, asking]);
   useEffect(() => {
     if (!doc) return undefined;
     const timer = setInterval(async () => {
@@ -856,6 +870,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
     document.body.classList.toggle("presenting", presenting);
     return () => document.body.classList.remove("presenting");
   }, [presenting]);
+  if (asking) return <Perguntas id={id} name={doc?.nome || ""} theme={theme} onBack={() => setAsking(false)} />;
   if (!doc) return <div className="page"><Notice error={error} /><p className="muted">Carregando...</p></div>;
   const data = doc.resultado;
   const identity = doc.identificacao || {};
@@ -885,6 +900,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
   };
   const cleaningLog = doc.higienizacao_registro;
   const saveRoles = (papeis) => run(async () => { setDoc(await api.put(`/api/analises/${id}/papeis`, { papeis })); return true; });
+  const saveLabels = (rotulos) => run(async () => { setDoc(await api.put(`/api/analises/${id}/rotulos`, { rotulos })); return true; });
   return (
     <div className="page">
       <section className="hero">
@@ -908,13 +924,14 @@ function Dashboard({ id, onBack, theme, onFocus }) {
       <header className="page-head no-present">
         <div />
         <div className="actions">
+          <button className="primary" onClick={() => setAsking(true)}>Perguntar aos dados</button>
           <button onClick={onFocus}>Foco da análise</button>
           <button onClick={present}>Apresentar</button>
           <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
           <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "pdf" })}>Gerar PDF</button>
           <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "docx" })}>Gerar Word</button>
           <button disabled={busy} onClick={() => setExportJob({ tipo: "base", formato: "parquet" })}>Exportar base</button>
-          <button className="primary" onClick={() => setAdding(!adding)}>Novo painel</button>
+          <button onClick={() => setAdding(!adding)}>Novo painel</button>
         </div>
       </header>
       {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
@@ -932,7 +949,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
       {!!data.filtros?.length && (
         <div className="filters" role="group" aria-label="Filtros">
           {data.filtros.map((f) => (
-            <label key={f.coluna}>{f.coluna}
+            <label key={f.coluna}>{doc.rotulos?.[f.coluna] || f.coluna}
               <select value={filters[f.coluna] || ""} onChange={(e) => setFilters((old) => ({ ...old, [f.coluna]: e.target.value }))}>
                 <option value="">Todos</option>
                 {f.valores.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -950,11 +967,11 @@ function Dashboard({ id, onBack, theme, onFocus }) {
           </article>
         ))}
       </div>
-      <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} busy={busy} onSaveRoles={saveRoles} />
+      <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} />
       <div className={`panels ${busy ? "dim" : ""}`}>
         {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} />)}
       </div>
-      <div className="no-present"><Quality profile={data.perfil} /></div>
+      <div className="no-present"><Quality profile={data.perfil} labels={doc.rotulos} custom={doc.rotulos_personalizados} busy={busy} onSaveLabels={saveLabels} /></div>
       <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>
     </div>
   );

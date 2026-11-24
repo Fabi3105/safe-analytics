@@ -366,3 +366,18 @@ textarea.plain-text { font-family: inherit; font-size: 14px; }
 .conclusions h3 { margin: 0 0 4px; font-size: 1rem; color: var(--accent); }
 .conclusions p { margin: 2px 0; line-height: 1.5; }
 .executive details ul { margin: 8px 0 0; padding-left: 20px; }
+
+.ask-row { display: flex; gap: 8px; margin-top: 4px; }
+.ask-row input { flex: 1; min-width: 0; }
+.suggestions { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.suggestions button { display: grid; gap: 4px; text-align: left; white-space: normal; padding: 12px; height: 100%; align-content: start; }
+.suggestions small { color: var(--accent); font-weight: 700; }
+.answer { display: grid; gap: 10px; }
+.answer h3 { margin: 0; }
+.answer ul { margin: 0; padding-left: 20px; line-height: 1.5; }
+.answer-main { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.5; }
+.eyebrow-dark { color: var(--text-muted); font-size: 0.78rem; }
+.follow-ups { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.follow-ups button { white-space: normal; text-align: left; }
+.answer-actions { align-items: center; }
+.sql-view { margin: 0; padding: 10px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; background: var(--raised); border-radius: 6px; font-size: 0.78rem; }

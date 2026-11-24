@@ -154,6 +154,35 @@ def create_app(
     def roles(analysis_id: str, papeis: dict = Body(embed=True)):
         return _guard(service.update_roles, analysis_id, papeis)
 
+    @app.put("/api/analises/{analysis_id}/rotulos")
+    def labels(analysis_id: str, rotulos: dict[str, str] = Body(embed=True)):
+        return _guard(service.update_labels, analysis_id, rotulos)
+
+    @app.get("/api/analises/{analysis_id}/perguntas")
+    def questions(analysis_id: str):
+        return _guard(service.questions, analysis_id)
+
+    @app.post("/api/analises/{analysis_id}/perguntas/interpretar")
+    def interpret_question(analysis_id: str, texto: str = Body(embed=True)):
+        return _guard(service.interpret_question, analysis_id, texto)
+
+    @app.post("/api/analises/{analysis_id}/perguntas")
+    def ask(analysis_id: str, spec: dict = Body(embed=True)):
+        return _guard(service.ask, analysis_id, spec)
+
+    @app.patch("/api/analises/{analysis_id}/perguntas/{question_id}")
+    def update_question(analysis_id: str, question_id: str, no_relatorio: bool = Body(embed=True)):
+        return _guard(service.update_question, analysis_id, question_id, no_relatorio)
+
+    @app.delete("/api/analises/{analysis_id}/perguntas/{question_id}")
+    def delete_question(analysis_id: str, question_id: str):
+        _guard(service.delete_question, analysis_id, question_id)
+        return {"ok": True}
+
+    @app.post("/api/analises/{analysis_id}/perguntas/{question_id}/painel")
+    def question_panel(analysis_id: str, question_id: str):
+        return _guard(service.question_to_panel, analysis_id, question_id)
+
     @app.get("/api/presenca")
     async def presence():
         if on_presence:
