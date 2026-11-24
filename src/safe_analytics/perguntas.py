@@ -8,11 +8,14 @@ regras locais e sempre volta para o analista confirmar antes de executar.
 from __future__ import annotations
 
 import difflib
+import hashlib
+import json
 import math
 import re
 import statistics
 import unicodedata
 
+import numpy as np
 from scipy import stats as scipy_stats
 
 from .analysis import UNIT_PRICE, is_summable, run_panel
@@ -23,11 +26,15 @@ MIN_GROUP = 30
 SAMPLE = 200_000
 MAX_DIMENSION = 60
 DERIVED_LIMIT = 0.95
+MODEL_FEATURES = 14
+PERCENT_VISUAL = {"y": "percentual", "rotulos": True}
+MODEL_LEVELS = 12
 BAND_WORDS = {"faixa", "classe", "bucket", "nivel", "categoria"}
 FUNCTIONS = {"contagem", "soma", "media", "mediana", "taxa"}
 OPERATORS = {"=", "!=", ">", ">=", "<", "<=", "contem"}
 FIELDS = {"grupo", "grupo2", "x", "data", "entidade"}
 TYPES = {
+    "modelo": {"nome": "Peso de cada fator", "pergunta": "Quanto cada coluna pesa, descontando as demais?", "campos": ["medida"]},
     "comparar": {"nome": "Comparar grupos", "pergunta": "Os grupos são realmente diferentes?", "campos": ["medida", "grupo"]},
     "fatores": {"nome": "O que mais explica", "pergunta": "Quais colunas mais explicam este resultado?", "campos": ["medida"]},
     "evolucao": {"nome": "Evolução no tempo", "pergunta": "Como este resultado mudou?", "campos": ["medida", "data"]},
@@ -40,6 +47,7 @@ TYPES = {
 }
 FUNCTION_NAMES = {"contagem": "quantidade de registros", "soma": "soma", "media": "média", "mediana": "mediana", "taxa": "taxa"}
 INTENTS = [
+    ("modelo", r"descontando|isolando|ao mesmo tempo|peso de cada|modelo|multivariad|controlando|mantendo .* constante"),
     ("variacao", r"por ?que .*(cai|caiu|cairam|subi|subiu|mud|aument|diminu|pior|melhor|recu|cresc)|o que (causou|provocou)|motivo d[ao] (queda|alta|mudanca)"),
     ("fatores", r"o que (mais )?(explica|influencia|afeta|determina|impacta)|fatores?|principais causas"),
     ("retencao", r"retencao|retorn|recompr|volta(m|ram)?|continua(m)? ativ|permanenc|abandon|churn|fideliz"),
@@ -251,6 +259,7 @@ def describe(spec: dict, labels: dict) -> str:
     measure = measure_label(spec, labels)
     kind = spec["tipo"]
     text = {
+        "modelo": lambda: f"Quanto cada coluna pesa em {measure}, descontando as demais?",
         "comparar": lambda: f"Como {measure} se compara entre {name('grupo')}?",
         "fatores": lambda: f"O que mais explica {measure}?",
         "evolucao": lambda: f"Como {measure} evoluiu no tempo?",
@@ -338,7 +347,8 @@ def _compare(con, spec, columns, context, labels, roles) -> dict:
     if hidden:
         caveats.append(f"{hidden} {'grupo' if hidden == 1 else 'grupos'} com menos de {spec['minimo']} registros {'ficou' if hidden == 1 else 'ficaram'} fora.")
     caveats.append("Diferença entre grupos não prova a causa.")
-    sql = f"SELECT {g}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY 1 HAVING count(*) >= {spec['minimo']} ORDER BY 2 DESC NULLS LAST LIMIT 25"
+    additive = function in {"soma", "contagem"}
+    sql = share_sql(f"{g}::VARCHAR", measure, w, spec["minimo"], 25) if additive else f"SELECT {g}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY 1 HAVING count(*) >= {spec['minimo']} ORDER BY 2 DESC NULLS LAST LIMIT 25"
     follow = [_follow(f"O que mais explica {label}?", spec, tipo="fatores")]
     date = _first_date(columns, roles)
     worst = {"coluna": spec["grupo"], "op": "=", "valor": top[0]}
@@ -348,7 +358,10 @@ def _compare(con, spec, columns, context, labels, roles) -> dict:
     other = next((item for item in _dimensions(columns, {spec["grupo"]})), None)
     if other:
         follow.append(_follow(f"Cruzar com {labels.get(other, other)}", spec, tipo="segmentos", grupo2=other))
-    return _result(spec, labels, answer, details, evidence, caveats, {"titulo": f"{label.capitalize()} por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "barra", "sql": sql}, follow)
+    panel = {"titulo": f"{label.capitalize()} por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "barra", "sql": sql}
+    if additive:
+        panel["visual"] = PERCENT_VISUAL
+    return _result(spec, labels, answer, details, evidence, caveats, panel, follow)
 
 
 def spec_not_null(spec: dict) -> str:
@@ -645,14 +658,14 @@ def _concentration(con, spec, columns, context, labels, roles) -> dict:
     name = labels.get(spec["grupo"], spec["grupo"])
     answer = f"Os 10% maiores de {_num(count, 0)} grupos de {name} respondem por {_num(share(0.1), 1)}% do total. {_num(needed, 0)} grupos ({_num(100 * needed / count, 1)}%) chegam a 80%."
     details = [f"Maior grupo: {rows[0][0]}, com {_num(100 * values[0] / total, 1)}%.", f"Os 1% maiores têm {_num(share(0.01), 1)}% e os 20% maiores têm {_num(share(0.2), 1)}%.", f"Índice HHI: {_num(hhi * 10000, 0)} ({'alta' if hhi >= 0.25 else 'moderada' if hhi >= 0.15 else 'baixa'} concentração entre grupos)."]
-    sql = f"SELECT {g}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 15"
+    sql = share_sql(f"{g}::VARCHAR", measure, w, 0, 15)
     date = _first_date(columns, roles)
     follow = [_follow(f"Comparar {name}", spec, tipo="comparar")]
     if date:
         follow.append(_follow(f"{name} continua ativo?", spec, tipo="retencao", entidade=spec["grupo"], data=date))
         follow.append(_follow(f"Quais grupos explicam a mudança?", spec, tipo="variacao", data=date))
     evidence = {"teste": "Curva de concentração e HHI", "valor_p": None, "efeito": hhi, "efeito_nome": "HHI", "leitura": "alta" if hhi >= 0.25 else "moderada" if hhi >= 0.15 else "baixa", "n": count}
-    return _result(spec, labels, answer, details, evidence, ["Concentração alta não é, sozinha, um problema."], {"titulo": f"Maiores grupos de {name}", "tipo": "barra", "sql": sql}, follow)
+    return _result(spec, labels, answer, details, evidence, ["Concentração alta não é, sozinha, um problema."], {"titulo": f"Maiores grupos de {name} (% do total)", "tipo": "barra", "sql": sql, "visual": PERCENT_VISUAL}, follow)
 
 
 def _segments(con, spec, columns, context, labels, roles) -> dict:
@@ -743,7 +756,216 @@ def _atypical(con, spec, columns, context, labels, roles) -> dict:
     return _result(spec, labels, answer, details, evidence, ["Um mês atípico pode ser evento real, sazonalidade ou erro de carga."], {"titulo": f"{label.capitalize()} por mês", "tipo": "linha", "sql": sql}, follow)
 
 
-HANDLERS = {"comparar": _compare, "evolucao": _evolution, "variacao": _variation, "fatores": _factors, "relacao": _relation,
+def share_sql(group: str, measure: str, where: str, minimum: int = 0, limit: int = 25, order: str = "valor DESC") -> str:
+    """Valor e participacao no total. A participacao usa todos os grupos, antes do limite e do minimo."""
+    keep = f"WHERE n >= {int(minimum)} " if minimum else ""
+    return (f"WITH g AS (SELECT {group} AS categoria, count(*) AS n, {measure} AS valor FROM {VIEW_NAME} WHERE {where} GROUP BY 1), "
+            f"p AS (SELECT categoria, n, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g) "
+            f"SELECT categoria, valor, percentual FROM p {keep}ORDER BY {order} NULLS LAST LIMIT {int(limit)}")
+
+
+def _features(spec: dict, columns: dict, roles: dict) -> tuple[list[dict], list[str]]:
+    """Colunas candidatas a explicar a medida, sem explicacao circular nem consequencia do resultado."""
+    target = spec["medida"].get("coluna")
+    condition = (spec["medida"].get("condicao") or {}).get("coluna")
+    related = (_stem(target) if target else set()) | (_stem(condition) if condition else set())
+    raw_target = set(re.split(r"_+", target.lower())) if target else set()
+    skipped = {target, condition, roles.get("status") if spec.get("escopo", True) else None}
+    chosen, excluded = [], []
+    # Atraso e prazo entram primeiro: nascem de datas e costumam ser os fatores de operacao mais fortes.
+    delivery = _delivery_sql({key: item for key, item in roles.items() if item in columns})
+    if delivery and delivery[2]:
+        gap = f"date_diff('day', {_q(roles['data_prometida'])}::DATE, {delivery[0]}::DATE)"
+        # Em faixas, porque o efeito do atraso nao e uma reta: 1 dia pesa diferente de 15.
+        band = (f"CASE WHEN {gap} IS NULL THEN NULL WHEN {gap} <= 0 THEN 'no prazo' WHEN {gap} <= 3 THEN '1 a 3 dias de atraso' "
+                f"WHEN {gap} <= 7 THEN '4 a 7 dias de atraso' WHEN {gap} <= 14 THEN '8 a 14 dias de atraso' ELSE '15 dias ou mais de atraso' END")
+        chosen.append({"nome": "__atraso", "expressao": f"({band})", "tipo": "categoria"})
+    if delivery:
+        chosen.append({"nome": "__prazo", "expressao": f"{delivery[1]}::DOUBLE", "tipo": "medida"})
+    for name in _dimensions(columns, skipped):
+        tokens = set(re.split(r"_+", name.lower()))
+        if related & _stem(name) or (tokens & BAND_WORDS and (tokens - BAND_WORDS) & raw_target) or columns[name]["distintos"] > MODEL_LEVELS * 3:
+            excluded.append(name)
+            continue
+        chosen.append({"nome": name, "expressao": f"{_q(name)}::VARCHAR", "tipo": "categoria"})
+    for name, column in columns.items():
+        if name in skipped or not _is_numeric(column) or column["taxa_nulos"] > 0.5 or column["distintos"] < 3 or column["classe"] == "identificador":
+            continue
+        if related & _stem(name):
+            excluded.append(name)
+            continue
+        chosen.append({"nome": name, "expressao": f"{_q(name)}::DOUBLE", "tipo": "medida"})
+    if len(chosen) > MODEL_FEATURES:
+        excluded += [item["nome"] for item in chosen[MODEL_FEATURES:]]
+    return chosen[:MODEL_FEATURES], excluded
+
+
+def _model(con, spec, columns, context, labels, roles) -> dict:
+    """Regressao linear multipla: o peso de cada coluna descontando as demais."""
+    if spec["medida"]["funcao"] not in {"media", "mediana", "taxa"}:
+        raise ValueError("O modelo explica uma média ou uma taxa. Escolha uma delas.")
+    labels = {**labels, "__atraso": "Atraso na entrega", "__prazo": "Prazo de entrega (dias)"}
+    features, excluded = _features(spec, columns, roles)
+    if not features:
+        raise ValueError("Não há colunas suficientes para montar o modelo.")
+    value = _row_value(spec, columns)
+    w = _where(spec, context, columns, (spec_not_null(spec),))
+    query = f"SELECT {value} AS y, " + ", ".join(f"{item['expressao']} AS f{index}" for index, item in enumerate(features)) + f" FROM {VIEW_NAME} WHERE {w}"
+    total_rows = con.execute(f"SELECT count(*) FROM ({query})").fetchone()[0]
+    rows = con.execute(_sample(query)).fetchall()
+    rows = [row for row in rows if row[0] is not None and math.isfinite(row[0])]
+    if len(rows) < max(100, spec["minimo"] * 3):
+        raise ValueError("São necessários mais registros para montar o modelo.")
+    # A divisao entre ajuste e validacao depende do conteudo, e nao da ordem em que o motor devolve as linhas.
+    rows.sort(key=lambda row: hashlib.sha256(repr(row).encode("utf-8")).digest())
+    y = np.array([row[0] for row in rows], dtype=float)
+    blocks, names, groups = [np.ones((len(rows), 1))], ["intercepto"], []
+    references = {}
+    for index, item in enumerate(features, 1):
+        values = [row[index] for row in rows]
+        start = sum(block.shape[1] for block in blocks)
+        if item["tipo"] == "medida":
+            data = np.array([np.nan if v is None else float(v) for v in values])
+            missing = np.isnan(data)
+            if missing.all() or np.nanstd(data) == 0:
+                continue
+            data[missing] = np.nanmedian(data)
+            spread = data.std()
+            columns_block = [(data - data.mean()) / spread]
+            labels_block = [f"{item['nome']}|+1 desvio ({_num(spread, 2)})"]
+            if missing.mean() > 0.01:
+                columns_block.append(missing.astype(float))
+                labels_block.append(f"{item['nome']}|sem informação")
+            block = np.column_stack(columns_block)
+        else:
+            text = ["não informado" if v is None else str(v) for v in values]
+            counts: dict[str, int] = {}
+            for v in text:
+                counts[v] = counts.get(v, 0) + 1
+            kept = [level for level, count in sorted(counts.items(), key=lambda pair: -pair[1]) if count >= max(30, spec["minimo"])][:MODEL_LEVELS]
+            if len(kept) < 2:
+                continue
+            reference = kept[0]
+            references[item["nome"]] = reference
+            mapped = [v if v in kept else "outros" for v in text]
+            levels = [level for level in dict.fromkeys(mapped) if level != reference]
+            block = np.column_stack([[1.0 if v == level else 0.0 for v in mapped] for level in levels])
+            labels_block = [f"{item['nome']}|{level}" for level in levels]
+        blocks.append(block)
+        names += labels_block
+        groups.append((item["nome"], list(range(start, start + block.shape[1]))))
+    if not groups:
+        raise ValueError("As colunas disponíveis não variam o suficiente para o modelo.")
+    x = np.column_stack(blocks)
+    test = np.arange(len(y)) % 5 == 0
+    train = ~test
+
+    def fit(matrix: np.ndarray, target: np.ndarray) -> np.ndarray:
+        ridge = 1e-6 * len(target) * np.eye(matrix.shape[1])
+        ridge[0, 0] = 0
+        return np.linalg.solve(matrix.T @ matrix + ridge, matrix.T @ target)
+
+    def r2(target: np.ndarray, predicted: np.ndarray) -> float:
+        total = ((target - target.mean()) ** 2).sum()
+        return float(1 - ((target - predicted) ** 2).sum() / total) if total else 0.0
+
+    beta = fit(x[train], y[train])
+    r2_train, r2_test = r2(y[train], x[train] @ beta), r2(y[test], x[test] @ beta)
+    unique = []
+    for name, positions in groups:
+        keep = [i for i in range(x.shape[1]) if i not in positions]
+        reduced = fit(x[train][:, keep], y[train])
+        unique.append((name, max(0.0, r2_train - r2(y[train], x[train][:, keep] @ reduced)), positions))
+    unique.sort(key=lambda item: item[1], reverse=True)
+    label = measure_label(spec, labels)
+    unit = "pontos percentuais" if spec["medida"]["funcao"] == "taxa" else f"em {label}"
+    readable = lambda name: labels.get(name, name)
+    leader = unique[0]
+    answer = (f"Juntas, as colunas explicam {_num(100 * r2_test, 1)}% da variação de {label} em dados separados para validação. "
+              f"Descontando as demais, a que mais pesa é {readable(leader[0])} ({_num(100 * leader[1], 1)} pontos de explicação só dela).")
+    if r2_test < 0.02:
+        answer = f"As colunas disponíveis explicam pouco de {label}: {_num(100 * r2_test, 1)}% em dados separados para validação. O resultado depende de fatores que não estão na base."
+    details = []
+    for name, part, positions in unique[:6]:
+        effects = sorted(((names[i].split("|", 1)[1], beta[i]) for i in positions), key=lambda pair: abs(pair[1]), reverse=True)
+        level, size = effects[0]
+        base = f" em relação a {references[name]}" if name in references else ""
+        details.append(f"{readable(name)}: {_num(100 * part, 1)} pontos de explicação. Maior efeito: {level}, {'+' if size >= 0 else ''}{_num(size, 2)} {unit}{base}, mantidas as demais colunas.")
+    table = [[readable(name), round(100 * part, 2)] for name, part, _positions in unique[:12]]
+    result = {"erro": None, "colunas": ["fator", "explicacao_unica"], "linhas": table, "truncado": False}
+    result["sha256"] = hashlib.sha256(json.dumps([result["colunas"], table], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    caveats = ["O modelo mede associação, descontando as outras colunas da base. Fatores que não estão na base podem explicar parte do resultado.",
+               "Os efeitos supõem relação linear. Categorias raras foram agrupadas em outros."]
+    if spec["medida"]["funcao"] == "taxa":
+        caveats.append("Para taxas, o efeito é a mudança na chance em pontos percentuais (modelo linear de probabilidade).")
+    if r2_train - r2_test > 0.05:
+        caveats.append("O modelo explica bem menos nos dados de validação: parte do ajuste pode ser acaso.")
+    if total_rows > SAMPLE:
+        caveats.append(f"Calculado sobre uma amostra de {_num(SAMPLE, 0)} de {_num(total_rows, 0)} registros. Em bases deste tamanho, os números podem variar levemente entre execuções.")
+    if excluded:
+        caveats.append("Fora do modelo para evitar explicação circular, excesso de categorias ou limite de colunas: " + ", ".join(readable(name) for name in excluded[:5]) + ".")
+    follow = []
+    for name, _part, _positions in unique[:3]:
+        if name.startswith("__"):
+            continue
+        if columns[name]["classe"] == "dimensao":
+            follow.append(_follow(f"Comparar por {readable(name)}", spec, tipo="comparar", grupo=name))
+        elif spec["medida"]["funcao"] != "taxa":
+            follow.append(_follow(f"Ver relação com {readable(name)}", spec, tipo="relacao", x=name))
+    evidence = {"teste": "Regressão linear múltipla, validada em 20% dos dados separados", "valor_p": None, "efeito": r2_test, "efeito_nome": "R² na validação",
+                "leitura": _effect(r2_test, (0.02, 0.13, 0.26)), "n": len(y), "consulta_dados": query}
+    output = _result(spec, labels, answer, details, evidence, caveats, {"titulo": f"Peso de cada coluna em {label}, descontando as demais (pontos de explicação)", "tipo": "barra", "sql": None}, follow)
+    output["resultado"] = result
+    return output
+
+
+def build_crossing(spec: dict, profile: dict, roles: dict, labels: dict, con) -> dict:
+    """Cruzamento pedido pelo analista, fora dos focos sugeridos."""
+    kind = "comparar" if spec.get("grupo") else "evolucao"
+    clean = clean_spec({**spec, "tipo": kind}, profile)
+    clean["grupo2"] = spec.get("grupo2") or None
+    columns = available(profile)
+    if clean["grupo2"] and (clean["grupo2"] not in columns or clean["grupo2"] == clean["grupo"]):
+        raise ValueError("Escolha uma segunda coluna diferente.")
+    if kind == "evolucao" and not clean.get("data"):
+        raise ValueError("Escolha ao menos uma coluna para cruzar ou uma data.")
+    context = _context(con, {key: value for key, value in roles.items() if value in columns})
+    measure = _measure(clean, columns)[0]
+    label = measure_label(clean, labels)
+    name = lambda field: labels.get(clean[field], clean[field])
+    additive = clean["medida"]["funcao"] in {"soma", "contagem"}
+    if clean.get("data"):
+        d = _q(clean["data"])
+        window, _period = _month_window(con, clean, clean["data"])
+        month = f"strftime(date_trunc('month', {d}), '%Y-%m')"
+        if clean.get("grupo"):
+            g = _q(clean["grupo"])
+            w = _where(clean, context, columns, (f"{d} IS NOT NULL", f"{g} IS NOT NULL", window))
+            top = f"SELECT {g}::VARCHAR FROM {VIEW_NAME} WHERE {w} GROUP BY 1 ORDER BY count(*) DESC LIMIT 8"
+            sql = f"SELECT {month} AS periodo, {g}::VARCHAR AS grupo, {measure} AS valor FROM {VIEW_NAME} WHERE {w} AND {g}::VARCHAR IN ({top}) GROUP BY 1, 2 ORDER BY 1, 2"
+            return {"titulo": f"{label.capitalize()} por mês e {name('grupo').lower() if not name('grupo')[:2].isupper() else name('grupo')}", "tipo": "tabela", "sql": sql}
+        w = _where(clean, context, columns, (f"{d} IS NOT NULL", window))
+        return {"titulo": f"{label.capitalize()} por mês", "tipo": "linha", "sql": f"SELECT {month} AS periodo, {measure} AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY 1 ORDER BY 1"}
+    g = _q(clean["grupo"])
+    extra = (f"{g} IS NOT NULL",)
+    group = f"{g}::VARCHAR"
+    title = f"{label.capitalize()} por {name('grupo')[0].lower() + name('grupo')[1:] if not name('grupo')[:2].isupper() else name('grupo')}"
+    if clean["grupo2"]:
+        g2 = _q(clean["grupo2"])
+        extra += (f"{g2} IS NOT NULL",)
+        group = f"{g}::VARCHAR || ' · ' || {g2}::VARCHAR"
+        second = name("grupo2")
+        title += f" e {second[0].lower() + second[1:] if not second[:2].isupper() else second}"
+    w = _where(clean, context, columns, extra)
+    if additive:
+        panel = {"titulo": title, "tipo": "barra", "sql": share_sql(group, measure, w, 0, 30)}
+        if spec.get("percentual", True):
+            panel["visual"] = {"y": "percentual", "rotulos": True}
+        return panel
+    return {"titulo": title, "tipo": "barra", "sql": f"SELECT {group} AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY 1 HAVING count(*) >= {clean['minimo']} ORDER BY 2 DESC NULLS LAST LIMIT 30"}
+
+
+HANDLERS = {"modelo": _model, "comparar": _compare, "evolucao": _evolution, "variacao": _variation, "fatores": _factors, "relacao": _relation,
             "concentracao": _concentration, "segmentos": _segments, "retencao": _retention, "atipicos": _atypical}
 
 
@@ -759,7 +981,7 @@ def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict
     except Exception as error:  # A mensagem do motor pode citar valores.
         raise ValueError(f"Não foi possível responder a esta pergunta ({type(error).__name__}).") from error
     result["proximas"] = [item for item in result["proximas"] if _valid_follow(item, profile)]
-    if result["painel"]:
+    if result["painel"] and result["painel"].get("sql"):
         result["resultado"] = run_panel(source, result["painel"])
         if result["resultado"].get("erro"):
             raise ValueError("Não foi possível montar o gráfico desta resposta.")
@@ -813,6 +1035,7 @@ def suggest_questions(profile: dict, roles: dict, labels: dict, con=None) -> lis
         specs.append({"tipo": "evolucao", "medida": measure, "data": date})
     if average:
         specs.append({"tipo": "fatores", "medida": average})
+        specs.append({"tipo": "modelo", "medida": average})
     if dims and date:
         specs.append({"tipo": "variacao", "medida": measure, "grupo": dims[0], "data": date})
     if dims:
@@ -899,7 +1122,7 @@ def interpret(text: str, profile: dict, roles: dict, labels: dict) -> dict:
         measure["funcao"] = "media"
     elif re.search(r"\b(quantos|quantas|quantidade|numero de|volume de)\b", plain) and not numbers:
         measure = {"funcao": "contagem", "coluna": None, "condicao": None}
-    if kind in {"segmentos", "fatores"} and measure["funcao"] == "soma":
+    if kind in {"segmentos", "fatores", "modelo"} and measure["funcao"] == "soma":
         measure["funcao"] = "media"
     if kind == "concentracao" and measure["funcao"] not in {"soma", "contagem"}:
         measure["funcao"] = "soma" if measure.get("coluna") else "contagem"

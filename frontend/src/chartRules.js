@@ -14,14 +14,16 @@ export function chartSeries(panel, result, applyLimit = true) {
   if (!numeric.length) return null;
   const wanted = columns.indexOf(visual.y);
   const y = numeric.includes(wanted) ? wanted : numeric[0];
-  let rows = result.linhas.filter((row) => isNumber(row[y])).map((row) => [row[x], row[y]]);
+  let rows = result.linhas.filter((row) => isNumber(row[y])).map((row) => [row[x], row[y], row]);
   if (visual.ordem === "maior") rows = [...rows].sort((a, b) => b[1] - a[1]);
   if (visual.ordem === "menor") rows = [...rows].sort((a, b) => a[1] - b[1]);
   if (visual.ordem === "rotulo") rows = [...rows].sort((a, b) => (isNumber(a[0]) && isNumber(b[0]) ? a[0] - b[0] : String(a[0]).localeCompare(String(b[0]), "pt-BR", { numeric: true })));
   const total = rows.length;
   if (applyLimit && visual.limite) rows = rows.slice(0, visual.limite);
-  return { rotulos: rows.map((row) => row[0]), valores: rows.map((row) => row[1]), total, x: columns[x], y: columns[y], numericas: numeric.map((index) => columns[index]) };
+  return { rotulos: rows.map((row) => row[0]), valores: rows.map((row) => row[1]), linhas: rows.map((row) => row[2]), total, x: columns[x], y: columns[y], numericas: numeric.map((index) => columns[index]) };
 }
+
+export const isPercentColumn = (name) => /(^|_)(percentual|pct)$/.test(String(name || ""));
 
 export function isPartOfWhole(panel, values) {
   return values.length >= 2 && Math.min(...values) >= 0 && values.reduce((sum, value) => sum + value, 0) > 0 && !NOT_PART_OF_WHOLE.test(panel.sql || "");

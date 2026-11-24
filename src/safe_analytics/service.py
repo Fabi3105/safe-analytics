@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import __version__
+from . import __version__, progresso
 from .analysis import CHART_TYPES, TYPES, clean_visual, compatible_charts, default_panels, run_panel
 from .audit import AuditLog
 from .audit_checks import lineage, source_controls
@@ -28,7 +28,7 @@ from .evidence import build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
 from .negocio import ROLES, build_business, clean_roles, complete_period, detect_roles
-from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, describe, interpret, suggest_questions
+from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
 from .rotulos import labels_for, relabel
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
@@ -297,7 +297,9 @@ class Service:
                 raise ValueError("A análise ainda não tem resultado.")
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
-            source = self._source_for_questions(doc)
+            with progresso.scope(0, 60):
+                source = self._source_for_questions(doc)
+            progresso.step(65, "Calculando a resposta")
             answer = answer_question(source, doc["resultado"]["perfil"], spec, self._question_roles(doc), self._labels(doc))
             item = {"id": uuid.uuid4().hex[:12], "criado_em": _now().isoformat(), "fonte_hash": doc["resultado"]["fonte_hash"], "versao_dados": doc["resultado"]["versao"], "no_relatorio": True, **answer}
             doc["investigacoes"] = [item, *(doc.get("investigacoes") or [])][:MAX_QUESTIONS]
@@ -326,13 +328,27 @@ class Service:
             self._save(doc)
             self.audit.append("pergunta_excluida", analise=analysis_id)
 
+    def add_crossing(self, analysis_id: str, spec: dict) -> dict:
+        """Cruzamento pedido pelo analista. Entra como painel proprio e fica no painel final."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if not doc.get("resultado"):
+                raise ValueError("A análise ainda não tem resultado.")
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            with progresso.scope(0, 60):
+                source = self._source_for_questions(doc)
+            panel = build_crossing(spec, doc["resultado"]["perfil"], self._question_roles(doc), self._labels(doc), source.con)
+        progresso.step(65, "Executando o cruzamento")
+        return self.update_panels(analysis_id, [*doc["paineis"], {"id": f"c_{uuid.uuid4().hex[:10]}", **panel}])
+
     def question_to_panel(self, analysis_id: str, question_id: str) -> dict:
         doc = self._load(analysis_id)
         item = next((entry for entry in doc.get("investigacoes") or [] if entry["id"] == question_id), None)
         if item is None:
             raise KeyError(question_id)
-        if not item.get("painel"):
-            raise ValueError("Esta resposta não tem gráfico.")
+        if not (item.get("painel") or {}).get("sql"):
+            raise ValueError("Esta resposta não pode virar painel, pois não vem de uma consulta SQL.")
         panel_id = f"q_{question_id}"
         if any(panel["id"] == panel_id for panel in doc["paineis"]):
             return self.get(analysis_id)
@@ -346,8 +362,9 @@ class Service:
     @staticmethod
     def _prepare(source, doc: dict) -> tuple[dict, dict]:
         """Ordem fixa: primeiro protege os dados pessoais, depois higieniza."""
+        progresso.step(12, "Protegendo dados pessoais")
         summary = apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
-        return summary, clean_source(source, doc.get("higienizacao"))
+        return summary, clean_source(source, doc.get("higienizacao"), (15, 35))
 
     # Dossie de auditoria
     def audit_overview(self) -> dict:
@@ -401,13 +418,18 @@ class Service:
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
             fonte = doc["fonte"]
-            joins = preview_join(fonte["tabelas"], fonte["ligacoes"])["ligacoes"] if fonte["tipo"] == "cruzamento" else []
+            with progresso.scope(0, 25):
+                joins = preview_join(fonte["tabelas"], fonte["ligacoes"])["ligacoes"] if fonte["tipo"] == "cruzamento" else []
+            progresso.step(25, "Calculando arquivos e hashes")
             inventory = lineage(fonte)
             # Totais de controle vem da fonte bruta, antes de qualquer protecao ou limpeza.
-            with self._open(fonte, self._db_passwords.get(analysis_id)) as raw:
+            progresso.step(32, "Conciliando com a fonte original")
+            with progresso.scope(32, 45), self._open(fonte, self._db_passwords.get(analysis_id)) as raw:
                 controls = source_controls(raw, doc.get("higienizacao_registro") or {})
             with self._open(fonte, self._db_passwords.get(analysis_id)) as source:
-                self._prepare(source, doc)
+                with progresso.scope(45, 65):
+                    self._prepare(source, doc)
+                progresso.step(68, "Testando resultados e reprodução")
                 dossier = build_dossier(self._readable(doc), source, self.audit.events_for(analysis_id), self.audit.verify(), joins, controls, inventory)
             digest = hashlib.sha256(json.dumps(dossier, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
             dossier["sha256"] = digest
@@ -502,7 +524,9 @@ class Service:
                 raise ValueError("Formato inválido.")
             target, kind = self._export_target(analysis_id, doc, "base", formato, destino, nome, confirmado, sobrescrever)
             with self._open(doc["fonte"], self._db_passwords.get(analysis_id)) as source:
-                _, log = self._prepare(source, doc)
+                with progresso.scope(0, 60):
+                    _, log = self._prepare(source, doc)
+                progresso.step(65, "Gravando a base higienizada")
                 result = export_clean(source, target.parent, target.stem, formato, log, doc["decisoes"], sobrescrever)
             if destino is not None:
                 self.last_destination = str(target.parent)
@@ -518,7 +542,8 @@ class Service:
             raise ValueError("Ação de privacidade inválida.")
         clean, secret = self.split_secret(fonte)
         if clean["tipo"] == "cruzamento":
-            check = preview_join(clean["tabelas"], clean["ligacoes"])
+            with progresso.scope(0, 20):
+                check = preview_join(clean["tabelas"], clean["ligacoes"])
             if check["sem_correspondencia"]:
                 raise ValueError("Há uma ligação sem nenhuma chave em comum.")
             if check["multiplica"] and not clean.get("aceitar_multiplicacao"):
@@ -536,32 +561,41 @@ class Service:
         if secret:
             self._db_passwords[analysis_id] = secret
         with self.lock:
-            self._execute(doc, secret)
+            with progresso.scope(20 if clean["tipo"] == "cruzamento" else 0, 100):
+                self._execute(doc, secret)
             self._save(doc)
         return self.get(analysis_id)
 
     def _execute(self, doc: dict, secret: dict | None) -> bool:
         if self._question_source and self._question_source["chave"][0] == doc["id"]:
             self._close_question_source()  # a proxima pergunta precisa ler os dados atuais
+        progresso.step(2, "Abrindo os dados")
         with self._open(doc["fonte"], secret) as source:
             summary, cleaning = self._prepare(source, doc)
-            profile = profile_source(source)
+            profile = profile_source(source, progress=(35, 58))
             self._mark_protected(profile, cleaning, doc["decisoes"])
             source_hash = source.sha256
             previous = doc.get("resultado") or {}
             if "negocio" not in doc or previous.get("fonte_hash") != source_hash:
+                progresso.step(60, "Calculando indicadores de negócio")
                 self._update_business(doc, source, profile)
+                progresso.step(68, "Preparando perguntas sugeridas")
                 sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
                 labels = labels_for([c["nome"] for c in profile["detalhe_colunas"]], sources, doc.get("rotulos_personalizados"))
                 doc["perguntas_sugeridas"] = suggest_questions(profile, doc["negocio"]["papeis"], labels, source.con)
             self._refine_quality(profile, cleaning, (doc.get("negocio") or {}).get("papeis") or {})
             if not doc["paineis"]:
                 doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"))
-            panels = {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
+            panels = {}
+            for number, panel in enumerate(doc["paineis"]):
+                progresso.part(72, 84, number, len(doc["paineis"]), f"Executando painéis ({number + 1} de {len(doc['paineis'])})")
+                panels[panel["id"]] = run_panel(source, panel)
             filters = self._filter_options(source, profile)
             # Recalcula os pontos relevantes so quando os dados mudam, pois varre a base inteira.
             if "focos" not in doc or previous.get("fonte_hash") != source_hash:
+                progresso.step(86, "Procurando os pontos mais relevantes")
                 doc["focos"] = suggest_focus(source, profile)
+            progresso.step(97, "Salvando a análise")
         # Listas, e nao tuplas, para comparar igual depois de voltar do JSON.
         fingerprint = [source_hash, [[key, panels[key]["sha256"]] for key in sorted(panels)]]
         changed = previous.get("impressao") != fingerprint
@@ -905,7 +939,9 @@ class Service:
         work = Path(tempfile.mkdtemp(prefix="safe-analytics-saida-"))
         try:
             draft = work / f"relatorio.{formato}"
+            progresso.step(15, "Montando gráficos e textos")
             (build_pdf if formato == "pdf" else build_docx)(self._readable(doc), theme, draft)
+            progresso.step(92, "Salvando o arquivo")
             digest = deliver(draft, target, sobrescrever)
         finally:
             shutil.rmtree(work, ignore_errors=True)

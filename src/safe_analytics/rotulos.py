@@ -23,7 +23,7 @@ PHRASES = {
 }
 ENGLISH = {
     "order": "pedido", "orders": "pedido", "customer": "cliente", "customers": "cliente", "seller": "vendedor", "sellers": "vendedor", "product": "produto",
-    "products": "produto", "item": "item", "items": "item", "payment": "pagamento", "payments": "pagamento", "review": "avaliação", "category": "categoria",
+    "products": "produto", "item": "item", "items": "item", "payment": "pagamento", "payments": "pagamento", "review": "avaliação", "reviews": "avaliação", "category": "categoria",
     "state": "estado", "city": "cidade", "country": "país", "region": "região", "status": "situação", "date": "data", "time": "hora", "timestamp": "data",
     "price": "preço", "cost": "custo", "value": "valor", "amount": "valor", "total": "total", "revenue": "receita", "sales": "vendas", "quantity": "quantidade",
     "qty": "quantidade", "name": "nome", "type": "tipo", "score": "nota", "rating": "nota", "weight": "peso", "height": "altura", "width": "largura",

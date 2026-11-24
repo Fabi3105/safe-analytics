@@ -1,18 +1,45 @@
+/* Progresso das tarefas longas: o servidor informa percentual e etapa, sem dados. */
+const listeners = new Set();
+const running = new Map();
+export const onProgress = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
+const emit = () => { const items = [...running.values()].filter((item) => item.visivel); listeners.forEach((listener) => listener(items[items.length - 1] || null)); };
+const newToken = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID().replaceAll("-", "") : `${Date.now()}${Math.random().toString(36).slice(2)}`);
+
+function track(token) {
+  const state = { percentual: 0, etapa: "Processando", inicio: Date.now(), visivel: false };
+  running.set(token, state);
+  let timer = null;
+  const poll = async () => {
+    if (!running.has(token)) return;
+    state.visivel = true;
+    try {
+      const response = await fetch(`/api/progresso/${token}`, { credentials: "same-origin" });
+      if (response.ok) Object.assign(state, await response.json(), { visivel: true });
+    } catch { /* a barra continua com a ultima etapa conhecida */ }
+    if (running.has(token)) { emit(); timer = setTimeout(poll, 600); }
+  };
+  timer = setTimeout(poll, 400);
+  return () => { clearTimeout(timer); running.delete(token); emit(); };
+}
+
 async function call(method, url, body) {
-  const response = await fetch(url, {
-    method,
-    credentials: "same-origin",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = typeof data.detail === "string" ? data.detail : "Não foi possível concluir.";
-    const error = new Error(detail);
-    error.status = response.status;
-    throw error;
+  const token = method === "GET" ? null : newToken();
+  const stop = token ? track(token) : () => {};
+  try {
+    const headers = body === undefined ? {} : { "Content-Type": "application/json" };
+    if (token) headers["X-Progresso"] = token;
+    const response = await fetch(url, { method, credentials: "same-origin", headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = typeof data.detail === "string" ? data.detail : "Não foi possível concluir.";
+      const error = new Error(detail);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  } finally {
+    stop();
   }
-  return data;
 }
 
 export const api = {

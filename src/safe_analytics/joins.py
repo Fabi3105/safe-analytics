@@ -7,6 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
+from . import progresso
 from .analysis import is_additive
 from .cleaning import snake_case
 from .connectors import (
@@ -81,6 +82,7 @@ def _open_relations(tables: list[dict], memory_limit: str | None = None):
     con, temp_dir = new_engine(every_file, memory_limit)
     try:
         for index, (table, (_path, files)) in enumerate(zip(tables, resolved)):
+            progresso.part(2, 10, index, len(tables), f"Lendo fontes ({index + 1} de {len(tables)})")
             create_relation(con, f"t{index}", files, table["aba"], True, table["linhas_ignoradas"])
         con.execute("SET lock_configuration=true")
     except Exception:
@@ -248,6 +250,7 @@ def suggest_model(arquivos: list[str]) -> dict:
     try:
         info = []
         for index, table in enumerate(tables):
+            progresso.part(10, 60, index, len(tables), f"Procurando chaves ({index + 1} de {len(tables)})")
             columns = _columns(con, index)
             rows = con.execute(f"SELECT count(*) FROM t{index}").fetchone()[0]
             keys = {}
@@ -258,6 +261,7 @@ def suggest_model(arquivos: list[str]) -> dict:
                         keys[snake_case(column)] = {"coluna": column, "unica": filled == distinct}
             info.append({**table, "colunas": columns, "linhas": rows, "chaves": keys})
         edges = []
+        progresso.step(65, "Comparando as chaves entre arquivos")
         for a in range(len(info)):
             for b in range(a + 1, len(info)):
                 for shared in set(info[a]["chaves"]) & set(info[b]["chaves"]):
@@ -317,7 +321,8 @@ def preview_join(tabelas: list[dict], ligacoes: list[dict]) -> dict:
     try:
         clause = _from_clause(con, tables, links)
         report, warnings = [], []
-        for link in links:
+        for number, link in enumerate(links):
+            progresso.part(15, 70, number, len(links), f"Conferindo ligações ({number + 1} de {len(links)})")
             left, right = position[link["esquerda"]], position[link["direita"]]
             left_key = key_sql("a", link["coluna_esquerda"], link["normalizacao"])
             right_key = key_sql("b", link["coluna_direita"], link["normalizacao"])
@@ -343,6 +348,7 @@ def preview_join(tabelas: list[dict], ligacoes: list[dict]) -> dict:
         base = con.execute("SELECT count(*) FROM t0").fetchone()[0]
         rules: list[dict] = []
         if any(link.get("agregar") for link in links):
+            progresso.step(75, "Montando o modelo de dados")
             rules = _build_model(con, tables, links, "_previa")
             final = con.execute("SELECT count(*) FROM _previa").fetchone()[0]
             con.execute("DROP TABLE _previa")

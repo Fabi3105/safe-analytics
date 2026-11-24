@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { api, fileToBase64, fmt, fmtDate, fmtSize } from "./api.js";
+import { api, fileToBase64, fmt, fmtDate, fmtSize, onProgress } from "./api.js";
 import AuditPage from "./AuditPage.jsx";
 import Chart from "./Chart.jsx";
 import { chartChoices, chartSeries, resolveChart } from "./chartRules.js";
@@ -632,6 +632,9 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
             </>
           )}
           {shown !== "rosca" && <label className="check"><input type="checkbox" checked={!!visual.rotulos} onChange={(e) => change({ rotulos: e.target.checked })} />Mostrar valores</label>}
+          {result.colunas.includes("percentual") && (
+            <label className="check"><input type="checkbox" checked={series.y === "percentual"} onChange={(e) => change({ y: e.target.checked ? "percentual" : series.numericas.find((c) => c !== "percentual") })} />Mostrar como % do total</label>
+          )}
         </div>
       )}
       {result?.erro && <p className="notice critical"><b>Erro:</b> {result.erro}</p>}
@@ -978,6 +981,110 @@ function Dashboard({ id, onBack, theme, onFocus }) {
 }
 
 const relevanceLabel = (score) => (score >= 70 ? "Alta" : score >= 40 ? "Média" : "Baixa");
+const CLASS_NAMES = { metrica: "Número", dimensao: "Categoria", temporal: "Data", identificador: "Código", texto: "Texto livre", booleano: "Sim ou não", protegida: "Protegida", estrutural: "Estrutura" };
+const isNumericColumn = (c) => c.estatisticas?.media !== undefined && c.estatisticas?.media !== null && c.classe !== "identificador";
+const isDateColumn = (c) => c.classe === "temporal" && /^(DATE|TIMESTAMP)/.test(c.tipo);
+
+function columnSummary(c, rows) {
+  const s = c.estatisticas || {};
+  if (c.classe === "protegida") return "Valores protegidos";
+  if (isNumericColumn(c)) return `mín. ${fmt(s.min)} · mediana ${fmt(s.mediana)} · máx. ${fmt(s.max)}`;
+  if (c.classe === "temporal" && s.min) return `${String(s.min).slice(0, 10)} a ${String(s.max).slice(0, 10)}`;
+  if (c.classe === "identificador") return `${fmt(c.distintos)} códigos diferentes`;
+  const filled = rows - c.nulos;
+  const top = (c.mais_frequentes || []).slice(0, 3).map((item) => `${item.valor} (${fmt(Math.round((1000 * item.contagem) / (filled || 1)) / 10)}%)`);
+  return top.length ? `Mais comuns: ${top.join(", ")}` : "–";
+}
+
+function possibilities(columns, business) {
+  const has = (test) => columns.some(test);
+  const list = [];
+  if (has(isDateColumn)) list.push("Evolução no tempo e meses atípicos");
+  if (has((c) => c.classe === "dimensao")) list.push("Comparação entre grupos e participação no total");
+  if (has(isNumericColumn)) list.push("Distribuição, médias e relação entre medidas");
+  if (has((c) => c.classe === "dimensao") && has(isNumericColumn)) list.push("Peso de cada fator, descontando os demais");
+  if (has((c) => c.classe === "identificador") && has(isDateColumn)) list.push("Retorno e permanência de clientes ou fornecedores");
+  if (business?.papeis?.valor) list.push("Indicadores de vendas, ticket e concentração");
+  if (business?.papeis?.data_prometida) list.push("Prazo, atraso e impacto na satisfação");
+  return list;
+}
+
+function DataSummary({ doc }) {
+  const [open, setOpen] = useState(true);
+  const profile = doc.resultado.perfil;
+  const labels = doc.rotulos || {};
+  const log = doc.higienizacao_registro || {};
+  const removed = (log.colunas || []).filter((c) => !c.final).length;
+  const period = doc.negocio?.periodo;
+  const counts = Object.entries(profile.classes || {}).map(([key, value]) => `${value} ${CLASS_NAMES[key]?.toLowerCase() || key}`).join(" · ");
+  return (
+    <section className="card stack data-summary">
+      <div className="executive-head">
+        <div><h2>Conheça a base</h2><p className="muted small">Dados já protegidos e higienizados, prontos para a análise.</p></div>
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Recolher" : "Ver colunas"}</button>
+      </div>
+      <div className="summary-stats">
+        <div><span>Linhas</span><strong>{fmt(profile.linhas)}</strong></div>
+        <div><span>Colunas</span><strong>{fmt(profile.colunas)}</strong>{removed > 0 && <small>{removed} vazias removidas</small>}</div>
+        <div><span>Período</span><strong>{period ? period.rotulo : "–"}</strong>{period && <small>{period.meses} meses completos</small>}</div>
+        <div><span>Ajustes da limpeza</span><strong>{fmt(log.valores_ajustados || 0)}</strong><small>{fmt(log.colunas_convertidas || 0)} colunas convertidas</small></div>
+      </div>
+      <p className="muted small">{counts}</p>
+      <div><b>O que dá para analisar:</b><ul className="possibilities">{possibilities(profile.detalhe_colunas, doc.negocio).map((line) => <li key={line}>{line}</li>)}</ul></div>
+      {open && (
+        <div className="table-wrap tall">
+          <table>
+            <thead><tr><th>Coluna</th><th>Tipo</th><th className="num">Preenchida</th><th className="num">Valores diferentes</th><th>Resumo</th></tr></thead>
+            <tbody>
+              {profile.detalhe_colunas.map((c) => (
+                <tr key={c.nome}>
+                  <td title={c.nome}>{labels[c.nome] || c.nome}</td><td>{CLASS_NAMES[c.classe] || c.classe}</td>
+                  <td className="num">{fmt(Math.round((1 - c.taxa_nulos) * 1000) / 10)}%</td><td className="num">{fmt(c.distintos)}</td>
+                  <td className="muted">{columnSummary(c, profile.linhas)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CrossingForm({ id, doc, onAdded }) {
+  const labels = doc.rotulos || {};
+  const columns = doc.resultado.perfil.detalhe_colunas.filter((c) => c.classe !== "protegida" && c.distintos > 0);
+  const numeric = columns.filter(isNumericColumn);
+  const groups = columns.filter((c) => !isNumericColumn(c) && !isDateColumn(c) && c.distintos >= 2);
+  const dates = columns.filter(isDateColumn);
+  const [form, setForm] = useState({ funcao: "contagem", coluna: "", grupo: "", grupo2: "", data: "", percentual: true });
+  const { busy, error, run } = useAction();
+  const set = (change) => setForm((old) => ({ ...old, ...change }));
+  const option = (c) => <option key={c.nome} value={c.nome}>{labels[c.nome] || c.nome}</option>;
+  const needsColumn = form.funcao !== "contagem";
+  const ready = (form.grupo || form.data) && (!needsColumn || form.coluna);
+  const submit = () => run(async () => {
+    const spec = { medida: { funcao: form.funcao, coluna: needsColumn ? form.coluna : null }, grupo: form.grupo || null, grupo2: form.grupo2 || null, data: form.data || null, percentual: form.percentual };
+    onAdded(await api.post(`/api/analises/${id}/cruzamentos`, { spec }));
+    set({ grupo: "", grupo2: "", data: "" });
+  });
+  return (
+    <section className="card stack">
+      <div><h2>Cruzamento específico</h2><p className="muted small">Monte um cruzamento que não aparece nos pontos sugeridos. Ele entra no painel junto com o foco escolhido.</p></div>
+      <div className="grid-form">
+        <label>O que medir<select value={form.funcao} onChange={(e) => set({ funcao: e.target.value })}><option value="contagem">Quantidade de registros</option><option value="soma">Soma</option><option value="media">Média</option><option value="mediana">Mediana</option></select></label>
+        {needsColumn && <label>De qual coluna<select value={form.coluna} onChange={(e) => set({ coluna: e.target.value })}><option value="">Selecione</option>{numeric.map(option)}</select></label>}
+        <label>Cruzar por<select value={form.grupo} onChange={(e) => set({ grupo: e.target.value })}><option value="">Nenhuma</option>{groups.map(option)}</select></label>
+        <label>E também por (opcional)<select value={form.grupo2} disabled={!form.grupo || !!form.data} onChange={(e) => set({ grupo2: e.target.value })}><option value="">Nenhuma</option>{groups.filter((c) => c.nome !== form.grupo).map(option)}</select></label>
+        <label>Ao longo do tempo (opcional)<select value={form.data} onChange={(e) => set({ data: e.target.value, grupo2: "" })}><option value="">Não</option>{dates.map(option)}</select></label>
+      </div>
+      {["contagem", "soma"].includes(form.funcao) && form.grupo && !form.data && <label className="check"><input type="checkbox" checked={form.percentual} onChange={(e) => set({ percentual: e.target.checked })} />Mostrar como % do total</label>}
+      <Notice error={error} />
+      <div className="actions start"><button type="button" className="primary" disabled={busy || !ready} onClick={submit}>{busy ? "Montando..." : "Adicionar cruzamento"}</button></div>
+      {doc.paineis.some((p) => p.id.startsWith("c_")) && <div><b>Cruzamentos adicionados:</b><ul className="possibilities">{doc.paineis.filter((p) => p.id.startsWith("c_")).map((p) => <li key={p.id}>{p.titulo}</li>)}</ul></div>}
+    </section>
+  );
+}
 
 function FocusPicker({ id, onDone }) {
   const [doc, setDoc] = useState(null);
@@ -1000,9 +1107,12 @@ function FocusPicker({ id, onDone }) {
         <div>
           <span className="step-label">Base limpa e organizada</span>
           <h1>Onde focar a análise?</h1>
-          <p className="muted">Os pontos abaixo foram ranqueados por regras estatísticas. Escolha o que é relevante para esta entrega.</p>
+          <p className="muted">Conheça a base, escolha os pontos relevantes para esta entrega e, se precisar, monte cruzamentos próprios.</p>
         </div>
       </header>
+      <DataSummary doc={doc} />
+      <h2 className="section-title">Pontos sugeridos</h2>
+      <p className="muted small">Ranqueados por regras estatísticas.</p>
       <Notice error={error} />
       {!items.length && <section className="card"><p>Nenhum padrão forte foi encontrado. Siga com o painel padrão ou crie consultas próprias.</p></section>}
       {!!items.length && <div className="actions start"><button onClick={() => setSelected(items.slice(0, 3).map((item) => item.id))}>Selecionar os 3 mais relevantes</button>{!!selected.length && <button onClick={() => setSelected([])}>Limpar seleção</button>}</div>}
@@ -1018,6 +1128,7 @@ function FocusPicker({ id, onDone }) {
           </label>
         ))}
       </div>
+      <CrossingForm id={id} doc={doc} onAdded={setDoc} />
       <div className="actions sticky-actions">
         <button disabled={busy} onClick={() => apply([])}>Usar painel padrão</button>
         <button className="primary" disabled={busy || !selected.length} onClick={() => apply(selected)}>{busy ? "Montando..." : `Montar painel com ${selected.length} ${selected.length === 1 ? "ponto" : "pontos"}`}</button>
@@ -1102,7 +1213,36 @@ function Identity({ onChange }) {
   );
 }
 
+function ProgressBar() {
+  const [state, setState] = useState(null);
+  const [, tick] = useState(0);
+  useEffect(() => onProgress(setState), []);
+  useEffect(() => {
+    if (!state) return undefined;
+    const timer = setInterval(() => tick((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [state]);
+  if (!state) return null;
+  const seconds = Math.max(0, Math.round((Date.now() - state.inicio) / 1000));
+  const elapsed = seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
+  return (
+    <div className="progress-overlay" role="status" aria-live="polite">
+      <div className="progress-card">
+        <div className="progress-head"><b>{state.etapa}</b><span>{state.percentual}%</span></div>
+        <div className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.percentual} aria-label="Progresso da tarefa">
+          <i style={{ width: `${Math.max(2, state.percentual)}%` }} />
+        </div>
+        <p className="muted small">Em andamento há {elapsed}. O programa está trabalhando; bases grandes podem levar alguns minutos.</p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  return <><AppContent /><ProgressBar /></>;
+}
+
+function AppContent() {
   const [status, setStatus] = useState(null);
   const [fatal, setFatal] = useState("");
   const [view, setView] = useState({ name: "home" });

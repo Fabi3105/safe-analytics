@@ -7,6 +7,7 @@ const OPERATOR_LABELS = { "=": "igual a", "!=": "diferente de", ">": "maior que"
 const FIELD_LABELS = { grupo: "Comparar por", grupo2: "E também por", x: "Medida a relacionar", data: "Coluna de data", entidade: "Quem acompanhar" };
 const MEASURE_LABELS = { contagem: "Quantidade de registros", soma: "Soma", media: "Média", mediana: "Mediana", taxa: "Taxa (% que atende a uma condição)" };
 const TYPE_MEASURES = {
+  modelo: ["media", "mediana", "taxa"],
   concentracao: ["soma", "contagem"], segmentos: ["media", "mediana", "taxa"], fatores: ["media", "mediana", "taxa"],
   relacao: ["media", "mediana", "soma"], variacao: ["soma", "contagem", "media", "taxa"],
 };
@@ -131,11 +132,11 @@ function Answer({ item, theme, busy, onFollow, onPanel, onRemove, onReport }) {
       <div className="actions answer-actions">
         <label className="check"><input type="checkbox" checked={item.no_relatorio !== false} onChange={(e) => onReport(item, e.target.checked)} />Incluir no relatório</label>
         <span className="grow" />
-        {item.painel && <button type="button" onClick={() => setSql(!sql)}>SQL</button>}
-        {item.painel && <button type="button" disabled={busy} onClick={() => onPanel(item)}>Adicionar ao painel</button>}
+        {(item.painel?.sql || item.evidencia?.consulta_dados) && <button type="button" onClick={() => setSql(!sql)}>SQL</button>}
+        {item.painel?.sql && <button type="button" disabled={busy} onClick={() => onPanel(item)}>Adicionar ao painel</button>}
         <button type="button" className="danger" disabled={busy} onClick={() => onRemove(item)}>Excluir</button>
       </div>
-      {sql && <pre className="sql-view">{item.painel.sql}</pre>}
+      {sql && <pre className="sql-view">{item.painel?.sql || `-- Dados usados no modelo\n${item.evidencia.consulta_dados}`}</pre>}
     </article>
   );
 }

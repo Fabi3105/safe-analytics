@@ -14,6 +14,7 @@ import duckdb
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
+from . import progresso
 from .connectors import VIEW_NAME, Source
 from .delivery import deliver
 
@@ -137,7 +138,7 @@ def _infer_temporal(con, expression: str, base: str, total: int) -> tuple[str, s
     return None
 
 
-def clean_source(source: Source, options: dict | None = None) -> dict:
+def clean_source(source: Source, options: dict | None = None, progress: tuple[float, float] | None = None) -> dict:
     """Substitui a tabela pela versao higienizada e devolve o registro, sem valores."""
     settings = normalize_options(options)
     con = source.con
@@ -147,7 +148,9 @@ def clean_source(source: Source, options: dict | None = None) -> dict:
     selected, log = [], []
     changed = False
 
-    for (name, dtype), final in zip(schema, finals):
+    for position, ((name, dtype), final) in enumerate(zip(schema, finals)):
+        if progress:
+            progresso.part(progress[0], progress[1], position, len(schema), f"Higienizando colunas ({position + 1} de {len(schema)})")
         col = _q(name)
         expression, new_type, note, adjusted, nulled = col, dtype, None, 0, 0
         if dtype == "VARCHAR":

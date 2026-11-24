@@ -247,12 +247,14 @@ def build_panels(roles: dict, context: dict) -> list[dict]:
         measure, label = (f"sum({value})", "Vendas") if value else (order, "Pedidos")
         panels.append(_panel("mensal", f"{label} por mês (meses completos)", "linha", f"SELECT strftime(date_trunc('month', {d}), '%Y-%m') AS periodo, {measure} AS total {base} GROUP BY 1 ORDER BY 1"))
     measure, label = (f"sum({value})", "Vendas") if value else ("count(*)", "Pedidos")
+    # Participacao no total facilita a leitura: 69 mil vendas viram 42% do total.
+    share = lambda column, limit: (f"WITH g AS (SELECT {column}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {context['efetivos']} AND {column} IS NOT NULL GROUP BY 1) "
+                                   f"SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY valor DESC LIMIT {limit}")
     if roles.get("categoria"):
-        c = _q(roles["categoria"])
-        panels.append(_panel("categoria", f"{label} por categoria (12 maiores)", "barra", f"SELECT {c}::VARCHAR AS categoria, {measure} AS valor {base} AND {c} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 12"))
+        panels.append({**_panel("categoria", f"{label} por categoria (12 maiores, % do total)", "barra", share(_q(roles["categoria"]), 12)), "visual": {"y": "percentual", "rotulos": True}})
     if roles.get("regiao"):
         r = _q(roles["regiao"])
-        panels.append(_panel("regiao", f"{label} por estado ou região", "barra", f"SELECT {r}::VARCHAR AS categoria, {measure} AS valor {base} AND {r} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 30"))
+        panels.append({**_panel("regiao", f"{label} por estado ou região (% do total)", "barra", share(r, 30)), "visual": {"y": "percentual", "rotulos": True}})
         if delivery and delivery[2]:
             # Mesmo corte da conclusao, para o grafico e o texto apontarem os mesmos grupos.
             minimum = f"greatest({MIN_GROUP}, (SELECT count(*) {base} AND {delivery[0]} IS NOT NULL) * {MIN_REGION_SHARE})"

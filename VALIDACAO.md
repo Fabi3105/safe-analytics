@@ -47,6 +47,8 @@ O módulo de perguntas foi executado em bases públicas de quatro temas, sem reg
 | Combustíveis | Coletas de GLP da ANP no RS | Evolução do preço, sem somar preços | Sem gabarito numérico | Alta de 0,5% ao mês |
 | Mercado municipal | 497 municípios do RS | Fatores e relações entre medidas | Sem gabarito numérico | Respondido |
 
+Na versão 0.7, o modelo multivariado da nota da Olist explicou 22,3% da variação em dados separados para validação. O atraso na entrega foi o fator de maior peso: de 8 a 14 dias de atraso, a nota cai 2,14 pontos em relação às entregas no prazo, mantidos os demais fatores. Isso é coerente com a diferença simples do estudo, de 4,29 para 2,27.
+
 As linhas sem gabarito confirmam que a pergunta funciona naquele tipo de base, mas não confirmam o valor. O texto livre é interpretado por regras e nem toda frase será entendida, por isso o analista confere os campos antes de executar.
 
 ## O que esta validação cobre

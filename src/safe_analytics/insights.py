@@ -91,9 +91,11 @@ def _concentration(con, dim: dict, metric: dict | None) -> dict | None:
     why = f"{rows[0][0]} responde por {_pct(first_share)} de {label}, entre {len(rows)} grupos de {dim['nome']}."
     if count > 1:
         why += f" Os {count} maiores somam {_pct(top_share)}."
-    sql = f"SELECT {d}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15"
+    # A participacao e calculada sobre todos os grupos, antes de limitar aos 15 maiores.
+    sql = (f"WITH g AS (SELECT {d}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {d} IS NOT NULL GROUP BY 1) "
+           "SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY valor DESC LIMIT 15")
     return _item("concentracao", [dim["nome"], label], f"Concentração de {label} em {dim['nome']}", why, score,
-                 [{"titulo": f"Concentração de {label} por {dim['nome']}", "tipo": "barra", "sql": sql}])
+                 [{"titulo": f"Concentração de {label} por {dim['nome']} (% do total)", "tipo": "barra", "sql": sql, "visual": {"y": "percentual", "rotulos": True}}])
 
 
 def _group_difference(con, dim: dict, metric: dict, large: bool = False) -> dict | None:

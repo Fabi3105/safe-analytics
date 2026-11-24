@@ -11,6 +11,7 @@ from typing import Any, Callable
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
+from . import progresso
 from .connectors import SUPPORTED
 from .service import Service
 from .sqlguard import UnsafeSQL
@@ -65,7 +66,11 @@ def create_app(
         public = request.url.path == "/entrar"
         if not public and not secrets.compare_digest(request.cookies.get(COOKIE, ""), session):
             return JSONResponse({"detail": "Sessão inválida. Abra o programa pelo atalho."}, 401)
-        response = await call_next(request)
+        handle = progresso.begin(request.headers.get("x-progresso"))
+        try:
+            response = await call_next(request)
+        finally:
+            progresso.end(handle)
         response.headers["Content-Security-Policy"] = CSP
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -82,6 +87,16 @@ def create_app(
         response.set_cookie(COOKIE, session, httponly=True, samesite="strict", path="/")
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.get("/api/progresso/{token}")
+    def progress(token: str):
+        if not progresso.TOKEN.match(token):
+            raise HTTPException(400, "Identificador inválido.")
+        return progresso.read(token)
+
+    @app.post("/api/analises/{analysis_id}/cruzamentos")
+    def crossing(analysis_id: str, spec: dict = Body(embed=True)):
+        return _guard(service.add_crossing, analysis_id, spec)
 
     @app.get("/api/estado")
     def status():

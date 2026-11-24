@@ -8,6 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from . import progresso
 from .connectors import VIEW_NAME, Source
 
 NUMERIC = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|DOUBLE|DECIMAL)")
@@ -131,7 +132,7 @@ def _issues(col: dict, rows: int) -> list[dict]:
     return found
 
 
-def profile_source(source: Source, top_n: int = 5) -> dict:
+def profile_source(source: Source, top_n: int = 5, progress: tuple[float, float] | None = None) -> dict:
     rows = _one(source, f"SELECT count(*) FROM {VIEW_NAME}")[0]
     schema = source.con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()
     large = rows > APPROX_DISTINCT_ROWS
@@ -140,7 +141,9 @@ def profile_source(source: Source, top_n: int = 5) -> dict:
     distinct_fn = "approx_count_distinct({})" if large else "count(DISTINCT {})"
 
     columns = []
-    for entry in schema:
+    for position, entry in enumerate(schema):
+        if progress:
+            progresso.part(progress[0], progress[1], position, len(schema), f"Analisando colunas ({position + 1} de {len(schema)})")
         name, dtype = entry[0], entry[1]
         col = _ident(name)
         non_null, distinct = _one(source, f"SELECT count({col}), {distinct_fn.format(col)} FROM {VIEW_NAME}")

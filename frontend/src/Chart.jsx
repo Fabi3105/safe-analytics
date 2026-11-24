@@ -4,7 +4,7 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import React, { useEffect, useRef } from "react";
 import { fmt, fmtCompact } from "./api.js";
-import { MAX_SLICES, chartSeries, resolveChart } from "./chartRules.js";
+import { MAX_SLICES, chartSeries, isPercentColumn, resolveChart } from "./chartRules.js";
 
 echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
@@ -30,7 +30,15 @@ function option(panel, result) {
   const axis = token("--axis");
   const surface = token("--surface");
   const ink = token("--text");
-  const tooltipBase = { backgroundColor: surface, borderColor: grid, textStyle: { color: ink, fontSize: 12 }, valueFormatter: fmt };
+  const percent = isPercentColumn(series.y);
+  const valueText = (value) => (percent ? `${fmt(value)}%` : fmt(value));
+  const shortText = (value) => (percent ? `${fmt(Math.round(value * 10) / 10)}%` : fmtCompact(value));
+  const columnName = (name) => (isPercentColumn(name) ? "% do total" : name === "valor" ? "Valor" : name);
+  // A dica mostra todas as medidas da linha: 69 mil vendas e 42% do total juntos.
+  const detail = (index) => (result.colunas || []).map((name, position) => [name, series.linhas[index]?.[position]])
+    .filter(([name, value]) => isNumber(value) && name !== series.x)
+    .map(([name, value]) => `${columnName(name)}: <b>${isPercentColumn(name) ? `${fmt(value)}%` : fmt(value)}</b>`).join("<br/>");
+  const tooltipBase = { backgroundColor: surface, borderColor: grid, textStyle: { color: ink, fontSize: 12 }, valueFormatter: valueText };
   if (kind === "rosca") {
     const slots = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6"].map(token);
     const data = donut(series.rotulos, values).map(([name, value], index) => ({
@@ -47,10 +55,13 @@ function option(panel, result) {
   }
   const horizontal = kind === "barra";
   const lined = kind === "linha" || kind === "area";
-  const tooltip = { ...tooltipBase, trigger: "axis", axisPointer: { type: lined ? "line" : "shadow", lineStyle: { color: axis }, shadowStyle: { color: "rgba(127,127,127,.10)" } } };
-  const valueAxis = { type: "value", axisLabel: { color: muted, fontSize: 11, formatter: fmtCompact }, splitLine: { lineStyle: { color: grid, width: 1 } }, axisLine: { show: false }, axisTick: { show: false } };
+  const tooltip = {
+    ...tooltipBase, trigger: "axis", axisPointer: { type: lined ? "line" : "shadow", lineStyle: { color: axis }, shadowStyle: { color: "rgba(127,127,127,.10)" } },
+    formatter: (items) => { const item = Array.isArray(items) ? items[0] : items; return `${item.name}<br/>${detail(item.dataIndex) || valueText(item.value)}`; },
+  };
+  const valueAxis = { type: "value", axisLabel: { color: muted, fontSize: 11, formatter: shortText }, splitLine: { lineStyle: { color: grid, width: 1 } }, axisLine: { show: false }, axisTick: { show: false } };
   const categoryAxis = { type: "category", data: labels, axisLabel: { color: muted, fontSize: 11, hideOverlap: true, width: horizontal ? 130 : 96, overflow: "truncate" }, axisLine: { lineStyle: { color: axis } }, axisTick: { show: false } };
-  const dataLabel = { show: showValues, position: horizontal ? "right" : "top", color: ink, fontSize: 11, formatter: (p) => fmtCompact(p.value) };
+  const dataLabel = { show: showValues, position: horizontal ? "right" : "top", color: ink, fontSize: 11, formatter: (p) => shortText(p.value) };
   if (horizontal) {
     return {
       animationDuration: 250, tooltip, grid: { left: 8, right: showValues ? 46 : 22, top: 8, bottom: 4, containLabel: true },

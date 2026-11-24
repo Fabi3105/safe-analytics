@@ -6,6 +6,7 @@ import base64
 import colorsys
 import io
 import os
+import re
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +44,7 @@ DEFAULT_THEME = {
 MAX_TABLE_ROWS = 15
 MAX_CONCLUSIONS = 5
 MAX_INVESTIGATIONS = 20
+PERCENT_COLUMN = re.compile(r"(^|_)(percentual|pct)$")
 
 
 def _luminance(hex_color: str) -> float:
@@ -119,6 +121,8 @@ def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     labels = [_fmt(item) if is_number(item) else str(item) for item in series["rotulos"]]
     values = series["valores"]
     show_values = clean_visual(panel.get("visual"))["rotulos"]
+    percent = bool(PERCENT_COLUMN.search(str(series["y"])))
+    compact = (lambda number: _compact(number) + "%") if percent else _compact
     figure, axis = plt.subplots(figsize=(7.2, 3.1), dpi=170)
     if kind == "rosca":
         names, parts = donut_slices(labels, values)
@@ -146,13 +150,13 @@ def _chart(panel: dict, result: dict, color: str) -> bytes | None:
         bars = axis.barh([s[0][:28] for s in shown], [s[1] for s in shown], color=color, height=0.68)
         axis.tick_params(axis="y", labelsize=7)
         if show_values:
-            axis.bar_label(bars, labels=[_compact(s[1]) for s in shown], fontsize=6.5, padding=2, color="#52514e")
+            axis.bar_label(bars, labels=[compact(s[1]) for s in shown], fontsize=6.5, padding=2, color="#52514e")
     else:
         bars = axis.bar(range(len(values)), values, color=color, width=0.88 if kind == "histograma" else 0.62)
         step = max(1, len(labels) // (8 if kind == "histograma" else 12))
         axis.set_xticks(range(0, len(labels), step), [item[:18] for item in labels[::step]], rotation=30, ha="right", fontsize=7)
         if show_values and len(values) <= 24:
-            axis.bar_label(bars, labels=[_compact(v) for v in values], fontsize=6.5, padding=2, color="#52514e")
+            axis.bar_label(bars, labels=[compact(v) for v in values], fontsize=6.5, padding=2, color="#52514e")
     for side in ("top", "right"):
         axis.spines[side].set_visible(False)
     for side in ("left", "bottom"):
@@ -161,7 +165,7 @@ def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     axis.set_axisbelow(True)
     axis.tick_params(colors="#52514e", labelsize=7, length=0)
     value_axis = axis.xaxis if kind == "barra" else axis.yaxis
-    value_axis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
+    value_axis.set_major_formatter(FuncFormatter(lambda number, _position: compact(number)))
     # Eixo a partir de zero para uma pequena variacao nao parecer uma grande queda.
     if min(values) >= 0:
         if kind == "barra":
@@ -344,7 +348,7 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
         result = results.get(panel["id"], {})
         story.append(KeepTogether([Paragraph(escape(panel["titulo"]), h2), Paragraph(escape(panel["sql"]), mono), Paragraph(f"SHA-256: {escape(str(result.get('sha256')))}", mono)]))
     for item in investigations:
-        if item.get("painel"):
+        if (item.get("painel") or {}).get("sql"):
             story.append(KeepTogether([Paragraph(escape(f"Aprofundamento: {item['pergunta']}"), h2), Paragraph(escape(item["painel"]["sql"]), mono), Paragraph(f"SHA-256: {escape(str((item.get('resultado') or {}).get('sha256')))}", mono)]))
 
     footer = theme.get("rodape") or ""
@@ -522,7 +526,7 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
         digest = document.add_paragraph().add_run(f"SHA-256: {results.get(panel['id'], {}).get('sha256')}")
         digest.font.size = Pt(7.5)
     for item in investigations:
-        if item.get("painel"):
+        if (item.get("painel") or {}).get("sql"):
             document.add_heading(f"Aprofundamento: {item['pergunta']}", 2)
             code = document.add_paragraph().add_run(item["painel"]["sql"])
             code.font.name = "Consolas"
