@@ -31,13 +31,17 @@ function option(panel, result) {
   const surface = token("--surface");
   const ink = token("--text");
   const percent = isPercentColumn(series.y);
-  const valueText = (value) => (percent ? `${fmt(value)}%` : fmt(value));
-  const shortText = (value) => (percent ? `${fmt(Math.round(value * 10) / 10)}%` : fmtCompact(value));
+  const money = panel.visual?.prefixo ? `${panel.visual.prefixo} ` : "";
+  const prefix = percent ? "" : money;
+  const valueText = (value) => (percent ? `${fmt(value)}%` : `${prefix}${fmt(value)}`);
+  // Correlacoes e outras medidas entre -1 e 1 precisam de duas casas: -0,31 e nao -0,3.
+  const small = !percent && values.every((v) => Math.abs(v) <= 1);
+  const shortText = (value) => (percent ? `${fmt(Math.round(value * 10) / 10)}%` : small ? (Math.round(value * 100) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : fmtCompact(value));
   const columnName = (name) => (isPercentColumn(name) ? "% do total" : name === "valor" ? "Valor" : name);
   // A dica mostra todas as medidas da linha: 69 mil vendas e 42% do total juntos.
   const detail = (index) => (result.colunas || []).map((name, position) => [name, series.linhas[index]?.[position]])
     .filter(([name, value]) => isNumber(value) && name !== series.x)
-    .map(([name, value]) => `${columnName(name)}: <b>${isPercentColumn(name) ? `${fmt(value)}%` : fmt(value)}</b>`).join("<br/>");
+    .map(([name, value]) => `${columnName(name)}: <b>${isPercentColumn(name) ? `${fmt(value)}%` : `${money}${fmt(value)}`}</b>`).join("<br/>");
   const tooltipBase = { backgroundColor: surface, borderColor: grid, textStyle: { color: ink, fontSize: 12 }, valueFormatter: valueText };
   if (kind === "rosca") {
     const slots = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6"].map(token);

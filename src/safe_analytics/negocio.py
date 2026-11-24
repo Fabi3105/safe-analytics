@@ -14,14 +14,21 @@ from scipy import stats as scipy_stats
 
 from .analysis import is_additive
 from .connectors import VIEW_NAME
+from .correlacao import matrix_sql, strength, target_sql
 
 MIN_EDGE_SHARE = 0.10
 MIN_GROUP = 30
 MIN_REGION_SHARE = 0.005
 MIN_MONTHS_TREND = 6
+DELAY_MEASURES = ("Entrega atrasada (1 = sim)", "Dias além do prazo")
+CORRELATION_CAPTION = "Perto de 1 ou -1, as medidas andam juntas. Perto de 0, não há relação. Correlação não prova causa."
 RECENT_MONTHS = 8
 STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
+# Sobe quando as regras mudam, para analises antigas ganharem os indicadores novos na proxima execucao.
+BUSINESS_VERSION = 2
+CURRENCIES = {"R$": "Real (R$)", "US$": "Dólar (US$)", "€": "Euro (€)", "": "Sem moeda"}
+DEFAULT_CURRENCY = "R$"
 MONTHS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 
 ROLES = {
@@ -202,8 +209,44 @@ def _context(con, roles: dict) -> dict:
     return {"periodo": period, "no_periodo": in_period, "perdidos": lost, "efetivos": " AND ".join(conditions)}
 
 
-def _panel(key: str, title: str, kind: str, sql: str) -> dict:
-    return {"id": f"n_{key}", "titulo": title, "tipo": kind, "sql": sql}
+def _panel(key: str, title: str, kind: str, sql: str, prefix: str = "", suffix: str = "", caption: str = "") -> dict:
+    """A unidade e a legenda dizem o que o numero mede: dinheiro, pedidos, dias ou percentual."""
+    panel = {"id": f"n_{key}", "titulo": title, "tipo": kind, "sql": sql}
+    unit = {key: value for key, value in (("prefixo", prefix), ("sufixo", suffix), ("legenda", caption)) if value}
+    if unit:
+        panel["visual"] = unit
+    return panel
+
+
+def _lower(label: str) -> str:
+    return label if label[:2].isupper() else label[0].lower() + label[1:]
+
+
+def _plain(label: str) -> str:
+    """Sem a unidade entre parenteses, para caber numa frase: Prazo de entrega (dias) vira Prazo de entrega."""
+    return re.sub(r"\s*\([^)]*\)$", "", label) or label
+
+
+def _measures(roles: dict, profile: dict | None, labels: dict) -> list[tuple[str, str]]:
+    """Medidas do negocio, mais prazos derivados das datas e outras metricas da base."""
+    chosen: list[tuple[str, str]] = []
+    delivery = _delivery_sql(roles)
+    if delivery:
+        if roles.get("data_prometida"):
+            # Antecipar 10 ou 20 dias nao muda a experiencia. Contar antecipacao como atraso negativo dilui a relacao.
+            chosen.append((f"({delivery[2]})::INT", DELAY_MEASURES[0]))
+            chosen.append((f"greatest(0, date_diff('day', {_q(roles['data_prometida'])}::DATE, {delivery[0]}::DATE))", DELAY_MEASURES[1]))
+        chosen.append((delivery[1], "Prazo de entrega (dias)"))
+    used = {roles.get(role) for role in ("nota", "valor", "frete")}
+    for role in ("valor", "frete"):
+        if roles.get(role):
+            chosen.append((_q(roles[role]), labels.get(roles[role], roles[role])))
+    for column in (profile or {}).get("detalhe_colunas", []):
+        if len(chosen) >= 7:
+            break
+        if column["classe"] == "metrica" and column["nome"] not in used and column["distintos"] >= 3 and column["taxa_nulos"] < 0.5:
+            chosen.append((_q(column["nome"]), labels.get(column["nome"], column["nome"])))
+    return chosen
 
 
 def _delivery_sql(roles: dict) -> tuple[str, str, str] | None:
@@ -215,46 +258,66 @@ def _delivery_sql(roles: dict) -> tuple[str, str, str] | None:
     return delivered, days, late
 
 
-def build_panels(roles: dict, context: dict) -> list[dict]:
+def build_panels(roles: dict, context: dict, labels: dict | None = None, currency: str = DEFAULT_CURRENCY,
+                 profile: dict | None = None) -> list[dict]:
     """Cada indicador e grafico e uma consulta que o auditor pode ler e reexecutar."""
+    labels = labels or {}
     w, base = context["efetivos"], f"FROM {VIEW_NAME} WHERE {context['efetivos']}"
     value = _q(roles["valor"]) if roles.get("valor") else None
     order = f"count(DISTINCT {_q(roles['pedido'])})" if roles.get("pedido") else "count(*)"
-    panels = [_panel("pedidos", "Pedidos efetivos" if roles.get("pedido") else "Registros efetivos", "indicador", f"SELECT {order} AS valor {base}")]
+    unit = "pedidos" if roles.get("pedido") else "registros"
+    lost = " Exclui cancelados e indisponíveis." if context.get("perdidos") else ""
+    panels = [_panel("pedidos", "Pedidos efetivos" if roles.get("pedido") else "Registros efetivos", "indicador", f"SELECT {order} AS valor {base}",
+                     suffix=unit, caption=f"Quantidade de {unit} distintos no período.{lost}" if roles.get("pedido") else f"Quantidade de registros no período.{lost}")]
     if value:
-        panels += [_panel("vendas", "Vendas no período", "indicador", f"SELECT sum({value}) AS valor {base}"),
-                   _panel("ticket", "Ticket médio", "indicador", f"SELECT round(sum({value}) / nullif({order}, 0), 2) AS valor {base}")]
+        source = _lower(labels.get(roles["valor"], roles["valor"]))
+        freight_note = ", sem frete" if roles.get("frete") else ""
+        panels += [_panel("vendas", "Faturamento no período", "indicador", f"SELECT sum({value}) AS valor {base}", prefix=currency,
+                          caption=f"Soma de {source}{freight_note}. É valor em dinheiro, não quantidade."),
+                   _panel("ticket", "Ticket médio por pedido" if roles.get("pedido") else "Valor médio por registro", "indicador",
+                          f"SELECT round(sum({value}) / nullif({order}, 0), 2) AS valor {base}", prefix=currency,
+                          caption=f"Faturamento dividido pelo número de {unit}{freight_note}.")]
     if value and roles.get("frete"):
         freight = _q(roles["frete"])
-        panels.append(_panel("frete_pct", "Frete sobre vendas (%)", "indicador", f"SELECT round(100.0 * sum({freight}) / nullif(sum({value}), 0), 1) AS valor {base}"))
+        panels.append(_panel("frete_pct", "Frete sobre o faturamento", "indicador", f"SELECT round(100.0 * sum({freight}) / nullif(sum({value}), 0), 1) AS valor {base}",
+                             suffix="%", caption="Frete somado dividido pelo faturamento."))
     if roles.get("cliente"):
         client = _q(roles["cliente"])
-        panels.append(_panel("clientes", "Clientes", "indicador", f"SELECT count(DISTINCT {client}) AS valor {base}"))
+        panels.append(_panel("clientes", "Clientes", "indicador", f"SELECT count(DISTINCT {client}) AS valor {base}", suffix="clientes", caption="Clientes distintos que compraram no período."))
         if roles.get("pedido"):
             orders = _q(roles["pedido"])
-            panels.append(_panel("recompra", "Clientes que compraram mais de uma vez (%)", "indicador",
-                                 f"WITH c AS (SELECT {client} k, count(DISTINCT {orders}) n FROM {VIEW_NAME} WHERE {w} AND {client} IS NOT NULL GROUP BY 1) SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor FROM c"))
+            panels.append(_panel("recompra", "Clientes que compraram mais de uma vez", "indicador",
+                                 f"WITH c AS (SELECT {client} k, count(DISTINCT {orders}) n FROM {VIEW_NAME} WHERE {w} AND {client} IS NOT NULL GROUP BY 1) SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor FROM c",
+                                 suffix="%", caption="Percentual dos clientes com dois pedidos ou mais."))
     delivery = _delivery_sql(roles)
     if delivery:
         delivered, days, late = delivery
-        panels.append(_panel("prazo", "Prazo de entrega, mediana (dias)", "indicador", f"SELECT median({days}) AS valor {base} AND {delivered} IS NOT NULL"))
+        panels.append(_panel("prazo", "Prazo de entrega (mediana)", "indicador", f"SELECT median({days}) AS valor {base} AND {delivered} IS NOT NULL",
+                             suffix="dias", caption="Dias corridos da compra até a entrega. Metade dos pedidos chega antes disso."))
         if late:
-            panels.append(_panel("atraso", "Entregas com atraso (%)", "indicador", f"SELECT round(100.0 * count(*) FILTER ({late}) / nullif(count(*), 0), 1) AS valor {base} AND {delivered} IS NOT NULL"))
+            panels.append(_panel("atraso", "Entregas com atraso", "indicador", f"SELECT round(100.0 * count(*) FILTER ({late}) / nullif(count(*), 0), 1) AS valor {base} AND {delivered} IS NOT NULL",
+                                 suffix="%", caption="Percentual das entregas feitas depois da data prometida."))
     if roles.get("nota"):
-        panels.append(_panel("nota", "Nota média", "indicador", f"SELECT round(avg({_q(roles['nota'])}), 2) AS valor {base}"))
+        stats = next((c["estatisticas"] for c in (profile or {}).get("detalhe_colunas", []) if c["nome"] == roles["nota"]), {})
+        top = stats.get("max")
+        scale = f"de {_num(top)}" if isinstance(top, (int, float)) and top in (5, 10, 100) else ""
+        panels.append(_panel("nota", "Nota média", "indicador", f"SELECT round(avg({_q(roles['nota'])}), 2) AS valor {base}",
+                             suffix=scale, caption="Média das avaliações dadas pelos clientes."))
+    money_label = f"Faturamento ({currency})" if currency else "Faturamento"
     if roles.get("data_evento"):
         d = _q(roles["data_evento"])
-        measure, label = (f"sum({value})", "Vendas") if value else (order, "Pedidos")
-        panels.append(_panel("mensal", f"{label} por mês (meses completos)", "linha", f"SELECT strftime(date_trunc('month', {d}), '%Y-%m') AS periodo, {measure} AS total {base} GROUP BY 1 ORDER BY 1"))
-    measure, label = (f"sum({value})", "Vendas") if value else ("count(*)", "Pedidos")
+        measure, label = (f"sum({value})", money_label) if value else (order, "Pedidos")
+        panels.append(_panel("mensal", f"{label} por mês (meses completos)", "linha", f"SELECT strftime(date_trunc('month', {d}), '%Y-%m') AS periodo, {measure} AS total {base} GROUP BY 1 ORDER BY 1",
+                             prefix=currency if value else ""))
+    measure, label = (f"sum({value})", "Faturamento") if value else ("count(*)", "Pedidos")
     # Participacao no total facilita a leitura: 69 mil vendas viram 42% do total.
     share = lambda column, limit: (f"WITH g AS (SELECT {column}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {context['efetivos']} AND {column} IS NOT NULL GROUP BY 1) "
                                    f"SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY valor DESC LIMIT {limit}")
     if roles.get("categoria"):
-        panels.append({**_panel("categoria", f"{label} por categoria (12 maiores, % do total)", "barra", share(_q(roles["categoria"]), 12)), "visual": {"y": "percentual", "rotulos": True}})
+        panels.append({**_panel("categoria", f"{label} por categoria (12 maiores, % do total)", "barra", share(_q(roles["categoria"]), 12)), "visual": {"y": "percentual", "rotulos": True, **({"prefixo": currency} if value and currency else {})}})
     if roles.get("regiao"):
         r = _q(roles["regiao"])
-        panels.append({**_panel("regiao", f"{label} por estado ou região (% do total)", "barra", share(r, 30)), "visual": {"y": "percentual", "rotulos": True}})
+        panels.append({**_panel("regiao", f"{label} por estado ou região (% do total)", "barra", share(r, 30)), "visual": {"y": "percentual", "rotulos": True, **({"prefixo": currency} if value and currency else {})}})
         if delivery and delivery[2]:
             # Mesmo corte da conclusao, para o grafico e o texto apontarem os mesmos grupos.
             minimum = f"greatest({MIN_GROUP}, (SELECT count(*) {base} AND {delivery[0]} IS NOT NULL) * {MIN_REGION_SHARE})"
@@ -267,6 +330,17 @@ def build_panels(roles: dict, context: dict) -> list[dict]:
                 f"WHEN {gap} <= 14 THEN '4. 8 a 14 dias de atraso' ELSE '5. 15 dias ou mais' END")
         panels.append(_panel("atraso_nota", "Nota média por faixa de atraso", "coluna",
                              f"SELECT {band} AS categoria, round(avg({_q(roles['nota'])}), 2) AS nota_media {base} AND {delivery[0]} IS NOT NULL AND {_q(roles['nota'])} IS NOT NULL GROUP BY 1 ORDER BY 1"))
+    rows = (profile or {}).get("linhas")
+    measures = _measures(roles, profile, labels)
+    if roles.get("nota"):
+        sql = target_sql((_q(roles["nota"]), labels.get(roles["nota"], roles["nota"])), measures, w, rows)
+        title = f"O que acompanha a {_lower(labels.get(roles['nota'], 'nota'))}: correlação de Spearman (-1 a 1)"
+    else:
+        sql = matrix_sql(measures, w, rows)
+        title = "Correlação entre medidas: Spearman (-1 a 1)"
+    if sql:
+        panels.append({**_panel("correlacao", title, "barra", sql),
+                       "visual": {"y": "correlacao", "rotulos": True, "legenda": CORRELATION_CAPTION}})
     return panels
 
 
@@ -419,10 +493,42 @@ def _categories(con, roles: dict, context: dict) -> dict | None:
                     "Em pedidos com vários itens, vale a categoria do item de maior valor.")
 
 
-def build_business(con, profile: dict, roles: dict) -> tuple[dict, list[dict]]:
+def _correlation(con, roles: dict, panels: list[dict]) -> dict | None:
+    """Destaca a relacao mais forte do painel de correlacao, com a forca em palavras."""
+    panel = next((item for item in panels if item["id"] == "n_correlacao"), None)
+    if not panel:
+        return None
+    rows = con.execute(panel["sql"]).fetchall()
+    if not rows or abs(rows[0][1]) < 0.1:
+        return None
+    pair, rho, _word, n = rows[0]
+    word = strength(rho)
+    sense = "andam no mesmo sentido" if rho > 0 else "andam em sentidos opostos"
+    if roles.get("nota"):
+        what = (f"Entre as medidas, a que mais acompanha a nota é {_lower(_plain(pair))}: correlação {word} de {_num(rho, 2)}, "
+                f"em {_num(n)} registros. As duas {sense}.")
+        others = [f"{_lower(_plain(row[0]))} ({_num(row[1], 2)})" for row in rows[1:3] if abs(row[1]) >= 0.1]
+        if others:
+            what += " Em seguida vêm " + " e ".join(others) + "."
+        title = f"{_plain(pair)} é o que mais acompanha a nota"
+    else:
+        what = f"A relação mais forte é {pair}: correlação {word} de {_num(rho, 2)}, em {_num(n)} registros. As duas {sense}."
+        title = "As medidas que mais andam juntas"
+    why = ("Mostra onde vale investigar primeiro. Uma correlação moderada ou forte merece um teste de causa antes de virar decisão."
+           if abs(rho) >= 0.3 else
+           "As relações são fracas quando medidas ponto a ponto. O efeito pode estar concentrado em faixas, como atrasos longos, e aparece melhor nos gráficos por faixa.")
+    item = _finding("correlacao", title, what, why, "Usar Perguntar aos dados, em Peso de cada fator, para separar o efeito de cada medida descontando as demais.",
+                    40 + min(40, abs(rho) * 60), "correlacao",
+                    "Spearman mede se as medidas sobem e descem juntas, mesmo sem uma reta. Correlação não prova causa.")
+    item["medida"], item["rho"], item["forca"] = pair, rho, word
+    return item
+
+
+def build_business(con, profile: dict, roles: dict, labels: dict | None = None, currency: str = DEFAULT_CURRENCY) -> tuple[dict, list[dict]]:
     """Retorna a leitura executiva e os paineis que a comprovam."""
     context = _context(con, roles)
-    panels = build_panels(roles, context)
+    currency = currency if currency in CURRENCIES else DEFAULT_CURRENCY
+    panels = build_panels(roles, context, labels, currency, profile)
     found: list[dict] = []
     for rule in (_trend, _concentration, _repeat, _freight, _losses, _categories):
         try:
@@ -435,6 +541,19 @@ def build_business(con, profile: dict, roles: dict) -> tuple[dict, list[dict]]:
         found.extend(_delay(con, roles, context))
     except Exception:
         pass
+    try:
+        item = _correlation(con, roles, panels)
+    except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+        item = None
+    delay = next((entry for entry in found if entry["id"] == "atraso_nota"), None)
+    if item and delay and item.pop("medida") in DELAY_MEASURES:
+        # Mesma historia: a correlacao entra na conclusao do atraso, que o gestor le primeiro.
+        note = ": poucos pedidos atrasam, mas os que atrasam perdem muita nota" if abs(item["rho"]) < 0.5 else ""
+        delay["o_que"] += f" A correlação de Spearman entre atraso e nota é {item['forca']} ({_num(item['rho'], 2)}){note}."
+        delay["painel_correlacao"] = "n_correlacao"
+    elif item:
+        item.pop("medida", None)
+        found.append({key: value for key, value in item.items() if key not in ("rho", "forca")})
     found.sort(key=lambda item: (-item["impacto"], item["id"]))
     ids = {panel["id"] for panel in panels}
     for item in found:
@@ -445,11 +564,11 @@ def build_business(con, profile: dict, roles: dict) -> tuple[dict, list[dict]]:
     if period and period["meses_excluidos"]:
         limits.append(f"{period['linhas_excluidas']} registros de {len(period['meses_excluidos'])} meses incompletos ficaram fora das conclusões.")
     if context["perdidos"]:
-        limits.append("Vendas, ticket e prazos desconsideram registros cancelados ou indisponíveis.")
+        limits.append("Faturamento, ticket e prazos desconsideram registros cancelados ou indisponíveis.")
     if any(name.endswith("_principal") for name in roles.values()):
         limits.append("Em registros com vários itens, categoria, produto e vendedor são os do item de maior valor.")
     missing = [ROLES[role] for role in ("valor", "data_evento", "cliente") if role not in roles]
     if missing:
         limits.append("Não foi possível calcular tudo porque faltam colunas de: " + ", ".join(missing) + ".")
     limits.append("As ações são sugestões para validação e não provam relação de causa.")
-    return {"papeis": roles, "rotulos_papeis": ROLES, "periodo": period, "conclusoes": found, "limites": limits, "indicadores": [panel["id"] for panel in panels if panel["tipo"] == "indicador"]}, panels
+    return {"versao": BUSINESS_VERSION, "moeda": currency, "moedas": CURRENCIES, "papeis": roles, "rotulos_papeis": ROLES, "periodo": period, "conclusoes": found, "limites": limits, "indicadores": [panel["id"] for panel in panels if panel["tipo"] == "indicador"]}, panels

@@ -323,12 +323,18 @@ def test_sample(source: Source, profile: dict) -> dict:
 
 
 def manual_changes(doc: dict) -> list[dict]:
-    standard = {panel["id"]: panel["sql"] for panel in default_panels(doc["resultado"]["perfil"])}
-    focus = {panel["id"]: panel["sql"] for item in doc.get("focos") or [] for panel in item["paineis"]}
+    # O painel padrao escreve nomes legiveis na correlacao, entao vale o SQL com ou sem esses nomes.
+    standard: dict[str, set[str]] = {}
+    for labels in (doc.get("rotulos"), None):
+        for panel in default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), labels):
+            standard.setdefault(panel["id"], set()).add(panel["sql"])
+    for item in doc.get("focos") or []:
+        for panel in item["paineis"]:
+            standard.setdefault(panel["id"], set()).add(panel["sql"])
     out = []
     for panel in doc["paineis"]:
-        reference = standard.get(panel["id"]) or focus.get(panel["id"])
-        if reference != panel["sql"]:
+        reference = standard.get(panel["id"])
+        if not reference or panel["sql"] not in reference:
             out.append({"id": panel["id"], "titulo": panel["titulo"], "origem": "Alterado" if reference else "Criado pelo analista", "sql": panel["sql"]})
     return out
 

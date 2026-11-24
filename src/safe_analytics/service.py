@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import hashlib
 import json
 import re
@@ -12,11 +13,12 @@ import shutil
 import tempfile
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__, progresso
-from .analysis import CHART_TYPES, TYPES, clean_visual, compatible_charts, default_panels, run_panel
+from .analysis import CHART_TYPES, TYPES, UNIT_KEYS, clean_visual, compatible_charts, default_panels, run_panel
 from .audit import AuditLog
 from .audit_checks import lineage, source_controls
 from .audit_report import build_audit_docx, build_audit_pdf
@@ -27,7 +29,7 @@ from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .evidence import build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
-from .negocio import ROLES, build_business, clean_roles, complete_period, detect_roles
+from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
 from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
 from .rotulos import labels_for, relabel
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
@@ -41,7 +43,7 @@ MAX_UPLOAD = 8 * 1024 * 1024
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 IDENTITY_FIELDS = {"analista": 120, "cargo": 120, "contato": 160, "empresa": 160}
 MAX_QUESTIONS = 100
-QUESTION_IDLE_MINUTES = 10
+IDLE_MINUTES = 10
 
 
 def _now() -> datetime:
@@ -60,8 +62,9 @@ class Service:
         self._db_passwords: dict[str, dict] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        # Uma base aberta por vez, para perguntas em sequencia nao refazerem o cruzamento.
-        self._question_source: dict | None = None
+        # Uma base aberta, protegida e higienizada por vez. Paineis, foco, filtros, cruzamentos
+        # e perguntas reaproveitam essa base em vez de ler e higienizar tudo de novo.
+        self._ready: dict | None = None
 
     # Cofre
     def has_vault(self) -> bool:
@@ -81,7 +84,7 @@ class Service:
     def shutdown(self) -> None:
         self._stop.set()
         with self.lock:
-            self._close_question_source()
+            self._close_ready()
         self._db_passwords.clear()
         self.identified = False
         self.vault = None
@@ -245,26 +248,58 @@ class Service:
             self.audit.append("rotulos_alterados", analise=analysis_id, quantidade=len(doc["rotulos_personalizados"]))
         return self.get(analysis_id)
 
-    # Perguntas aos dados
-    def _close_question_source(self) -> None:
-        if self._question_source:
-            self._question_source["fonte"].close()
-            self._question_source = None
+    # Base preparada em memoria
+    def _close_ready(self, analysis_id: str | None = None) -> None:
+        if self._ready and (analysis_id is None or self._ready["analise"] == analysis_id):
+            self._ready["fonte"].close()
+            self._ready = None
 
-    def _source_for_questions(self, doc: dict):
-        version = (doc["id"], (doc.get("resultado") or {}).get("versao"), json.dumps(doc.get("decisoes"), sort_keys=True), json.dumps(doc.get("higienizacao"), sort_keys=True))
-        if self._question_source and self._question_source["chave"] == version:
-            self._question_source["usado"] = _now()
-            return self._question_source["fonte"]
-        self._close_question_source()
-        source = self._open(doc["fonte"], self._db_passwords.get(doc["id"]))
+    @staticmethod
+    def _prep_key(doc: dict) -> str:
+        """Muda quando muda o que a preparacao usa: fonte, protecao, higienizacao ou versao do programa."""
+        parts = [doc["id"], doc["fonte"], doc["decisoes"], doc.get("higienizacao"), doc["chave_pseudonimo"], __version__]
+        return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+    @contextmanager
+    def _base(self, doc: dict, secret: dict | None, fresh: bool = False, keep: bool = True):
+        """Base protegida e higienizada. Sem `fresh`, reaproveita a que ja esta aberta.
+
+        `fresh` le a fonte de novo, para a atualizacao perceber dados novos. `keep` guarda a base
+        para as proximas acoes. Uma falha no meio descarta a base, que pode ter ficado incompleta.
+        """
+        key = self._prep_key(doc)
+        if not fresh and self._ready and self._ready["chave"] == key:
+            self._ready["usado"] = _now()
+            entry = self._ready
+            try:
+                yield {**entry, "reaproveitada": True}
+            except Exception:
+                self._close_ready()
+                raise
+            return
+        progresso.step(2, "Abrindo os dados")
+        source = self._open(doc["fonte"], secret)
         try:
-            self._prepare(source, doc)
+            summary, cleaning = self._prepare(source, doc)
         except Exception:
             source.close()
             raise
-        self._question_source = {"chave": version, "fonte": source, "usado": _now()}
-        return source
+        keep = keep or bool(self._ready and self._ready["analise"] == doc["id"])
+        entry = {"analise": doc["id"], "chave": key, "fonte": source, "resumo": summary, "registro": cleaning, "usado": _now()}
+        if keep:
+            self._close_ready()
+            self._ready = entry
+        try:
+            yield {**entry, "reaproveitada": False}
+        except Exception:
+            if keep:
+                self._close_ready()
+            raise
+        finally:
+            if not keep:
+                source.close()
+
+    # Perguntas aos dados
 
     @staticmethod
     def _question_roles(doc: dict) -> dict:
@@ -297,10 +332,9 @@ class Service:
                 raise ValueError("A análise ainda não tem resultado.")
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
-            with progresso.scope(0, 60):
-                source = self._source_for_questions(doc)
-            progresso.step(65, "Calculando a resposta")
-            answer = answer_question(source, doc["resultado"]["perfil"], spec, self._question_roles(doc), self._labels(doc))
+            with progresso.scope(0, 60), self._base(doc, self._db_passwords.get(analysis_id)) as base:
+                progresso.step(100, "Calculando a resposta")
+                answer = answer_question(base["fonte"], doc["resultado"]["perfil"], spec, self._question_roles(doc), self._labels(doc))
             item = {"id": uuid.uuid4().hex[:12], "criado_em": _now().isoformat(), "fonte_hash": doc["resultado"]["fonte_hash"], "versao_dados": doc["resultado"]["versao"], "no_relatorio": True, **answer}
             doc["investigacoes"] = [item, *(doc.get("investigacoes") or [])][:MAX_QUESTIONS]
             self._save(doc)
@@ -336,9 +370,8 @@ class Service:
                 raise ValueError("A análise ainda não tem resultado.")
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
-            with progresso.scope(0, 60):
-                source = self._source_for_questions(doc)
-            panel = build_crossing(spec, doc["resultado"]["perfil"], self._question_roles(doc), self._labels(doc), source.con)
+            with progresso.scope(0, 60), self._base(doc, self._db_passwords.get(analysis_id)) as base:
+                panel = build_crossing(spec, doc["resultado"]["perfil"], self._question_roles(doc), self._labels(doc), base["fonte"].con)
         progresso.step(65, "Executando o cruzamento")
         return self.update_panels(analysis_id, [*doc["paineis"], {"id": f"c_{uuid.uuid4().hex[:10]}", **panel}])
 
@@ -523,11 +556,9 @@ class Service:
             if formato not in FORMATS:
                 raise ValueError("Formato inválido.")
             target, kind = self._export_target(analysis_id, doc, "base", formato, destino, nome, confirmado, sobrescrever)
-            with self._open(doc["fonte"], self._db_passwords.get(analysis_id)) as source:
-                with progresso.scope(0, 60):
-                    _, log = self._prepare(source, doc)
-                progresso.step(65, "Gravando a base higienizada")
-                result = export_clean(source, target.parent, target.stem, formato, log, doc["decisoes"], sobrescrever)
+            with self._base(doc, self._db_passwords.get(analysis_id)) as ready:
+                progresso.step(40, "Gravando a base higienizada")
+                result = export_clean(ready["fonte"], target.parent, target.stem, formato, ready["registro"], doc["decisoes"], sobrescrever)
             if destino is not None:
                 self.last_destination = str(target.parent)
             # A auditoria registra o tipo de destino, e nao o caminho, que pode revelar o cliente.
@@ -562,35 +593,41 @@ class Service:
             self._db_passwords[analysis_id] = secret
         with self.lock:
             with progresso.scope(20 if clean["tipo"] == "cruzamento" else 0, 100):
-                self._execute(doc, secret)
+                self._execute(doc, secret, fresh=True)
             self._save(doc)
         return self.get(analysis_id)
 
-    def _execute(self, doc: dict, secret: dict | None) -> bool:
-        if self._question_source and self._question_source["chave"][0] == doc["id"]:
-            self._close_question_source()  # a proxima pergunta precisa ler os dados atuais
-        progresso.step(2, "Abrindo os dados")
-        with self._open(doc["fonte"], secret) as source:
-            summary, cleaning = self._prepare(source, doc)
-            profile = profile_source(source, progress=(35, 58))
-            self._mark_protected(profile, cleaning, doc["decisoes"])
+    def _execute(self, doc: dict, secret: dict | None, fresh: bool = False, keep: bool = True) -> bool:
+        """Executa a analise. Sem `fresh`, usa a base ja higienizada e o perfil ja calculado."""
+        with self._base(doc, secret, fresh=fresh, keep=keep) as base:
+            source, summary, cleaning = base["fonte"], base["resumo"], base["registro"]
             source_hash = source.sha256
             previous = doc.get("resultado") or {}
-            if "negocio" not in doc or previous.get("fonte_hash") != source_hash:
-                progresso.step(60, "Calculando indicadores de negócio")
-                self._update_business(doc, source, profile)
+            prep_key = base["chave"]
+            same = previous.get("fonte_hash") == source_hash and previous.get("preparo") == prep_key and bool(previous.get("perfil"))
+            if same:
+                # Mesmos dados e mesma preparacao: o perfil salvo continua valido.
+                progresso.step(58, "Reaproveitando a base já higienizada")
+                profile = copy.deepcopy(previous["perfil"])
+            else:
+                profile = profile_source(source, progress=(35, 58))
+            self._mark_protected(profile, cleaning, doc["decisoes"])
+            sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
+            labels = labels_for([c["nome"] for c in profile["detalhe_colunas"]], sources, doc.get("rotulos_personalizados"))
+            outdated = (doc.get("negocio") or {}).get("versao") != BUSINESS_VERSION
+            if "negocio" not in doc or previous.get("fonte_hash") != source_hash or outdated:
+                progresso.step(60, "Calculando indicadores e correlações")
+                self._update_business(doc, source, profile, labels)
                 progresso.step(68, "Preparando perguntas sugeridas")
-                sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
-                labels = labels_for([c["nome"] for c in profile["detalhe_colunas"]], sources, doc.get("rotulos_personalizados"))
                 doc["perguntas_sugeridas"] = suggest_questions(profile, doc["negocio"]["papeis"], labels, source.con)
             self._refine_quality(profile, cleaning, (doc.get("negocio") or {}).get("papeis") or {})
             if not doc["paineis"]:
-                doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"))
+                doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"), labels)
             panels = {}
             for number, panel in enumerate(doc["paineis"]):
                 progresso.part(72, 84, number, len(doc["paineis"]), f"Executando painéis ({number + 1} de {len(doc['paineis'])})")
                 panels[panel["id"]] = run_panel(source, panel)
-            filters = self._filter_options(source, profile)
+            filters = previous["filtros"] if same and "filtros" in previous else self._filter_options(source, profile)
             # Recalcula os pontos relevantes so quando os dados mudam, pois varre a base inteira.
             if "focos" not in doc or previous.get("fonte_hash") != source_hash:
                 progresso.step(86, "Procurando os pontos mais relevantes")
@@ -615,16 +652,17 @@ class Service:
                 fonte_hash=source_hash, linhas=profile["linhas"], colunas=profile["colunas"],
                 privacidade=summary, paineis={k: v["sha256"] for k, v in panels.items()}, versao=__version__,
             )
+        doc["resultado"]["preparo"] = prep_key
         return changed
 
     @staticmethod
-    def _update_business(doc: dict, source, profile: dict) -> None:
+    def _update_business(doc: dict, source, profile: dict, labels: dict | None = None) -> None:
         """Recalcula a leitura de negocio e seus paineis, preservando escolhas do usuario."""
         try:
             roles = clean_roles(profile, doc["papeis_confirmados"]) if doc.get("papeis_confirmados") else detect_roles(profile)
         except ValueError:  # a estrutura mudou e a escolha anterior nao vale mais
             roles = detect_roles(profile)
-        business, panels = build_business(source.con, profile, roles)
+        business, panels = build_business(source.con, profile, roles, labels, doc.get("moeda", DEFAULT_CURRENCY))
         doc["negocio"] = business
         times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))]
         period = complete_period(source.con, times[0]["nome"]) if times else None
@@ -640,7 +678,13 @@ class Service:
             if panel["id"] in removed:
                 continue
             previous = current.get(panel["id"])
-            fresh.append({**panel, "tipo": previous["tipo"], "visual": previous.get("visual")} if previous and previous.get("visual") else panel)
+            if previous and previous.get("visual"):
+                # A unidade e a legenda vem da regra atual. Tipo, ordem e rotulos sao escolhas do usuario.
+                units = {key: value for key, value in (panel.get("visual") or {}).items() if key in UNIT_KEYS}
+                kept = {key: value for key, value in previous["visual"].items() if key not in UNIT_KEYS}
+                fresh.append({**panel, "tipo": previous["tipo"], "visual": {**kept, **units}})
+            else:
+                fresh.append(panel)
         fresh = [{key: value for key, value in panel.items() if key != "visual" or value} for panel in fresh]
         doc["paineis"] = fresh + [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
 
@@ -666,6 +710,11 @@ class Service:
                 raise PermissionError("Informe a senha do banco.")
             if not doc.get("resultado"):
                 raise ValueError("A análise ainda não tem resultado.")
+            currency = papeis.pop("_moeda", None) if isinstance(papeis, dict) else None
+            if currency is not None:
+                if currency not in CURRENCIES:
+                    raise ValueError("Moeda inválida.")
+                doc["moeda"] = currency
             doc["papeis_confirmados"] = clean_roles(doc["resultado"]["perfil"], papeis)
             doc.pop("negocio", None)
             self.audit.append("papeis_confirmados", analise=analysis_id, papeis=sorted(doc["papeis_confirmados"]))
@@ -707,19 +756,26 @@ class Service:
             doc = self._load(analysis_id)
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
-            with self._open(doc["fonte"], self._db_passwords.get(analysis_id)) as source:
-                self._prepare(source, doc)
-                allowed = {o["coluna"] for o in (doc.get("resultado") or {}).get("filtros", [])}
-                active = {k: v for k, v in filtros.items() if v not in (None, "")}
-                if set(active) - allowed:
-                    raise ValueError("Filtro inválido.")
-                if active:
-                    where = " AND ".join('"' + k.replace('"', '""') + '"::VARCHAR = ?' for k in active)
-                    kind = source.con.execute("SELECT table_type FROM information_schema.tables WHERE table_name = 'dados'").fetchone()[0]
-                    source.con.execute(f"CREATE TABLE _recorte AS SELECT * FROM dados WHERE {where}", list(active.values()))
-                    source.con.execute(f"DROP {'VIEW' if kind == 'VIEW' else 'TABLE'} dados")
+            allowed = {o["coluna"] for o in (doc.get("resultado") or {}).get("filtros", [])}
+            active = {k: v for k, v in filtros.items() if v not in (None, "")}
+            if set(active) - allowed:
+                raise ValueError("Filtro inválido.")
+            with self._base(doc, self._db_passwords.get(analysis_id)) as base:
+                source = base["fonte"]
+                if not active:
+                    return {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
+                # O recorte troca de nome com a base completa so durante a consulta. A base guardada volta intacta.
+                where = " AND ".join('"' + k.replace('"', '""') + '"::VARCHAR = ?' for k in active)
+                kind = "VIEW" if source.con.execute("SELECT table_type FROM information_schema.tables WHERE table_name = 'dados'").fetchone()[0] == "VIEW" else "TABLE"
+                source.con.execute(f"CREATE TABLE _recorte AS SELECT * FROM dados WHERE {where}", list(active.values()))
+                source.con.execute(f"ALTER {kind} dados RENAME TO _base_completa")
+                try:
                     source.con.execute("ALTER TABLE _recorte RENAME TO dados")
-                return {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
+                    return {panel["id"]: run_panel(source, panel) for panel in doc["paineis"]}
+                finally:
+                    source.con.execute("DROP TABLE IF EXISTS dados")
+                    source.con.execute("DROP TABLE IF EXISTS _recorte")
+                    source.con.execute(f"ALTER {kind} _base_completa RENAME TO dados")
 
     def refresh(self, analysis_id: str, senha: str | None = None) -> dict:
         with self.lock:
@@ -728,7 +784,7 @@ class Service:
                 self._db_passwords[analysis_id] = {"senha": senha}
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
-            self._execute(doc, self._db_passwords.get(analysis_id))
+            self._execute(doc, self._db_passwords.get(analysis_id), fresh=True)
             self._save(doc)
         return self.get(analysis_id)
 
@@ -797,7 +853,7 @@ class Service:
             available = {item["id"]: item for item in doc.get("focos", [])}
             if set(ids) - set(available):
                 raise ValueError("Ponto de foco inválido.")
-            standard = default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"))
+            standard = default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), self._labels(doc))
             standard_ids = {panel["id"] for panel in standard}
             if any(panel["id"].startswith("n_") for panel in doc["paineis"]):
                 standard = []  # os indicadores de negocio ja ocupam o lugar do painel padrao
@@ -820,8 +876,7 @@ class Service:
     def delete(self, analysis_id: str) -> None:
         self._load(analysis_id)
         with self.lock:
-            if self._question_source and self._question_source["chave"][0] == analysis_id:
-                self._close_question_source()
+            self._close_ready(analysis_id)
             self.require_vault().delete(f"analises/{analysis_id}")
             self._db_passwords.pop(analysis_id, None)
             self.audit.append("analise_excluida", analise=analysis_id)
@@ -846,8 +901,8 @@ class Service:
         count = 0
         with self.lock:
             # Nao mantem a base em memoria depois que o analista para de perguntar.
-            if self._question_source and _now() - self._question_source["usado"] > timedelta(minutes=QUESTION_IDLE_MINUTES):
-                self._close_question_source()
+            if self._ready and _now() - self._ready["usado"] > timedelta(minutes=IDLE_MINUTES):
+                self._close_ready()
         for name in vault.list("analises"):
             if self._stop.is_set():
                 break
@@ -858,7 +913,8 @@ class Service:
                 if datetime.fromisoformat(doc["proxima"]) > moment:
                     continue
                 try:
-                    self._execute(doc, self._db_passwords.get(doc["id"]))
+                    # Atualizacao le a fonte de novo. So guarda a base se ela ja estava em uso.
+                    self._execute(doc, self._db_passwords.get(doc["id"]), fresh=True, keep=False)
                     count += 1
                 except Exception as error:
                     doc["erro_atualizacao"] = f"Falha na atualização ({type(error).__name__})."

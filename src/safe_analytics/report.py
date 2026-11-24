@@ -103,6 +103,25 @@ def _fmt(value) -> str:
     return str(value)
 
 
+def _with_unit(value, visual: dict | None) -> str:
+    """Valor com a unidade: R$ 13.449.529,68, 97.905 pedidos, 6,8%."""
+    visual = visual or {}
+    text = _fmt(value)
+    if value is None:
+        return text
+    suffix = visual.get("sufixo") or ""
+    prefix = f"{visual['prefixo']} " if visual.get("prefixo") else ""
+    return f"{prefix}{text}{'%' if suffix == '%' else f' {suffix}' if suffix else ''}"
+
+
+def _indicator_rows(panels: list[dict], results: dict, keep) -> list[list[str]]:
+    return [[p["titulo"], _with_unit(results[p["id"]]["linhas"][0][0], p.get("visual")), (p.get("visual") or {}).get("legenda", "")]
+            for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas") and keep(p)]
+
+
+INDICATOR_HEAD = ["Indicador", "Valor", "O que mede"]
+
+
 def _compact(value: float) -> str:
     size = abs(value)
     for limit, suffix in ((1e9, " bi"), (1e6, " mi"), (1e3, " mil")):
@@ -226,8 +245,7 @@ def _executive(doc: dict) -> dict | None:
     """Reune o que o gestor precisa ler primeiro. So existe com indicadores de negocio."""
     business = doc.get("negocio") or {}
     results = doc["resultado"]["paineis"]
-    kpis = [[panel["titulo"], _fmt(results[panel["id"]]["linhas"][0][0])] for panel in doc["paineis"]
-            if panel["id"].startswith("n_") and panel["tipo"] == "indicador" and results.get(panel["id"], {}).get("linhas")]
+    kpis = _indicator_rows(doc["paineis"], results, lambda panel: panel["id"].startswith("n_"))
     if not kpis:
         return None
     period = business.get("periodo") or {}
@@ -285,7 +303,7 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
         story += [PageBreak(), Paragraph("Resumo executivo", h1)]
         if executive["escopo"]:
             story.append(Paragraph(escape(executive["escopo"]), body))
-        story += [Spacer(1, 0.2 * cm), table([["Indicador", "Valor"], *executive["indicadores"]], [11 * cm, 6 * cm])]
+        story += [Spacer(1, 0.2 * cm), table([INDICATOR_HEAD, *executive["indicadores"]], [5.6 * cm, 3.8 * cm, 7.6 * cm])]
         if executive["conclusoes"]:
             story.append(Paragraph("Principais conclusões", h1))
         for number, item in enumerate(executive["conclusoes"], 1):
@@ -311,14 +329,16 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
     panels = doc["paineis"]
     results = doc["resultado"]["paineis"]
     # Os indicadores de negocio ja aparecem no resumo executivo.
-    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas") and not (executive and p["id"].startswith("n_"))]
+    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")))
     if indicators:
-        story.append(table([["Indicador", "Valor"], *indicators], [11 * cm, 6 * cm]))
+        story.append(table([INDICATOR_HEAD, *indicators], [5.6 * cm, 3.8 * cm, 7.6 * cm]))
     for panel in panels:
         result = results.get(panel["id"])
         if panel["tipo"] == "indicador" or not result or result.get("erro"):
             continue
         block = [Paragraph(escape(panel["titulo"]), h2)]
+        if (panel.get("visual") or {}).get("legenda"):
+            block.append(Paragraph(escape(panel["visual"]["legenda"]), cell))
         png = _chart(panel, result, primary)
         if png:
             block.append(RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2))
@@ -448,7 +468,7 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
         document.add_heading("Resumo executivo", 1)
         if executive["escopo"]:
             document.add_paragraph(executive["escopo"])
-        add_table([["Indicador", "Valor"], *executive["indicadores"]])
+        add_table([INDICATOR_HEAD, *executive["indicadores"]])
         if executive["conclusoes"]:
             document.add_heading("Principais conclusões", 1)
         for number, item in enumerate(executive["conclusoes"], 1):
@@ -476,15 +496,18 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
 
     document.add_heading("Resultados", 1)
     panels, results = doc["paineis"], doc["resultado"]["paineis"]
-    indicators = [[p["titulo"], _fmt(results[p["id"]]["linhas"][0][0])] for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas") and not (executive and p["id"].startswith("n_"))]
+    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")))
     if indicators:
-        add_table([["Indicador", "Valor"], *indicators])
+        add_table([INDICATOR_HEAD, *indicators])
     for panel in panels:
         result = results.get(panel["id"])
         if panel["tipo"] == "indicador" or not result or result.get("erro"):
             continue
         heading = document.add_heading(panel["titulo"], 2)
         heading.paragraph_format.keep_with_next = True
+        if (panel.get("visual") or {}).get("legenda"):
+            caption = document.add_paragraph(panel["visual"]["legenda"])
+            caption.paragraph_format.keep_with_next = True
         png = _chart(panel, result, theme["cor_primaria"])
         if png:
             document.add_picture(io.BytesIO(png), width=Cm(17))

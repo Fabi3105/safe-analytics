@@ -49,6 +49,16 @@ O módulo de perguntas foi executado em bases públicas de quatro temas, sem reg
 
 Na versão 0.7, o modelo multivariado da nota da Olist explicou 22,3% da variação em dados separados para validação. O atraso na entrega foi o fator de maior peso: de 8 a 14 dias de atraso, a nota cai 2,14 pontos em relação às entregas no prazo, mantidos os demais fatores. Isso é coerente com a diferença simples do estudo, de 4,29 para 2,27.
 
+Na versão 0.8, a correlação de Spearman entre a nota e o atraso foi medida de três formas na Olist:
+
+| Medida de atraso | Spearman |
+|---|---:|
+| Dias de atraso, com entrega antecipada negativa | -0,18 |
+| Dias além do prazo, com entrega antecipada igual a zero | -0,30 |
+| Entrega atrasada, sim ou não | -0,31 |
+
+O programa usa as duas últimas. Contar a antecipação como atraso negativo dilui a relação, pois antecipar 10 ou 20 dias não muda a nota. A correlação é moderada porque só 6,8% das entregas atrasam: a diferença entre os grupos é grande (4,29 contra 2,27), mas atinge poucos pedidos. Agrupado por faixa de atraso, o atraso explica 17% da variação da nota.
+
 As linhas sem gabarito confirmam que a pergunta funciona naquele tipo de base, mas não confirmam o valor. O texto livre é interpretado por regras e nem toda frase será entendida, por isso o analista confere os campos antes de executar.
 
 ## O que esta validação cobre

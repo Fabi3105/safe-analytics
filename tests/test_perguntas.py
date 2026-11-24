@@ -200,4 +200,4 @@ def test_fluxo_completo_no_cofre(arquivo, tmp_path):
     service.delete_question(doc["id"], resposta["id"])
     assert not service.questions(doc["id"])["historico"]
     service.shutdown()
-    assert service._question_source is None
+    assert service._ready is None

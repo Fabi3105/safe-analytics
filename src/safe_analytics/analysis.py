@@ -10,6 +10,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 
 from .connectors import VIEW_NAME, Source
+from .correlacao import matrix_sql
 from .sqlguard import UnsafeSQL, validate_select
 
 MAX_ROWS = 2000
@@ -18,6 +19,8 @@ TYPES = CHART_TYPES | {"indicador"}
 ORDERS = {"original", "maior", "menor", "rotulo"}
 NOT_PART_OF_WHOLE = re.compile(r"\b(avg|mean|median|quantile\w*|approx_quantile|stddev\w*|var_\w+|corr|min|max)\s*\(", re.IGNORECASE)
 MAX_SLICES = 6
+# Unidade e legenda: so exibicao, como "R$", "dias" ou "% das entregas".
+UNIT_KEYS = {"prefixo": 6, "sufixo": 24, "legenda": 200}
 PERIOD_LABEL = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$")
 NON_ADDITIVE = re.compile(
     r"(^|_)(prazo|tempo|dias?|horas?|minutos?|segundos?|duracao|idade|nota|taxa|percentual|porcentagem|pct|perc|media|mediana"
@@ -58,7 +61,7 @@ def _pick(profile: dict, kind: str) -> list[dict]:
     return [c for c in profile["detalhe_colunas"] if c["classe"] == kind and c["distintos"] > 0]
 
 
-def default_panels(profile: dict, period: dict | None = None) -> list[dict]:
+def default_panels(profile: dict, period: dict | None = None, labels: dict | None = None) -> list[dict]:
     """Cria um painel inicial por regras fixas, a partir da classificacao das colunas."""
     metrics = sorted(_pick(profile, "metrica"), key=lambda c: c["taxa_nulos"])[:3]
     dims = [c for c in _pick(profile, "dimensao") if 2 <= c["distintos"] <= 200]
@@ -98,6 +101,11 @@ def default_panels(profile: dict, period: dict | None = None) -> list[dict]:
                        "sql": (f"WITH b AS (SELECT quantile_cont({col}::DOUBLE, 0.01) lo, quantile_cont({col}::DOUBLE, 0.99) hi FROM {VIEW_NAME}), "
                                f"f AS (SELECT {col}::DOUBLE v, lo, hi FROM {VIEW_NAME}, b WHERE {col} BETWEEN lo AND hi AND hi > lo) "
                                "SELECT round(lo + least(floor((v - lo) / (hi - lo) * 20), 19) * (hi - lo) / 20, 2) AS faixa, count(*) AS registros FROM f GROUP BY 1 ORDER BY 1")})
+    numeric = [c for c in _pick(profile, "metrica") if c["distintos"] >= 3 and c["taxa_nulos"] < 0.5]
+    sql = matrix_sql([(_q(c["nome"]), (labels or {}).get(c["nome"], c["nome"])) for c in numeric], "TRUE", profile.get("linhas"))
+    if sql:
+        panels.append({"id": "p_correlacao", "titulo": "Correlação entre medidas: Spearman (-1 a 1)", "tipo": "barra", "sql": sql,
+                       "visual": {"y": "correlacao", "rotulos": True, "legenda": "Perto de 1 ou -1, as medidas andam juntas. Perto de 0, não há relação. Correlação não prova causa."}})
     return panels
 
 
@@ -112,6 +120,9 @@ def clean_visual(value) -> dict:
     for key in ("x", "y"):
         if isinstance(data.get(key), str) and data[key]:
             clean[key] = data[key][:200]
+    for key, size in UNIT_KEYS.items():
+        if isinstance(data.get(key), str) and data[key].strip():
+            clean[key] = data[key].strip()[:size]
     return clean
 
 

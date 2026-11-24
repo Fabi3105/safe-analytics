@@ -585,6 +585,18 @@ function PanelEditor({ panel, onSave, onDelete, onClose, busy }) {
   );
 }
 
+function UnitValue({ value, visual = {} }) {
+  if (value === null || value === undefined) return "–";
+  const suffix = visual.sufixo || "";
+  return (
+    <>
+      {visual.prefixo && <span className="unit">{visual.prefixo} </span>}
+      {fmt(value)}
+      {suffix && <span className="unit">{suffix === "%" ? "%" : ` ${suffix}`}</span>}
+    </>
+  );
+}
+
 function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
   const [editing, setEditing] = useState(false);
   const [tuning, setTuning] = useState(false);
@@ -637,6 +649,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
           )}
         </div>
       )}
+      {visual.legenda && <p className="muted small caption">{visual.legenda}</p>}
       {result?.erro && <p className="notice critical"><b>Erro:</b> {result.erro}</p>}
       {result && !result.erro && (isChart ? <Chart panel={{ ...panel, tipo: shown }} result={result} theme={theme} /> : <ResultTable result={result} />)}
       {isChart && shown !== "rosca" && series.valores.length < series.total && <p className="muted small">Mostrando {series.valores.length} de {series.total} itens.</p>}
@@ -787,6 +800,7 @@ function Quality({ profile, labels = {}, custom = {}, busy, onSaveLabels }) {
 
 function RolesEditor({ business, columns, labels = {}, busy, onSave, onClose }) {
   const [roles, setRoles] = useState(business.papeis || {});
+  const [currency, setCurrency] = useState(business.moeda ?? "R$");
   const options = columns.filter((c) => c.classe !== "protegida");
   return (
     <div className="stack">
@@ -800,8 +814,13 @@ function RolesEditor({ business, columns, labels = {}, busy, onSave, onClose }) 
             </select>
           </label>
         ))}
+        <label>Moeda dos valores
+          <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            {Object.entries(business.moedas || { "R$": "Real (R$)" }).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
       </div>
-      <div className="actions"><button type="button" onClick={onClose}>Cancelar</button><button type="button" className="primary" disabled={busy} onClick={() => onSave(roles)}>{busy ? "Recalculando..." : "Salvar e recalcular"}</button></div>
+      <div className="actions"><button type="button" onClick={onClose}>Cancelar</button><button type="button" className="primary" disabled={busy} onClick={() => onSave({ ...roles, _moeda: currency })}>{busy ? "Recalculando..." : "Salvar e recalcular"}</button></div>
     </div>
   );
 }
@@ -966,7 +985,8 @@ function Dashboard({ id, onBack, theme, onFocus }) {
         {indicators.map((p) => (
           <article className="card kpi" key={p.id}>
             <span>{p.titulo}</span>
-            <strong>{results[p.id]?.erro ? "Erro" : fmt(results[p.id]?.linhas?.[0]?.[0])}</strong>
+            <strong>{results[p.id]?.erro ? "Erro" : <UnitValue value={results[p.id]?.linhas?.[0]?.[0]} visual={p.visual} />}</strong>
+            {p.visual?.legenda && <small>{p.visual.legenda}</small>}
           </article>
         ))}
       </div>
