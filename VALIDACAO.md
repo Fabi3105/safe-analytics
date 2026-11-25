@@ -102,7 +102,7 @@ As bases ficam em `D:\Banco-de-dados`, uma pasta por base, com `ORIGEM.txt` (fon
 |---|---|---|---|
 | Trabalho | Novo CAGED, jan/2024 | Saldo de 180.395 empregos; SP com 38.499 | 180.395, divulgado pelo MTE |
 | Eleições | TSE, Presidente 2022 por seção | Lula 117.605.503 e Bolsonaro 109.278.699 nos dois turnos somados | 57.259.504 + 60.345.999 e 51.072.345 + 58.206.354, oficiais |
-| Educação | ENEM 2023, INEP | Em conferência no programa | 3.933.955 inscritos, divulgado pelo INEP |
+| Educação | ENEM 2023, INEP | 3.933.955 inscritos; matemática 630,8 na escola privada e 504,0 na pública | 3.933.955 inscritos, divulgado pelo INEP |
 | Hotelaria | Hotel Booking Demand | Cancelamento de 41,7% no hotel urbano e 27,9% no resort | 41,73% e 27,76% no artigo (base inteira) |
 | Varejo | Online Retail II, UCI | Faturamento de £ 9.314.079,92, 24.885 pedidos e 4.331 clientes (dez/2010 a nov/2011) | Iguais, calculados direto no Excel |
 | Gasto público | Cartão de Pagamento do Governo Federal, 2024 | 143.849 transações, R$ 111.802.599,28 | Iguais, em consulta direta aos 12 arquivos |
@@ -128,6 +128,7 @@ As bases ficam em `D:\Banco-de-dados`, uma pasta por base, com `ORIGEM.txt` (fon
 - **Data de geração do arquivo tomada como data do evento.** Na ANEEL e no TSE, a primeira coluna de data é igual em todas as linhas. Datas constantes não definem mais o período nem a série mensal.
 - **Número com vírgula sem parte inteira.** A ANEEL grava ",50" para meio kW. A potência ficava como texto e agora vira número.
 - **Dado pessoal em nome camelCase.** `NumCPFCNPJ` e `NomTitularEmpreendimento` (ANEEL) passavam sem proteção. Agora são sugeridos para pseudonimizar e mascarar.
+- **Estado civil tomado como região.** No ENEM, `TP_ESTADO_CIVIL` virava "Estado ou região"; agora a UF da prova é usada.
 - **Nomes de órgãos públicos mascarados como pessoas.** Órgão, unidade gestora, município, distribuidora e candidato deixaram de ser tratados como nome de pessoa.
 
 As linhas sem gabarito confirmam que a pergunta funciona naquele tipo de base, mas não confirmam o valor. O texto livre é interpretado por regras e nem toda frase será entendida, por isso o analista confere os campos antes de executar.

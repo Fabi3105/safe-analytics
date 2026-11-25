@@ -247,3 +247,11 @@ def test_pergunta_sobre_cancelamento_mantem_os_cancelados(reservas):
     # Outras medidas continuam so com as reservas efetivas.
     valor = service.ask(doc["id"], {"tipo": "comparar", "medida": {"funcao": "media", "coluna": "valor_total"}, "grupo": "hotel"})
     assert not any("mantidos" in item for item in valor["cuidados"])
+
+
+def test_estado_civil_nao_e_regiao(tmp_path):
+    # ENEM: TP_ESTADO_CIVIL era tomado como "Estado ou regiao".
+    path = tmp_path / "enem.csv"
+    linhas = ["TP_ESTADO_CIVIL;SG_UF_PROVA;NU_NOTA_MT"] + [f"{i % 4};{('SP', 'RJ', 'BA')[i % 3]};{400 + i % 300}.5" for i in range(900)]
+    path.write_text("\n".join(linhas), encoding="utf-8")
+    assert detect_roles(perfil(path)).get("regiao") == "SG_UF_PROVA"

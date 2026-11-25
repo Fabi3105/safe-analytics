@@ -67,7 +67,7 @@ PATTERNS = {
 }
 EXCLUDE = {
     "valor": FREIGHT, "pedido": re.compile(r"item", re.IGNORECASE), "nota": re.compile(r"fiscal", re.IGNORECASE),
-    "regiao": re.compile(r"seller|vendedor|geolocation|fornecedor", re.IGNORECASE),
+    "regiao": re.compile(r"seller|vendedor|geolocation|fornecedor|civil", re.IGNORECASE),
     "data_entrega": re.compile(r"estimated|previst|carrier|limit", re.IGNORECASE),
     "data_evento": re.compile(r"estimated|previst|deliver|entrega|limit|review", re.IGNORECASE),
     "cliente": re.compile(r"zip|cep|city|cidade|state|estado", re.IGNORECASE),
