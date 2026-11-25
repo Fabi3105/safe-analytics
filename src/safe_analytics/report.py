@@ -336,6 +336,16 @@ def _executive(doc: dict) -> dict | None:
     return {"escopo": scope, "indicadores": kpis, "conclusoes": (business.get("conclusoes") or [])[:MAX_CONCLUSIONS], "limites": business.get("limites") or []}
 
 
+NOTES_HEAD = ["Quando", "Decisão", "Sobre", "Justificativa"]
+NOTE_NAMES = {"colunas": "Significado das colunas", "periodo": "Período", "painel_removido": "Painel removido", "painel_alterado": "Painel alterado"}
+
+
+def _notes(doc: dict) -> list[list[str]]:
+    """Justificativas registradas pelo analista, da mais antiga para a mais recente."""
+    return [[item["quando"][:16].replace("T", " "), NOTE_NAMES.get(item["acao"], item["acao"]), item["alvo"], item["texto"]]
+            for item in reversed(doc.get("justificativas") or [])]
+
+
 def _investigations(doc: dict) -> list[dict]:
     """Perguntas marcadas para o relatorio, da mais antiga para a mais recente."""
     current = doc["resultado"]["fonte_hash"]
@@ -382,6 +392,8 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
     story.append(Paragraph(escape(doc["nome"]), h1))
     story += [Paragraph(escape(line), body) for line in _credit_lines(theme)]
     executive = _executive(doc)
+    if doc.get("objetivo"):
+        story += [Spacer(1, 0.4 * cm), Paragraph(f"<b>Pergunta do negócio:</b> {escape(doc['objetivo'])}", body)]
     if executive:
         story += [PageBreak(), Paragraph("Resumo executivo", h1)]
         if executive["escopo"]:
@@ -447,6 +459,9 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
             closing += [Paragraph(f"<b>Cuidado:</b> {escape(line)}", cell) for line in item.get("cuidados") or []]
             story.append(KeepTogether(closing))
     story += [PageBreak(), Paragraph("Qualidade dos dados", h1), table(_quality_rows(doc["resultado"]["perfil"], doc.get("rotulos")), [4.5 * cm, 2.5 * cm, 1.6 * cm, 8.4 * cm])]
+    notes = _notes(doc)
+    if notes:
+        story += [PageBreak(), Paragraph("Decisões do analista", h1), table([NOTES_HEAD, *notes], [3 * cm, 3.2 * cm, 4.4 * cm, 6.4 * cm])]
     story += [PageBreak(), Paragraph("Anexo de verificação", h1), Paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.", body)]
     story.append(Paragraph(f"Hash da fonte: {escape(doc['resultado']['fonte_hash'])}", mono))
     for panel in panels:
@@ -547,6 +562,10 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
     document.add_heading(doc["nome"], 1)
     for line in _credit_lines(theme):
         document.add_paragraph(line)
+    if doc.get("objetivo"):
+        paragraph = document.add_paragraph()
+        paragraph.add_run("Pergunta do negócio: ").bold = True
+        paragraph.add_run(doc["objetivo"])
     executive = _executive(doc)
     if executive:
         document.add_page_break()
@@ -626,6 +645,11 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
     document.add_page_break()
     document.add_heading("Qualidade dos dados", 1)
     add_table(_quality_rows(doc["resultado"]["perfil"], doc.get("rotulos")))
+    notes = _notes(doc)
+    if notes:
+        document.add_page_break()
+        document.add_heading("Decisões do analista", 1)
+        add_table([NOTES_HEAD, *notes])
     document.add_page_break()
     document.add_heading("Anexo de verificação", 1)
     document.add_paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.")

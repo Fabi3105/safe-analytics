@@ -62,3 +62,4 @@ credentials.*
 # Interface compilada
 src/safe_analytics/web/*
 !src/safe_analytics/web/.gitkeep
+src/safe_analytics/web_painel/

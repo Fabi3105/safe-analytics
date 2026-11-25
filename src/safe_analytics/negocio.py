@@ -28,7 +28,7 @@ RECENT_MONTHS = 8
 STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
 # Sobe quando as regras mudam, para analises antigas ganharem os indicadores novos na proxima execucao.
-BUSINESS_VERSION = 3
+BUSINESS_VERSION = 5
 CURRENCIES = {"R$": "Real (R$)", "US$": "Dólar (US$)", "€": "Euro (€)", "": "Sem moeda"}
 DEFAULT_CURRENCY = "R$"
 MONTHS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
@@ -198,8 +198,39 @@ def period_filter(date_column: str, period: dict | None) -> str:
     return f"{d} >= DATE {_lit(period['inicio'])} AND {d} < DATE {_lit(period['fim'])}"
 
 
-def _context(con, roles: dict) -> dict:
-    period = complete_period(con, roles["data_evento"]) if roles.get("data_evento") else None
+MONTH_TEXT = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def chosen_period(con, date_column: str, chosen: dict) -> dict:
+    """Periodo escolhido pelo analista, de um mes inicial a um final, inclusive."""
+    start, end = str(chosen.get("inicio") or ""), str(chosen.get("fim") or "")
+    if not MONTH_TEXT.match(start) or not MONTH_TEXT.match(end) or start > end:
+        raise ValueError("Escolha o mês inicial e o final no formato AAAA-MM.")
+    d = _q(date_column)
+    rows = con.execute(
+        f"SELECT strftime(date_trunc('month', {d}), '%Y-%m') m, count(*), min({d})::DATE, max({d})::DATE FROM {VIEW_NAME} WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1"
+    ).fetchall()
+    inside = [row for row in rows if start <= row[0] <= end]
+    if not inside:
+        raise ValueError("Não há dados no período escolhido.")
+    year, month = int(end[:4]), int(end[5:7])
+    stop = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
+    months = (year - int(start[:4])) * 12 + month - int(start[5:7]) + 1
+    outside = [row for row in rows if not start <= row[0] <= end]
+    return {
+        "inicio": f"{start}-01", "fim": stop.isoformat(), "rotulo": f"{_month(start)} a {_month(end)}", "meses": months,
+        "primeiro_dado": rows[0][2].isoformat(), "ultimo_dado": rows[-1][3].isoformat(), "manual": True,
+        "meses_excluidos": [row[0] for row in outside], "linhas_excluidas": sum(row[1] for row in outside),
+        # Mes escolhido com volume muito abaixo dos demais costuma estar incompleto.
+        "meses_fracos": [row[0] for row in inside if row[1] < statistics.median(item[1] for item in inside) * MIN_EDGE_SHARE],
+    }
+
+
+def _context(con, roles: dict, chosen: dict | None = None) -> dict:
+    if roles.get("data_evento") and chosen:
+        period = chosen_period(con, roles["data_evento"], chosen)
+    else:
+        period = complete_period(con, roles["data_evento"]) if roles.get("data_evento") else None
     in_period = period_filter(roles["data_evento"], period) if period else "TRUE"
     lost: list[str] = []
     if roles.get("status"):
@@ -660,10 +691,58 @@ def _themes(con, roles: dict, panels: list[dict], currency: str, context: dict) 
                     "A busca tolera pequenos erros de digitação. Confira as palavras encontradas antes de concluir.")
 
 
+def role_warnings(con, profile: dict, roles: dict, context: dict | None = None) -> list[dict]:
+    """Avisos para o analista conferir o significado das colunas antes de confiar nos indicadores."""
+    columns = [c for c in profile["detalhe_colunas"] if c["classe"] != "protegida"]
+    warnings: list[dict] = []
+
+    def add(role: str, severity: str, text: str) -> None:
+        warnings.append({"papel": role, "severidade": severity, "texto": text})
+
+    for role in ("valor", "data_evento", "cliente", "pedido", "nota"):
+        options = [c["nome"] for c in columns if _usable(c, role) and any(re.search(pattern, c["nome"], re.IGNORECASE) for pattern in PATTERNS[role])
+                   and not (role in EXCLUDE and EXCLUDE[role].search(c["nome"]))]
+        if len(options) > 1:
+            add(role, "atencao", f"Há {len(options)} colunas que podem ser {ROLES[role].lower()}: {', '.join(options[:4])}. Confira qual é a certa.")
+    value = roles.get("valor")
+    if value:
+        if UNIT_PRICE.search(value):
+            # Quantidade de itens vendidos, e nao de fotos, parcelas ou medias vindas de outra tabela.
+            quantity = [c["nome"] for c in columns if re.search(r"(^|_)(qtd|quantidade|quantity|qty|unidades)($|_)", c["nome"], re.IGNORECASE) and c["classe"] == "metrica"
+                        and not re.search(r"photo|foto|imag|parcela|installment|lenght|length|_media$|_registros$", c["nome"], re.IGNORECASE)]
+            if quantity:
+                add("valor", "critico", f"O valor escolhido parece preço unitário e há uma coluna de quantidade ({quantity[0]}). Se cada linha tem várias unidades, o faturamento fica subestimado.")
+            else:
+                add("valor", "info", "O valor escolhido parece um preço. Confirme que cada linha é uma venda e não a cotação de um item.")
+        if roles.get("frete") is None and any(FREIGHT.search(c["nome"]) for c in columns):
+            add("frete", "info", "Existe uma coluna de frete que não foi indicada. Indique-a para separar o frete do faturamento.")
+    else:
+        add("valor", "atencao", "Sem coluna de valor: faturamento, ticket, curva ABC, projeção e RFM não serão calculados.")
+    when = roles.get("data_evento")
+    if when:
+        if re.search(r"approv|aprova|entreg|deliver|review|carrier|limit|pagamento|payment", when, re.IGNORECASE):
+            add("data_evento", "atencao", f"A data da venda escolhida ({when}) parece ser de outra etapa, como aprovação ou entrega. Os meses podem ficar deslocados.")
+    else:
+        add("data_evento", "atencao", "Sem data da venda: não haverá evolução mensal, comparação de períodos nem projeção.")
+    if roles.get("pedido") is None and value:
+        add("pedido", "info", "Sem número do pedido, o ticket médio é calculado por linha, e não por pedido.")
+    period = (context or {}).get("periodo")
+    if period and period.get("meses_excluidos"):
+        excluded = period["meses_excluidos"]
+        shown = ", ".join(_month(item) for item in excluded[:4]) + (f" e mais {len(excluded) - 4}" if len(excluded) > 4 else "")
+        reason = "fora do período escolhido" if period.get("manual") else "incompletos ou com volume residual"
+        add("data_evento", "atencao", f"{_num(period['linhas_excluidas'])} registros de {len(excluded)} meses ficaram fora das conclusões, por estarem {reason}: {shown}.")
+    if period and period.get("meses_fracos"):
+        add("data_evento", "atencao", "Meses com volume muito abaixo dos demais no período escolhido: " + ", ".join(_month(item) for item in period["meses_fracos"][:4]) + ". Podem estar incompletos.")
+    if (context or {}).get("perdidos"):
+        add("status", "info", "Considerados perdidos e fora dos indicadores: " + ", ".join(context["perdidos"][:6]) + ".")
+    return warnings
+
+
 def build_business(con, profile: dict, roles: dict, labels: dict | None = None, currency: str = DEFAULT_CURRENCY,
-                   themes: list[dict] | None = None) -> tuple[dict, list[dict]]:
+                   themes: list[dict] | None = None, period: dict | None = None) -> tuple[dict, list[dict]]:
     """Retorna a leitura executiva e os paineis que a comprovam."""
-    context = _context(con, roles)
+    context = _context(con, roles, period)
     currency = currency if currency in CURRENCIES else DEFAULT_CURRENCY
     panels = build_panels(roles, context, labels, currency, profile, themes)
     found: list[dict] = []
@@ -715,4 +794,8 @@ def build_business(con, profile: dict, roles: dict, labels: dict | None = None, 
     if missing:
         limits.append("Não foi possível calcular tudo porque faltam colunas de: " + ", ".join(missing) + ".")
     limits.append("As ações são sugestões para validação e não provam relação de causa.")
-    return {"versao": BUSINESS_VERSION, "moeda": currency, "moedas": CURRENCIES, "papeis": roles, "rotulos_papeis": ROLES, "periodo": period, "conclusoes": found, "limites": limits, "indicadores": [panel["id"] for panel in panels if panel["tipo"] == "indicador"]}, panels
+    try:
+        warnings = role_warnings(con, profile, roles, context)
+    except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+        warnings = []
+    return {"versao": BUSINESS_VERSION, "avisos_papeis": warnings, "perdidos": context["perdidos"], "moeda": currency, "moedas": CURRENCIES, "papeis": roles, "rotulos_papeis": ROLES, "periodo": period, "conclusoes": found, "limites": limits, "indicadores": [panel["id"] for panel in panels if panel["tipo"] == "indicador"]}, panels

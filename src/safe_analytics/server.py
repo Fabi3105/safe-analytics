@@ -169,6 +169,47 @@ def create_app(
     def roles(analysis_id: str, papeis: dict = Body(embed=True)):
         return _guard(service.update_roles, analysis_id, papeis)
 
+    @app.post("/api/analises/{analysis_id}/painel")
+    def export_dashboard(analysis_id: str, formato: str = Body(), destino: str | None = Body(default=None), nome: str | None = Body(default=None),
+                         confirmado: bool = Body(default=False), sobrescrever: bool = Body(default=False)):
+        return _guard(service.export_dashboard, analysis_id, formato, destino, nome, confirmado, sobrescrever)
+
+    @app.post("/api/previa")
+    def preview(fonte: dict = Body(embed=True)):
+        return _guard(service.preview_source, fonte)
+
+    @app.get("/api/preferencias")
+    def preferences():
+        return _guard(service.preferences)
+
+    @app.put("/api/preferencias")
+    def save_preferences(preferencias: dict = Body(embed=True)):
+        return _guard(service.save_preferences, preferencias)
+
+    @app.put("/api/analises/{analysis_id}/objetivo")
+    def objective(analysis_id: str, objetivo: str = Body(embed=True)):
+        return _guard(service.set_objective, analysis_id, objetivo)
+
+    @app.put("/api/analises/{analysis_id}/periodo")
+    def period(analysis_id: str, periodo: dict | None = Body(default=None), justificativa: str | None = Body(default=None)):
+        return _guard(service.set_period, analysis_id, periodo, justificativa)
+
+    @app.get("/api/analises/{analysis_id}/conferencia")
+    def checklist(analysis_id: str):
+        return _guard(service.checklist, analysis_id)
+
+    @app.get("/api/analises/{analysis_id}/sql")
+    def sql_bundle(analysis_id: str):
+        return _guard(service.sql_bundle, analysis_id)
+
+    @app.get("/api/analises/{analysis_id}/diferencas")
+    def differences(analysis_id: str, versao: int | None = None):
+        return _guard(service.differences, analysis_id, versao)
+
+    @app.post("/api/analises/{analysis_id}/comparar")
+    def compare(analysis_id: str, coluna: str = Body(), a: str = Body(), b: str = Body()):
+        return _guard(service.compare_cuts, analysis_id, coluna, a, b)
+
     @app.put("/api/analises/{analysis_id}/metas")
     def targets(analysis_id: str, metas: dict = Body(embed=True)):
         return _guard(service.update_targets, analysis_id, metas)
@@ -225,10 +266,11 @@ def create_app(
         return _guard(service.list_analyses)
 
     @app.post("/api/analises")
-    def create(nome: str = Body(), fonte: dict = Body(), decisoes: dict[str, str] = Body(), higienizacao: dict | None = Body(default=None)):
+    def create(nome: str = Body(), fonte: dict = Body(), decisoes: dict[str, str] = Body(), higienizacao: dict | None = Body(default=None),
+               objetivo: str | None = Body(default=None), modelo: str | None = Body(default=None)):
         if not service.identified:
             raise HTTPException(400, "Preencha a identificação antes de criar a análise.")
-        return _guard(service.create, nome, fonte, decisoes, higienizacao)
+        return _guard(service.create, nome, fonte, decisoes, higienizacao, None, objetivo, modelo)
 
     @app.post("/api/analises/{analysis_id}/foco")
     def choose_focus(analysis_id: str, ids: list[str] = Body(embed=True)):
@@ -272,8 +314,8 @@ def create_app(
         return _guard(service.filtered, analysis_id, filtros)
 
     @app.put("/api/analises/{analysis_id}/paineis")
-    def panels(analysis_id: str, paineis: list[dict] = Body(embed=True)):
-        return _guard(service.update_panels, analysis_id, paineis)
+    def panels(analysis_id: str, paineis: list[dict] = Body(), justificativa: str | None = Body(default=None)):
+        return _guard(service.update_panels, analysis_id, paineis, justificativa)
 
     @app.delete("/api/analises/{analysis_id}")
     def remove(analysis_id: str):

@@ -88,6 +88,12 @@ A nota média de todos os comentários é 3,72. O primeiro teste mostrou três a
 - **Expressões.** "Nao entregue" aceitava as duas palavras em qualquer lugar do comentário. Agora elas precisam estar juntas e em ordem. Com isso, "Não recebeu" caiu de 13,4% para 6,8% dos comentários, e a nota média do tema caiu de 1,90 para 1,47.
 - **Palavras ambíguas.** "Prazo" apareceu em 8.132 comentários, a maioria elogios como "chegou antes do prazo". O painel de palavras encontradas mostra esse tipo de engano para o analista corrigir os temas.
 
+## Exportação do painel (versão 0.11)
+
+- **Painel em HTML:** o arquivo exportado da Olist tem 742 KB. Aberto direto do disco, sem servidor e com a rede desligada, mostrou indicadores, gráficos e conclusões, com 0 erros e 0 requisições externas.
+- **Pacote para Power BI:** cada medida DAX foi reproduzida em SQL sobre o `base.parquet` do pacote. Pedidos (97.905), faturamento (13.449.529,68), clientes (94.703), nota (4,12), atraso (6,8%), prazo mediano (10 dias) e recompra (3,0%) coincidem com os indicadores do programa.
+- **O que falta:** as medidas não foram executadas dentro do Power BI Desktop, que não está disponível neste ambiente. A sintaxe DAX ainda precisa dessa conferência.
+
 As linhas sem gabarito confirmam que a pergunta funciona naquele tipo de base, mas não confirmam o valor. O texto livre é interpretado por regras e nem toda frase será entendida, por isso o analista confere os campos antes de executar.
 
 ## O que esta validação cobre

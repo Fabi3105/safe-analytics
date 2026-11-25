@@ -6,6 +6,7 @@ Inspirado nos conceitos de evidencia (ISA 500), procedimentos analiticos (ISA 52
 
 from __future__ import annotations
 
+import hashlib
 import math
 from datetime import datetime, timezone
 from pathlib import Path
@@ -331,9 +332,12 @@ def manual_changes(doc: dict) -> list[dict]:
     for item in doc.get("focos") or []:
         for panel in item["paineis"]:
             standard.setdefault(panel["id"], set()).add(panel["sql"])
+    rules = doc.get("sql_regras") or {}
     out = []
     for panel in doc["paineis"]:
-        reference = standard.get(panel["id"])
+        if panel["id"] in rules and hashlib.sha256(panel["sql"].encode("utf-8")).hexdigest() == rules[panel["id"]]:
+            continue  # indicador de negocio exatamente como a regra gerou
+        reference = standard.get(panel["id"]) or ({"regra"} if panel["id"] in rules else None)
         if not reference or panel["sql"] not in reference:
             out.append({"id": panel["id"], "titulo": panel["titulo"], "origem": "Alterado" if reference else "Criado pelo analista", "sql": panel["sql"]})
     return out

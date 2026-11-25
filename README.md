@@ -15,9 +15,28 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
    - **projeção de 3 meses** por tendência linear, com faixa de previsão de 95%;
    - **temas nos comentários**, com as palavras que o analista escolhe. A busca ignora acentos e aceita pequenos erros de digitação: palavras de 4 a 7 letras aceitam 1 diferença, de 8 ou mais aceitam 2, sempre com a primeira letra igual. `atras*` encontra atraso, atrasou e atrasado, e uma expressão como `nao chegou` exige as palavras juntas e nessa ordem. Um painel mostra as grafias encontradas, para o analista conferir.
 6. **Apresenta** um dashboard interativo com modo apresentação, que verifica novos dados a cada 15 minutos. Cada indicador pode ter uma **meta com semáforo** (verde na meta, amarelo dentro da tolerância, vermelho fora). Quando a atualização traz dados novos, os **alertas** apontam o indicador que saiu ou voltou para a meta e as variações de 10% ou mais (2 pontos nos percentuais).
-7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente, e a base higienizada com dicionário de dados, na pasta ou no servidor escolhido, com avisos de segurança.
+7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente, e a base higienizada com dicionário de dados, na pasta ou no servidor escolhido, com avisos de segurança. Também exporta o painel para encaminhar junto com o relatório:
+   - **Painel em HTML:** um arquivo único que abre em qualquer navegador, sem instalar nada e sem internet. Leva gráficos, indicadores, metas e conclusões daquela versão dos dados, mas não a base nem o SQL. Os filtros ficam de fora.
+   - **Pacote para Power BI:** um .zip com a base higienizada em Parquet, o dicionário, a consulta do Power Query, as medidas em DAX equivalentes aos indicadores (mesmo período e mesmas exclusões), os valores de referência para conferir e o painel em HTML.
 8. **Responde perguntas** sobre o peso de cada fator descontando os demais (regressão múltipla validada), comparação, causas prováveis, evolução, mudança entre períodos, combinações, relação, concentração, retorno e meses atípicos, com evidência, SQL visível e próximas perguntas, sem IA.
 9. **Audita** com um dossiê técnico: conciliação com a fonte, linhagem, integridade, testes estatísticos, robustez, reprodução, amostra para teste, checklist e registro do parecer do revisor.
+
+## Para cada nível de experiência
+
+O seletor de nível, no topo da tela, ajusta o que aparece:
+
+- **Guiado**, para quem não é analista: esconde SQL, hashes e auditoria. Mostra um cartão de **Próximo passo** e um **?** que explica termos como mediana, margem de erro e curva ABC.
+- **Analista**, o padrão: inclui criar painéis, comparar dois recortes, ver o que mudou entre versões dos dados e usar uma análise como modelo.
+- **Avançado**: inclui baixar o SQL de todos os painéis num script DuckDB, com o período em variáveis para repetir em outro intervalo.
+
+A jornada ajuda a evitar os erros mais comuns:
+
+1. **Prévia** das primeiras linhas antes de executar, com dados pessoais mascarados. Avisa sobre linhas repetidas, cabeçalho fora da primeira linha e abas do Excel.
+2. **Confirmação LGPD** antes de manter dados pessoais sem máscara.
+3. **Pergunta do negócio**, que abre o relatório e destaca os pontos de foco ligados a ela.
+4. **Confirmação do significado das colunas** logo depois da execução. Avisa sobre preço unitário com quantidade, colunas candidatas em dobro, data de outra etapa e meses deixados fora. Ali também se escolhe o período à mão.
+5. **Conferência antes de entregar**: colunas confirmadas, período, painéis com erro, grupos pequenos, dados pessoais, respostas desatualizadas e painéis alterados à mão.
+6. **Justificativas** ao mudar colunas ou período e ao alterar ou excluir painéis. Elas vão para o relatório, em "Decisões do analista". A trilha de auditoria guarda só o tipo da decisão.
 
 ## Validação
 
@@ -38,7 +57,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.9` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.11` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

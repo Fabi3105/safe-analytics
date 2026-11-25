@@ -407,8 +407,8 @@ textarea.plain-text { font-family: inherit; font-size: 14px; }
 .kpi .delta.up b { color: var(--good-ink); }
 .kpi .delta.down b { color: var(--crit-ink); }
 .kpi .delta.flat b { color: var(--text-2); }
-.kpi .light { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-.kpi .light i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.kpi .light { display: block; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.kpi .light i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: -1px; }
 .kpi .light.verde i { background: #0ca30c; }
 .kpi .light.amarelo i { background: #fab219; }
 .kpi .light.vermelho i { background: #d63b3b; }
@@ -426,3 +426,37 @@ textarea.plain-text { font-family: inherit; font-size: 14px; }
 .alerts .alert.bom { background: var(--good-bg); color: var(--good-ink); }
 .small-groups { font-size: 12px; margin: 4px 0 0; }
 textarea { width: 100%; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--grid); background: var(--surface); color: var(--text); resize: vertical; }
+
+/* 0.10: jornada do analista */
+.help { display: inline-block; position: relative; vertical-align: middle; margin-left: 2px; }
+.help summary { list-style: none; cursor: pointer; width: 17px; height: 17px; border-radius: 50%; border: 1px solid var(--grid); font-size: 11px; font-weight: 700; line-height: 15px; text-align: center; color: var(--text-2); background: var(--surface); }
+.help summary::-webkit-details-marker { display: none; }
+.help[open] p { position: absolute; z-index: 20; left: 0; top: 22px; width: 280px; margin: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--grid); background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 400; line-height: 1.45; box-shadow: 0 6px 22px rgba(0,0,0,.14); }
+.preview-box .table-wrap { max-height: 320px; }
+.preview-box td { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.option-line { display: grid; gap: 1px; margin-bottom: 7px; }
+.option-line .muted { margin-left: 26px; }
+.checklist { border: 1px solid var(--grid); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; }
+.checklist ul { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; font-size: 13px; }
+.checklist li.ok b { color: var(--good-ink); }
+.checklist li.atencao b { color: var(--warn-ink); }
+.checklist li.critico b { color: var(--crit-ink); }
+.next-step { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-left: 4px solid var(--series-1); }
+.next-step p { margin: 0; flex: 1 1 320px; }
+.next-step.big { padding: 20px 22px; font-size: 16px; }
+.objective { font-size: 14px; margin: 6px 0; }
+.hero .objective { color: inherit; opacity: .92; }
+.objective-edit textarea { color: var(--text); }
+.roles-table { display: grid; gap: 10px; }
+.role-row { display: grid; grid-template-columns: minmax(220px, 340px) 1fr; gap: 12px; align-items: end; }
+.role-row .muted { padding-bottom: 8px; }
+@media (max-width: 720px) { .role-row { grid-template-columns: 1fr; } }
+details.tool > summary { cursor: pointer; list-style-position: outside; }
+.inline-select { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.inline-select select { width: auto; }
+
+/* Painel exportado */
+.exported .hero-side .actions { flex-direction: column; align-items: stretch; gap: 8px; }
+.exported .hero select, .exported .hero button { background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); }
+.exported .hero select option { color: #111; }
+@media print { .no-print { display: none !important; } .exported .notice.warning { display: none; } }

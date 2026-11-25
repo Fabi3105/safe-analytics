@@ -102,17 +102,30 @@ function AnswerChart({ item, theme }) {
   );
 }
 
-function Evidence({ value }) {
+// Leitura em linguagem simples, para quem nao usa estatistica no dia a dia.
+function plainReading(value) {
+  if (value.valor_p === null || value.valor_p === undefined) return "";
+  if (value.valor_p < 0.01) return "A diferença dificilmente é obra do acaso.";
+  if (value.valor_p < 0.05) return "A diferença provavelmente é real, mas confirme com mais dados se a decisão for cara.";
+  return "A diferença pode ser só acaso: não decida com base nela sozinha.";
+}
+
+const CAUSAL_TYPES = new Set(["relacao", "fatores", "modelo", "segmentos"]);
+
+function Evidence({ value, tipo }) {
   if (!value) return null;
+  const reading = plainReading(value);
   const pValue = value.valor_p === null || value.valor_p === undefined ? null : value.valor_p < 0.001 ? "menor que 0,001" : fmt(Number(value.valor_p.toFixed(3)));
   return (
     <p className="muted small">
       <b>Método:</b> {value.teste}{pValue && ` · valor-p ${pValue}`}{value.efeito !== null && value.efeito !== undefined && value.efeito_nome && ` · ${value.efeito_nome} ${fmt(Number(value.efeito.toFixed(3)))}`}{value.leitura && ` (${value.leitura})`}{value.n ? ` · n = ${fmt(value.n)}` : ""}
+      {reading && <><br /><b>Em palavras simples:</b> {reading}</>}
+      {CAUSAL_TYPES.has(tipo) && <><br /><b>Atenção:</b> esta resposta mostra associação, não causa. Duas medidas podem andar juntas porque uma terceira influencia as duas.</>}
     </p>
   );
 }
 
-function Answer({ item, theme, busy, onFollow, onPanel, onRemove, onReport }) {
+function Answer({ item, theme, busy, level, onFollow, onPanel, onRemove, onReport }) {
   const [sql, setSql] = useState(false);
   return (
     <article className="card answer">
@@ -122,7 +135,7 @@ function Answer({ item, theme, busy, onFollow, onPanel, onRemove, onReport }) {
       <p className="answer-main">{item.resposta}</p>
       {!!item.detalhes?.length && <ul>{item.detalhes.map((line) => <li key={line}>{line}</li>)}</ul>}
       <AnswerChart item={item} theme={theme} />
-      <Evidence value={item.evidencia} />
+      <Evidence value={item.evidencia} tipo={item.spec?.tipo} />
       {!!item.cuidados?.length && <p className="muted small"><b>Cuidado:</b> {item.cuidados.join(" ")}</p>}
       {!!item.proximas?.length && (
         <div className="follow-ups"><b>Aprofundar:</b>
@@ -132,7 +145,7 @@ function Answer({ item, theme, busy, onFollow, onPanel, onRemove, onReport }) {
       <div className="actions answer-actions">
         <label className="check"><input type="checkbox" checked={item.no_relatorio !== false} onChange={(e) => onReport(item, e.target.checked)} />Incluir no relatório</label>
         <span className="grow" />
-        {(item.painel?.sql || item.evidencia?.consulta_dados) && <button type="button" onClick={() => setSql(!sql)}>SQL</button>}
+        {level !== "guiado" && (item.painel?.sql || item.evidencia?.consulta_dados) && <button type="button" onClick={() => setSql(!sql)}>SQL</button>}
         {item.painel?.sql && <button type="button" disabled={busy} onClick={() => onPanel(item)}>Adicionar ao painel</button>}
         <button type="button" className="danger" disabled={busy} onClick={() => onRemove(item)}>Excluir</button>
       </div>
@@ -141,7 +154,7 @@ function Answer({ item, theme, busy, onFollow, onPanel, onRemove, onReport }) {
   );
 }
 
-export default function Perguntas({ id, name, theme, onBack }) {
+export default function Perguntas({ id, name, theme, onBack, level = "analista", initial = null }) {
   const [info, setInfo] = useState(null);
   const [text, setText] = useState("");
   const [spec, setSpec] = useState(emptySpec());
@@ -160,9 +173,11 @@ export default function Perguntas({ id, name, theme, onBack }) {
       const loaded = await api.get(`/api/analises/${id}/perguntas`);
       setInfo(loaded);
       setHistory(loaded.historico);
-      if (loaded.sugestoes[0]) setSpec(loaded.sugestoes[0].spec);
+      // Vindo de um painel ou de um recorte, a pergunta ja chega montada.
+      if (initial) setSpec({ ...emptySpec(initial.tipo), ...initial });
+      else if (loaded.sugestoes[0]) setSpec(loaded.sugestoes[0].spec);
     });
-  }, [id, run]);
+  }, [id, run]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!info) return <div className="page"><button className="link" onClick={onBack}>‹ Voltar ao painel</button>{error ? <p className="notice critical">{error}</p> : <p className="muted">Carregando...</p>}</div>;
   const ask = (question) => run(async () => {
     setNote("");
@@ -207,7 +222,7 @@ export default function Perguntas({ id, name, theme, onBack }) {
         </section>
       )}
       <div id="respostas" className="stack">
-        {history.map((item) => <Answer key={item.id} item={item} theme={theme} busy={busy} onFollow={ask} onPanel={addPanel} onRemove={remove} onReport={toggleReport} />)}
+        {history.map((item) => <Answer key={item.id} item={item} theme={theme} busy={busy} level={level} onFollow={ask} onPanel={addPanel} onRemove={remove} onReport={toggleReport} />)}
       </div>
     </div>
   );

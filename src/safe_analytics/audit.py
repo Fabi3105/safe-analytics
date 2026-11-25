@@ -20,7 +20,10 @@ EVENT_NAMES = {
     "analise_executada": "Análise executada", "paineis_alterados": "Painéis alterados", "foco_definido": "Foco definido",
     "relatorio_gerado": "Relatório gerado", "base_exportada": "Base exportada", "identificacao_alterada": "Identificação alterada",
     "analise_excluida": "Análise excluída", "dossie_gerado": "Dossiê de auditoria gerado", "dossie_exportado": "Dossiê de auditoria exportado",
-    "revisao_registrada": "Revisão do auditor registrada",
+    "revisao_registrada": "Revisão do auditor registrada", "painel_exportado": "Painel exportado", "sql_exportado": "Consultas SQL exportadas",
+    "justificativa_registrada": "Justificativa do analista registrada", "objetivo_definido": "Pergunta do negócio definida",
+    "periodo_definido": "Período definido", "papeis_confirmados": "Significado das colunas confirmado", "metas_definidas": "Metas definidas",
+    "temas_definidos": "Temas dos comentários definidos", "alertas_gerados": "Alertas gerados na atualização",
 }
 DESTINATIONS = {"padrao": "pasta padrão", "local": "disco local", "removivel": "drive removível", "rede": "rede", "nuvem": "pasta na nuvem"}
 

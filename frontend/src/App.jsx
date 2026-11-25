@@ -5,6 +5,47 @@ import Chart from "./Chart.jsx";
 import { chartChoices, chartSeries, columnValue, recentChange, resolveChart, smallGroups, targetStatus } from "./chartRules.js";
 import Perguntas from "./Perguntas.jsx";
 
+export const LevelContext = React.createContext("analista");
+const useLevel = () => React.useContext(LevelContext);
+const RANK = { guiado: 0, analista: 1, avancado: 2 };
+const atLeast = (level, wanted) => RANK[level] >= RANK[wanted];
+const LEVELS = [["guiado", "Guiado"], ["analista", "Analista"], ["avancado", "Avançado"]];
+
+export const GLOSSARY = {
+  "mediana": "O valor do meio: metade dos casos fica abaixo e metade acima. Poucos valores extremos não a distorcem, ao contrário da média.",
+  "margem de erro": "Quanto o número pode variar só pelo acaso. Com 95% de confiança, o valor real fica dentro de mais ou menos essa margem.",
+  "correlação": "Mede se duas medidas sobem e descem juntas, de -1 a 1. Perto de 0, não há relação. Correlação não prova causa.",
+  "spearman": "Correlação que compara as posições (do menor para o maior), e não os valores. Funciona bem com notas de 1 a 5 e valores muito desiguais.",
+  "curva abc": "Ordena os itens do que mais fatura para o que menos fatura. A: os que somam 80% do faturamento. B: os 15% seguintes. C: os 5% finais.",
+  "recência": "Dias desde a última compra do cliente até o fim do período.",
+  "frequência": "Quantas vezes o cliente comprou no período.",
+  "projeção": "Estimativa dos próximos meses pela tendência dos meses anteriores. A faixa mostra a incerteza: quanto mais larga, menos previsível.",
+  "p.p.": "Pontos percentuais: a diferença entre dois percentuais. De 5% para 7% são 2 p.p., que equivalem a 40% a mais.",
+  "ticket médio": "Valor médio gasto por pedido.",
+  "valor-p": "Chance de ver uma diferença assim só por acaso, se na verdade não houvesse diferença. Abaixo de 0,05, costuma-se considerar a diferença real.",
+  "meta": "Valor que o indicador deve atingir. Verde cumpre, amarelo está perto (dentro da tolerância) e vermelho está longe.",
+  "pseudonimizar": "Troca o valor por um código que não revela a pessoa, mas repete o mesmo código para o mesmo valor. Permite contar clientes sem expor quem são.",
+  "mascarar": "Esconde parte do valor, como ***.456.789-**.",
+  "higienização": "Limpeza da base: padroniza nomes, trata vazios e converte números e datas gravados como texto. O arquivo original não muda.",
+  "recompra": "Clientes que fizeram dois pedidos ou mais no período.",
+  "atraso": "Entrega feita depois da data prometida ao cliente.",
+};
+
+function Help({ term }) {
+  const text = GLOSSARY[term];
+  if (!text) return null;
+  return <details className="help no-present"><summary aria-label={`O que é ${term}?`} title={`O que é ${term}?`}>?</summary><p><b>{term[0].toUpperCase() + term.slice(1)}:</b> {text}</p></details>;
+}
+
+function HelpFor({ text }) {
+  const lower = String(text || "").toLowerCase();
+  return Object.keys(GLOSSARY).filter((key) => lower.includes(key)).slice(0, 2).map((key) => <Help key={key} term={key} />);
+}
+
+const plain = (text) => String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const STOP = new Set(["para", "como", "qual", "quais", "quanto", "quantos", "porque", "sobre", "entre", "mais", "menos", "esta", "este", "isso", "pelo", "pela", "dos", "das", "com", "que", "nos", "nas", "uma", "por", "ter", "tem", "foi", "sao", "estao"]);
+const keywords = (text) => [...new Set(plain(text).split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !STOP.has(word)).map((word) => word.slice(0, 5)))];
+
 const ACTIONS = [
   ["manter", "Manter original"],
   ["mascarar", "Mascarar"],
@@ -358,10 +399,25 @@ function JoinBuilder({ onNext }) {
           {preview.avisos.map((item) => <p className={`notice ${item.severidade === "critico" ? "critical" : "warning"}`} key={item.texto}><b>{item.severidade === "critico" ? "▲ Crítico:" : "● Atenção:"}</b> {item.texto}</p>)}
           {!!preview.regras?.length && <p className="muted small">Para não inflar totais: {preview.regras.map((item) => `${item.fonte} entra por ${item.regra === "soma" ? "soma" : "registro mais recente"} em cada linha de ${item.ligada_a}`).join("; ")}.</p>}
           {!preview.avisos.length && <p className="notice good"><b>✓ Ligações consistentes.</b> Nenhuma linha será multiplicada.</p>}
+          {preview.multiplica && <p className="notice critical"><b>▲ O que isso significa:</b> uma linha da tabela principal vira várias. Somar valores depois deste cruzamento contaria o mesmo pedido mais de uma vez: um pedido com 2 itens e 2 pagamentos viraria 4 linhas, e o faturamento sairia 4 vezes maior.</p>}
           {preview.multiplica && <label className="check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />Entendo que linhas serão multiplicadas e quero continuar</label>}
         </section>
       )}
       <div className="actions"><button type="button" className="primary" disabled={!ready} onClick={() => onNext({ tipo: "cruzamento", ...payload(), aceitar_multiplicacao: accepted })}>Continuar</button></div>
+    </div>
+  );
+}
+
+function PreviewTable({ preview }) {
+  if (!preview) return null;
+  return (
+    <div className="stack preview-box">
+      <p className="muted small"><b>{fmt(preview.total)} linhas</b> e {preview.colunas.length} colunas. Primeiras {preview.linhas.length} linhas abaixo{Object.keys(preview.pessoais).length ? "; colunas com possíveis dados pessoais aparecem como •••" : ""}.</p>
+      {preview.avisos.map((text) => <p key={text} className="notice warning"><b>● Atenção:</b> {text}</p>)}
+      <div className="table-wrap"><table>
+        <thead><tr>{preview.colunas.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>{preview.linhas.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j}>{v === null || v === undefined ? <span className="muted">vazio</span> : String(v)}</td>)}</tr>)}</tbody>
+      </table></div>
     </div>
   );
 }
@@ -379,19 +435,26 @@ function SourceStep({ onNext }) {
   const [tables, setTables] = useState(null);
   const [picked, setPicked] = useState("");
   const [sql, setSql] = useState("");
+  const [preview, setPreview] = useState(null);
   const { busy, error, run } = useAction();
   useEffect(() => { api.get("/api/bancos").then(setTypes); }, []);
+  useEffect(() => { setPreview(null); }, [file, sheet, skipLines, pickedFiles, picked, sql, mode]);
   const type = types.find((item) => item.tipo === conn.tipo);
   const set = (key, value) => { setConn((old) => ({ ...old, [key]: value })); setTables(null); };
   const connect = () => run(async () => setTables(await api.post("/api/tabelas", { conexao: conn })));
+  const describe = () => (mode === "arquivo"
+    ? { tipo: "arquivo", caminho: file, ...(isFolder ? {} : { arquivos: pickedFiles }), linhas_ignoradas: Number(skipLines) || 0, ...(sheet ? { aba: sheet } : {}), ...(isFolder && pattern ? { padrao: pattern } : {}) }
+    : { tipo: "banco", conexao: conn, ...(sql.trim() ? { sql } : { tabela: tables[Number(picked)].tabela, esquema: tables[Number(picked)].esquema }) });
+  const look = () => run(async () => setPreview(await api.post("/api/previa", { fonte: describe() })));
   const next = () => {
-    if (mode === "arquivo") return onNext({ tipo: "arquivo", caminho: file, ...(isFolder ? {} : { arquivos: pickedFiles }), linhas_ignoradas: Number(skipLines) || 0, ...(sheet ? { aba: sheet } : {}), ...(isFolder && pattern ? { padrao: pattern } : {}) });
+    if (mode === "arquivo") return forward({ tipo: "arquivo", caminho: file, ...(isFolder ? {} : { arquivos: pickedFiles }), linhas_ignoradas: Number(skipLines) || 0, ...(sheet ? { aba: sheet } : {}), ...(isFolder && pattern ? { padrao: pattern } : {}) });
     const base = { tipo: "banco", conexao: conn };
-    if (sql.trim()) return onNext({ ...base, sql });
+    if (sql.trim()) return forward({ ...base, sql });
     const table = tables[Number(picked)];
-    return onNext({ ...base, tabela: table.tabela, esquema: table.esquema });
+    return forward({ ...base, tabela: table.tabela, esquema: table.esquema });
   };
   const ready = mode === "arquivo" ? !!file : !!tables && (picked !== "" || !!sql.trim());
+  const forward = (chosen) => onNext(chosen, preview);
   return (
     <section className="card stack">
       <h2>1. Escolha a fonte de dados</h2>
@@ -454,15 +517,29 @@ function SourceStep({ onNext }) {
         </>
       )}
       {mode !== "cruzar" && <Notice error={error} />}
-      {mode !== "cruzar" && <div className="actions"><button className="primary" disabled={!ready} onClick={next}>Continuar</button></div>}
+      {mode !== "cruzar" && preview?.abas?.length > 1 && <label>Aba do Excel<select value={sheet || preview.abas[0]} onChange={(e) => setSheet(e.target.value)}>{preview.abas.map((name) => <option key={name}>{name}</option>)}</select></label>}
+      {mode !== "cruzar" && <PreviewTable preview={preview} />}
+      {mode !== "cruzar" && (
+        <div className="actions">
+          <button type="button" disabled={!ready || busy} onClick={look}>{busy ? "Lendo..." : preview ? "Atualizar prévia" : "Ver prévia dos dados"}</button>
+          <button className="primary" disabled={!ready} onClick={next}>Continuar</button>
+        </div>
+      )}
     </section>
   );
 }
 
-function PrivacyStep({ source, onBack, onNext }) {
+function PrivacyStep({ source, initial, onBack, onNext }) {
   const [columns, setColumns] = useState(null);
   const [choice, setChoice] = useState(null);
   const [decisions, setDecisions] = useState({});
+  const [aware, setAware] = useState(false);
+  useEffect(() => {
+    // Com modelo, as decisoes anteriores valem para as colunas de mesmo nome.
+    if (!columns || !initial || choice) return;
+    setChoice("proteger");
+    setDecisions(Object.fromEntries(columns.map((c) => [c.coluna, initial[c.coluna] || (c.categoria ? c.sugestao : "manter")])));
+  }, [columns, initial, choice]);
   const { busy, error, run } = useAction();
   useEffect(() => { run(async () => setColumns(await api.post("/api/privacidade", { fonte: source }))); }, [source, run]);
   const flagged = useMemo(() => (columns || []).filter((c) => c.categoria), [columns]);
@@ -503,45 +580,86 @@ function PrivacyStep({ source, onBack, onNext }) {
           )}
         </>
       )}
-      <div className="actions"><button onClick={onBack}>Voltar</button><button className="primary" disabled={!choice} onClick={() => onNext(decisions)}>Continuar</button></div>
+      {choice === "sem" && flagged.length > 0 && (
+        <div className="notice critical stack">
+          <p><b>▲ Dados pessoais sem proteção.</b> {flagged.length} colunas parecem identificar pessoas. Pela LGPD, use só o necessário para a finalidade da análise. Gráficos, relatórios e a base exportada poderão mostrar esses dados.</p>
+          <label className="check"><input type="checkbox" checked={aware} onChange={(e) => setAware(e.target.checked)} />Tenho base legal e autorização para usar esses dados sem máscara</label>
+        </div>
+      )}
+      <div className="actions"><button onClick={onBack}>Voltar</button><button className="primary" disabled={!choice || (choice === "sem" && flagged.length > 0 && !aware)} onClick={() => onNext(decisions)}>Continuar</button></div>
     </section>
   );
 }
 
 const CLEANING = [
-  ["padronizar_nomes", "Padronizar nomes de colunas", true],
-  ["aparar_espacos", "Remover espaços nas bordas", true],
-  ["vazios_para_nulo", "Tratar textos vazios como nulos", true],
-  ["placeholders_para_nulo", "Tratar N/A, null, TBD e similares como nulos", true],
-  ["converter_tipos", "Converter números e datas gravados como texto", true],
-  ["remover_duplicatas", "Remover linhas totalmente duplicadas", false],
-  ["remover_colunas_vazias", "Remover colunas totalmente vazias", false],
+  ["padronizar_nomes", "Padronizar nomes de colunas", true, "Data de Venda vira data_de_venda. Facilita as consultas e não muda os valores."],
+  ["aparar_espacos", "Remover espaços nas bordas", true, "\" SP\" e \"SP\" passam a ser o mesmo valor nos agrupamentos."],
+  ["vazios_para_nulo", "Tratar textos vazios como nulos", true, "Células vazias deixam de contar como uma categoria própria."],
+  ["placeholders_para_nulo", "Tratar N/A, null, TBD e similares como nulos", true, "Evita que \"N/A\" apareça como um valor real nos gráficos."],
+  ["converter_tipos", "Converter números e datas gravados como texto", true, "Sem isso, \"1.234,50\" não soma e datas não ordenam. Só converte quando todos os valores convertem sem perda."],
+  ["remover_duplicatas", "Remover linhas totalmente duplicadas", false, "Ligue quando a mesma linha foi exportada duas vezes por engano. Desligue se repetições são legítimas, como duas compras iguais no mesmo dia."],
+  ["remover_colunas_vazias", "Remover colunas totalmente vazias", false, "Deixa a base mais limpa. Não afeta nenhum cálculo."],
 ];
 
-function NewAnalysis({ onCreated, onCancel }) {
+function NewAnalysis({ onCreated, onCancel, modelId = "" }) {
   const [step, setStep] = useState(1);
   const [source, setSource] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [decisions, setDecisions] = useState({});
   const [name, setName] = useState("");
+  const [goal, setGoal] = useState("");
+  const [models, setModels] = useState([]);
+  const [model, setModel] = useState(null);
   const [cleaning, setCleaning] = useState(() => Object.fromEntries(CLEANING.map(([key, , value]) => [key, value])));
   const { busy, error, run } = useAction();
+  useEffect(() => { api.get("/api/analises").then(setModels).catch(() => {}); }, []);
+  const pickModel = (id) => run(async () => {
+    if (!id) { setModel(null); return; }
+    const loaded = await api.get(`/api/analises/${id}`);
+    setModel(loaded);
+    if (loaded.higienizacao) setCleaning((old) => ({ ...old, ...loaded.higienizacao }));
+    if (loaded.objetivo) setGoal(loaded.objetivo);
+    setName(`${loaded.nome} (nova fonte)`);
+  });
+  useEffect(() => { if (modelId) pickModel(modelId); }, [modelId]); // eslint-disable-line react-hooks/exhaustive-deps
   const create = () => run(async () => {
-    const doc = await api.post("/api/analises", { nome: name, fonte: source, decisoes: decisions, higienizacao: cleaning });
+    const doc = await api.post("/api/analises", { nome: name, fonte: source, decisoes: decisions, higienizacao: cleaning, objetivo: goal || null, modelo: model?.id || null });
     onCreated(doc.id);
   });
   return (
     <div className="page narrow">
       <header className="page-head"><h1>Nova análise</h1><button onClick={onCancel}>Cancelar</button></header>
-      {step === 1 && <SourceStep onNext={(s) => { setSource(s); setStep(2); }} />}
-      {step === 2 && <PrivacyStep source={source} onBack={() => setStep(1)} onNext={(d) => { setDecisions(d); setStep(3); }} />}
+      {step === 1 && models.length > 0 && (
+        <section className="card stack">
+          <label>Partir de uma análise anterior (opcional)
+            <select value={model?.id || ""} onChange={(e) => pickModel(e.target.value)}>
+              <option value="">Não, começar do zero</option>
+              {models.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
+            </select>
+          </label>
+          {model && <p className="muted small">Serão reaproveitados: significado das colunas, proteção, limpeza, temas, metas, moeda, nomes de colunas e cruzamentos próprios de <b>{model.nome}</b>. Colunas que não existirem na nova fonte são ignoradas.</p>}
+        </section>
+      )}
+      {step === 1 && <SourceStep onNext={(s, seen) => { setSource(s); setPreview(seen || null); setStep(2); }} />}
+      {step === 2 && <PrivacyStep source={source} initial={model?.decisoes} onBack={() => setStep(1)} onNext={(d) => { setDecisions(d); setStep(3); }} />}
       {step === 3 && (
         <section className="card stack">
-          <h2>3. Higienização e execução</h2>
+          <h2>3. Objetivo, higienização e execução</h2>
           <label>Nome da análise<input value={name} autoFocus maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
+          <label>O que você precisa responder? <span className="muted small">(recomendado)</span>
+            <textarea rows={2} maxLength={500} value={goal} placeholder="Ex.: por que a nota dos clientes caiu em 2018 e onde agir primeiro?" onChange={(e) => setGoal(e.target.value)} />
+          </label>
+          <p className="muted small">A pergunta abre o relatório e destaca os pontos de foco ligados a ela.</p>
           <fieldset className="options">
-            <legend>Regras aplicadas à base da análise</legend>
-            {CLEANING.map(([key, label]) => <label className="check" key={key}><input type="checkbox" checked={cleaning[key]} onChange={(e) => setCleaning((old) => ({ ...old, [key]: e.target.checked }))} />{label}</label>)}
+            <legend>Regras aplicadas à base da análise <Help term="higienização" /></legend>
+            {CLEANING.map(([key, label, , hint]) => (
+              <div key={key} className="option-line">
+                <label className="check"><input type="checkbox" checked={cleaning[key]} onChange={(e) => setCleaning((old) => ({ ...old, [key]: e.target.checked }))} />{label}</label>
+                <span className="muted small">{hint}{key === "remover_duplicatas" && preview?.duplicadas != null ? ` Nesta fonte: ${fmt(preview.duplicadas)} linhas repetidas.` : ""}</span>
+              </div>
+            ))}
           </fieldset>
+          {preview?.duplicadas > 0 && !cleaning.remover_duplicatas && <p className="notice warning"><b>● Atenção:</b> a fonte tem {fmt(preview.duplicadas)} linhas totalmente repetidas e elas serão mantidas. Se forem exportação em dobro, ligue Remover linhas totalmente duplicadas.</p>}
           <p className="muted">O arquivo original nunca é alterado. Uma coluna só muda de tipo quando todos os valores convertem sem perda.</p>
           <p className="muted">O painel será atualizado automaticamente a cada 15 minutos enquanto o programa estiver aberto.</p>
           <Notice error={error} />
@@ -564,10 +682,16 @@ function ResultTable({ result }) {
   );
 }
 
+const AUTOMATIC = /^(n_|f_|p_(total|soma|tempo|dim|hist|correlacao))/;
+
 function PanelEditor({ panel, onSave, onDelete, onClose, busy }) {
   const [draft, setDraft] = useState(panel);
+  const [reason, setReason] = useState("");
+  const automatic = AUTOMATIC.test(panel.id);
+  const sqlChanged = draft.sql.trim() !== panel.sql.trim();
   return (
     <div className="editor stack">
+      {automatic && sqlChanged && <p className="notice warning"><b>● Atenção:</b> este painel vem das regras automáticas. Ao mudar a consulta, ele passa a constar como alteração manual no dossiê de auditoria.</p>}
       <div className="grid-form">
         <label>Título<input value={draft.titulo} onChange={(e) => setDraft({ ...draft, titulo: e.target.value })} /></label>
         <label>Visual<select value={draft.tipo} onChange={(e) => setDraft({ ...draft, tipo: e.target.value })}>{PANEL_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -575,11 +699,12 @@ function PanelEditor({ panel, onSave, onDelete, onClose, busy }) {
       <label>Consulta SQL (somente leitura, tabela <code>dados</code>)
         <textarea rows={6} spellCheck={false} value={draft.sql} onChange={(e) => setDraft({ ...draft, sql: e.target.value })} />
       </label>
+      {(onDelete || (automatic && sqlChanged)) && <label>Por que alterar ou excluir? <span className="muted small">(vai para o relatório e para a auditoria)</span><input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>}
       <div className="actions">
-        {onDelete && <button className="danger" disabled={busy} onClick={onDelete}>Excluir</button>}
+        {onDelete && <button className="danger" disabled={busy} onClick={() => onDelete(reason)}>Excluir</button>}
         <span className="grow" />
         <button onClick={onClose}>Cancelar</button>
-        <button className="primary" disabled={busy || !draft.sql.trim()} onClick={() => onSave(draft)}>Salvar e executar</button>
+        <button className="primary" disabled={busy || !draft.sql.trim()} onClick={() => onSave(draft, reason)}>Salvar e executar</button>
       </div>
     </div>
   );
@@ -605,7 +730,7 @@ const parseNumber = (value) => {
   return Number(/^-?\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, "") : text);
 };
 
-function TargetEditor({ target, better, busy, onSave, onClose }) {
+function TargetEditor({ target, better, current, busy, onSave, onClose }) {
   const [valor, setValor] = useState(target ? String(target.valor).replace(".", ",") : "");
   const [sentido, setSentido] = useState(target?.sentido || better || "maior");
   const [tolerancia, setTolerancia] = useState(String(target?.tolerancia ?? 5).replace(".", ","));
@@ -616,6 +741,7 @@ function TargetEditor({ target, better, busy, onSave, onClose }) {
       <label>Melhor quando<select value={sentido} onChange={(e) => setSentido(e.target.value)}><option value="maior">Maior</option><option value="menor">Menor</option></select></label>
       <label>Tolerância (%)<input inputMode="decimal" value={tolerancia} onChange={(e) => setTolerancia(e.target.value)} /></label>
       <p className="muted small">Verde quando cumpre a meta, amarelo até {tolerancia || 0}% longe dela e vermelho além disso.</p>
+      {ready && typeof current === "number" && current > 0 && (parseNumber(valor) > current * 3 || parseNumber(valor) < current / 3) && <p className="notice warning"><b>● Confira:</b> a meta está muito distante do valor atual ({fmt(current)}). Veja se não sobrou ou faltou um zero.</p>}
       <div className="actions">
         {target && <button type="button" disabled={busy} onClick={() => onSave(null)}>Remover meta</button>}
         <button type="button" onClick={onClose}>Cancelar</button>
@@ -637,7 +763,7 @@ function KpiCard({ panel, result, target, busy, onTarget }) {
   const tone = moved === null || Math.abs(moved) < 0.05 ? "flat" : (moved > 0) === (better === "maior") ? "up" : "down";
   return (
     <article className={`card kpi ${status ? `meta-${status.situacao}` : ""}`}>
-      <span>{panel.titulo}</span>
+      <span>{panel.titulo} <HelpFor text={`${panel.titulo} ${margin !== null ? "margem de erro" : ""}`} /></span>
       <strong>
         {result?.erro ? "Erro" : <UnitValue value={value} visual={visual} />}
         {margin !== null && <span className="margin" title="Margem de erro de 95%"> ± {fmt(margin)}{percent ? "%" : ""}</span>}
@@ -650,7 +776,7 @@ function KpiCard({ panel, result, target, busy, onTarget }) {
       {status && <span className={`light ${status.situacao}`}><i aria-hidden="true" />{status.texto} · meta {target.sentido === "menor" ? "≤" : "≥"} <UnitValue value={target.valor} visual={visual} /></span>}
       {visual.legenda && <small>{visual.legenda}</small>}
       {onTarget && <button type="button" className="link small no-present" onClick={() => setEditing(!editing)}>{target ? "Alterar meta" : "Definir meta"}</button>}
-      {editing && <TargetEditor target={target} better={visual.melhor} busy={busy} onClose={() => setEditing(false)} onSave={async (next) => { if (await onTarget(panel.id, next)) setEditing(false); }} />}
+      {editing && <TargetEditor target={target} better={visual.melhor} current={value} busy={busy} onClose={() => setEditing(false)} onSave={async (next) => { if (await onTarget(panel.id, next)) setEditing(false); }} />}
     </article>
   );
 }
@@ -677,6 +803,12 @@ const textToThemes = (text) => text.split("\n").map((line) => line.trim()).filte
   return { tema: name.trim(), palavras: words.split(/[,;]/).map((word) => word.trim()).filter(Boolean) };
 });
 
+const THEME_TEMPLATES = {
+  "E-commerce": "Atraso: atras*, demor*\nNão recebeu: nao recebi, nao chegou, nao entregue\nDefeito ou avaria: defeito, quebrado, danificado, avariado\nProduto errado: errado, diferente\nAtendimento: atendimento, resposta, contato\nElogio: otimo, excelente, recomendo, perfeito",
+  "Atendimento ao cliente": "Demora: demor*, espera, aguardando\nSem solução: nao resolv*, sem solucao, continua\nAtendente: atendente, educad*, grosseir*\nCobrança: cobranc*, fatura, boleto\nElogio: otimo, excelente, resolveu, agradeco",
+  "Serviços": "Prazo: prazo, atras*, demor*\nQualidade: qualidade, mal feito, refazer\nPreço: caro, preco, valor\nComunicação: retorno, contato, resposta\nElogio: otimo, excelente, recomendo",
+};
+
 function Themes({ doc, busy, onSave }) {
   const [text, setText] = useState(themesToText(doc.termos));
   const [open, setOpen] = useState(!doc.termos?.length);
@@ -695,6 +827,12 @@ function Themes({ doc, busy, onSave }) {
       {open && (
         <>
           <p className="muted small">Escreva um tema por linha, no formato <b>Tema: palavra, palavra</b>. A busca ignora acentos e maiúsculas e aceita pequenos erros de digitação: atraso também encontra atrazo e atrasso. Use * no fim para pegar variações (atras* encontra atraso, atrasou e atrasado). Palavras juntas formam uma expressão: nao chegou exige as duas palavras juntas e nessa ordem. A primeira letra precisa estar certa. Confira o painel de palavras encontradas: uma palavra como prazo também aparece em elogios (chegou antes do prazo).</p>
+          <label className="inline-select">Começar de um modelo (editável)
+            <select value="" onChange={(e) => { if (e.target.value) setText(THEME_TEMPLATES[e.target.value]); }}>
+              <option value="">Escolha...</option>
+              {Object.keys(THEME_TEMPLATES).map((key) => <option key={key}>{key}</option>)}
+            </select>
+          </label>
           <textarea rows={6} aria-label="Temas e palavras" value={text} placeholder={"Atraso: atras*, demora, demorou\nProduto com defeito: quebrado, defeito, danificado\nNão recebeu: nao chegou, nao recebi"} onChange={(e) => setText(e.target.value)} />
           <div className="actions start"><button type="button" className="primary" disabled={busy} onClick={async () => { if (await onSave(textToThemes(text))) setOpen(false); }}>{busy ? "Buscando..." : "Salvar e buscar"}</button></div>
         </>
@@ -703,7 +841,8 @@ function Themes({ doc, busy, onSave }) {
   );
 }
 
-function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
+function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onDeepen }) {
+  const level = useLevel();
   const [editing, setEditing] = useState(false);
   const [tuning, setTuning] = useState(false);
   const series = result && !result.erro ? chartSeries(panel, result) : null;
@@ -718,7 +857,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
   return (
     <article className={`card panel ${shown === "tabela" ? "span-2" : ""}`}>
       <header>
-        <h3>{panel.titulo}</h3>
+        <h3>{panel.titulo} <HelpFor text={panel.titulo} /></h3>
         <div className="mini no-present">
           {choices.length > 1 && (
             <select aria-label={`Tipo de gráfico: ${panel.titulo}`} value={shown} onChange={(e) => onVisual(panel.id, e.target.value, visual)}>
@@ -726,7 +865,8 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
             </select>
           )}
           {isChart && <button aria-expanded={tuning} onClick={() => setTuning(!tuning)}>Ajustar</button>}
-          <button onClick={() => setEditing(!editing)}>SQL</button>
+          {onDeepen && <button onClick={onDeepen} title="Abrir em Perguntar aos dados">Aprofundar</button>}
+          {atLeast(level, "analista") && <button onClick={() => setEditing(!editing)}>SQL</button>}
         </div>
       </header>
       {tuning && isChart && (
@@ -760,16 +900,34 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
       {result && !result.erro && (isChart ? <Chart panel={{ ...panel, tipo: shown }} result={result} theme={theme} /> : <ResultTable result={result} />)}
       {isChart && shown !== "rosca" && series.valores.length < series.total && <p className="muted small">Mostrando {series.valores.length} de {series.total} itens.</p>}
       {result && !result.erro && smallGroups(panel, result) > 0 && <p className="notice warning small-groups"><b>● Atenção:</b> {smallGroups(panel, result)} {smallGroups(panel, result) === 1 ? "grupo tem" : "grupos têm"} menos de 30 registros. Trate esses valores com cautela.</p>}
-      {result?.sha256 && <p className="hash" title={result.sha256}>SHA-256 {result.sha256.slice(0, 16)}…</p>}
-      {editing && <PanelEditor panel={panel} busy={busy} onClose={() => setEditing(false)} onDelete={() => onDelete(panel.id)} onSave={async (draft) => { if (await onSave(draft)) setEditing(false); }} />}
+      {result?.sha256 && atLeast(level, "analista") && <p className="hash" title={result.sha256}>SHA-256 {result.sha256.slice(0, 16)}…</p>}
+      {editing && <PanelEditor panel={panel} busy={busy} onClose={() => setEditing(false)} onDelete={(reason) => onDelete(panel.id, reason)} onSave={async (draft, reason) => { if (await onSave(draft, reason)) setEditing(false); }} />}
     </article>
   );
 }
 
 const BASE_FORMATS = [["parquet", "Parquet"], ["csv", "CSV"], ["xlsx", "Excel"], ["sqlite", "SQLite"], ["duckdb", "DuckDB"]];
 
+function Checklist({ id, onState }) {
+  const [data, setData] = useState(null);
+  const [reviewed, setReviewed] = useState(false);
+  useEffect(() => { api.get(`/api/analises/${id}/conferencia`).then(setData).catch(() => setData({ itens: [], pendentes: 0, criticos: 0 })); }, [id]);
+  useEffect(() => { onState(!!data && (data.pendentes === 0 || reviewed)); }, [data, reviewed, onState]);
+  if (!data) return <p className="muted small">Conferindo a análise...</p>;
+  const mark = { ok: "✓", atencao: "●", critico: "▲" };
+  return (
+    <div className="checklist">
+      <p className="risk-title"><b>Antes de entregar</b> · {data.pendentes ? `${data.pendentes} ${data.pendentes === 1 ? "ponto pede" : "pontos pedem"} atenção` : "tudo conferido"}</p>
+      <ul>{data.itens.map((item) => <li key={item.id} className={item.situacao}><b aria-hidden="true">{mark[item.situacao]}</b> {item.texto}{item.detalhe && <span className="muted small"> {item.detalhe}</span>}</li>)}</ul>
+      {data.pendentes > 0 && <label className="check"><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />Conferi os pontos acima e quero gerar mesmo assim</label>}
+    </div>
+  );
+}
+
 function ExportDialog({ id, job, onClose, onDone }) {
   const isBase = job.tipo === "base";
+  const [checked, setChecked] = useState(!["relatorio", "painel"].includes(job.tipo));
+  const exportsPanel = job.tipo === "painel" || job.tipo === "powerbi";
   const [formato, setFormato] = useState(job.formato);
   const [pasta, setPasta] = useState("");
   const [typed, setTyped] = useState("");
@@ -817,15 +975,19 @@ function ExportDialog({ id, job, onClose, onDone }) {
   }, [id, job.tipo, pasta, formato, nome]);
   const create = () => run(async () => { const made = await api.post("/api/pastas", { pai: pasta, nome: newFolder }); setNewFolder(""); await go(made.pasta); });
   const save = () => run(async () => {
-    const url = job.tipo === "auditoria" ? `/api/auditoria/${id}/exportar` : `/api/analises/${id}/${isBase ? "base" : "relatorio"}`;
-    onDone(job.tipo, await api.post(url, { formato, destino: pasta, nome, confirmado: confirmed, sobrescrever: overwrite }));
+    const url = job.tipo === "auditoria" ? `/api/auditoria/${id}/exportar` : exportsPanel ? `/api/analises/${id}/painel` : `/api/analises/${id}/${isBase ? "base" : "relatorio"}`;
+    const sent = job.tipo === "powerbi" ? "powerbi" : formato;
+    onDone(job.tipo, await api.post(url, { formato: sent, destino: pasta, nome, confirmado: confirmed, sobrescrever: overwrite }));
   });
-  const blocked = !check || !check.gravavel || (check.exige_confirmacao && !confirmed) || (check.existe && !overwrite) || !nome.trim();
+  const blocked = !check || !check.gravavel || (check.exige_confirmacao && !confirmed) || (check.existe && !overwrite) || !nome.trim() || !checked;
   return (
     <div className="modal-back" role="presentation">
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
-        <header><h2 id="export-title">{isBase ? "Exportar base higienizada" : `Salvar ${job.tipo === "auditoria" ? "dossiê de auditoria" : "relatório"} ${formato === "pdf" ? "PDF" : "Word"}`}</h2><button aria-label="Fechar" onClick={onClose}>×</button></header>
+        <header><h2 id="export-title">{isBase ? "Exportar base higienizada" : job.tipo === "painel" ? "Exportar painel em HTML" : job.tipo === "powerbi" ? "Exportar pacote para Power BI" : `Salvar ${job.tipo === "auditoria" ? "dossiê de auditoria" : "relatório"} ${formato === "pdf" ? "PDF" : "Word"}`}</h2><button aria-label="Fechar" onClick={onClose}>×</button></header>
         <div className="modal-body">
+          {(job.tipo === "relatorio" || job.tipo === "painel") && <Checklist id={id} onState={setChecked} />}
+          {job.tipo === "painel" && <p className="muted small">Um arquivo único que abre em qualquer navegador, sem instalar nada e sem internet. Leva os gráficos, indicadores e conclusões desta versão dos dados, mas não a base: os filtros ficam de fora.</p>}
+          {job.tipo === "powerbi" && <p className="muted small">Um .zip com a base higienizada em Parquet, o dicionário, a consulta do Power Query, as medidas em DAX equivalentes aos indicadores, os valores de referência para conferir e o painel em HTML. Siga o LEIA-ME.txt dentro do pacote.</p>}
           <label>Pasta ou servidor
             <span className="path-row">
               <input value={typed} placeholder="D:\Relatorios ou \\servidor\pasta" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(typed); }} />
@@ -852,7 +1014,7 @@ function ExportDialog({ id, job, onClose, onDone }) {
             <label>Nome do arquivo<input value={nome} maxLength={120} onChange={(e) => { setNome(e.target.value); setOverwrite(false); }} /></label>
             {isBase ? (
               <label>Formato<select value={formato} onChange={(e) => { setFormato(e.target.value); setOverwrite(false); }}>{BASE_FORMATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-            ) : <label>Formato<input value={formato === "pdf" ? "PDF" : "Word (.docx)"} readOnly /></label>}
+            ) : <label>Formato<input value={{ pdf: "PDF", docx: "Word (.docx)", html: "HTML (abre no navegador)", zip: "Pacote .zip para Power BI" }[formato]} readOnly /></label>}
           </div>
           {check && (
             <div className="risk" aria-live="polite">
@@ -960,7 +1122,199 @@ function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles }) {
   );
 }
 
-function Dashboard({ id, onBack, theme, onFocus }) {
+const ROLE_HINTS = {
+  valor: "Base do faturamento e do ticket. Deve ser dinheiro por venda, não preço de tabela nem quantidade.",
+  data_evento: "Define os meses, a comparação de períodos e a projeção. Use a data da compra.",
+  pedido: "Conta pedidos e calcula o ticket por pedido.",
+  cliente: "Conta clientes, recompra e segmentos. Use o código que identifica a mesma pessoa em compras diferentes.",
+  nota: "Avaliação do cliente, usada nas relações com atraso e comentários.",
+  comentario: "Texto livre para a busca de temas.",
+};
+const SEVERITY = { critico: ["critical", "▲ Crítico:"], atencao: ["warning", "● Atenção:"], info: ["", "Observação:"] };
+
+function PeriodPicker({ doc, busy, onSave }) {
+  const period = doc.negocio?.periodo;
+  const [start, setStart] = useState(period?.inicio?.slice(0, 7) || "");
+  const [end, setEnd] = useState(() => { if (!period?.fim) return ""; const [y, m] = period.fim.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; });
+  const [reason, setReason] = useState("");
+  if (!doc.negocio?.papeis?.data_evento) return null;
+  return (
+    <fieldset className="options">
+      <legend>Período analisado</legend>
+      <p className="muted small">{period?.manual ? "Escolhido à mão" : "Encontrado pelo programa: só meses completos"}: <b>{period?.rotulo || "–"}</b>{period?.meses ? `, ${period.meses} meses` : ""}.</p>
+      <div className="grid-form">
+        <label>Mês inicial<input type="month" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label>Mês final<input type="month" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <label className="wide">Por que mudar? <span className="muted small">(opcional, vai para o relatório)</span><input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
+      </div>
+      <div className="actions start">
+        <button type="button" disabled={busy || !start || !end} onClick={() => onSave({ inicio: start, fim: end }, reason)}>Usar este período</button>
+        {period?.manual && <button type="button" disabled={busy} onClick={() => onSave(null, reason)}>Voltar ao automático</button>}
+      </div>
+    </fieldset>
+  );
+}
+
+function ConfirmColumns({ id, onDone }) {
+  const level = useLevel();
+  const [doc, setDoc] = useState(null);
+  const [roles, setRoles] = useState({});
+  const [currency, setCurrency] = useState("R$");
+  const [reason, setReason] = useState("");
+  const { busy, error, run } = useAction();
+  const adopt = (loaded) => { setDoc(loaded); setRoles(loaded.negocio?.papeis || {}); setCurrency(loaded.negocio?.moeda ?? "R$"); };
+  useEffect(() => { run(async () => adopt(await api.get(`/api/analises/${id}`))); }, [id, run]);
+  if (!doc) return <div className="page narrow"><Notice error={error} /><p className="muted">Carregando...</p></div>;
+  const business = doc.negocio;
+  const columns = doc.resultado.perfil.detalhe_colunas.filter((c) => c.classe !== "protegida");
+  const byName = Object.fromEntries(columns.map((c) => [c.nome, c]));
+  const labels = doc.rotulos || {};
+  const changed = Object.keys({ ...(business?.papeis || {}), ...roles }).some((key) => (business?.papeis?.[key] || "") !== (roles[key] || ""));
+  const confirm = () => run(async () => { adopt(await api.put(`/api/analises/${id}/papeis`, { papeis: { ...roles, _moeda: currency, _conferido: true, _justificativa: reason || null } })); onDone(); });
+  const savePeriod = (periodo, justificativa) => run(async () => adopt(await api.put(`/api/analises/${id}/periodo`, { periodo, justificativa: justificativa || null })));
+  const warnings = business?.avisos_papeis || [];
+  return (
+    <div className="page narrow">
+      <header className="page-head"><div><span className="step-label">Antes do painel</span><h1>Confirme o que cada coluna significa</h1>
+        <p className="muted">Os indicadores dependem destas escolhas. O programa sugeriu pelo nome das colunas; confira os exemplos de valores ao lado.</p></div></header>
+      <Notice error={error} />
+      {warnings.filter((w) => w.severidade !== "info").map((w) => <p key={w.texto} className={`notice ${SEVERITY[w.severidade][0]}`}><b>{SEVERITY[w.severidade][1]}</b> {w.texto}</p>)}
+      {!business && <section className="card"><p>Esta base não tem colunas de negócio reconhecidas. Indique abaixo, se existirem, ou siga para o painel padrão.</p></section>}
+      <section className="card stack">
+        <div className="roles-table">
+          {Object.entries(business?.rotulos_papeis || {}).map(([role, label]) => {
+            const column = byName[roles[role]];
+            return (
+              <div className="role-row" key={role}>
+                <label>{label}
+                  <select value={roles[role] || ""} onChange={(e) => setRoles((old) => ({ ...old, [role]: e.target.value }))}>
+                    <option value="">Não existe nesta base</option>
+                    {columns.filter((c) => !role.startsWith("data_") || c.classe === "temporal").map((c) => <option key={c.nome} value={c.nome}>{labels[c.nome] || c.nome}</option>)}
+                  </select>
+                </label>
+                <span className="muted small">{column ? columnSummary(column, doc.resultado.perfil.linhas) : ROLE_HINTS[role] || ""}</span>
+              </div>
+            );
+          })}
+        </div>
+        {warnings.filter((w) => w.severidade === "info").map((w) => <p key={w.texto} className="muted small">{w.texto}</p>)}
+        <label>Moeda dos valores
+          <select value={currency} onChange={(e) => setCurrency(e.target.value)}>{Object.entries(business?.moedas || { "R$": "Real (R$)" }).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+        </label>
+        {changed && <label>Por que mudar a sugestão? <span className="muted small">(opcional, vai para o relatório)</span><input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>}
+      </section>
+      {atLeast(level, "analista") && <section className="card"><PeriodPicker key={business?.periodo?.rotulo} doc={doc} busy={busy} onSave={savePeriod} /></section>}
+      <div className="actions sticky-actions">
+        <button disabled={busy} onClick={onDone}>Pular por agora</button>
+        <button className="primary" disabled={busy} onClick={confirm}>{busy ? "Recalculando..." : changed ? "Salvar e continuar" : "Está correto, continuar"}</button>
+      </div>
+    </div>
+  );
+}
+
+function NextStep({ doc, onAction }) {
+  const level = useLevel();
+  let step;
+  if (doc.negocio?.papeis && !doc.papeis_conferidos) step = ["Confirme o significado das colunas. Todos os indicadores dependem disso.", "Conferir colunas", "colunas"];
+  else if (!doc.objetivo) step = ["Registre a pergunta do negócio: o que o cliente precisa responder com esta análise?", "Registrar pergunta", "objetivo"];
+  else if (doc.focos?.length && !doc.focos_escolhidos?.length) step = ["Escolha os pontos de foco ligados à pergunta do negócio.", "Escolher foco", "foco"];
+  else if (!doc.entregas) step = ["Leia o resumo executivo e gere o relatório. Uma conferência automática aparece antes de salvar.", "Gerar relatório", "relatorio"];
+  else step = ["Relatório entregue. Revise as 3 primeiras conclusões antes de enviar e acompanhe os alertas nas próximas atualizações.", null, null];
+  if (!atLeast(level, "avancado") || step[2]) {
+    return (
+      <section className={`card next-step no-present ${level === "guiado" ? "big" : ""}`}>
+        <span className="step-label">Próximo passo</span>
+        <p>{step[0]}</p>
+        {step[1] && <button className="primary" onClick={() => onAction(step[2])}>{step[1]}</button>}
+      </section>
+    );
+  }
+  return null;
+}
+
+function Objective({ doc, busy, onSave, editing, setEditing }) {
+  const [text, setText] = useState(doc.objetivo || "");
+  useEffect(() => { setText(doc.objetivo || ""); }, [doc.objetivo]);
+  if (editing) {
+    return (
+      <div className="objective-edit no-present">
+        <textarea rows={2} maxLength={500} autoFocus value={text} placeholder="O que o cliente precisa responder com esta análise?" onChange={(e) => setText(e.target.value)} />
+        <div className="actions start"><button onClick={() => setEditing(false)}>Cancelar</button><button className="primary" disabled={busy} onClick={async () => { if (await onSave(text)) setEditing(false); }}>Salvar pergunta</button></div>
+      </div>
+    );
+  }
+  return doc.objetivo ? <p className="objective"><b>Pergunta do negócio:</b> {doc.objetivo} <button className="link no-present" onClick={() => setEditing(true)}>Editar</button></p> : null;
+}
+
+function CompareCuts({ id, doc }) {
+  const options = doc.resultado.filtros || [];
+  const [column, setColumn] = useState(options[0]?.coluna || "");
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const [rows, setRows] = useState(null);
+  const { busy, error, run } = useAction();
+  if (!options.length) return null;
+  const values = options.find((item) => item.coluna === column)?.valores || [];
+  const show = (value, row) => (value === null || value === undefined ? "–" : `${row.visual.prefixo ? `${row.visual.prefixo} ` : ""}${fmt(value)}${row.visual.sufixo === "%" ? "%" : row.visual.sufixo ? ` ${row.visual.sufixo}` : ""}`);
+  return (
+    <details className="card stack no-present tool">
+      <summary><b>Comparar dois recortes</b> <span className="muted small">Os mesmos indicadores lado a lado, como duas regiões ou dois canais.</span></summary>
+      <div className="grid-form">
+        <label>Coluna<select value={column} onChange={(e) => { setColumn(e.target.value); setA(""); setB(""); setRows(null); }}>{options.map((item) => <option key={item.coluna} value={item.coluna}>{doc.rotulos?.[item.coluna] || item.coluna}</option>)}</select></label>
+        <label>Recorte A<select value={a} onChange={(e) => setA(e.target.value)}><option value="">Escolha</option>{values.map((v) => <option key={v}>{v}</option>)}</select></label>
+        <label>Recorte B<select value={b} onChange={(e) => setB(e.target.value)}><option value="">Escolha</option>{values.map((v) => <option key={v}>{v}</option>)}</select></label>
+      </div>
+      <div className="actions start"><button className="primary" disabled={busy || !a || !b || a === b} onClick={() => run(async () => setRows((await api.post(`/api/analises/${id}/comparar`, { coluna: column, a, b })).linhas))}>{busy ? "Comparando..." : "Comparar"}</button></div>
+      <Notice error={error} />
+      {rows && (
+        <div className="table-wrap"><table>
+          <thead><tr><th>Indicador</th><th className="num">{a}</th><th className="num">{b}</th><th className="num">Diferença de B</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row.painel}><td>{row.titulo}</td><td className="num">{show(row.a, row)}</td><td className="num">{show(row.b, row)}</td><td className="num">{row.diferenca === null ? "–" : `${signed(row.diferenca)}${row.pontos ? " p.p." : "%"}`}</td></tr>)}</tbody>
+        </table></div>
+      )}
+    </details>
+  );
+}
+
+function Changes({ id, doc }) {
+  const [data, setData] = useState(null);
+  const [version, setVersion] = useState("");
+  const { error, run } = useAction();
+  const count = (doc.historico || []).length;
+  useEffect(() => { if (count > 1) run(async () => setData(await api.get(`/api/analises/${id}/diferencas${version ? `?versao=${version}` : ""}`))); }, [id, count, version, run, doc.resultado.versao]);
+  if (count < 2) return null;
+  return (
+    <details className="card stack no-present tool">
+      <summary><b>O que mudou entre versões dos dados</b> <span className="muted small">{count} versões guardadas.</span></summary>
+      {data && (
+        <>
+          <label className="inline-select">Comparar a versão {data.atual} com a versão
+            <select value={version || data.comparada} onChange={(e) => setVersion(e.target.value)}>{data.versoes.filter((v) => v !== data.atual).map((v) => <option key={v} value={v}>{v}</option>)}</select>
+          </label>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Indicador</th><th className="num">Antes</th><th className="num">Agora</th><th className="num">Variação</th></tr></thead>
+            <tbody>{data.linhas.map((row) => <tr key={row.painel}><td>{row.titulo}</td><td className="num">{fmt(row.antes)}</td><td className="num">{fmt(row.depois)}</td><td className="num">{row.variacao === null ? "–" : `${signed(row.variacao)}${row.pontos ? " p.p." : "%"}`}</td></tr>)}</tbody>
+          </table></div>
+        </>
+      )}
+      <Notice error={error} />
+    </details>
+  );
+}
+
+function deepenSpec(panel, doc, filters) {
+  const roles = doc.negocio?.papeis || {};
+  const filtros = Object.entries(filters).filter(([, v]) => v).map(([coluna, valor]) => ({ coluna, op: "=", valor }));
+  const measure = roles.valor ? { funcao: "soma", coluna: roles.valor } : { funcao: "contagem" };
+  const group = { n_regiao: roles.regiao, n_categoria: roles.categoria, n_regiao_atraso: roles.regiao }[panel.id];
+  if (group) return { tipo: "comparar", medida: panel.id === "n_regiao_atraso" && roles.nota ? { funcao: "media", coluna: roles.nota } : measure, grupo: group, filtros, escopo: true };
+  if (panel.id === "n_mensal" && roles.data_evento) return { tipo: "evolucao", medida: measure, data: roles.data_evento, filtros, escopo: true };
+  if (panel.id === "n_atraso_nota" && roles.nota) return { tipo: "fatores", medida: { funcao: "media", coluna: roles.nota }, filtros, escopo: true };
+  return null;
+}
+
+function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
+  const level = useLevel();
   const [doc, setDoc] = useState(null);
   const [filters, setFilters] = useState({});
   const [sliced, setSliced] = useState(null);
@@ -972,6 +1326,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
   const [presenting, setPresenting] = useState(false);
   const [password, setPassword] = useState("");
   const [asking, setAsking] = useState(false);
+  const [editingGoal, setEditingGoal] = useState(false);
   const { busy, error, run } = useAction();
   const load = useCallback(() => run(async () => setDoc(await api.get(`/api/analises/${id}`))), [id, run]);
   useEffect(() => { load(); }, [load, asking]);
@@ -999,7 +1354,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
     document.body.classList.toggle("presenting", presenting);
     return () => document.body.classList.remove("presenting");
   }, [presenting]);
-  if (asking) return <Perguntas id={id} name={doc?.nome || ""} theme={theme} onBack={() => setAsking(false)} />;
+  if (asking) return <Perguntas id={id} name={doc?.nome || ""} theme={theme} level={level} initial={asking === true ? null : asking} onBack={() => setAsking(false)} />;
   if (!doc) return <div className="page"><Notice error={error} /><p className="muted">Carregando...</p></div>;
   const data = doc.resultado;
   const identity = doc.identificacao || {};
@@ -1013,13 +1368,29 @@ function Dashboard({ id, onBack, theme, onFocus }) {
   };
   const saveIdentity = (dados) => run(async () => { setDoc(await api.put(`/api/analises/${id}/identificacao`, { dados })); setEditingIdentity(false); });
   const results = sliced || data.paineis;
-  const save = (list) => run(async () => { setDoc(await api.put(`/api/analises/${id}/paineis`, { paineis: list })); return true; });
+  const save = (list, justificativa) => run(async () => { setDoc(await api.put(`/api/analises/${id}/paineis`, { paineis: list, justificativa: justificativa || null })); return true; });
   const indicators = doc.paineis.filter((p) => p.tipo === "indicador");
   const others = doc.paineis.filter((p) => p.tipo !== "indicador");
-  const savePanel = (draft) => save(doc.paineis.some((p) => p.id === draft.id) ? doc.paineis.map((p) => (p.id === draft.id ? draft : p)) : [...doc.paineis, draft]);
-  const deletePanel = (panelId) => save(doc.paineis.filter((p) => p.id !== panelId));
+  const savePanel = (draft, reason) => save(doc.paineis.some((p) => p.id === draft.id) ? doc.paineis.map((p) => (p.id === draft.id ? draft : p)) : [...doc.paineis, draft], reason);
+  const deletePanel = (panelId, reason) => save(doc.paineis.filter((p) => p.id !== panelId), reason);
+  const saveGoal = (objetivo) => run(async () => { setDoc(await api.put(`/api/analises/${id}/objetivo`, { objetivo })); return true; });
+  const downloadSql = () => run(async () => {
+    const bundle = await api.get(`/api/analises/${id}/sql`);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bundle.texto], { type: "text/plain;charset=utf-8" }));
+    link.download = bundle.nome;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+  const act = (target) => {
+    if (target === "colunas") onColumns();
+    else if (target === "objetivo") setEditingGoal(true);
+    else if (target === "foco") onFocus();
+    else if (target === "relatorio") setExportJob({ tipo: "relatorio", formato: "pdf" });
+  };
+  const period = doc.negocio?.periodo;
   const refresh = () => run(async () => { setDoc(await api.post(`/api/analises/${id}/atualizar`, { senha: password || null })); setPassword(""); });
-  const finishExport = (tipo, result) => { if (tipo === "base") setExported(result); else setReport(result); setExportJob(null); };
+  const finishExport = (tipo, result) => { if (tipo === "base") setExported(result); else setReport({ ...result, tipo }); setExportJob(null); };
   const changeVisual = async (panelId, tipo, visual) => {
     setDoc((old) => ({ ...old, paineis: old.paineis.map((p) => (p.id === panelId ? { ...p, tipo, visual } : p)) }));
     await run(async () => {
@@ -1046,6 +1417,8 @@ function Dashboard({ id, onBack, theme, onFocus }) {
           <span className="eyebrow">{identity.empresa || "Empresa não informada"}</span>
           <h1>{doc.nome}</h1>
           <p>{identity.analista ? `Analista: ${identity.analista}${identity.cargo ? ` · ${identity.cargo}` : ""}` : "Analista não informado"}</p>
+          <Objective doc={doc} busy={busy} onSave={saveGoal} editing={editingGoal} setEditing={setEditingGoal} />
+          {doc.modelo && <p className="hero-meta">Criada a partir do modelo {doc.modelo.nome}</p>}
           <p className="hero-meta">{fmt(data.perfil.linhas)} registros · dados de {fmtDate(data.atualizado_em)} · versão {data.versao} · próxima verificação {fmtDate(doc.proxima)}</p>
         </div>
         <div className="hero-side">
@@ -1062,13 +1435,19 @@ function Dashboard({ id, onBack, theme, onFocus }) {
         <div />
         <div className="actions">
           <button className="primary" onClick={() => setAsking(true)}>Perguntar aos dados</button>
+          {Object.values(filters).some(Boolean) && <button onClick={() => setAsking({ tipo: "comparar", medida: { funcao: "contagem" }, filtros: Object.entries(filters).filter(([, v]) => v).map(([coluna, valor]) => ({ coluna, op: "=", valor })), escopo: true })}>Perguntar sobre este recorte</button>}
+          <button onClick={onColumns}>Colunas e período</button>
           <button onClick={onFocus}>Foco da análise</button>
           <button onClick={present}>Apresentar</button>
           <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
           <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "pdf" })}>Gerar PDF</button>
           <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "docx" })}>Gerar Word</button>
-          <button disabled={busy} onClick={() => setExportJob({ tipo: "base", formato: "parquet" })}>Exportar base</button>
-          <button onClick={() => setAdding(!adding)}>Novo painel</button>
+          <button disabled={busy} onClick={() => setExportJob({ tipo: "painel", formato: "html" })}>Exportar painel</button>
+          {atLeast(level, "analista") && <button disabled={busy} onClick={() => setExportJob({ tipo: "powerbi", formato: "zip" })}>Pacote Power BI</button>}
+          {atLeast(level, "analista") && <button disabled={busy} onClick={() => setExportJob({ tipo: "base", formato: "parquet" })}>Exportar base</button>}
+          {atLeast(level, "analista") && <button onClick={() => setAdding(!adding)}>Novo painel</button>}
+          {atLeast(level, "analista") && <button onClick={() => onModel(id)}>Usar como modelo</button>}
+          {atLeast(level, "avancado") && <button disabled={busy} onClick={downloadSql}>Baixar SQL</button>}
         </div>
       </header>
       {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
@@ -1082,7 +1461,11 @@ function Dashboard({ id, onBack, theme, onFocus }) {
           <button disabled={!password || busy} onClick={refresh}>Reconectar</button>
         </p>
       )}
-      {report && <p className="notice good"><b>Relatório salvo em:</b> <code>{report.caminho}</code></p>}
+      {report && <p className="notice good"><b>{{ painel: "Painel salvo em", powerbi: "Pacote para Power BI salvo em" }[report.tipo] || "Relatório salvo em"}:</b> <code>{report.caminho}</code><br />{report.tipo === "powerbi" ? "Abra o LEIA-ME.txt do pacote para montar o painel no Power BI e conferir os valores." : "Antes de enviar, leia as 3 primeiras conclusões e confira se respondem à pergunta do negócio."}</p>}
+      <NextStep doc={doc} onAction={act} />
+      {period?.meses_excluidos?.length > 0 && (
+        <p className="notice warning no-present"><b>● Período analisado: {period.rotulo}.</b> {fmt(period.linhas_excluidas)} registros de {period.meses_excluidos.length} {period.meses_excluidos.length === 1 ? "mês ficaram" : "meses ficaram"} fora ({period.manual ? "fora do período escolhido" : "incompletos ou com volume residual"}). <button className="link" onClick={onColumns}>Ver ou mudar o período</button></p>
+      )}
       {adding && <section className="card"><PanelEditor busy={busy} panel={{ id: `p_${Date.now()}`, titulo: "Novo painel", tipo: "tabela", sql: "SELECT * FROM dados LIMIT 50" }} onClose={() => setAdding(false)} onSave={async (d) => { if (await savePanel(d)) setAdding(false); }} /></section>}
       {!!data.filtros?.length && (
         <div className="filters" role="group" aria-label="Filtros">
@@ -1103,8 +1486,13 @@ function Dashboard({ id, onBack, theme, onFocus }) {
       <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} />
       <Themes doc={doc} busy={busy} onSave={saveThemes} />
       <div className={`panels ${busy ? "dim" : ""}`}>
-        {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} />)}
+        {others.map((p) => {
+          const spec = deepenSpec(p, doc, filters);
+          return <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} onDeepen={spec && !presenting ? () => setAsking(spec) : null} />;
+        })}
       </div>
+      {atLeast(level, "analista") && <CompareCuts id={id} doc={doc} />}
+      {atLeast(level, "analista") && <Changes id={id} doc={doc} />}
       <div className="no-present"><Quality profile={data.perfil} labels={doc.rotulos} custom={doc.rotulos_personalizados} busy={busy} onSaveLabels={saveLabels} /></div>
       <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>
     </div>
@@ -1233,7 +1621,9 @@ function FocusPicker({ id, onDone }) {
     });
   }, [id, run]);
   if (!doc) return <div className="page narrow"><Notice error={error} /><p className="muted">Carregando...</p></div>;
-  const items = doc.focos || [];
+  const wanted = keywords(doc.objetivo);
+  const related = (item) => wanted.length > 0 && keywords(`${item.titulo} ${item.por_que}`).some((word) => wanted.includes(word));
+  const items = [...(doc.focos || [])].sort((x, y) => Number(related(y)) - Number(related(x)));
   const toggle = (key) => setSelected((old) => (old.includes(key) ? old.filter((item) => item !== key) : [...old, key]));
   const apply = (ids) => run(async () => { await api.post(`/api/analises/${id}/foco`, { ids }); onDone(); });
   return (
@@ -1245,6 +1635,7 @@ function FocusPicker({ id, onDone }) {
           <p className="muted">Conheça a base, escolha os pontos relevantes para esta entrega e, se precisar, monte cruzamentos próprios.</p>
         </div>
       </header>
+      {doc.objetivo && <p className="objective"><b>Pergunta do negócio:</b> {doc.objetivo}</p>}
       <DataSummary doc={doc} />
       <h2 className="section-title">Pontos sugeridos</h2>
       <p className="muted small">Ranqueados por regras estatísticas.</p>
@@ -1256,7 +1647,7 @@ function FocusPicker({ id, onDone }) {
           <label className={`focus-card ${selected.includes(item.id) ? "on" : ""}`} key={item.id}>
             <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} />
             <span className="focus-body">
-              <span className="focus-top"><span className="kind">{item.tipo_nome}</span><span className="score">Relevância {relevanceLabel(item.relevancia)} · {item.relevancia}<i><b style={{ width: `${item.relevancia}%` }} /></i></span></span>
+              <span className="focus-top"><span className="kind">{item.tipo_nome}</span>{related(item) && <span className="tag good">Ligado à sua pergunta</span>}<span className="score">Relevância {relevanceLabel(item.relevancia)} · {item.relevancia}<i><b style={{ width: `${item.relevancia}%` }} /></i></span></span>
               <strong>{item.titulo}</strong>
               <span className="why">{item.por_que}</span>
             </span>
@@ -1383,8 +1774,10 @@ function AppContent() {
   const [view, setView] = useState({ name: "home" });
   const [closed, setClosed] = useState(false);
   const [mode, setMode] = useState(() => { try { return localStorage.getItem("modo") || "auto"; } catch { return "auto"; } });
+  const [level, setLevel] = useState("analista");
   const refresh = useCallback(() => api.get("/api/estado").then(setStatus).catch((e) => setFatal(e.message)), []);
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { if (status?.desbloqueado) api.get("/api/preferencias").then((saved) => setLevel(saved.nivel)).catch(() => {}); }, [status?.desbloqueado]);
   useEffect(() => {
     // Avisa que a janela segue aberta. Ao fechar, o programa se encerra sozinho.
     const beat = () => { api.get("/api/presenca").catch(() => {}); };
@@ -1407,24 +1800,29 @@ function AppContent() {
   if (!status) return null;
   if (!status.desbloqueado) return <Unlock exists={status.cofre_existe} onDone={refresh} />;
   if (!status.identificado) return <IdentityStart onDone={refresh} />;
-  const nav = [["home", "Análises"], ["identidade", "Identidade visual"], ["auditoria", "Auditoria"]];
+  const nav = [["home", "Análises"], ["identidade", "Identidade visual"], ...(level === "guiado" ? [] : [["auditoria", "Auditoria"]])];
+  const changeLevel = (nivel) => { setLevel(nivel); api.put("/api/preferencias", { preferencias: { nivel } }).catch(() => {}); };
   return (
-    <div className="shell">
+    <LevelContext.Provider value={level}>
+    <div className={`shell nivel-${level}`}>
       <nav className="top">
         <button className="brand plain" onClick={() => setView({ name: "home" })}><Logo /></button>
         <div className="tabs">{nav.map(([name, label]) => <button key={name} aria-current={view.name === name ? "page" : undefined} onClick={() => setView({ name })}>{label}</button>)}<a className="nav-link" href="/tutorial.html" target="_blank" rel="noopener">Tutorial</a></div>
         <span className="grow" />
         <button onClick={() => setStatus((old) => ({ ...old, identificado: false }))}>Trocar cliente</button>
         <span className="local"><i />Somente neste computador</span>
+        <select aria-label="Nível de experiência" title="Guiado esconde detalhes técnicos. Avançado mostra todas as ferramentas." value={level} onChange={(e) => changeLevel(e.target.value)}>{LEVELS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
         <select aria-label="Tema" value={mode} onChange={(e) => setMode(e.target.value)}><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select>
         <button onClick={quit}>Encerrar</button>
       </nav>
       {view.name === "home" && <Home onOpen={(id) => setView({ name: "painel", id })} onNew={() => setView({ name: "nova" })} />}
-      {view.name === "nova" && <NewAnalysis onCancel={() => setView({ name: "home" })} onCreated={(id) => setView({ name: "foco", id })} />}
+      {view.name === "nova" && <NewAnalysis key={view.modelo || "nova"} modelId={view.modelo || ""} onCancel={() => setView({ name: "home" })} onCreated={(id) => setView({ name: "colunas", id, seguir: "foco" })} />}
+      {view.name === "colunas" && <ConfirmColumns id={view.id} onDone={() => setView({ name: view.seguir || "painel", id: view.id })} />}
       {view.name === "foco" && <FocusPicker id={view.id} onDone={() => setView({ name: "painel", id: view.id })} />}
-      {view.name === "painel" && <Dashboard id={view.id} theme={mode} onBack={() => setView({ name: "home" })} onFocus={() => setView({ name: "foco", id: view.id })} />}
+      {view.name === "painel" && <Dashboard id={view.id} theme={mode} onBack={() => setView({ name: "home" })} onFocus={() => setView({ name: "foco", id: view.id })} onColumns={() => setView({ name: "colunas", id: view.id, seguir: "painel" })} onModel={(modelo) => setView({ name: "nova", modelo })} />}
       {view.name === "identidade" && <Identity />}
       {view.name === "auditoria" && <AuditPage ExportDialog={ExportDialog} />}
     </div>
+    </LevelContext.Provider>
   );
 }

@@ -919,7 +919,7 @@ def _model(con, spec, columns, context, labels, roles) -> dict:
     return output
 
 
-def build_crossing(spec: dict, profile: dict, roles: dict, labels: dict, con) -> dict:
+def build_crossing(spec: dict, profile: dict, roles: dict, labels: dict, con, periodo: dict | None = None) -> dict:
     """Cruzamento pedido pelo analista, fora dos focos sugeridos."""
     kind = "comparar" if spec.get("grupo") else "evolucao"
     clean = clean_spec({**spec, "tipo": kind}, profile)
@@ -929,7 +929,7 @@ def build_crossing(spec: dict, profile: dict, roles: dict, labels: dict, con) ->
         raise ValueError("Escolha uma segunda coluna diferente.")
     if kind == "evolucao" and not clean.get("data"):
         raise ValueError("Escolha ao menos uma coluna para cruzar ou uma data.")
-    context = _context(con, {key: value for key, value in roles.items() if value in columns})
+    context = _context(con, {key: value for key, value in roles.items() if value in columns}, periodo)
     measure = _measure(clean, columns)[0]
     label = measure_label(clean, labels)
     name = lambda field: labels.get(clean[field], clean[field])
@@ -970,11 +970,12 @@ HANDLERS = {"modelo": _model, "comparar": _compare, "evolucao": _evolution, "var
             "concentracao": _concentration, "segmentos": _segments, "retencao": _retention, "atipicos": _atypical}
 
 
-def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict) -> dict:
+def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict, periodo: dict | None = None) -> dict:
     """Executa a pergunta e devolve a resposta com o resultado verificavel do grafico."""
     clean = clean_spec(spec, profile)
     columns = available(profile)
-    context = _context(source.con, {key: value for key, value in roles.items() if value in columns})
+    # O periodo escolhido pelo analista vale tambem para as perguntas.
+    context = _context(source.con, {key: value for key, value in roles.items() if value in columns}, periodo)
     try:
         result = HANDLERS[clean["tipo"]](source.con, clean, columns, context, labels, roles)
     except ValueError:

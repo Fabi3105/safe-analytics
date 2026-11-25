@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build"
+    "build": "vite build && vite build -c vite.painel.config.js"
   },
   "dependencies": {
     "echarts": "6.1.0",
