@@ -100,6 +100,8 @@ class Source:
     sha256: str
     con: duckdb.DuckDBPyConnection
     temp_dir: Path
+    # Linhas malformadas do CSV (aspas sem fechar, colunas a mais) que ficaram fora da leitura.
+    linhas_defeituosas: int = 0
 
     def close(self) -> None:
         self.con.close()
@@ -168,6 +170,10 @@ def new_engine(allowed_file: Path | list[Path] | None, memory_limit: str | None 
             },
         )
         con.execute("SET temp_file_encryption=true")
+        # Sem a extensao httpfs, o modulo de cifra padrao so le. Sem isto, toda consulta que
+        # passa da memoria e grava temporarios falha. O mbedtls embutido cifra os temporarios,
+        # mas o DuckDB o classifica como nao recomendado (ver SECURITY.md).
+        con.execute("SET force_mbedtls_unsafe='true'")
         # A ordem importa: o motor recusa mudar as listas depois do bloqueio.
         if allowed_file is not None:
             allowed = allowed_file if isinstance(allowed_file, list) else [allowed_file]
@@ -206,8 +212,53 @@ def require_same_structure(column_sets: list[list[str]]) -> None:
             )
 
 
-def create_relation(con, name: str, files: list[Path], sheet: str | None, all_text: bool, skip_lines: int) -> None:
-    """Expoe um arquivo, ou varias partes do mesmo formato, como uma tabela do motor."""
+# Resultado da conferencia de cada CSV por caminho, tamanho e data, para nao reler a cada abertura.
+_CSV_CHECKED: dict[tuple, int] = {}
+
+
+def _physical_lines(files: list[Path]) -> int:
+    total = 0
+    for item in files:
+        with item.open("rb") as handle:
+            last = b""
+            for chunk in iter(lambda: handle.read(1 << 24), b""):
+                total += chunk.count(b"\n")
+                last = chunk
+            total += bool(last) and not last.endswith(b"\n")
+    return total
+
+
+def _tolerate_bad_lines(con, name: str, files: list[Path], view_sql: str, skip_lines: int) -> int:
+    """Le o CSV inteiro uma vez. Se uma linha estiver malformada, pula so essa linha e conta quantas ficaram fora.
+
+    A leitura tolerante precisa ser sequencial: em paralelo, o motor perde linhas boas depois do erro.
+    """
+    key = tuple((str(item), item.stat().st_size, item.stat().st_mtime_ns) for item in files)
+    if key in _CSV_CHECKED and not _CSV_CHECKED[key]:
+        return 0
+    if key not in _CSV_CHECKED:
+        try:
+            con.execute(f"SELECT count(*) FROM {name}").fetchone()
+            _CSV_CHECKED[key] = 0
+            return 0
+        except duckdb.InvalidInputException as error:
+            # A mensagem do motor cita o conteudo da linha: nunca e repassada.
+            if "CSV Error" not in str(error):
+                raise ValueError("O arquivo não pôde ser lido como CSV.") from None
+    con.execute(f"DROP VIEW {name}")
+    # A visao termina no parentese que fecha read_csv.
+    con.execute(view_sql[:-1] + ", ignore_errors=true, parallel=false)")
+    if key not in _CSV_CHECKED:
+        read = con.execute(f"SELECT count(*) FROM {name}").fetchone()[0]
+        _CSV_CHECKED[key] = max(1, _physical_lines(files) - len(files) * (1 + int(skip_lines)) - read)
+    return _CSV_CHECKED[key]
+
+
+def create_relation(con, name: str, files: list[Path], sheet: str | None, all_text: bool, skip_lines: int) -> int:
+    """Expoe um arquivo, ou varias partes do mesmo formato, como uma tabela do motor.
+
+    Devolve quantas linhas malformadas do CSV ficaram fora da leitura.
+    """
     suffix = files[0].suffix.lower()
     quoted = "[" + ", ".join(_sql_str(str(item)) for item in files) + "]"
     merge = ", union_by_name=true" if len(files) > 1 else ""
@@ -232,10 +283,14 @@ def create_relation(con, name: str, files: list[Path], sheet: str | None, all_te
         if len(encodings) > 1:
             raise ValueError("Os arquivos da pasta usam codificações diferentes.")
         skip = f", skip={int(skip_lines)}" if skip_lines else ""
-        con.execute(
-            f"CREATE VIEW {name} AS SELECT * FROM read_csv({quoted}, auto_detect=true, sample_size=-1, "
-            f"all_varchar={str(all_text).lower()}, encoding={_sql_str(encodings.pop())}{skip}{merge})"
-        )
+        # Como texto, a amostra so define separador e aspas. Ler o arquivo inteiro para isso
+        # repetia uma varredura completa a cada consulta na visao.
+        sample = 20480 if all_text else -1
+        view_sql = (f"CREATE VIEW {name} AS SELECT * FROM read_csv({quoted}, auto_detect=true, sample_size={sample}, "
+                    f"all_varchar={str(all_text).lower()}, encoding={_sql_str(encodings.pop())}{skip}{merge})")
+        con.execute(view_sql)
+        return _tolerate_bad_lines(con, name, files, view_sql, skip_lines)
+    return 0
 
 
 def open_source(
@@ -256,10 +311,10 @@ def open_source(
 
     con, temp_dir = new_engine(files, memory_limit)
     try:
-        create_relation(con, VIEW_NAME, files, sheet, all_text, skip_lines)
+        bad_lines = create_relation(con, VIEW_NAME, files, sheet, all_text, skip_lines)
         con.execute("SET lock_configuration=true")
         fingerprint = file_sha256(file_path) if file_path.is_file() else _folder_fingerprint(file_path, files)
-        return Source(file_path, fingerprint, con, temp_dir)
+        return Source(file_path, fingerprint, con, temp_dir, bad_lines)
     except Exception:
         con.close()
         shutil.rmtree(temp_dir, ignore_errors=True)

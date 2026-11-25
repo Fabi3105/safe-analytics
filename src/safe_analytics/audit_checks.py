@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import duckdb
@@ -17,6 +17,7 @@ from scipy import stats
 
 from .analysis import default_panels, is_additive
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
+from .negocio import STRAY_SHARE, complete_period
 
 MATERIALITY = 0.005
 MAX_HASH_BYTES = 5 * 1024**3
@@ -71,10 +72,11 @@ def lineage(fonte: dict) -> list[dict]:
 def source_controls(raw: Source, log: dict) -> dict:
     """Totais de controle lidos antes de qualquer tratamento, por um caminho independente."""
     con = raw.con
-    rows = con.execute(f"SELECT count(*) FROM {VIEW_NAME}").fetchone()[0]
-    columns = {}
+    names, parts = [], []
     for item in log.get("colunas", []):
         name = item["original"]
+        if name is None:  # coluna calculada pela higienizacao, sem equivalente na fonte
+            continue
         col = _q(name)
         expression = None
         if _is_numeric(item.get("tipo_final")):
@@ -84,9 +86,15 @@ def source_controls(raw: Source, log: dict) -> dict:
                 expression = f"sum(try_cast(replace(replace(trim({col}), '.', ''), ',', '.') AS DOUBLE))"
             else:
                 expression = f"sum(try_cast(trim({col}) AS DOUBLE))"
-        filled, total = con.execute(f"SELECT count({col}), {expression or 'NULL'} FROM {VIEW_NAME}").fetchone()
+        names.append(name)
+        parts += [f"count({col})", expression or "NULL"]
+    # Uma unica leitura da fonte bruta para todas as colunas: consultar coluna por coluna relia o arquivo a cada vez.
+    row = con.execute(f"SELECT count(*){''.join(', ' + part for part in parts)} FROM {VIEW_NAME}").fetchone()
+    columns = {}
+    for index, name in enumerate(names):
+        filled, total = row[1 + 2 * index], row[2 + 2 * index]
         columns[name] = {"nao_nulos": filled, "soma": float(total) if total is not None else None}
-    return {"linhas": rows, "colunas": columns}
+    return {"linhas": row[0], "colunas": columns}
 
 
 def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metrics: set | None = None) -> dict:
@@ -127,7 +135,7 @@ def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metric
             row["status"] = "Divergente"
     return {"linhas_origem": controls["linhas"], "linhas_final": final_rows, "duplicatas_removidas": removed, "linhas_diferenca": controls["linhas"] - removed - final_rows,
             "colunas": rows, "materialidade": materiality, "materialidade_pct": MATERIALITY, "base_materialidade": principal["coluna"] if principal else None,
-            "divergentes": sum(1 for r in rows if r["status"] == "Divergente")}
+            "divergentes": sum(1 for r in rows if r["status"] == "Divergente"), "linhas_defeituosas": log.get("linhas_defeituosas", 0)}
 
 
 # Integridade
@@ -154,13 +162,19 @@ def _business_duplicates(con, profile: dict) -> dict | None:
 
 
 def _time_gaps(con, profile: dict) -> dict | None:
-    times = [c for c in _visible(profile) if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))]
+    times = [c for c in _visible(profile) if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP")) and c["distintos"] > 1]
     if not times:
         return None
     col = _q(times[0]["nome"])
     rows = con.execute(f"SELECT strftime(date_trunc('month', {col}), '%Y-%m'), count(*) FROM {VIEW_NAME} WHERE {col} IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()
     if not rows:
         return None
+    # As lacunas sao medidas no periodo principal. Datas soltas muito longe dele (um registro em 2009
+    # numa base de 2024) sao contadas a parte, e nao viram centenas de meses ausentes.
+    main = complete_period(con, times[0]["nome"])
+    first, last = (main["inicio"][:7], (date.fromisoformat(main["fim"]) - timedelta(days=1)).strftime("%Y-%m")) if main else (rows[0][0], rows[-1][0])
+    stray = [row for row in rows if (row[0] < first or row[0] > last) and row[1] < max(r[1] for r in rows) * STRAY_SHARE]
+    rows = [row for row in rows if row not in stray]
     start_y, start_m = map(int, rows[0][0].split("-"))
     end_y, end_m = map(int, rows[-1][0].split("-"))
     expected = [f"{start_y + (start_m - 1 + i) // 12}-{(start_m - 1 + i) % 12 + 1:02d}" for i in range((end_y - start_y) * 12 + end_m - start_m + 1)]
@@ -169,7 +183,8 @@ def _time_gaps(con, profile: dict) -> dict | None:
     interior = expected[1:-1]
     low = [month for month in interior if month in present and present[month] < median * 0.5]
     future = times[0]["estatisticas"].get("futuras", 0) or 0
-    return {"coluna": times[0]["nome"], "meses_esperados": len(expected), "meses_ausentes": [m for m in expected if m not in present], "meses_com_queda": low, "datas_futuras": future}
+    return {"coluna": times[0]["nome"], "meses_esperados": len(expected), "meses_ausentes": [m for m in expected if m not in present], "meses_com_queda": low, "datas_futuras": future,
+            "datas_soltas": sum(row[1] for row in stray), "meses_soltos": [row[0] for row in stray]}
 
 
 def _negatives(profile: dict) -> list[dict]:
@@ -371,7 +386,7 @@ def build_checklist(dossier: dict) -> list[dict]:
     rows: list[dict] = []
     scope_period = dossier["escopo"].get("periodo")
     rows.append(_item("Escopo", "O período permite separar tendência de sazonalidade?", "Não aplicável" if not scope_period else "Conforme" if scope_period["meses"] >= 24 else "Atenção",
-                      f"{scope_period['meses']} meses, de {scope_period['inicio']} a {scope_period['fim']}." if scope_period else "A base não tem coluna de data.", "3",
+                      f"{scope_period['meses']} {'mês' if scope_period['meses'] == 1 else 'meses'}, de {scope_period['inicio']} a {scope_period['fim']}." if scope_period else "A base não tem coluna de data.", "3",
                       risk="Com menos de 24 meses, uma tendência pode ser só efeito sazonal.", action="Ampliar o período ou limitar as conclusões sobre tendência."))
     rows.append(_item("Origem", "As fontes estão identificadas e com hash?", "Conforme" if files and not unhashed or not files else "Atenção",
                       f"{len(linhagem)} fonte(s), {len(files)} arquivo(s), {len(files) - unhashed} com SHA-256.", "4", risk="Sem hash, não se prova qual arquivo foi analisado.", action="Guardar os arquivos de origem e seus hashes."))
@@ -391,8 +406,10 @@ def build_checklist(dossier: dict) -> list[dict]:
                           risk="Registros sem par podem enviesar análises por grupo.", action="Investigar os registros órfãos."))
     if period:
         gaps = period["meses_ausentes"] + period["meses_com_queda"]
-        rows.append(_item("Completude", "A série temporal está completa?", "Atenção" if gaps or period["datas_futuras"] else "Conforme",
-                          f"{period['meses_esperados']} meses esperados, {len(period['meses_ausentes'])} ausentes, {len(period['meses_com_queda'])} com queda acima de 50%, {period['datas_futuras']} datas futuras.", "5",
+        loose = period.get("datas_soltas") or 0
+        rows.append(_item("Completude", "A série temporal está completa?", "Atenção" if gaps or period["datas_futuras"] or loose else "Conforme",
+                          f"{period['meses_esperados']} meses esperados, {len(period['meses_ausentes'])} ausentes, {len(period['meses_com_queda'])} com queda acima de 50%, {period['datas_futuras']} datas futuras."
+                          + (f" {loose} registro(s) com data isolada, longe do período principal ({', '.join(period['meses_soltos'][:5])}): provável erro de digitação." if loose else ""), "5",
                           risk="Lacunas podem simular quedas ou tendências.", action="Confirmar se os períodos foram carregados por completo."))
     rows.append(_item("Completude", "Os vazios estão distribuídos sem viés?", "Atenção" if missing else "Conforme", f"Concentrados em: {', '.join(missing)}." if missing else "Sem concentração relevante nas colunas testadas.", "5",
                       risk="Vazios concentrados distorcem comparações.", action="Entender a causa antes de comparar grupos."))
@@ -412,8 +429,13 @@ def build_checklist(dossier: dict) -> list[dict]:
     rows.append(_item("Resultados", "Os resultados resistem aos valores extremos?", "Atenção" if sensitive else "Conforme", f"Sensíveis: {', '.join(sensitive)}." if sensitive else "Médias variam menos de 5% sem extremos.", "8",
                       risk="Médias podem ser puxadas por poucos registros.", action="Usar mediana e validar os extremos."))
     count = repro["contagem"]
+    diverged = [p for p in repro["paineis"] if p["status"] == "Divergente"]
+    evidence = f"{count['Reproduzido']} de {repro['total']} reproduzidos; {count['Divergente']} divergentes; {count['Fonte alterada']} com fonte alterada."
+    if diverged:
+        evidence += " " + " ".join(f"“{p['titulo']}”: {(p.get('diagnostico') or {}).get('causa', 'divergente').lower()}." for p in diverged)
+    fixes = list(dict.fromkeys((p.get("diagnostico") or {}).get("correcao", "") for p in diverged))
     rows.append(_item("Reprodução", "Os resultados são reproduzíveis a partir da fonte?", "Não conforme" if count["Divergente"] else "Conforme" if count["Reproduzido"] == repro["total"] else "Atenção",
-                      f"{count['Reproduzido']} de {repro['total']} reproduzidos; {count['Divergente']} divergentes; {count['Fonte alterada']} com fonte alterada.", "9", True, "Resultado não reproduzível não é evidência válida.", "Atualizar a análise e investigar a divergência."))
+                      evidence, "9", True, "Resultado não reproduzível não é evidência válida.", " ".join(f for f in fixes if f) or "Atualizar a análise e investigar a divergência."))
     rows.append(_item("Governança", "Consultas manuais estão identificadas?", "Atenção" if manual else "Conforme", f"{len(manual)} painel(éis) criados ou alterados manualmente.", "9", risk="Consulta manual pode introduzir erro ou viés.", action="Revisar a lógica de cada consulta manual."))
     rows.append(_item("Governança", "A trilha de auditoria está íntegra?", "Conforme" if dossier["trilha"]["integra"] else "Não conforme", f"{dossier['trilha']['eventos_totais']} eventos na cadeia de hash.", "11", True, "Trilha alterada compromete a evidência.", "Não usar os resultados até esclarecer."))
     rows.append(_item("Teste", "Há amostra para rastreio até o documento de origem?", "Conforme" if dossier["amostra"]["disponivel"] else "Atenção", dossier["amostra"].get("metodo") or dossier["amostra"].get("motivo"), "10",

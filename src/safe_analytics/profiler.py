@@ -15,7 +15,16 @@ NUMERIC = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALL
 INTEGER = re.compile(r"^U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)")
 TEMPORAL = re.compile(r"^(DATE|TIMESTAMP|TIME)")
 STRUCTURAL = re.compile(r"(\[\]$|^STRUCT|^MAP|^UNION|^JSON)")
-ID_NAME = re.compile(r"(^|_)(id|uuid|codigo|cod|chave|key|cpf|cnpj)($|_)", re.IGNORECASE)
+ID_NAME = re.compile(r"(^|_)(id|uuid|codigo|cod|code|chave|key|cpf|cnpj|invoice|fatura|cupom|receipt)($|_)", re.IGNORECASE)
+# Nomes em camelCase, como VendorID ou PULocationID.
+CAMEL_ID = re.compile(r"[a-z](ID|Id)$")
+CODE_NAME = re.compile(r"(^|_)(uf|municipio|municipios|regiao|subclasse|classe|cnae|cbo\w*|secao|categoria|tipo\w*|grau\w*|raca\w*|sexo|"
+                       r"escolaridade|natureza|porte|situacao|zona|secao_eleitoral|cep|ibge|ocupacao\w*|competencia\w*|ano_mes|anomes)($|_)", re.IGNORECASE)
+# Prefixos de codigo comuns em dados publicos: TP_ (tipo), CS_ e CO_ (codigo), NU_ e NR_ (numero).
+CODE_PREFIX = re.compile(r"^(tp|cs|co|cd|sg|in|st)_", re.IGNORECASE)
+NUMBER_PREFIX = re.compile(r"^(nu|nr)_", re.IGNORECASE)
+MEASURE_WORD = re.compile(r"(^|_)(nota|idade|qtd|qtde|quantidade|valor|peso|altura|imc|horas|dias|score|media|total|votos)($|_)", re.IGNORECASE)
+CALENDAR_PART = re.compile(r"(^|_)(year|ano|month|mes|week|semana|day|dia|quarter|trimestre|hour|hora)($|_)", re.IGNORECASE)
 
 METRIC_NAME = re.compile(r"(^|_)(qtd|qtde|quantidade|quantity|qty|valor|value|total|preco|price|custo|cost|receita|revenue|saldo|peso|volume|montante|prazo|tempo|dias|horas|minutos|duracao|idade|nota|taxa|percentual|indice|score)($|_)", re.IGNORECASE)
 
@@ -89,8 +98,14 @@ def _classify(name: str, dtype: str, distinct: int, non_null: int, stats: dict) 
     if STRUCTURAL.search(dtype):
         return "estrutural"
     if NUMERIC.match(dtype):
-        if INTEGER.match(dtype) and ID_NAME.search(name):
+        if INTEGER.match(dtype) and (ID_NAME.search(name) or CAMEL_ID.search(name)):
             return "identificador"
+        # Ano, mes, semana e dia do mes sao partes de data: agrupam, nao somam.
+        if INTEGER.match(dtype) and CALENDAR_PART.search(name) and distinct <= 400:
+            return "dimensao"
+        # Codigos inteiros de UF, municipio, atividade ou ocupacao classificam, nao medem.
+        if INTEGER.match(dtype) and (CODE_NAME.search(name) or CODE_PREFIX.search(name) or (NUMBER_PREFIX.search(name) and not MEASURE_WORD.search(name))):
+            return "dimensao" if distinct <= 200 else "identificador"
         if METRIC_NAME.search(name):
             return "metrica"
         if INTEGER.match(dtype) and distinct <= 20 and ratio < 0.5:

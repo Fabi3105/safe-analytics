@@ -9,28 +9,32 @@ from .connectors import VIEW_NAME, Source
 
 ACTIONS = {"manter", "mascarar", "pseudonimizar", "remover"}
 NAME_RULES = [
-    ("CPF", r"(^|_)cpf($|_)", "pseudonimizar"),
+    ("CPF", r"(^|_)(cpf|cpfcnpj|cpf_cnpj|cnpjcpf|cnpj_cpf)($|_)", "pseudonimizar"),
     ("CNPJ", r"(^|_)cnpj($|_)", "pseudonimizar"),
     ("Documento", r"(^|_)(rg|cnh|pis|pasep|nis|passaporte|titulo_eleitor)($|_)", "pseudonimizar"),
     ("E-mail", r"(^|_)e?_?mail($|_)", "mascarar"),
     ("Telefone", r"(^|_)(telefone|fone|celular|whatsapp|phone)($|_)", "mascarar"),
     # Vem antes de "Nome": pseudonimizar preserva a contagem de pessoas distintas.
     ("Código de pessoa", r"(^|_)(id|cod|codigo|matricula)_(cliente|funcionario|colaborador|paciente|pessoa|usuario)($|_)", "pseudonimizar"),
-    ("Nome", r"(^|_)(nome|name|cliente|funcionario|colaborador|paciente|responsavel|razao_social)($|_)", "mascarar"),
+    ("Nome", r"(^|_)(nome|name|nom|cliente|funcionario|colaborador|paciente|responsavel|razao_social|titular|portador|beneficiario|favorecido|proprietario)($|_)", "mascarar"),
     ("Endereço", r"(^|_)(endereco|logradouro|address|rua|cep|complemento)($|_)", "mascarar"),
     ("Nascimento", r"(^|_)(nascimento|birth|dt_nasc|data_nasc)($|_)", "remover"),
     ("Financeiro", r"(^|_)(cartao|card|iban|conta_bancaria|agencia|pix)($|_)", "remover"),
     ("Salário", r"(^|_)(salario|remuneracao|salary)($|_)", "manter"),
     ("Dado sensível", r"(^|_)(religiao|raca|etnia|orientacao_sexual|saude|diagnostico|biometria)($|_)", "remover"),
 ]
-NOT_PERSON = re.compile(r"(^|_)(products?|produtos?|categoria|category|marca|brand|item|itens|loja|store|filial|cidade|city|estado|state|departamento|setor)($|_)")
-PERSON = re.compile(r"(^|_)(cliente|customer|funcionario|colaborador|paciente|responsavel|pessoa|usuario|user|contato|contact)($|_)")
+NOT_PERSON = re.compile(r"(^|_)(products?|produtos?|categoria|category|marca|brand|item|itens|loja|store|filial|cidade|city|estado|state|departamento|setor"
+                        r"|orgao|orgaos|unidade|gestora|ministerio|secretaria|municipio|empresa|companhia|agencia|instituicao|hotel|hospital|escola"
+                        r"|votavel|ue|local|regiao|region|pais|country|distribuidora|agente|estacao|usina|empreendimento)($|_)")
+PERSON = re.compile(r"(^|_)(cliente|customer|funcionario|colaborador|paciente|responsavel|pessoa|usuario|user|contato|contact|titular|portador|beneficiario|favorecido|proprietario)($|_)")
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE = re.compile(r"^\+?(55)?\s*\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}$")
 
 
 def _norm(name: str) -> str:
-    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    # Separa camelCase antes de baixar a caixa: NomTitularEmpreendimento vira nom_titular_empreendimento.
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", text).lower()
     return re.sub(r"[^a-z0-9]+", "_", text).strip("_")
 
 
@@ -77,10 +81,26 @@ def _content_rule(values: list[str]) -> tuple[str, str] | None:
     return None
 
 
+SAMPLE_BLOCK = 20000
+
+
 def detect_personal(source: Source, sample: int = 1000) -> list[dict]:
-    """Retorna so nomes de colunas e categorias, nunca exemplos de valores."""
+    """Retorna so nomes de colunas e categorias, nunca exemplos de valores.
+
+    O conteudo e lido de um bloco inicial da base, copiado uma vez. Consultar a visao coluna por
+    coluna relia o arquivo inteiro a cada vez quando a coluna tinha muitos vazios.
+    """
+    con = source.con
+    con.execute(f"CREATE OR REPLACE TEMP TABLE _amostra_privacidade AS SELECT * FROM {VIEW_NAME} LIMIT {SAMPLE_BLOCK}")
+    try:
+        return _detect(con, sample)
+    finally:
+        con.execute("DROP TABLE IF EXISTS _amostra_privacidade")
+
+
+def _detect(con, sample: int) -> list[dict]:
     result = []
-    for entry in source.con.execute(f"DESCRIBE {VIEW_NAME}").fetchall():
+    for entry in con.execute(f"DESCRIBE {VIEW_NAME}").fetchall():
         name, dtype = entry[0], entry[1]
         normalized = _norm(name)
         category, action, origin = None, "manter", None
@@ -90,8 +110,8 @@ def detect_personal(source: Source, sample: int = 1000) -> list[dict]:
                 break
         if dtype == "VARCHAR" or dtype.startswith(("BIGINT", "HUGEINT", "UBIGINT")):
             quoted = '"' + name.replace('"', '""') + '"'
-            rows = source.con.execute(
-                f"SELECT {quoted}::VARCHAR FROM {VIEW_NAME} WHERE {quoted} IS NOT NULL LIMIT {int(sample)}"
+            rows = con.execute(
+                f"SELECT {quoted}::VARCHAR FROM _amostra_privacidade WHERE {quoted} IS NOT NULL LIMIT {int(sample)}"
             ).fetchall()
             found = _content_rule([row[0] for row in rows])
             if found:

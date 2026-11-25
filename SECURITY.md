@@ -20,6 +20,7 @@
 - **Software de segurança da empresa** pode bloquear a execução pelo drive ou monitorar a máquina.
 - **Bancos sem sessão de leitura:** em SQL Server, Firebird e ODBC a proteção principal é o validador. Use sempre um usuário com permissão apenas de leitura.
 - **Bancos são copiados para o motor durante a análise**, em temporários cifrados. Bases muito grandes devem usar uma consulta com filtro.
+- **Temporários do motor:** quando uma consulta passa do limite de memória, o motor grava temporários na pasta temporária do sistema e os apaga ao fechar. Eles são cifrados com a biblioteca mbedtls embutida no DuckDB, que o próprio DuckDB classifica como não recomendada, por ser menos robusta que a da extensão httpfs. A extensão não é usada porque exigiria download. Sem essa cifra, as consultas grandes falhavam.
 - **Cruzamento:** as chaves originais são comparadas no motor isolado antes da proteção. As tabelas de origem são descartadas do motor assim que a base cruzada é criada.
 - **O `SafeAnalytics.exe` não tem assinatura digital.** O Windows ou o antivírus da empresa podem alertar ou bloquear a execução.
 - **O dossiê de auditoria apoia o auditor, mas não é uma opinião de auditoria** e não atesta conformidade a normas. A amostra de teste exibe identificadores e valores de registros, então o dossiê deve ser tratado como confidencial.

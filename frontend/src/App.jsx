@@ -599,6 +599,7 @@ const CLEANING = [
   ["converter_tipos", "Converter números e datas gravados como texto", true, "Sem isso, \"1.234,50\" não soma e datas não ordenam. Só converte quando todos os valores convertem sem perda."],
   ["remover_duplicatas", "Remover linhas totalmente duplicadas", false, "Ligue quando a mesma linha foi exportada duas vezes por engano. Desligue se repetições são legítimas, como duas compras iguais no mesmo dia."],
   ["remover_colunas_vazias", "Remover colunas totalmente vazias", false, "Deixa a base mais limpa. Não afeta nenhum cálculo."],
+  ["calcular_valor_total", "Calcular o valor da linha (preço × quantidade)", true, "Quando a base tem preço unitário e quantidade, cria a coluna valor_total_calculado. Sem ela, o faturamento somaria só os preços e ficaria subestimado."],
 ];
 
 function NewAnalysis({ onCreated, onCancel, modelId = "" }) {
@@ -1451,6 +1452,7 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
         </div>
       </header>
       {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
+      {!!cleaningLog?.linhas_defeituosas && <p className="notice warning"><b>{fmt(cleaningLog.linhas_defeituosas)} linha(s) malformada(s) do arquivo ficaram fora da análise.</b> Elas têm aspas sem fechar ou colunas a mais, e o programa não consegue separar os campos com segurança. As demais linhas foram lidas normalmente. Se o total precisar fechar com a fonte, corrija essas linhas no sistema de origem e atualize a análise.</p>}
       {exportJob && <ExportDialog id={id} job={exportJob} onClose={() => setExportJob(null)} onDone={finishExport} />}
       {exported && <p className="notice good"><b>Base salva em:</b> <code>{exported.caminho}</code><br /><b>Dicionário:</b> <code>{exported.dicionario}</code></p>}
       <Notice error={error || doc.erro_atualizacao} />

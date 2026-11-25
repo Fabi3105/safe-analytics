@@ -37,8 +37,11 @@ def _base(measures: list[tuple[str, str]], where: str, rows: int | None) -> str:
     columns = ", ".join(f"({expr})::DOUBLE AS m{index}" for index, (expr, _label) in enumerate(measures))
     base = f"SELECT {columns} FROM {VIEW_NAME} WHERE {where}"
     if rows and rows > MAX_ROWS:
-        # Amostra fixa pela posicao da linha, para a mesma base dar sempre o mesmo resultado.
-        base = f"SELECT * EXCLUDE (_linha) FROM (SELECT *, row_number() OVER () AS _linha FROM ({base})) ORDER BY hash(_linha), _linha LIMIT {MAX_ROWS}"
+        # Amostra fixa pelo conteudo da linha: a mesma base da sempre o mesmo resultado, em qualquer
+        # ordem de leitura, e o filtro dispensa ordenar a base inteira.
+        keep = max(1, int(1_000_000 * MAX_ROWS / rows))
+        values = ", ".join(f"m{index}" for index in range(len(measures)))
+        base = f"SELECT * FROM ({base}) WHERE hash({values}) % 1000000 < {keep}"
     return base
 
 

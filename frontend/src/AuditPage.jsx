@@ -36,7 +36,33 @@ function Block({ title, intro, children }) {
   return <section className="card stack audit-block"><div><h2>{title}</h2>{intro && <p className="muted small">{intro}</p>}</div>{children}</section>;
 }
 
-function Summary({ d }) {
+// Explica cada painel que nao repetiu o resultado: o que houve, o tamanho da diferenca e como corrigir.
+function Divergences({ d, onRefresh, busy, onOpenTab }) {
+  const rows = d.reprodutibilidade.paineis.filter((p) => p.status === "Divergente");
+  if (!rows.length) return null;
+  const stale = rows.some((p) => (p.diagnostico?.codigo || "desatualizado") === "desatualizado");
+  return (
+    <Block title="Como resolver a divergência" intro="O dossiê recalculou cada painel a partir da fonte, que não mudou. Os painéis abaixo deram um resultado diferente do que está guardado na análise. Enquanto isso não for resolvido, esses números não servem como evidência.">
+      {rows.map((p) => {
+        const g = p.diagnostico || {};
+        return (
+          <div key={p.id} className="notice critical divergence">
+            <p><b>{p.titulo}</b> · {g.causa || "Divergente"}</p>
+            {g.explicacao && <p>{g.explicacao}</p>}
+            {g.linhas_guardadas !== undefined && <p className="muted small">Linhas guardadas: {fmt(g.linhas_guardadas)} · linhas agora: {fmt(g.linhas_agora)} · linhas diferentes: {fmt(g.linhas_diferentes)}</p>}
+            {g.correcao && <p><b>Como corrigir:</b> {g.correcao}</p>}
+          </div>
+        );
+      })}
+      <div className="actions">
+        {stale && <button className="primary" disabled={busy} onClick={onRefresh}>{busy ? "Atualizando..." : "Atualizar a análise e gerar de novo"}</button>}
+        <button onClick={() => onOpenTab("reproducao")}>Ver as consultas</button>
+      </div>
+    </Block>
+  );
+}
+
+function Summary({ d, onRefresh, busy, onOpenTab }) {
   const o = d.parecer;
   const c = o.checklist || {};
   return (
@@ -46,6 +72,7 @@ function Summary({ d }) {
         <strong>{o.situacao}</strong>
         <ul>{o.motivos.map((item) => <li key={item}>{item}</li>)}</ul>
       </section>
+      <Divergences d={d} onRefresh={onRefresh} busy={busy} onOpenTab={onOpenTab} />
       <div className="kpis">
         <article className="card kpi"><span>Aptidão dos dados</span><strong>{num(o.aptidao, 1)}</strong><small>de 100 · {d.aptidao.faixa}</small></article>
         <article className="card kpi"><span>Checklist conforme</span><strong>{c["Conforme"] || 0} de {d.checklist.length}</strong><small>{c["Atenção"] || 0} em atenção · {c["Não conforme"] || 0} não conformes</small></article>
@@ -77,7 +104,7 @@ function Origin({ d }) {
         {files.length ? <Grid head={["Fonte", "Arquivo", "Tamanho", "Modificado (UTC)", "SHA-256"]} rows={files} /> : d.linhagem.map((s) => <p key={s.fonte}><b>{s.tipo}:</b> <code>{s.consulta}</code></p>)}
       </Block>
       <Block title="Conciliação com a fonte" intro="Totais de controle lidos da fonte bruta e comparados com a base analisada.">
-        <p>Origem: <b>{fmt(rec.linhas_origem)}</b> linhas · duplicatas removidas: <b>{fmt(rec.duplicatas_removidas)}</b> · base analisada: <b>{fmt(rec.linhas_final)}</b> · diferença não explicada: <b>{fmt(rec.linhas_diferenca)}</b></p>
+        <p>Origem: <b>{fmt(rec.linhas_origem)}</b> linhas · duplicatas removidas: <b>{fmt(rec.duplicatas_removidas)}</b> · base analisada: <b>{fmt(rec.linhas_final)}</b> · diferença não explicada: <b>{fmt(rec.linhas_diferenca)}</b>{!!rec.linhas_defeituosas && <> · linhas malformadas fora da leitura: <b>{fmt(rec.linhas_defeituosas)}</b></>}</p>
         {rec.materialidade !== null && <p className="muted small">Materialidade de referência: {fmt(rec.materialidade)} ({pct(rec.materialidade_pct)} de {rec.base_materialidade}). Substitua pelo critério definido para o trabalho.</p>}
         <Grid head={["Coluna", "Preench. origem", "Tratados", "Preench. final", "Soma origem", "Soma final", "Diferença", "Situação"]} numeric={[1, 2, 3, 4, 5, 6]} rows={rec.colunas.map((r) => [r.coluna, fmt(r.origem_preenchidos), fmt(r.anulados), fmt(r.final_preenchidos), fmt(r.soma_origem), fmt(r.soma_final), fmt(r.diferenca), <Status key="s" value={r.status} />])} />
       </Block>
@@ -154,7 +181,7 @@ function Reproduction({ d }) {
   return (
     <>
       <Block title="Reprodução dos resultados" intro={r.fonte_inalterada ? "A fonte é a mesma da última atualização. Cada painel foi recalculado e comparado." : "A fonte mudou desde a última atualização da análise."}>
-        <Grid head={["Painel", "Situação", "Linhas", "SHA-256"]} numeric={[2]} rows={r.paineis.map((p) => [p.titulo, <Status key="s" value={p.status} />, fmt(p.linhas), <code key="h" title={p.sha256 || ""}>{(p.sha256 || "–").slice(0, 16)}…</code>])} />
+        <Grid head={["Painel", "Situação", "Causa provável", "Linhas", "SHA-256"]} numeric={[3]} rows={r.paineis.map((p) => [p.titulo, <Status key="s" value={p.status} />, p.diagnostico ? <span key="c" title={`${p.diagnostico.explicacao} ${p.diagnostico.correcao}`}>{p.diagnostico.causa}</span> : "–", fmt(p.linhas), <code key="h" title={p.sha256 || ""}>{(p.sha256 || "–").slice(0, 16)}…</code>])} />
         <p className="muted small">Hash da fonte: <code>{d.escopo.fonte_hash}</code><br />Ambiente: Safe Analytics {env.safe_analytics}, Python {env.python}, DuckDB {env.duckdb}, SciPy {env.scipy}, NumPy {env.numpy}</p>
       </Block>
       {!!d.alteracoes_manuais.length && <Block title="Consultas criadas ou alteradas pelo analista" intro="Merecem revisão de lógica, pois não vieram das regras automáticas."><Grid head={["Painel", "Origem"]} rows={d.alteracoes_manuais.map((m) => [m.titulo, m.origem])} /></Block>}
@@ -229,6 +256,16 @@ export default function AuditPage({ ExportDialog }) {
     catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   };
+  // Recalcula a analise a partir da fonte, para o resultado guardado deixar de ser o de um calculo antigo.
+  const refreshAndGenerate = async () => {
+    setBusy(true); setError("");
+    try {
+      await api.post(`/api/analises/${id}/atualizar`, {});
+      await api.post(`/api/auditoria/${id}`);
+      setDossier((await api.get(`/api/auditoria/${id}`)).dossie); setTab("sintese"); await loadOverview();
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  };
   const item = overview?.analises.find((a) => a.id === id);
   return (
     <div className="page audit-page">
@@ -259,7 +296,7 @@ export default function AuditPage({ ExportDialog }) {
         <>
           <p className="muted small">{dossier.identificacao.empresa} · Analista: {dossier.identificacao.analista || "–"} · {fmt(dossier.escopo.linhas)} registros · dossiê de {fmtDate(dossier.gerado_em)} · hash {dossier.sha256.slice(0, 16)}…</p>
           <div className="audit-tabs" role="tablist">{TABS.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}{key === "revisao" && dossier.revisao ? " ✓" : ""}</button>)}</div>
-          {tab === "sintese" && <Summary d={dossier} />}
+          {tab === "sintese" && <Summary d={dossier} onRefresh={refreshAndGenerate} busy={busy} onOpenTab={setTab} />}
           {tab === "checklist" && <Checklist d={dossier} />}
           {tab === "origem" && <Origin d={dossier} />}
           {tab === "integridade" && <Integrity d={dossier} />}

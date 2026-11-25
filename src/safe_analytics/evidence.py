@@ -20,7 +20,7 @@ import scipy
 from scipy import stats
 
 from . import __version__
-from .analysis import run_panel
+from .analysis import MAX_ROWS, run_panel
 from .audit_checks import audit_points, build_checklist, integrity, manual_changes, reconcile, robustness, sensitivity, test_sample
 from .connectors import VIEW_NAME, Source
 from .insights import _monthly, _typical_months
@@ -372,6 +372,53 @@ def _canonical(rows: list) -> str:
     return hashlib.sha256("\n".join(normalized).encode("utf-8")).hexdigest()
 
 
+# Causa provavel de uma divergencia, em linguagem simples, com o que o analista deve fazer.
+DIVERGENCE_CAUSES = {
+    "instavel": {
+        "causa": "Consulta instável",
+        "explicacao": "O painel deu respostas diferentes ao ser executado duas vezes seguidas, sem nenhuma mudança nos dados. Isso acontece quando a ordenação tem empates ou quando a consulta usa amostragem.",
+        "correcao": "Edite o painel e complete a ordenação com uma coluna que desempate (por exemplo, ORDER BY valor DESC, categoria), ou exclua o painel do relatório. Depois gere o dossiê de novo.",
+    },
+    "corte": {
+        "causa": "Resultado cortado",
+        "explicacao": f"O painel devolve mais de {MAX_ROWS:,} linhas e só as primeiras {MAX_ROWS:,} são guardadas. Sem uma ordenação completa, as linhas guardadas mudam a cada execução.".replace(",", "."),
+        "correcao": "Edite o painel para agrupar ou resumir o resultado (por exemplo, com GROUP BY) ou para limitar as linhas com uma ordenação completa. Se o painel não for necessário, exclua-o.",
+    },
+    "desatualizado": {
+        "causa": "Resultado guardado desatualizado",
+        "explicacao": "Recalculado agora, o painel dá sempre o mesmo resultado, mas diferente do que está guardado na análise. O resultado guardado veio de um cálculo anterior, feito antes de alguma mudança em colunas, período, higienização, painel ou versão do programa.",
+        "correcao": "Clique em Atualizar a análise, aqui no dossiê ou na tela da análise, e gere o dossiê de novo. Se a divergência continuar, revise o painel.",
+    },
+}
+
+
+def _rows_changed(before: list, after: list) -> int:
+    """Quantas linhas mudaram, ignorando a ordem: uma linha trocada conta uma vez, e nao duas."""
+    def key(row):
+        return json.dumps([float(f"{item:.9g}") if isinstance(item, float) else item for item in row], ensure_ascii=False, default=str)
+    left, right = {}, {}
+    for row in before:
+        left[key(row)] = left.get(key(row), 0) + 1
+    for row in after:
+        right[key(row)] = right.get(key(row), 0) + 1
+    only_before = sum(max(0, left.get(k, 0) - right.get(k, 0)) for k in left)
+    only_after = sum(max(0, right.get(k, 0) - left.get(k, 0)) for k in right)
+    return max(only_before, only_after)
+
+
+def _diagnose(source: Source, panel: dict, before: dict, after: dict) -> dict:
+    """Investiga por que o painel nao repetiu o resultado guardado. So contagens, nunca valores."""
+    again = run_panel(source, panel)
+    if not again.get("erro") and _canonical(again["linhas"]) != _canonical(after["linhas"]):
+        cause = "instavel"
+    elif after.get("truncado") or before.get("truncado"):
+        cause = "corte"
+    else:
+        cause = "desatualizado"
+    stored, now = before.get("linhas", []), after.get("linhas", [])
+    return {"codigo": cause, **DIVERGENCE_CAUSES[cause], "linhas_guardadas": len(stored), "linhas_agora": len(now), "linhas_diferentes": _rows_changed(stored, now)}
+
+
 def check_reproducibility(source: Source, doc: dict) -> dict:
     stored = doc["resultado"]["paineis"]
     same_source = source.sha256 == doc["resultado"]["fonte_hash"]
@@ -379,15 +426,24 @@ def check_reproducibility(source: Source, doc: dict) -> dict:
     for panel in doc["paineis"]:
         before = stored.get(panel["id"]) or {}
         after = run_panel(source, panel)
+        diagnosis = None
         if after.get("erro") or before.get("erro"):
             status = "Com erro"
         elif _canonical(before.get("linhas", [])) == _canonical(after["linhas"]):
             status = "Reproduzido"
         else:
             status = "Fonte alterada" if not same_source else "Divergente"
-        rows.append({"id": panel["id"], "titulo": panel["titulo"], "sql": panel["sql"], "linhas": len(after.get("linhas", [])), "sha256": before.get("sha256"), "status": status})
+            if same_source:
+                diagnosis = _diagnose(source, panel, before, after)
+        rows.append({"id": panel["id"], "titulo": panel["titulo"], "sql": panel["sql"], "linhas": len(after.get("linhas", [])), "sha256": before.get("sha256"), "status": status, "diagnostico": diagnosis})
     counts = {name: sum(1 for row in rows if row["status"] == name) for name in ("Reproduzido", "Divergente", "Fonte alterada", "Com erro")}
     return {"fonte_inalterada": same_source, "paineis": rows, "contagem": counts, "total": len(rows)}
+
+
+def divergence_text(row: dict) -> str:
+    """Frase curta para a sintese: qual painel, o que aconteceu e como corrigir."""
+    d = row.get("diagnostico") or DIVERGENCE_CAUSES["desatualizado"]
+    return f"O painel “{row['titulo']}” deu um resultado diferente do guardado ({d['causa'].lower()}). {d['correcao']}"
 
 
 def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
@@ -413,7 +469,8 @@ def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
 
 
 def _period(source: Source, profile: dict) -> dict | None:
-    times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))]
+    # Uma data igual em todas as linhas, como a data de geracao do arquivo, nao define o periodo.
+    times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP")) and c["distintos"] > 1]
     if not times:
         return None
     col = times[0]
@@ -431,7 +488,7 @@ def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findin
     criteria = [
         {"criterio": "Volume de dados", "resultado": f"{rows:,} registros".replace(",", "."), "avaliacao": "Adequado" if rows >= 1000 else "Atenção" if rows >= 100 else "Insuficiente",
          "porque": "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."},
-        {"criterio": "Abrangência temporal", "resultado": f"{period['meses']} meses" if period else "Sem coluna de data",
+        {"criterio": "Abrangência temporal", "resultado": f"{period['meses']} {'mês' if period['meses'] == 1 else 'meses'}" if period else "Sem coluna de data",
          "avaliacao": "Não aplicável" if not period else "Adequado" if period["meses"] >= 24 else "Atenção", "porque": "Dois anos permitem separar tendência de sazonalidade anual."},
         {"criterio": "Aptidão dos dados", "resultado": f"{fit['nota']:.1f} de 100 ({fit['faixa']})".replace(".", ",", 1), "avaliacao": "Adequado" if fit["nota"] >= 75 else "Atenção" if fit["nota"] >= 60 else "Insuficiente",
          "porque": "Resume completude, consistência, unicidade, validade e cobertura."},
@@ -452,8 +509,7 @@ def _opinion(criteria: list[dict], chain_ok: bool, summary: dict) -> dict:
     reasons = []
     if not chain_ok:
         reasons.append("A trilha de auditoria apresenta alteração.")
-    if summary["contagem"]["Divergente"]:
-        reasons.append(f"{summary['contagem']['Divergente']} painel(éis) não reproduziram o resultado registrado com a mesma fonte.")
+    reasons += [divergence_text(row) for row in summary["paineis"] if row["status"] == "Divergente"]
     reasons += [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["avaliacao"] == "Insuficiente" and item["criterio"] != "Reprodutibilidade"]
     if reasons:
         return {"situacao": "Não apta", "motivos": reasons}
@@ -526,7 +582,10 @@ def build_dossier(doc: dict, source: Source, events: list[dict], chain: tuple, j
     dossier["checklist"] = checklist
     dossier["pontos"] = audit_points(checklist)
     # O parecer considera tambem os procedimentos de auditoria, e nao so os testes estatisticos.
-    blocking = [f"{item['pergunta']} {item['evidencia']}" for item in checklist if item["status"] == "Não conforme" and item["critico"]]
+    # A divergencia de reproducao ja entra no parecer com o nome do painel e a correcao.
+    blocking = [f"{item['pergunta']} {item['evidencia']}" for item in checklist if item["status"] == "Não conforme" and item["critico"] and item["area"] != "Reprodução"]
+    if reproduction["contagem"]["Divergente"] and dossier["parecer"]["situacao"] != "Não apta":
+        dossier["parecer"].update(situacao="Não apta", motivos=[divergence_text(row) for row in reproduction["paineis"] if row["status"] == "Divergente"])
     attention = sum(1 for item in checklist if item["status"] == "Atenção")
     if blocking:
         reasons = dossier["parecer"]["motivos"] if dossier["parecer"]["situacao"] == "Não apta" else []

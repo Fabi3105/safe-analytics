@@ -94,6 +94,42 @@ A nota média de todos os comentários é 3,72. O primeiro teste mostrou três a
 - **Pacote para Power BI:** cada medida DAX foi reproduzida em SQL sobre o `base.parquet` do pacote. Pedidos (97.905), faturamento (13.449.529,68), clientes (94.703), nota (4,12), atraso (6,8%), prazo mediano (10 dias) e recompra (3,0%) coincidem com os indicadores do programa.
 - **O que falta:** as medidas não foram executadas dentro do Power BI Desktop, que não está disponível neste ambiente. A sintaxe DAX ainda precisa dessa conferência.
 
+## Dez bases públicas de setores diferentes (versão 0.12)
+
+As bases ficam em `D:\Banco-de-dados`, uma pasta por base, com `ORIGEM.txt` (fonte, link e licença) e `COMO_TESTAR.txt` (passo a passo e números esperados). Cada número do programa foi comparado com o valor publicado ou com uma consulta direta ao arquivo bruto, escrita fora das regras do programa.
+
+| Setor | Base | Programa | Referência |
+|---|---|---|---|
+| Trabalho | Novo CAGED, jan/2024 | Saldo de 180.395 empregos; SP com 38.499 | 180.395, divulgado pelo MTE |
+| Eleições | TSE, Presidente 2022 por seção | Lula 117.605.503 e Bolsonaro 109.278.699 nos dois turnos somados | 57.259.504 + 60.345.999 e 51.072.345 + 58.206.354, oficiais |
+| Educação | ENEM 2023, INEP | Em conferência no programa | 3.933.955 inscritos, divulgado pelo INEP |
+| Hotelaria | Hotel Booking Demand | Cancelamento de 41,7% no hotel urbano e 27,9% no resort | 41,73% e 27,76% no artigo (base inteira) |
+| Varejo | Online Retail II, UCI | Faturamento de £ 9.314.079,92, 24.885 pedidos e 4.331 clientes (dez/2010 a nov/2011) | Iguais, calculados direto no Excel |
+| Gasto público | Cartão de Pagamento do Governo Federal, 2024 | 143.849 transações, R$ 111.802.599,28 | Iguais, em consulta direta aos 12 arquivos |
+| Mobilidade | Táxi amarelo de Nova York, jan/2024 | 2.964.624 viagens, período jan/2024 | 95.632 viagens por dia, contra 94.742 no relatório da TLC (0,9%) |
+| Avaliações | B2W-Reviews01 | "Não recebeu" em 4,8% dos comentários, nota 1,36 | 4,5% e nota 1,33 em busca exata, sem tolerância a erros de digitação |
+| Saúde | SRAG 2024, OpenDataSUS | 267.986 notificações, data do evento na notificação, SP com 68.946 | 267.986 notificações e 20.730 óbitos, em consulta direta |
+| Energia | Geração distribuída, ANEEL | 4.745.211 linhas lidas, 4 malformadas fora, 55.096.967,78 kW | 4.745.211 linhas válidas, 4 malformadas e 55.097,0 MW |
+
+### O que os testes encontraram e corrigiram
+
+- **Preço unitário somado como faturamento.** No varejo, o programa somava só o preço e mostrava £ 2,36 milhões. Agora a higienização cria `valor_total_calculado` (preço × quantidade) e usa essa coluna como valor de venda. O analista pode desligar o cálculo.
+- **Pergunta sobre cancelamento sem os cancelados.** A média de `is_canceled` por hotel dava 2%, porque as reservas canceladas ficavam fora. Quando a pergunta trata de cancelamento, devolução ou situação, os registros perdidos agora são mantidos, com um aviso.
+- **Códigos somados como medidas.** UF, município, subclasse (CAGED), semana do ano e dia do mês (hotel) e prefixos como `TP_`, `CS_`, `CO_` e `NU_` (SRAG e ENEM) agora são categorias ou identificadores.
+- **"Total de pedidos especiais" tomado como valor de venda.** "Total" sozinho, seguido de uma contagem, não é mais valor.
+- **Valor com estornos descartado.** Com até 5% de negativos, a coluna de valor continua valendo, como no táxi, que tem 1,2%.
+- **Datas erradas soltas esticando o período.** Um registro de 2009 numa base de 2024 fazia o período ir de jan/2009 a jan/2024, e o dossiê apontava 250 meses ausentes. Agora o período é jan/2024, e o dossiê conta as datas isoladas à parte.
+- **Data ISO com "Z" lida como texto.** O formato `2024-01-03T00:00:00.000Z` agora vira data.
+- **Linha malformada travando o arquivo.** Na ANEEL, 4 linhas com aspas sem fechar impediam a leitura de 4,7 milhões. Agora elas ficam fora e são contadas na tela e na conciliação da auditoria. A leitura tolerante é sequencial: em paralelo, o motor perdia 51.766 linhas boas sem avisar.
+- **Consultas grandes falhando.** Qualquer consulta que passasse da memória falhava, porque a cifra dos temporários só funcionava para leitura. Veja SECURITY.md.
+- **Lentidão.** A sugestão de proteção relia o arquivo por coluna, e levava 860 s no CAGED; agora leva 7 s. A higienização relia o CSV a cada consulta, e a hotelaria caiu de 234 s para 17 s. A conciliação do dossiê lê a fonte uma vez.
+- **Falta de memória.** A higienização copiava a base inteira, e a SRAG, com 194 colunas, estourava com 1 GB livre. Agora ela altera a tabela coluna por coluna.
+- **Temas fora do painel.** Em bases sem valor de venda, como avaliações, os temas pedidos pelo analista não apareciam no painel. Agora aparecem.
+- **Data de geração do arquivo tomada como data do evento.** Na ANEEL e no TSE, a primeira coluna de data é igual em todas as linhas. Datas constantes não definem mais o período nem a série mensal.
+- **Número com vírgula sem parte inteira.** A ANEEL grava ",50" para meio kW. A potência ficava como texto e agora vira número.
+- **Dado pessoal em nome camelCase.** `NumCPFCNPJ` e `NomTitularEmpreendimento` (ANEEL) passavam sem proteção. Agora são sugeridos para pseudonimizar e mascarar.
+- **Nomes de órgãos públicos mascarados como pessoas.** Órgão, unidade gestora, município, distribuidora e candidato deixaram de ser tratados como nome de pessoa.
+
 As linhas sem gabarito confirmam que a pergunta funciona naquele tipo de base, mas não confirmam o valor. O texto livre é interpretado por regras e nem toda frase será entendida, por isso o analista confere os campos antes de executar.
 
 ## O que esta validação cobre

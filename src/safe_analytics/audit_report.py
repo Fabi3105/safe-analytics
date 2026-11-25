@@ -97,7 +97,8 @@ def blocks(dossier: dict) -> list[tuple]:
             out.append(("code", f"{s['tipo']}: {s['fonte']}", s["consulta"]))
     rec = dossier["conciliacao"]
     out.append(("h2", "Conciliação entre a fonte e a base analisada"))
-    out.append(("p", f"Origem: {num(rec['linhas_origem'])} linhas. Duplicatas removidas: {num(rec['duplicatas_removidas'])}. Base analisada: {num(rec['linhas_final'])} linhas. Diferença não explicada: {num(rec['linhas_diferenca'])}."))
+    out.append(("p", f"Origem: {num(rec['linhas_origem'])} linhas. Duplicatas removidas: {num(rec['duplicatas_removidas'])}. Base analisada: {num(rec['linhas_final'])} linhas. Diferença não explicada: {num(rec['linhas_diferenca'])}."
+                     + (f" Linhas malformadas do arquivo, fora da leitura: {num(rec['linhas_defeituosas'])}." if rec.get("linhas_defeituosas") else "")))
     if rec["materialidade"] is not None:
         out.append(("p", f"Materialidade de referência: {num(rec['materialidade'])}, equivalente a {num(rec['materialidade_pct'] * 100, 1)}% do total de {rec['base_materialidade']}. O auditor deve substituí-la pelo critério do trabalho."))
     out.append(("table", [["Coluna", "Preench. origem", "Tratados", "Preench. final", "Soma origem", "Soma final", "Diferença", "Situação"]] + [[r["coluna"], num(r["origem_preenchidos"]), num(r["anulados"]), num(r["final_preenchidos"]), num(r["soma_origem"]), num(r["soma_final"]), num(r["diferenca"]), r["status"]] for r in rec["colunas"]], [3.6, 1.7, 1.3, 1.7, 2.5, 2.5, 1.6, 2.1]))
@@ -146,7 +147,7 @@ def blocks(dossier: dict) -> list[tuple]:
     changed = [c for c in dossier["tratamento"]["colunas"] if c.get("ajustados") or c.get("tipo_original") != c.get("tipo_final") or c.get("observacao")]
     if changed:
         out.append(("h2", "Colunas alteradas"))
-        out.append(("table", [["Coluna", "Tipo original", "Tipo final", "Ajustados", "Observação"]] + [[c.get("final") or c["original"], c["tipo_original"], c.get("tipo_final") or "Removida", num(c.get("ajustados", 0)), c.get("observacao") or "–"] for c in changed[:40]], [4.6, 2.4, 2.8, 1.8, 5.4]))
+        out.append(("table", [["Coluna", "Tipo original", "Tipo final", "Ajustados", "Observação"]] + [[c.get("final") or c["original"], c["tipo_original"] or "Calculada",c.get("tipo_final") or "Removida", num(c.get("ajustados", 0)), c.get("observacao") or "–"] for c in changed[:40]], [4.6, 2.4, 2.8, 1.8, 5.4]))
 
     out.append(("h1", "7. Relevância dos resultados"))
     findings = dossier["resultados"]
@@ -179,6 +180,12 @@ def blocks(dossier: dict) -> list[tuple]:
     reproduction = dossier["reprodutibilidade"]
     out.append(("p", ("A fonte é a mesma da última atualização. " if reproduction["fonte_inalterada"] else "A fonte mudou desde a última atualização. ") + "Cada painel foi recalculado e comparado ao resultado registrado."))
     out.append(("table", [["Painel", "Situação", "Linhas", "SHA-256"]] + [[r["titulo"], r["status"], num(r["linhas"]), (r["sha256"] or "–")[:16] + "…"] for r in reproduction["paineis"]], [8, 3, 1.6, 4.4]))
+    # Cada divergencia explicada: causa provavel, tamanho da diferenca e como corrigir.
+    for r in reproduction["paineis"]:
+        g = r.get("diagnostico")
+        if r["status"] == "Divergente" and g:
+            out.append(("p", f"{r['titulo']}: {g['causa'].lower()}. {g['explicacao']} Linhas guardadas: {num(g['linhas_guardadas'])}; "
+                             f"linhas agora: {num(g['linhas_agora'])}; linhas diferentes: {num(g['linhas_diferentes'])}. Como corrigir: {g['correcao']}"))
     out.append(("h2", "Consultas para reprodução"))
     for row in reproduction["paineis"]:
         out.append(("code", row["titulo"], row["sql"]))

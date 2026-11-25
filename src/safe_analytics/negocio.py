@@ -19,6 +19,8 @@ from .correlacao import matrix_sql, strength, target_sql
 from .indicadores import MARGIN_CAPTION, between, compose, mean_margin, share_margin, windows
 
 MIN_EDGE_SHARE = 0.10
+STRAY_SHARE = 0.01
+MAX_NEGATIVE_SHARE = 0.05
 MIN_GROUP = 30
 MIN_REGION_SHARE = 0.005
 MIN_MONTHS_TREND = 6
@@ -28,7 +30,7 @@ RECENT_MONTHS = 8
 STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
 # Sobe quando as regras mudam, para analises antigas ganharem os indicadores novos na proxima execucao.
-BUSINESS_VERSION = 5
+BUSINESS_VERSION = 6
 CURRENCIES = {"R$": "Real (R$)", "US$": "Dólar (US$)", "€": "Euro (€)", "": "Sem moeda"}
 DEFAULT_CURRENCY = "R$"
 MONTHS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
@@ -50,7 +52,8 @@ PATTERNS = {
     "valor": [r"(^|_)(price|preco|receita|revenue|faturamento|gmv|sales)($|_)", r"(^|_)(valor|value|amount|montante|total)($|_)"],
     "frete": [FREIGHT.pattern],
     "nota": [r"(^|_)(review_score|score|rating|nota|avaliacao|satisfacao)($|_)"],
-    "pedido": [r"(^|_)(order|pedido|venda|transacao)_(id|codigo|cod)($|_)", r"(^|_)(id|codigo|cod)_(order|pedido|venda|transacao)($|_)"],
+    "pedido": [r"(^|_)(order|pedido|venda|transacao)_(id|codigo|cod)($|_)", r"(^|_)(id|codigo|cod)_(order|pedido|venda|transacao)($|_)",
+               r"(^|_)(invoice|invoice_no|invoice_id|fatura|cupom|cupom_fiscal|receipt)($|_)"],
     "cliente": [r"(customer|cliente).*unique|unique.*(customer|cliente)", r"(^|_)(customer|cliente|cpf)(_id|_codigo|_cod|$|_)"],
     "vendedor": [r"(^|_)(seller|vendedor|lojista|fornecedor|supplier)(_id|_codigo|_cod|$|_)"],
     "produto": [r"(^|_)(product|produto|sku)(_id|_codigo|_cod|$|_)"],
@@ -60,7 +63,7 @@ PATTERNS = {
     "data_evento": [r"(purchase|compra|emissao|venda)", r"(^|_)(order|pedido)_(date|data)($|_)"],
     "data_entrega": [r"delivered_customer|data_entrega|entrega_real|entregue|delivery_date"],
     "data_prometida": [r"estimated|previst|prometid|expected|(^|_)due($|_)"],
-    "comentario": [r"(comment|comentario).*(message|mensagem|texto|text)", r"(^|_)(comment|comentario|comentarios|mensagem|message|feedback|opiniao|observacao|observacoes)($|_)"],
+    "comentario": [r"(comment|comentario).*(message|mensagem|texto|text)", r"(review|resenha|avaliacao|opiniao|feedback).*(text|texto|body|corpo|descricao)",r"(^|_)(comment|comentario|comentarios|mensagem|message|feedback|opiniao|observacao|observacoes)($|_)"],
 }
 EXCLUDE = {
     "valor": FREIGHT, "pedido": re.compile(r"item", re.IGNORECASE), "nota": re.compile(r"fiscal", re.IGNORECASE),
@@ -71,6 +74,9 @@ EXCLUDE = {
     "vendedor": re.compile(r"zip|cep|city|cidade|state|estado", re.IGNORECASE),
     "produto": re.compile(r"categor|name|lenght|length|weight|height|width|photos", re.IGNORECASE),
 }
+# "Total" sozinho pode ser contagem: total de pedidos especiais, de noites, de hospedes.
+COUNT_TOTAL = re.compile(r"(^|_)total(_of|_de)?_|(^|_)(requests?|pedidos|count|contagem|qtd|quantidade|quantity|numero|number|nights|noites|guests|hospedes|adults|adultos|children|criancas|babies|days|dias|vezes|times|itens|items|votos|votes)($|_)", re.IGNORECASE)
+MONEY_WORD = re.compile(r"(^|_)(valor|value|amount|montante|preco|price|receita|revenue|faturamento|sales|vendas|custo|cost|fare|pago|paid|gmv)($|_)", re.IGNORECASE)
 
 
 def _q(name: str) -> str:
@@ -101,16 +107,21 @@ def _month(text: str) -> str:
     return f"{MONTHS[int(text[5:7]) - 1]}/{text[:4]}"
 
 
-def _usable(column: dict, role: str) -> bool:
+def _usable(column: dict, role: str, rows: int = 0) -> bool:
     if column["classe"] not in ROLE_CLASSES[role] or not column["distintos"]:
         return False
-    if role in {"valor", "frete"} and (not is_additive(column["nome"]) or (column["estatisticas"].get("min") or 0) < 0):
-        return False
+    if role in {"valor", "frete"}:
+        # Poucos negativos sao estornos e devolucoes. Muitos indicam saldo, e nao venda.
+        filled = max(rows - column.get("nulos", 0), 1)
+        negatives = (column["estatisticas"].get("negativos") or 0) if (column["estatisticas"].get("min") or 0) < 0 else 0
+        if not is_additive(column["nome"]) or (negatives and (not rows or negatives / filled > MAX_NEGATIVE_SHARE)):
+            return False
     if role == "nota":
         values = column["estatisticas"]
         return values.get("min") is not None and 0 <= values["min"] and values["max"] <= 10
     if role.startswith("data_"):
-        return column["tipo"].startswith(("DATE", "TIMESTAMP"))
+        # Uma data igual em todas as linhas, como a data de geracao do arquivo, e metadado e nao evento.
+        return column["tipo"].startswith(("DATE", "TIMESTAMP")) and column["distintos"] > 1
     return True
 
 
@@ -120,8 +131,9 @@ def detect_roles(profile: dict) -> dict:
     found: dict[str, str] = {}
     for role, patterns in PATTERNS.items():
         for pattern in patterns:
-            options = [c for c in columns if _usable(c, role) and re.search(pattern, c["nome"], re.IGNORECASE)
-                       and not (role in EXCLUDE and EXCLUDE[role].search(c["nome"]))]
+            options = [c for c in columns if _usable(c, role, profile.get("linhas") or 0) and re.search(pattern, c["nome"], re.IGNORECASE)
+                       and not (role in EXCLUDE and EXCLUDE[role].search(c["nome"]))
+                       and not (role == "valor" and COUNT_TOTAL.search(c["nome"]) and not MONEY_WORD.search(c["nome"]))]
             if options:
                 found[role] = min(options, key=lambda c: c["taxa_nulos"])["nome"]
                 break
@@ -129,6 +141,10 @@ def detect_roles(profile: dict) -> dict:
         dates = [c for c in columns if _usable(c, "data_evento") and not EXCLUDE["data_evento"].search(c["nome"])]
         if dates:
             found["data_evento"] = min(dates, key=lambda c: c["taxa_nulos"])["nome"]
+    # Preco x quantidade calculado na higienizacao e o valor de venda da linha.
+    derived = next((c for c in columns if c["nome"] == "valor_total_calculado" and _usable(c, "valor", profile.get("linhas") or 0)), None)
+    if derived:
+        found["valor"] = derived["nome"]
     # Sem pedido ou transacao, preco e uma observacao (pesquisa, anuncio) e nao uma venda a somar.
     if found.get("valor") and is_unit_price(found["valor"], profile):
         del found["valor"]
@@ -139,8 +155,7 @@ def is_unit_price(name: str, profile: dict) -> bool:
     """Preco so vira receita quando existe um pedido ou transacao na mesma base."""
     if not UNIT_PRICE.search(name):
         return False
-    return not any(c["classe"] == "identificador" and re.search(PATTERNS["pedido"][0], c["nome"], re.IGNORECASE) or
-                   c["classe"] == "identificador" and re.search(PATTERNS["pedido"][1], c["nome"], re.IGNORECASE)
+    return not any(c["classe"] == "identificador" and any(re.search(pattern, c["nome"], re.IGNORECASE) for pattern in PATTERNS["pedido"])
                    for c in profile["detalhe_colunas"])
 
 
@@ -170,7 +185,9 @@ def complete_period(con, date_column: str) -> dict | None:
     ).fetchall()
     if not rows:
         return None
-    limit = statistics.median(row[1] for row in rows) * MIN_EDGE_SHARE
+    # Datas erradas soltas (um registro em 2009 numa base de 2024) puxam a mediana para baixo.
+    # Por isso a ponta tambem cai quando tem menos de 1% do maior mes.
+    limit = max(statistics.median(row[1] for row in rows) * MIN_EDGE_SHARE, max(row[1] for row in rows) * STRAY_SHARE)
     start, end = 0, len(rows) - 1
     while start < end and rows[start][1] < limit:
         start += 1
@@ -183,8 +200,9 @@ def complete_period(con, date_column: str) -> dict | None:
     first, last = rows[start][0], rows[end][0]
     year, month = int(last[:4]), int(last[5:7])
     stop = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
+    months = (year - int(first[:4])) * 12 + month - int(first[5:7]) + 1
     return {
-        "inicio": f"{first}-01", "fim": stop.isoformat(), "rotulo": f"{_month(first)} a {_month(last)}", "meses": end - start + 1,
+        "inicio": f"{first}-01", "fim": stop.isoformat(), "rotulo": _month(first) if first == last else f"{_month(first)} a {_month(last)}", "meses": months,
         "primeiro_dado": rows[0][2].isoformat(), "ultimo_dado": rows[-1][3].isoformat(),
         "meses_excluidos": [row[0] for index, row in enumerate(rows) if index < start or index > end],
         "linhas_excluidas": sum(row[1] for index, row in enumerate(rows) if index < start or index > end),
@@ -235,7 +253,7 @@ def _context(con, roles: dict, chosen: dict | None = None) -> dict:
     lost: list[str] = []
     if roles.get("status"):
         s = _q(roles["status"])
-        lost = [row[0] for row in con.execute(f"SELECT DISTINCT {s}::VARCHAR FROM {VIEW_NAME} WHERE {s} IS NOT NULL LIMIT 200").fetchall() if LOST_STATUS.search(row[0])]
+        lost = [row[0] for row in con.execute(f"SELECT DISTINCT {s}::VARCHAR FROM {VIEW_NAME} WHERE {s} IS NOT NULL ORDER BY 1 LIMIT 200").fetchall() if LOST_STATUS.search(row[0])]
     conditions = []
     if lost:
         conditions.append(f"({_q(roles['status'])}::VARCHAR IS NULL OR {_q(roles['status'])}::VARCHAR NOT IN ({', '.join(_lit(item) for item in lost)}))")
@@ -441,7 +459,7 @@ def _trend(con, roles: dict, context: dict) -> dict | None:
     if not roles.get("data_evento"):
         return None
     d = _q(roles["data_evento"])
-    measure, label = (f"sum({_q(roles['valor'])})::DOUBLE", "As vendas") if roles.get("valor") else ("count(*)::DOUBLE", "O volume")
+    measure, label = (f"sum({_q(roles['valor'])})::DOUBLE", "As vendas") if roles.get("valor") else ("count(*)::DOUBLE", "Os registros")
     rows = con.execute(f"SELECT strftime(date_trunc('month', {d}), '%Y-%m'), {measure} FROM {VIEW_NAME} WHERE {context['efetivos']} GROUP BY 1 ORDER BY 1").fetchall()
     if len(rows) < MIN_MONTHS_TREND:
         return None
@@ -577,7 +595,10 @@ def _categories(con, roles: dict, context: dict) -> dict | None:
     total = sum(row[1] for row in rows)
     share = 100 * sum(row[1] for row in rows[:5]) / total
     names = ", ".join(row[0] for row in rows[:3])
-    return _finding("categorias", "Onde está o volume de vendas", f"As 5 maiores de {len(rows)} categorias somam {_pct(share)} das vendas. As líderes são {names}.",
+    # Sem coluna de valor, a contagem e de registros, e nao de vendas.
+    what = "das vendas" if roles.get("valor") else "dos registros"
+    return _finding("categorias", "Onde está o volume de vendas" if roles.get("valor") else "Onde está o volume de registros",
+                    f"As 5 maiores de {len(rows)} categorias somam {_pct(share)} {what}. As líderes são {names}.",
                     "Mostra onde uma melhoria de operação ou de oferta alcança mais vendas.", "Priorizar as ações de estoque, preço e prazo nessas categorias.", 30 + share / 3, "categoria",
                     "Em pedidos com vários itens, vale a categoria do item de maior valor.")
 

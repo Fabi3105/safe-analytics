@@ -120,6 +120,28 @@ def test_resultado_adulterado_e_nao_apto(servico):
     service.vault.write_json(f"analises/{doc['id']}", salvo)
     dossie = service.generate_dossier(doc["id"])
     assert dossie["reprodutibilidade"]["contagem"]["Divergente"] == 1 and dossie["parecer"]["situacao"] == "Não apta"
+    # O dossie diz qual painel, a causa provavel e como corrigir, sem repetir o motivo.
+    linha = next(p for p in dossie["reprodutibilidade"]["paineis"] if p["status"] == "Divergente")
+    assert linha["diagnostico"]["codigo"] == "desatualizado" and linha["diagnostico"]["linhas_diferentes"] == 1
+    assert any(linha["titulo"] in motivo and "Atualizar a análise" in motivo for motivo in dossie["parecer"]["motivos"])
+    assert len(dossie["parecer"]["motivos"]) == len(set(dossie["parecer"]["motivos"]))
+    ponto = next(p for p in dossie["pontos"] if p["ponto"].startswith("Os resultados são reproduzíveis"))
+    assert linha["titulo"] in ponto["evidencia"] and "Atualizar a análise" in ponto["recomendacao"]
+    # A correcao indicada resolve: atualizar recalcula o resultado guardado.
+    service.refresh(doc["id"])
+    assert service.generate_dossier(doc["id"])["reprodutibilidade"]["contagem"]["Divergente"] == 0
+
+
+def test_painel_cortado_no_limite_e_explicado(servico):
+    service, fonte = servico
+    doc = criar(service, fonte)
+    service.update_panels(doc["id"], [*doc["paineis"], {"id": "p_linhas", "titulo": "Todas as linhas", "tipo": "tabela", "sql": "SELECT id, canal FROM dados"}])
+    salvo = service.vault.read_json(f"analises/{doc['id']}")
+    salvo["resultado"]["paineis"]["p_linhas"]["linhas"] = salvo["resultado"]["paineis"]["p_linhas"]["linhas"][:-1]
+    salvo["resultado"]["paineis"]["p_linhas"]["truncado"] = True
+    service.vault.write_json(f"analises/{doc['id']}", salvo)
+    linha = next(p for p in service.generate_dossier(doc["id"])["reprodutibilidade"]["paineis"] if p["id"] == "p_linhas")
+    assert linha["status"] == "Divergente" and linha["diagnostico"]["codigo"] == "corte" and "GROUP BY" in linha["diagnostico"]["correcao"]
 
 
 def test_trilha_alterada_e_nao_apta(servico):

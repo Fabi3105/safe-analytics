@@ -28,7 +28,7 @@ from .cleaning import FORMATS, clean_source, export_clean, normalize_options
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
 from .delivery import create_folder, deliver, inspect_folder, safe_filename
-from .evidence import build_dossier
+from .evidence import _canonical, build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
@@ -50,6 +50,11 @@ MAX_NOTES = 200
 LEVELS = {"guiado", "analista", "avancado"}
 MODEL_PANEL = re.compile(r"^(c_|q_|p_\d)")
 IDLE_MINUTES = 10
+
+
+def _same_rows(before: list | None, after: list) -> bool:
+    """Mesmo resultado, com a mesma regra de comparacao do dossie."""
+    return before is not None and _canonical(before) == _canonical(after)
 
 
 def _now() -> datetime:
@@ -687,7 +692,7 @@ class Service:
             doc["paineis_modelo"] = own
         doc["modelo"] = {"id": model["id"], "nome": model["nome"]}
 
-    def _execute(self, doc: dict, secret: dict | None, fresh: bool = False, keep: bool = True) -> bool:
+    def _execute(self, doc: dict, secret: dict | None, fresh: bool = False, keep: bool = True, force: bool = False) -> bool:
         """Executa a analise. Sem `fresh`, usa a base ja higienizada e o perfil ja calculado."""
         with self._base(doc, secret, fresh=fresh, keep=keep) as base:
             source, summary, cleaning = base["fonte"], base["resumo"], base["registro"]
@@ -729,7 +734,8 @@ class Service:
             progresso.step(97, "Salvando a análise")
         # Listas, e nao tuplas, para comparar igual depois de voltar do JSON.
         fingerprint = [source_hash, [[key, panels[key]["sha256"]] for key in sorted(panels)]]
-        changed = previous.get("impressao") != fingerprint
+        stored_same = all(_same_rows((previous.get("paineis") or {}).get(key, {}).get("linhas"), panels[key]["linhas"]) for key in panels) if force else True
+        changed = previous.get("impressao") != fingerprint or not stored_same
         now = _now().isoformat()
         doc["privacidade_resumo"] = summary
         doc["higienizacao_registro"] = cleaning
@@ -770,13 +776,17 @@ class Service:
             roles = detect_roles(profile)
         business, panels = build_business(source.con, profile, roles, labels, doc.get("moeda", DEFAULT_CURRENCY), doc.get("termos"), doc.get("periodo_manual"))
         doc["negocio"] = business
-        times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))]
+        times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP")) and c["distintos"] > 1]
         period = complete_period(source.con, times[0]["nome"]) if times else None
         doc["periodo_padrao"] = {**period, "coluna": times[0]["nome"]} if period else None
         entity = any(roles.get(role) for role in ("pedido", "cliente", "vendedor", "produto"))
         if not (roles.get("valor") and roles.get("data_evento") and entity):
-            doc["paineis"] = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
-            return
+            # Sem vendas, o painel de negocio nao entra. Os temas foram pedidos pelo analista e entram
+            # mesmo assim: bases de avaliacoes e pesquisas costumam nao ter valor de venda.
+            panels = [panel for panel in panels if panel["id"].startswith("n_termos")]
+            if not panels:
+                doc["paineis"] = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
+                return
         removed = set(doc.get("negocio_removidos") or [])
         current = {panel["id"]: panel for panel in doc["paineis"]}
         fresh = []
@@ -996,7 +1006,9 @@ class Service:
                 self._db_passwords[analysis_id] = {"senha": senha}
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
-            self._execute(doc, self._db_passwords.get(analysis_id), fresh=True)
+            # Pedido explicito do analista: o resultado guardado e sempre regravado, mesmo que a
+            # impressao dos paineis nao tenha mudado. E assim que uma divergencia do dossie se resolve.
+            self._execute(doc, self._db_passwords.get(analysis_id), fresh=True, force=True)
             self._save(doc)
         return self.get(analysis_id)
 

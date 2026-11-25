@@ -28,13 +28,16 @@ PERIOD_LABEL = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$")
 NON_ADDITIVE = re.compile(
     r"(^|_)(prazo|tempo|dias?|horas?|minutos?|segundos?|duracao|idade|nota|taxa|percentual|porcentagem|pct|perc|media|mediana"
     r"|indice|score|unitario|unitaria|unit|ano|mes|latitude|longitude|lat|lng|lon|temperatura|rate|ratio|age|avg|mean"
-    r"|parcelas?|installments?|sequencial|sequential|seq|principal)($|_)",
+    r"|parcelas?|installments?|sequencial|sequential|seq|principal"
+    r"|time|days?|weeks?|months?|years?|hours?|minutes?|seconds?|duration|semana|trimestre|quarter|coord|coords|coordenadas?|utm|imc|bmi)($|_)",
     re.IGNORECASE,
 )
+CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 
 UNIT_PRICE = re.compile(r"(^|_)(preco|price)($|_)", re.IGNORECASE)
-ORDER_ID = re.compile(r"(^|_)(order|pedido|venda|transacao)_(id|codigo|cod)($|_)|(^|_)(id|codigo|cod)_(order|pedido|venda|transacao)($|_)", re.IGNORECASE)
+ORDER_ID = re.compile(r"(^|_)(order|pedido|venda|transacao)_(id|codigo|cod)($|_)|(^|_)(id|codigo|cod)_(order|pedido|venda|transacao)($|_)"
+                      r"|(^|_)(invoice|invoice_no|invoice_id|fatura|cupom|cupom_fiscal|receipt)($|_)", re.IGNORECASE)
 
 
 def _q(name: str) -> str:
@@ -43,12 +46,19 @@ def _q(name: str) -> str:
 
 def is_additive(name: str) -> bool:
     """Valores e quantidades somam. Prazos, idades, notas e taxas pedem media."""
-    return not NON_ADDITIVE.search(name)
+    return not NON_ADDITIVE.search(CAMEL.sub("_", name))
+
+
+def is_flag(name: str, profile: dict) -> bool:
+    """Coluna 0 ou 1, como is_canceled: a media e a taxa, e a soma so conta registros."""
+    column = next((c for c in profile.get("detalhe_colunas") or [] if c["nome"] == name), None)
+    stats = (column or {}).get("estatisticas") or {}
+    return bool(column) and column.get("distintos", 0) <= 2 and stats.get("min") == 0 and stats.get("max") == 1
 
 
 def is_summable(name: str, profile: dict) -> bool:
     """Preco sem pedido ou transacao e uma observacao, como pesquisa ou anuncio, e pede media."""
-    if not is_additive(name):
+    if not is_additive(name) or is_flag(name, profile):
         return False
     if not UNIT_PRICE.search(name):
         return True
@@ -69,7 +79,8 @@ def default_panels(profile: dict, period: dict | None = None, labels: dict | Non
     metrics = sorted(_pick(profile, "metrica"), key=lambda c: c["taxa_nulos"])[:3]
     dims = [c for c in _pick(profile, "dimensao") if 2 <= c["distintos"] <= 200]
     dims = sorted(dims, key=lambda c: (c["taxa_nulos"], c["distintos"]))[:3]
-    times = [c for c in _pick(profile, "temporal") if c["tipo"].startswith(("DATE", "TIMESTAMP"))][:1]
+    # Uma data igual em todas as linhas (data de geracao do arquivo) nao forma serie.
+    times = [c for c in _pick(profile, "temporal") if c["tipo"].startswith(("DATE", "TIMESTAMP")) and c["distintos"] > 1][:1]
     panels = [{"id": "p_total", "titulo": "Total de registros", "tipo": "indicador", "sql": f"SELECT count(*) AS valor FROM {VIEW_NAME}"}]
     for index, metric in enumerate(metrics):
         col = _q(metric["nome"])

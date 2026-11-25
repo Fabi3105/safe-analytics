@@ -40,7 +40,12 @@ def test_previa_mascara_pessoais_e_conta_repetidas(tmp_path, servico):
 def test_avisos_de_colunas(tmp_path, servico):
     linhas = [[f"o{n}", f"c{n % 50}", f"2024-{n % 12 + 1:02d}-10", f"2024-{n % 12 + 1:02d}-12", 10.0 + n % 7, 1 + n % 4, 50.0] for n in range(600)]
     caminho = grava(tmp_path / "p.csv", ["order_id", "customer_id", "order_date", "order_approved_date", "price", "quantidade", "payment_value"], linhas)
-    doc = servico.create("Itens", {"tipo": "arquivo", "caminho": caminho}, {})
+    # Por padrao, preco x quantidade vira o valor de venda e o aviso de preco unitario nao e necessario.
+    padrao = servico.create("Itens calculados", {"tipo": "arquivo", "caminho": caminho}, {})
+    assert padrao["negocio"]["papeis"]["valor"] == "valor_total_calculado"
+    assert not any(a["papel"] == "valor" and a["severidade"] == "critico" for a in padrao["negocio"]["avisos_papeis"])
+    # Com o calculo desligado, o aviso critico volta.
+    doc = servico.create("Itens", {"tipo": "arquivo", "caminho": caminho}, {}, {"calcular_valor_total": False})
     avisos = doc["negocio"]["avisos_papeis"]
     assert any(a["papel"] == "valor" and a["severidade"] == "critico" and "quantidade" in a["texto"] for a in avisos)
     assert any(a["papel"] == "valor" and "colunas que podem ser" in a["texto"] for a in avisos)

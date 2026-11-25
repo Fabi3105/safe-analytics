@@ -976,18 +976,34 @@ def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict
     columns = available(profile)
     # O periodo escolhido pelo analista vale tambem para as perguntas.
     context = _context(source.con, {key: value for key, value in roles.items() if value in columns}, periodo)
+    # Uma pergunta sobre cancelamento nao pode excluir justamente os cancelados.
+    about_loss = clean["escopo"] and context.get("perdidos") and _about_loss(clean, roles)
+    if about_loss:
+        context = {**context, "efetivos": context["no_periodo"]}
     try:
         result = HANDLERS[clean["tipo"]](source.con, clean, columns, context, labels, roles)
     except ValueError:
         raise
     except Exception as error:  # A mensagem do motor pode citar valores.
         raise ValueError(f"Não foi possível responder a esta pergunta ({type(error).__name__}).") from error
+    if about_loss:
+        result["cuidados"] = [f"Os registros com situação {', '.join(context['perdidos'])} foram mantidos, porque a pergunta trata justamente deles.", *result["cuidados"]]
     result["proximas"] = [item for item in result["proximas"] if _valid_follow(item, profile)]
     if result["painel"] and result["painel"].get("sql"):
         result["resultado"] = run_panel(source, result["painel"])
         if result["resultado"].get("erro"):
             raise ValueError("Não foi possível montar o gráfico desta resposta.")
     return result
+
+
+LOSS_WORDS = re.compile(r"cancel|devol|estorn|reembols|refund|return|churn|desist|abandon|no.?show|perdid|lost", re.IGNORECASE)
+
+
+def _about_loss(spec: dict, roles: dict) -> bool:
+    """A medida, a condicao ou um filtro tratam de cancelamento, devolucao ou da propria situacao."""
+    measure = spec.get("medida") or {}
+    names = [measure.get("coluna"), (measure.get("condicao") or {}).get("coluna"), *[item.get("coluna") for item in spec.get("filtros") or []]]
+    return any(name and (name == roles.get("status") or LOSS_WORDS.search(name)) for name in names)
 
 
 def _valid_follow(item: dict, profile: dict) -> bool:
