@@ -8,8 +8,13 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
 2. **Protege** dados pessoais, com uma pergunta antes de cada análise: manter, mascarar, pseudonimizar ou remover.
 3. **Higieniza** a base com regras escolhidas pelo usuário e registra cada ajuste.
 4. **Apresenta** a base higienizada, com colunas, preenchimento, resumo e possibilidades, e **ressalta** os pontos mais relevantes por regras estatísticas. O analista escolhe o foco e pode montar cruzamentos próprios.
-5. **Analisa** com painéis em SQL visível, editável e com hash de cada resultado. Cada indicador mostra a grandeza (R$, pedidos, dias, %) e o que mede, e um painel de correlação de Spearman mostra quais medidas andam juntas.
-6. **Apresenta** um dashboard interativo com modo apresentação, que verifica novos dados a cada 15 minutos.
+5. **Analisa** com painéis em SQL visível, editável e com hash de cada resultado. Cada indicador mostra a grandeza (R$, pedidos, dias, %) e o que mede, e um painel de correlação de Spearman mostra quais medidas andam juntas. Também mostra:
+   - **comparação** dos 3 meses mais recentes com os mesmos meses do ano anterior, ou com os 3 meses anteriores quando a base tem menos de 15 meses;
+   - **margem de erro** de 95% em médias e taxas, e aviso nos grupos com menos de 30 registros;
+   - **curva ABC** de produtos ou categorias e **segmentos de clientes** por recência, frequência e valor (RFM);
+   - **projeção de 3 meses** por tendência linear, com faixa de previsão de 95%;
+   - **temas nos comentários**, com as palavras que o analista escolhe. A busca ignora acentos e aceita pequenos erros de digitação: palavras de 4 a 7 letras aceitam 1 diferença, de 8 ou mais aceitam 2, sempre com a primeira letra igual. `atras*` encontra atraso, atrasou e atrasado, e uma expressão como `nao chegou` exige as palavras juntas e nessa ordem. Um painel mostra as grafias encontradas, para o analista conferir.
+6. **Apresenta** um dashboard interativo com modo apresentação, que verifica novos dados a cada 15 minutos. Cada indicador pode ter uma **meta com semáforo** (verde na meta, amarelo dentro da tolerância, vermelho fora). Quando a atualização traz dados novos, os **alertas** apontam o indicador que saiu ou voltou para a meta e as variações de 10% ou mais (2 pontos nos percentuais).
 7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente, e a base higienizada com dicionário de dados, na pasta ou no servidor escolhido, com avisos de segurança.
 8. **Responde perguntas** sobre o peso de cada fator descontando os demais (regressão múltipla validada), comparação, causas prováveis, evolução, mudança entre períodos, combinações, relação, concentração, retorno e meses atípicos, com evidência, SQL visível e próximas perguntas, sem IA.
 9. **Audita** com um dossiê técnico: conciliação com a fonte, linhagem, integridade, testes estatísticos, robustez, reprodução, amostra para teste, checklist e registro do parecer do revisor.
@@ -33,7 +38,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.8` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.9` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

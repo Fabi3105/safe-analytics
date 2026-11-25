@@ -59,6 +59,35 @@ Na versão 0.8, a correlação de Spearman entre a nota e o atraso foi medida de
 
 O programa usa as duas últimas. Contar a antecipação como atraso negativo dilui a relação, pois antecipar 10 ou 20 dias não muda a nota. A correlação é moderada porque só 6,8% das entregas atrasam: a diferença entre os grupos é grande (4,29 contra 2,27), mas atinge poucos pedidos. Agrupado por faixa de atraso, o atraso explica 17% da variação da nota.
 
+## Aprofundamentos da versão 0.9 na base Olist
+
+Cada número abaixo foi conferido por uma consulta independente, escrita fora das regras do programa.
+
+| Recurso | Resultado do programa | Conferência |
+|---|---|---|
+| Faturamento de jun a ago/2018 | R$ 2.590.169,90 | R$ 2.590.169,90 |
+| Comparação dos 3 meses recentes | Pedidos +64,6% e faturamento +73,8% contra jun a ago/2017 | Mesmas janelas |
+| Margem de erro (95%) | Nota 4,12 ± 0,01, atraso 6,8% ± 0,16 p.p., ticket R$ 137,37 ± 1,31 | Fórmulas usuais de média e proporção |
+| Curva ABC de produtos | Classe A: 8.275 de 31.499 produtos (26,3%) fazem 80% do faturamento | 8.275 em Python |
+| Segmentos RFM | 20,8% dos clientes compraram uma vez, gastaram muito e somem há cerca de 288 dias. Eles somam 43,5% do faturamento | Coerente com a recompra de 3,0% |
+| Projeção de set a nov/2018 | Perto de R$ 996 mil por mês, entre R$ 662 mil e R$ 1,35 milhão | A faixa larga reflete a oscilação de 2017 |
+
+Os temas dos comentários foram testados com palavras escolhidas pelo analista:
+
+| Tema | Comentários | Nota média |
+|---|---:|---:|
+| Elogio (otimo, excelente, recomendo, perfeito) | 25,1% | 4,66 |
+| Não recebeu (nao recebi, nao chegou, nao entregue) | 6,8% | 1,47 |
+| Atraso (atras\*, demor\*) | 3,8% | 2,58 |
+| Produto errado (errado, diferente) | 2,5% | 2,04 |
+| Defeito ou avaria | 2,3% | 2,36 |
+
+A nota média de todos os comentários é 3,72. O primeiro teste mostrou três ajustes necessários, já corrigidos:
+
+- **Primeira letra.** "Perfeito" encontrava "defeito" (2 letras de diferença). Agora a primeira letra precisa ser igual.
+- **Expressões.** "Nao entregue" aceitava as duas palavras em qualquer lugar do comentário. Agora elas precisam estar juntas e em ordem. Com isso, "Não recebeu" caiu de 13,4% para 6,8% dos comentários, e a nota média do tema caiu de 1,90 para 1,47.
+- **Palavras ambíguas.** "Prazo" apareceu em 8.132 comentários, a maioria elogios como "chegou antes do prazo". O painel de palavras encontradas mostra esse tipo de engano para o analista corrigir os temas.
+
 As linhas sem gabarito confirmam que a pergunta funciona naquele tipo de base, mas não confirmam o valor. O texto livre é interpretado por regras e nem toda frase será entendida, por isso o analista confere os campos antes de executar.
 
 ## O que esta validação cobre

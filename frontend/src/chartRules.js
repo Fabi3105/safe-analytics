@@ -24,6 +24,43 @@ export function chartSeries(panel, result, applyLimit = true) {
 }
 
 export const isPercentColumn = (name) => /(^|_)(percentual|pct)$/.test(String(name || ""));
+// Contagens nunca levam o simbolo da moeda: 120 clientes, e nao R$ 120.
+export const isCountColumn = (name) => /^(registros|itens|clientes|pedidos|comentarios|ocorrencias|recencia_dias)$/.test(String(name || ""));
+export const MIN_GROUP = 30;
+
+/* Grupos pequenos demais para confiar na media. Espelha small_groups em report.py. */
+export function smallGroups(panel, result) {
+  const columns = result?.colunas || [];
+  const index = columns.indexOf("registros");
+  if (index < 0 || panel.visual?.y === "registros") return 0;
+  return (result.linhas || []).filter((row) => isNumber(row[index]) && row[index] < MIN_GROUP).length;
+}
+
+/* Meta com semaforo. Espelha target_status em acompanhamento.py. */
+export function targetStatus(value, target) {
+  if (!isNumber(value) || !target) return null;
+  const margin = Math.abs(target.valor) * (target.tolerancia ?? 5) / 100;
+  const state = target.sentido === "menor"
+    ? (value <= target.valor ? "verde" : value <= target.valor + margin ? "amarelo" : "vermelho")
+    : (value >= target.valor ? "verde" : value >= target.valor - margin ? "amarelo" : "vermelho");
+  return { situacao: state, texto: { verde: "Na meta", amarelo: "Perto da meta", vermelho: "Fora da meta" }[state] };
+}
+
+export function columnValue(result, name) {
+  const columns = result?.colunas || [];
+  const index = columns.includes(name) ? columns.indexOf(name) : name === "valor" ? 0 : -1;
+  const value = index >= 0 ? result?.linhas?.[0]?.[index] : null;
+  return isNumber(value) ? value : null;
+}
+
+/* Meses recentes contra a referencia: pontos percentuais para %, variacao relativa para o resto. */
+export function recentChange(result, percent) {
+  const recent = columnValue(result, "recente");
+  const before = columnValue(result, "anterior");
+  if (recent === null || before === null) return null;
+  if (percent) return recent - before;
+  return before === 0 ? null : ((recent - before) / Math.abs(before)) * 100;
+}
 
 export function isPartOfWhole(panel, values) {
   return values.length >= 2 && Math.min(...values) >= 0 && values.reduce((sum, value) => sum + value, 0) > 0 && !NOT_PART_OF_WHOLE.test(panel.sql || "");
@@ -38,6 +75,7 @@ export function labelKind(labels) {
 export function compatibleCharts(panel, result) {
   const series = chartSeries(panel, result, false);
   if (!series || series.valores.length < 2) return ["tabela"];
+  if (Array.isArray(panel.visual?.series) && panel.visual.series.length >= 2) return ["linha", "tabela"];
   const kind = labelKind(series.rotulos);
   if (kind === "tempo") return ["linha", "area", "coluna", "tabela"];
   if (kind === "faixa") return ["histograma", "coluna", "linha", "tabela"];

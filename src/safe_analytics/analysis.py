@@ -20,7 +20,10 @@ ORDERS = {"original", "maior", "menor", "rotulo"}
 NOT_PART_OF_WHOLE = re.compile(r"\b(avg|mean|median|quantile\w*|approx_quantile|stddev\w*|var_\w+|corr|min|max)\s*\(", re.IGNORECASE)
 MAX_SLICES = 6
 # Unidade e legenda: so exibicao, como "R$", "dias" ou "% das entregas".
-UNIT_KEYS = {"prefixo": 6, "sufixo": 24, "legenda": 200}
+UNIT_KEYS = {"prefixo": 6, "sufixo": 24, "legenda": 200, "comparacao": 80, "melhor": 6}
+# Definidos pela regra que gerou o painel, e nao pelo usuario: recalculados a cada execucao.
+RULE_KEYS = {*UNIT_KEYS, "series"}
+MAX_SERIES = 6
 PERIOD_LABEL = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$")
 NON_ADDITIVE = re.compile(
     r"(^|_)(prazo|tempo|dias?|horas?|minutos?|segundos?|duracao|idade|nota|taxa|percentual|porcentagem|pct|perc|media|mediana"
@@ -123,6 +126,10 @@ def clean_visual(value) -> dict:
     for key, size in UNIT_KEYS.items():
         if isinstance(data.get(key), str) and data[key].strip():
             clean[key] = data[key].strip()[:size]
+    if isinstance(data.get("series"), list):
+        series = [str(item)[:200] for item in data["series"] if isinstance(item, str) and item][:MAX_SERIES]
+        if len(series) >= 2:
+            clean["series"] = series
     return clean
 
 
@@ -174,6 +181,8 @@ def compatible_charts(panel: dict, result: dict) -> list[str]:
     series = chart_series(panel, result, apply_limit=False)
     if not series or len(series["valores"]) < 2:
         return ["tabela"]
+    if clean_visual(panel.get("visual")).get("series"):
+        return ["linha", "tabela"]  # varias linhas no mesmo eixo, como realizado e projecao
     kind = label_kind(series["rotulos"])
     if kind == "tempo":
         return ["linha", "area", "coluna", "tabela"]

@@ -32,6 +32,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image as RLImage
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from .acompanhamento import change, target_status, target_text, value_of
 from .analysis import chart_series, clean_visual, donut_slices, is_number, resolve_chart
 from .brand import CYAN, NAVY, SIGNATURE, mark_png
 
@@ -114,12 +115,60 @@ def _with_unit(value, visual: dict | None) -> str:
     return f"{prefix}{text}{'%' if suffix == '%' else f' {suffix}' if suffix else ''}"
 
 
-def _indicator_rows(panels: list[dict], results: dict, keep) -> list[list[str]]:
-    return [[p["titulo"], _with_unit(results[p["id"]]["linhas"][0][0], p.get("visual")), (p.get("visual") or {}).get("legenda", "")]
+MIN_GROUP = 30
+
+
+def _value_cell(result: dict, visual: dict | None) -> str:
+    text = _with_unit(value_of(result), visual)
+    margin = value_of(result, "margem")
+    if margin is not None:
+        suffix = "%" if (visual or {}).get("sufixo") == "%" else ""
+        text += f" ± {_fmt(float(margin))}{suffix}"
+    return text
+
+
+def _change_cell(result: dict, visual: dict | None) -> str:
+    """Meses recentes contra o periodo de referencia, com o sentido do que e melhor."""
+    visual = visual or {}
+    percent = visual.get("sufixo") == "%"
+    moved = change(value_of(result, "anterior"), value_of(result, "recente"), percent)
+    if moved is None or not visual.get("comparacao"):
+        return "-"
+    better = visual.get("melhor", "maior")
+    if abs(moved) < 0.05:
+        word = "estável"
+    else:
+        word = "melhorou" if (moved > 0) == (better == "maior") else "piorou"
+    amount = f"{moved:+.1f}".replace(".", ",") + (" p.p." if percent else "%")
+    return f"{amount}, {word} ({visual['comparacao']})"
+
+
+def _target_cell(result: dict, visual: dict | None, target: dict | None) -> str:
+    status = target_status(value_of(result), target)
+    return f"{status['texto']} ({target_text(target, visual)})" if status else "-"
+
+
+def _indicator_rows(panels: list[dict], results: dict, keep, targets: dict | None = None) -> list[list[str]]:
+    return [[p["titulo"], _value_cell(results[p["id"]], p.get("visual")), _change_cell(results[p["id"]], p.get("visual")),
+             _target_cell(results[p["id"]], p.get("visual"), (targets or {}).get(p["id"])), (p.get("visual") or {}).get("legenda", "")]
             for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas") and keep(p)]
 
 
-INDICATOR_HEAD = ["Indicador", "Valor", "O que mede"]
+def small_groups(result: dict, panel: dict | None = None) -> int:
+    """Grupos com menos de 30 registros, quando o painel mostra a contagem ao lado da medida."""
+    columns = result.get("colunas") or []
+    if "registros" not in columns or (clean_visual((panel or {}).get("visual")).get("y") == "registros"):
+        return 0
+    index = columns.index("registros")
+    return sum(1 for row in result.get("linhas") or [] if is_number(row[index]) and row[index] < MIN_GROUP)
+
+
+def small_note(count: int) -> str:
+    return f"{count} {'grupo tem' if count == 1 else 'grupos têm'} menos de {MIN_GROUP} registros. Trate esses valores com cautela." if count else ""
+
+
+INDICATOR_HEAD = ["Indicador", "Valor", "Meses recentes", "Meta", "O que mede"]
+INDICATOR_WIDTHS = [3.6, 2.9, 3.7, 2.8, 4.0]
 
 
 def _compact(value: float) -> str:
@@ -130,12 +179,46 @@ def _compact(value: float) -> str:
     return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
+SERIES_NAMES = {"realizado": "Realizado", "projecao": "Projeção", "minimo": "Mínimo provável", "maximo": "Máximo provável"}
+
+
+def _lines(panel: dict, result: dict, color: str) -> bytes:
+    """Varias medidas no mesmo eixo, como realizado e projecao. A projecao fica tracejada."""
+    columns = result["colunas"]
+    names = [name for name in clean_visual(panel.get("visual"))["series"] if name in columns]
+    labels = [str(row[0]) for row in result["linhas"]]
+    figure, axis = plt.subplots(figsize=(7.2, 3.1), dpi=170)
+    positions = list(range(len(labels)))
+    for number, name in enumerate(names):
+        index = columns.index(name)
+        values = [float(row[index]) if is_number(row[index]) else float("nan") for row in result["linhas"]]
+        style = {"color": color, "linewidth": 1.8} if number == 0 else {"color": color, "linewidth": 1.6, "linestyle": "--"} if number == 1 else {"color": "#898781", "linewidth": 1, "linestyle": ":"}
+        axis.plot(positions, values, label=SERIES_NAMES.get(name, name), **style)
+    step = max(1, len(labels) // 10)
+    axis.set_xticks(range(0, len(labels), step), labels[::step], rotation=35, ha="right", fontsize=7)
+    for side in ("top", "right"):
+        axis.spines[side].set_visible(False)
+    axis.grid(axis="y", color="#e1e0d9", linewidth=0.6)
+    axis.set_axisbelow(True)
+    axis.tick_params(colors="#52514e", labelsize=7, length=0)
+    axis.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
+    axis.set_ylim(bottom=0)
+    axis.legend(frameon=False, fontsize=7, loc="lower left")
+    figure.tight_layout()
+    buffer = io.BytesIO()
+    figure.savefig(buffer, format="png")
+    plt.close(figure)
+    return buffer.getvalue()
+
+
 def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     if panel["tipo"] == "indicador":
         return None
     kind = resolve_chart(panel, result)
     if kind == "tabela":
         return None
+    if kind == "linha" and clean_visual(panel.get("visual")).get("series"):
+        return _lines(panel, result, color)
     series = chart_series(panel, result, apply_limit=kind != "rosca")
     labels = [_fmt(item) if is_number(item) else str(item) for item in series["rotulos"]]
     values = series["valores"]
@@ -245,7 +328,7 @@ def _executive(doc: dict) -> dict | None:
     """Reune o que o gestor precisa ler primeiro. So existe com indicadores de negocio."""
     business = doc.get("negocio") or {}
     results = doc["resultado"]["paineis"]
-    kpis = _indicator_rows(doc["paineis"], results, lambda panel: panel["id"].startswith("n_"))
+    kpis = _indicator_rows(doc["paineis"], results, lambda panel: panel["id"].startswith("n_"), doc.get("metas"))
     if not kpis:
         return None
     period = business.get("periodo") or {}
@@ -303,7 +386,7 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
         story += [PageBreak(), Paragraph("Resumo executivo", h1)]
         if executive["escopo"]:
             story.append(Paragraph(escape(executive["escopo"]), body))
-        story += [Spacer(1, 0.2 * cm), table([INDICATOR_HEAD, *executive["indicadores"]], [5.6 * cm, 3.8 * cm, 7.6 * cm])]
+        story += [Spacer(1, 0.2 * cm), table([INDICATOR_HEAD, *executive["indicadores"]], [w * cm for w in INDICATOR_WIDTHS])]
         if executive["conclusoes"]:
             story.append(Paragraph("Principais conclusões", h1))
         for number, item in enumerate(executive["conclusoes"], 1):
@@ -329,9 +412,9 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
     panels = doc["paineis"]
     results = doc["resultado"]["paineis"]
     # Os indicadores de negocio ja aparecem no resumo executivo.
-    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")))
+    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
     if indicators:
-        story.append(table([INDICATOR_HEAD, *indicators], [5.6 * cm, 3.8 * cm, 7.6 * cm]))
+        story.append(table([INDICATOR_HEAD, *indicators], [w * cm for w in INDICATOR_WIDTHS]))
     for panel in panels:
         result = results.get(panel["id"])
         if panel["tipo"] == "indicador" or not result or result.get("erro"):
@@ -345,6 +428,8 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
         elif result["linhas"]:
             rows = [result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]]
             block.append(table(rows, [17 * cm / len(result["colunas"])] * len(result["colunas"])))
+        if small_groups(result, panel):
+            block.append(Paragraph(f"<b>Atenção:</b> {escape(small_note(small_groups(result, panel)))}", cell))
         story.append(KeepTogether(block))
 
     investigations = _investigations(doc)
@@ -496,7 +581,7 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
 
     document.add_heading("Resultados", 1)
     panels, results = doc["paineis"], doc["resultado"]["paineis"]
-    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")))
+    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
     if indicators:
         add_table([INDICATOR_HEAD, *indicators])
     for panel in panels:
@@ -514,6 +599,10 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
             document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
         elif result["linhas"]:
             add_table([result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]])
+        if small_groups(result, panel):
+            note = document.add_paragraph()
+            note.add_run("Atenção: ").bold = True
+            note.add_run(small_note(small_groups(result, panel)))
 
     investigations = _investigations(doc)
     if investigations:

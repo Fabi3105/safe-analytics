@@ -399,3 +399,30 @@ textarea.plain-text { font-family: inherit; font-size: 14px; }
 .summary-stats strong { font-size: 18px; }
 .possibilities { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) { .progress-track i { transition: none; } }
+
+/* 0.9: comparacao, margem, metas, alertas e temas */
+.kpi .margin { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.kpi .delta { font-size: 12px; color: var(--text-muted); }
+.kpi .delta b { font-weight: 650; }
+.kpi .delta.up b { color: var(--good-ink); }
+.kpi .delta.down b { color: var(--crit-ink); }
+.kpi .delta.flat b { color: var(--text-2); }
+.kpi .light { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.kpi .light i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.kpi .light.verde i { background: #0ca30c; }
+.kpi .light.amarelo i { background: #fab219; }
+.kpi .light.vermelho i { background: #d63b3b; }
+.kpi.meta-verde { box-shadow: inset 3px 0 0 #0ca30c; }
+.kpi.meta-amarelo { box-shadow: inset 3px 0 0 #fab219; }
+.kpi.meta-vermelho { box-shadow: inset 3px 0 0 #d63b3b; }
+.kpi .link.small { align-self: flex-start; font-size: 12px; padding: 0; margin-top: 2px; }
+.target-form { display: grid; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--grid); }
+.target-form label { display: grid; gap: 2px; font-size: 12px; }
+.target-form .actions { justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+.alerts ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.alerts .alert { padding: 7px 10px; border-radius: 7px; font-size: 13px; }
+.alerts .alert.critico { background: var(--crit-bg); color: var(--crit-ink); }
+.alerts .alert.atencao { background: var(--warn-bg); color: var(--warn-ink); }
+.alerts .alert.bom { background: var(--good-bg); color: var(--good-ink); }
+.small-groups { font-size: 12px; margin: 4px 0 0; }
+textarea { width: 100%; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--grid); background: var(--surface); color: var(--text); resize: vertical; }

@@ -962,7 +962,8 @@ def build_crossing(spec: dict, profile: dict, roles: dict, labels: dict, con) ->
         if spec.get("percentual", True):
             panel["visual"] = {"y": "percentual", "rotulos": True}
         return panel
-    return {"titulo": title, "tipo": "barra", "sql": f"SELECT {group} AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY 1 HAVING count(*) >= {clean['minimo']} ORDER BY 2 DESC NULLS LAST LIMIT 30"}
+    # A contagem por grupo acompanha a media, para a tela avisar quando um grupo e pequeno demais.
+    return {"titulo": title, "tipo": "barra", "sql": f"SELECT {group} AS categoria, {measure} AS valor, count(*) AS registros FROM {VIEW_NAME} WHERE {w} GROUP BY 1 HAVING count(*) >= {clean['minimo']} ORDER BY 2 DESC NULLS LAST LIMIT 30"}
 
 
 HANDLERS = {"modelo": _model, "comparar": _compare, "evolucao": _evolution, "variacao": _variation, "fatores": _factors, "relacao": _relation,

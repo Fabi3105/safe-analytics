@@ -12,9 +12,11 @@ from datetime import date
 
 from scipy import stats as scipy_stats
 
+from . import carteira, projecao, termos
 from .analysis import is_additive
 from .connectors import VIEW_NAME
 from .correlacao import matrix_sql, strength, target_sql
+from .indicadores import MARGIN_CAPTION, between, compose, mean_margin, share_margin, windows
 
 MIN_EDGE_SHARE = 0.10
 MIN_GROUP = 30
@@ -26,20 +28,21 @@ RECENT_MONTHS = 8
 STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
 # Sobe quando as regras mudam, para analises antigas ganharem os indicadores novos na proxima execucao.
-BUSINESS_VERSION = 2
+BUSINESS_VERSION = 3
 CURRENCIES = {"R$": "Real (R$)", "US$": "Dólar (US$)", "€": "Euro (€)", "": "Sem moeda"}
 DEFAULT_CURRENCY = "R$"
 MONTHS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+ENTITY_WORDS = {"produto": "produtos", "categoria": "categorias"}
 
 ROLES = {
     "valor": "Valor de venda", "frete": "Frete", "nota": "Nota ou avaliação", "pedido": "Pedido ou transação", "cliente": "Cliente",
     "vendedor": "Vendedor ou fornecedor", "produto": "Produto", "categoria": "Categoria", "regiao": "Estado ou região", "status": "Situação",
-    "data_evento": "Data da venda", "data_entrega": "Data da entrega", "data_prometida": "Data prometida",
+    "data_evento": "Data da venda", "data_entrega": "Data da entrega", "data_prometida": "Data prometida", "comentario": "Comentário ou texto livre",
 }
 ROLE_CLASSES = {
     "valor": {"metrica"}, "frete": {"metrica"}, "nota": {"metrica", "dimensao"}, "pedido": {"identificador"}, "cliente": {"identificador"},
     "vendedor": {"identificador"}, "produto": {"identificador"}, "categoria": {"dimensao", "texto"}, "regiao": {"dimensao"}, "status": {"dimensao"},
-    "data_evento": {"temporal"}, "data_entrega": {"temporal"}, "data_prometida": {"temporal"},
+    "data_evento": {"temporal"}, "data_entrega": {"temporal"}, "data_prometida": {"temporal"}, "comentario": {"texto", "dimensao"},
 }
 FREIGHT = re.compile(r"(^|_)(frete|freight)($|_)", re.IGNORECASE)
 UNIT_PRICE = re.compile(r"(^|_)(preco|price)($|_)", re.IGNORECASE)
@@ -57,6 +60,7 @@ PATTERNS = {
     "data_evento": [r"(purchase|compra|emissao|venda)", r"(^|_)(order|pedido)_(date|data)($|_)"],
     "data_entrega": [r"delivered_customer|data_entrega|entrega_real|entregue|delivery_date"],
     "data_prometida": [r"estimated|previst|prometid|expected|(^|_)due($|_)"],
+    "comentario": [r"(comment|comentario).*(message|mensagem|texto|text)", r"(^|_)(comment|comentario|comentarios|mensagem|message|feedback|opiniao|observacao|observacoes)($|_)"],
 }
 EXCLUDE = {
     "valor": FREIGHT, "pedido": re.compile(r"item", re.IGNORECASE), "nota": re.compile(r"fiscal", re.IGNORECASE),
@@ -201,12 +205,18 @@ def _context(con, roles: dict) -> dict:
     if roles.get("status"):
         s = _q(roles["status"])
         lost = [row[0] for row in con.execute(f"SELECT DISTINCT {s}::VARCHAR FROM {VIEW_NAME} WHERE {s} IS NOT NULL LIMIT 200").fetchall() if LOST_STATUS.search(row[0])]
-    conditions = [in_period]
+    conditions = []
     if lost:
         conditions.append(f"({_q(roles['status'])}::VARCHAR IS NULL OR {_q(roles['status'])}::VARCHAR NOT IN ({', '.join(_lit(item) for item in lost)}))")
     if roles.get("valor"):
         conditions.append(f"{_q(roles['valor'])} IS NOT NULL")
-    return {"periodo": period, "no_periodo": in_period, "perdidos": lost, "efetivos": " AND ".join(conditions)}
+    context = {"periodo": period, "no_periodo": in_period, "perdidos": lost, "efetivos": " AND ".join([in_period, *conditions])}
+    # Mesmas condicoes em outra janela de datas, para comparar os meses recentes com os de referencia.
+    window = windows(period) if roles.get("data_evento") else None
+    if window:
+        d = _q(roles["data_evento"])
+        context["janelas"] = {"rotulo": window["rotulo"], **{key: " AND ".join([between(d, *window[key]), *conditions]) for key in ("recente", "anterior")}}
+    return context
 
 
 def _panel(key: str, title: str, kind: str, sql: str, prefix: str = "", suffix: str = "", caption: str = "") -> dict:
@@ -259,7 +269,7 @@ def _delivery_sql(roles: dict) -> tuple[str, str, str] | None:
 
 
 def build_panels(roles: dict, context: dict, labels: dict | None = None, currency: str = DEFAULT_CURRENCY,
-                 profile: dict | None = None) -> list[dict]:
+                 profile: dict | None = None, themes: list[dict] | None = None) -> list[dict]:
     """Cada indicador e grafico e uma consulta que o auditor pode ler e reexecutar."""
     labels = labels or {}
     w, base = context["efetivos"], f"FROM {VIEW_NAME} WHERE {context['efetivos']}"
@@ -267,42 +277,64 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
     order = f"count(DISTINCT {_q(roles['pedido'])})" if roles.get("pedido") else "count(*)"
     unit = "pedidos" if roles.get("pedido") else "registros"
     lost = " Exclui cancelados e indisponíveis." if context.get("perdidos") else ""
-    panels = [_panel("pedidos", "Pedidos efetivos" if roles.get("pedido") else "Registros efetivos", "indicador", f"SELECT {order} AS valor {base}",
-                     suffix=unit, caption=f"Quantidade de {unit} distintos no período.{lost}" if roles.get("pedido") else f"Quantidade de registros no período.{lost}")]
+    janelas = context.get("janelas") or {}
+
+    def indicator(key: str, title: str, make, prefix: str = "", suffix: str = "", caption: str = "", better: str = "maior", margin: bool = False) -> dict:
+        """Indicador do periodo inteiro, mais a comparacao dos meses recentes quando ha meses suficientes."""
+        panel = _panel(key, title, "indicador", compose(make, w, janelas.get("recente"), janelas.get("anterior")), prefix, suffix,
+                       f"{caption} {MARGIN_CAPTION}" if margin else caption)
+        panel.setdefault("visual", {})["melhor"] = better
+        if janelas:
+            panel["visual"]["comparacao"] = janelas["rotulo"]
+        return panel
+
+    panels = [indicator("pedidos", "Pedidos efetivos" if roles.get("pedido") else "Registros efetivos", lambda where: f"SELECT {order} AS valor FROM {VIEW_NAME} WHERE {where}",
+                        suffix=unit, caption=f"Quantidade de {unit} distintos no período.{lost}" if roles.get("pedido") else f"Quantidade de registros no período.{lost}")]
     if value:
         source = _lower(labels.get(roles["valor"], roles["valor"]))
         freight_note = ", sem frete" if roles.get("frete") else ""
-        panels += [_panel("vendas", "Faturamento no período", "indicador", f"SELECT sum({value}) AS valor {base}", prefix=currency,
-                          caption=f"Soma de {source}{freight_note}. É valor em dinheiro, não quantidade."),
-                   _panel("ticket", "Ticket médio por pedido" if roles.get("pedido") else "Valor médio por registro", "indicador",
-                          f"SELECT round(sum({value}) / nullif({order}, 0), 2) AS valor {base}", prefix=currency,
-                          caption=f"Faturamento dividido pelo número de {unit}{freight_note}.")]
-    if value and roles.get("frete"):
-        freight = _q(roles["frete"])
-        panels.append(_panel("frete_pct", "Frete sobre o faturamento", "indicador", f"SELECT round(100.0 * sum({freight}) / nullif(sum({value}), 0), 1) AS valor {base}",
-                             suffix="%", caption="Frete somado dividido pelo faturamento."))
-    if roles.get("cliente"):
-        client = _q(roles["cliente"])
-        panels.append(_panel("clientes", "Clientes", "indicador", f"SELECT count(DISTINCT {client}) AS valor {base}", suffix="clientes", caption="Clientes distintos que compraram no período."))
         if roles.get("pedido"):
             orders = _q(roles["pedido"])
-            panels.append(_panel("recompra", "Clientes que compraram mais de uma vez", "indicador",
-                                 f"WITH c AS (SELECT {client} k, count(DISTINCT {orders}) n FROM {VIEW_NAME} WHERE {w} AND {client} IS NOT NULL GROUP BY 1) SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor FROM c",
-                                 suffix="%", caption="Percentual dos clientes com dois pedidos ou mais."))
+            ticket = lambda where: (f"SELECT round(avg(v), 2) AS valor, {mean_margin('v')} AS margem FROM "
+                                    f"(SELECT {orders} AS k, sum({value})::DOUBLE AS v FROM {VIEW_NAME} WHERE {where} AND {orders} IS NOT NULL GROUP BY 1) o")
+        else:
+            ticket = lambda where: f"SELECT round(avg({value}), 2) AS valor, {mean_margin(value)} AS margem FROM {VIEW_NAME} WHERE {where}"
+        panels += [indicator("vendas", "Faturamento no período", lambda where: f"SELECT sum({value}) AS valor FROM {VIEW_NAME} WHERE {where}", prefix=currency,
+                             caption=f"Soma de {source}{freight_note}. É valor em dinheiro, não quantidade."),
+                   indicator("ticket", "Ticket médio por pedido" if roles.get("pedido") else "Valor médio por registro", ticket, prefix=currency,
+                             caption=f"Faturamento dividido pelo número de {unit}{freight_note}.", margin=True)]
+    if value and roles.get("frete"):
+        freight = _q(roles["frete"])
+        panels.append(indicator("frete_pct", "Frete sobre o faturamento",
+                                lambda where: f"SELECT round(100.0 * sum({freight}) / nullif(sum({value}), 0), 1) AS valor FROM {VIEW_NAME} WHERE {where}",
+                                suffix="%", caption="Frete somado dividido pelo faturamento.", better="menor"))
+    if roles.get("cliente"):
+        client = _q(roles["cliente"])
+        panels.append(indicator("clientes", "Clientes", lambda where: f"SELECT count(DISTINCT {client}) AS valor FROM {VIEW_NAME} WHERE {where}",
+                                suffix="clientes", caption="Clientes distintos que compraram no período."))
+        if roles.get("pedido"):
+            orders = _q(roles["pedido"])
+            repeat = lambda where: (f"SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor, {share_margin('count(*) FILTER (n >= 2)', 'count(*)')} AS margem "
+                                    f"FROM (SELECT {client} AS k, count(DISTINCT {orders}) AS n FROM {VIEW_NAME} WHERE {where} AND {client} IS NOT NULL GROUP BY 1) c")
+            panels.append(indicator("recompra", "Clientes que compraram mais de uma vez", repeat, suffix="%",
+                                    caption="Percentual dos clientes com dois pedidos ou mais.", margin=True))
     delivery = _delivery_sql(roles)
     if delivery:
         delivered, days, late = delivery
-        panels.append(_panel("prazo", "Prazo de entrega (mediana)", "indicador", f"SELECT median({days}) AS valor {base} AND {delivered} IS NOT NULL",
-                             suffix="dias", caption="Dias corridos da compra até a entrega. Metade dos pedidos chega antes disso."))
+        panels.append(indicator("prazo", "Prazo de entrega (mediana)", lambda where: f"SELECT median({days}) AS valor FROM {VIEW_NAME} WHERE {where} AND {delivered} IS NOT NULL",
+                                suffix="dias", caption="Dias corridos da compra até a entrega. Metade dos pedidos chega antes disso.", better="menor"))
         if late:
-            panels.append(_panel("atraso", "Entregas com atraso", "indicador", f"SELECT round(100.0 * count(*) FILTER ({late}) / nullif(count(*), 0), 1) AS valor {base} AND {delivered} IS NOT NULL",
-                                 suffix="%", caption="Percentual das entregas feitas depois da data prometida."))
+            panels.append(indicator("atraso", "Entregas com atraso",
+                                    lambda where: (f"SELECT round(100.0 * count(*) FILTER ({late}) / nullif(count(*), 0), 1) AS valor, "
+                                                   f"{share_margin(f'count(*) FILTER ({late})', 'count(*)')} AS margem FROM {VIEW_NAME} WHERE {where} AND {delivered} IS NOT NULL"),
+                                    suffix="%", caption="Percentual das entregas feitas depois da data prometida.", better="menor", margin=True))
     if roles.get("nota"):
         stats = next((c["estatisticas"] for c in (profile or {}).get("detalhe_colunas", []) if c["nome"] == roles["nota"]), {})
         top = stats.get("max")
         scale = f"de {_num(top)}" if isinstance(top, (int, float)) and top in (5, 10, 100) else ""
-        panels.append(_panel("nota", "Nota média", "indicador", f"SELECT round(avg({_q(roles['nota'])}), 2) AS valor {base}",
-                             suffix=scale, caption="Média das avaliações dadas pelos clientes."))
+        score = _q(roles["nota"])
+        panels.append(indicator("nota", "Nota média", lambda where: f"SELECT round(avg({score}), 2) AS valor, {mean_margin(score)} AS margem FROM {VIEW_NAME} WHERE {where}",
+                                suffix=scale, caption="Média das avaliações dadas pelos clientes.", margin=True))
     money_label = f"Faturamento ({currency})" if currency else "Faturamento"
     if roles.get("data_evento"):
         d = _q(roles["data_evento"])
@@ -322,14 +354,14 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
             # Mesmo corte da conclusao, para o grafico e o texto apontarem os mesmos grupos.
             minimum = f"greatest({MIN_GROUP}, (SELECT count(*) {base} AND {delivery[0]} IS NOT NULL) * {MIN_REGION_SHARE})"
             panels.append(_panel("regiao_atraso", "Atraso por estado ou região (%), grupos com ao menos 0,5% das entregas", "barra",
-                                 f"SELECT {r}::VARCHAR AS categoria, round(100.0 * count(*) FILTER ({delivery[2]}) / count(*), 1) AS atraso_pct {base} AND {delivery[0]} IS NOT NULL AND {r} IS NOT NULL GROUP BY 1 HAVING count(*) >= {minimum} ORDER BY 2 DESC LIMIT 30"))
+                                 f"SELECT {r}::VARCHAR AS categoria, round(100.0 * count(*) FILTER ({delivery[2]}) / count(*), 1) AS atraso_pct, count(*) AS registros {base} AND {delivery[0]} IS NOT NULL AND {r} IS NOT NULL GROUP BY 1 HAVING count(*) >= {minimum} ORDER BY 2 DESC LIMIT 30"))
     if delivery and delivery[2] and roles.get("nota"):
         promised = _q(roles["data_prometida"])
         gap = f"date_diff('day', {promised}::DATE, {delivery[0]}::DATE)"
         band = (f"CASE WHEN {gap} <= 0 THEN '1. No prazo' WHEN {gap} <= 3 THEN '2. 1 a 3 dias de atraso' WHEN {gap} <= 7 THEN '3. 4 a 7 dias de atraso' "
                 f"WHEN {gap} <= 14 THEN '4. 8 a 14 dias de atraso' ELSE '5. 15 dias ou mais' END")
         panels.append(_panel("atraso_nota", "Nota média por faixa de atraso", "coluna",
-                             f"SELECT {band} AS categoria, round(avg({_q(roles['nota'])}), 2) AS nota_media {base} AND {delivery[0]} IS NOT NULL AND {_q(roles['nota'])} IS NOT NULL GROUP BY 1 ORDER BY 1"))
+                             f"SELECT {band} AS categoria, round(avg({_q(roles['nota'])}), 2) AS nota_media, count(*) AS registros {base} AND {delivery[0]} IS NOT NULL AND {_q(roles['nota'])} IS NOT NULL GROUP BY 1 ORDER BY 1"))
     rows = (profile or {}).get("linhas")
     measures = _measures(roles, profile, labels)
     if roles.get("nota"):
@@ -341,6 +373,32 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
     if sql:
         panels.append({**_panel("correlacao", title, "barra", sql),
                        "visual": {"y": "correlacao", "rotulos": True, "legenda": CORRELATION_CAPTION}})
+    money = {"prefixo": currency} if currency else {}
+    if value:
+        entity = next((role for role in ("produto", "categoria") if roles.get(role)), None)
+        if entity:
+            name = ENTITY_WORDS[entity]
+            e = _q(roles[entity])
+            panels.append({**_panel("abc", f"Curva ABC de {name}: % do faturamento por classe", "coluna", carteira.abc_sql(e, value, w)),
+                           "visual": {"y": "percentual", "rotulos": True, "legenda": carteira.ABC_CAPTION, **money}})
+            panels.append({**_panel("pareto", f"Concentração do faturamento: % acumulado por % dos {name}", "linha", carteira.pareto_sql(e, value, w)),
+                           "visual": {"legenda": carteira.PARETO_CAPTION}})
+        if roles.get("cliente") and roles.get("pedido") and roles.get("data_evento"):
+            panels.append({**_panel("rfm", "Clientes por segmento de recência, frequência e valor (% dos clientes)", "barra",
+                                    carteira.rfm_sql(_q(roles["cliente"]), _q(roles["pedido"]), _q(roles["data_evento"]), value, w)),
+                           "visual": {"y": "percentual", "rotulos": True, "legenda": carteira.RFM_CAPTION, **money}})
+        if roles.get("data_evento") and context.get("periodo"):
+            forecast = projecao.projection_sql(_q(roles["data_evento"]), f"sum({value})", w, context["periodo"]["meses"])
+            if forecast:
+                panels.append({**_panel("projecao", f"{money_label}: realizado e projeção dos próximos {projecao.HORIZON} meses", "linha", forecast),
+                               "visual": {"series": projecao.SERIES, "legenda": projecao.CAPTION, **money}})
+    if roles.get("comentario") and themes:
+        comment = _q(roles["comentario"])
+        score = _q(roles["nota"]) if roles.get("nota") else None
+        panels.append({**_panel("termos", "Temas citados nos comentários (% dos comentários)", "barra", termos.summary_sql(comment, w, themes, score)),
+                       "visual": {"y": "percentual", "rotulos": True, "legenda": termos.CAPTION}})
+        panels.append({**_panel("termos_variantes", "Palavras encontradas em cada tema", "tabela", termos.variants_sql(comment, w, themes)),
+                       "visual": {"legenda": termos.VARIANTS_CAPTION}})
     return panels
 
 
@@ -524,15 +582,101 @@ def _correlation(con, roles: dict, panels: list[dict]) -> dict | None:
     return item
 
 
-def build_business(con, profile: dict, roles: dict, labels: dict | None = None, currency: str = DEFAULT_CURRENCY) -> tuple[dict, list[dict]]:
+def _rows(con, panels: list[dict], panel_id: str) -> list[tuple]:
+    panel = next((item for item in panels if item["id"] == panel_id), None)
+    return con.execute(panel["sql"]).fetchall() if panel else []
+
+
+def _money(value: float, currency: str) -> str:
+    return f"{currency} {_large(value)}".strip()
+
+
+def _abc(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
+    rows = {row[0]: row for row in _rows(con, panels, "n_abc")}
+    a, c = rows.get("Classe A"), rows.get("Classe C")
+    total = sum(row[1] for row in rows.values())
+    if not a or total < 20:
+        return None
+    name = ENTITY_WORDS["produto" if roles.get("produto") else "categoria"]
+    what = f"{_pct(a[2])} dos {name} ({_num(a[1])} de {_num(total)}) fazem {_pct(a[4])} do faturamento."
+    if c:
+        what += f" A classe C reúne {_pct(c[2])} dos {name} e só {_pct(c[4])} do faturamento."
+    return _finding("abc", f"Poucos {name} concentram o faturamento" if a[2] <= 30 else f"O faturamento está espalhado entre muitos {name}", what,
+                    "Mostra onde falta de estoque, atraso ou preço errado custam mais caro.",
+                    f"Garantir estoque e prazo dos {name} da classe A e revisar a utilidade dos itens da classe C.",
+                    35 + max(0, 30 - a[2]), "abc", "Considera o faturamento do período, sem margem de lucro nem custo de estoque.")
+
+
+def _rfm(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
+    rows = {row[0]: row for row in _rows(con, panels, "n_rfm")}
+    total = sum(row[1] for row in rows.values())
+    lost = rows.get(carteira.SEGMENTS[4])
+    # Um grupo minusculo nao merece uma conclusao propria.
+    if total < 100 or not lost or (lost[2] < 5 and lost[4] < 5):
+        return None
+    loyal = sum(rows[key][1] for key in carteira.SEGMENTS[:2] if key in rows)
+    what = (f"{_num(lost[1])} clientes ({_pct(lost[2])}) gastaram muito, compraram uma vez e não voltam há cerca de {_num(lost[5])} dias. "
+            f"Eles somam {_pct(lost[4])} do faturamento. Só {_pct(100 * loyal / total)} dos clientes compraram duas vezes ou mais.")
+    return _finding("rfm", "Clientes de alto valor não voltaram", what,
+                    "Trazer de volta quem já gastou muito costuma custar menos do que conquistar um cliente novo.",
+                    "Testar uma ação de reativação com esse grupo e medir o retorno contra um grupo sem contato.",
+                    40 + min(30, lost[4]), "rfm", "Depende de o identificador do cliente representar a mesma pessoa ao longo do tempo.")
+
+
+def _projection(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
+    future = [row for row in _rows(con, panels, "n_projecao") if row[1] is None and row[2] is not None]
+    if not future:
+        return None
+    middle = statistics.fmean(row[2] for row in future)
+    low, high = min(row[3] for row in future), max(row[4] for row in future)
+    window = f"{_month(future[0][0] + '-01')} a {_month(future[-1][0] + '-01')}"
+    return _finding("projecao", "Projeção para os próximos meses",
+                    f"Se o ritmo dos últimos meses continuar, o faturamento de {window} deve ficar perto de {_money(middle, currency)} por mês, "
+                    f"numa faixa provável de {_money(low, currency)} a {_money(high, currency)}.",
+                    "Dá uma referência objetiva para metas, compras e caixa dos próximos meses.",
+                    "Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.", 42, "projecao",
+                    "Tendência linear simples. Não considera sazonalidade, promoções nem mudanças de mercado.")
+
+
+def _themes(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
+    rows = [row for row in _rows(con, panels, "n_termos") if row[1]]
+    if not rows:
+        return None
+    if roles.get("nota") and len(rows[0]) > 3:
+        comment, score = _q(roles["comentario"]), _q(roles["nota"])
+        overall = con.execute(f"SELECT avg({score})::DOUBLE FROM {VIEW_NAME} WHERE {context['efetivos']} AND {comment} IS NOT NULL AND length(trim({comment}::VARCHAR)) > 0").fetchone()[0]
+        scored = [row for row in rows if row[3] is not None and row[1] >= MIN_GROUP]
+        worst = min(scored, key=lambda row: row[3]) if scored else None
+        if overall is not None and worst and overall - worst[3] >= 0.2:
+            return _finding("termos", f"Quem cita “{worst[0]}” dá notas mais baixas",
+                            f"“{worst[0]}” aparece em {_pct(worst[2])} dos comentários ({_num(worst[1])}). Esses comentários têm nota média {_num(worst[3], 2)}, "
+                            f"contra {_num(overall, 2)} no conjunto dos comentários.",
+                            "Mostra, nas palavras do cliente, o assunto que mais pesa na avaliação.",
+                            "Ler uma amostra desses comentários e atacar a causa mais citada.", 45 + min(35, max(0, (overall - worst[3]) * 20)), "termos",
+                            "A busca tolera pequenos erros de digitação. Confira as palavras encontradas antes de concluir.")
+    top = max(rows, key=lambda row: row[1])
+    return _finding("termos", f"“{top[0]}” é o tema mais citado", f"“{top[0]}” aparece em {_pct(top[2])} dos comentários ({_num(top[1])}).",
+                    "Mostra o assunto que mais aparece nas palavras do cliente.", "Ler uma amostra desses comentários para entender o contexto.", 40, "termos",
+                    "A busca tolera pequenos erros de digitação. Confira as palavras encontradas antes de concluir.")
+
+
+def build_business(con, profile: dict, roles: dict, labels: dict | None = None, currency: str = DEFAULT_CURRENCY,
+                   themes: list[dict] | None = None) -> tuple[dict, list[dict]]:
     """Retorna a leitura executiva e os paineis que a comprovam."""
     context = _context(con, roles)
     currency = currency if currency in CURRENCIES else DEFAULT_CURRENCY
-    panels = build_panels(roles, context, labels, currency, profile)
+    panels = build_panels(roles, context, labels, currency, profile, themes)
     found: list[dict] = []
     for rule in (_trend, _concentration, _repeat, _freight, _losses, _categories):
         try:
             item = rule(con, roles, context)
+        except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+            item = None
+        if item:
+            found.append(item)
+    for rule in (_abc, _rfm, _projection, _themes):
+        try:
+            item = rule(con, roles, panels, currency, context)
         except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
             item = None
         if item:

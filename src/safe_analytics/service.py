@@ -18,7 +18,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__, progresso
-from .analysis import CHART_TYPES, TYPES, UNIT_KEYS, clean_visual, compatible_charts, default_panels, run_panel
+from .acompanhamento import MAX_ALERTS, build_alerts, clean_targets
+from .analysis import CHART_TYPES, RULE_KEYS, TYPES, clean_visual, compatible_charts, default_panels, run_panel
 from .audit import AuditLog
 from .audit_checks import lineage, source_controls
 from .audit_report import build_audit_docx, build_audit_pdf
@@ -32,6 +33,7 @@ from .joins import describe_table, open_join, preview_join, suggest_model
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
 from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
 from .rotulos import labels_for, relabel
+from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
@@ -642,6 +644,12 @@ class Service:
         doc["verificado_em"] = now
         doc["erro_atualizacao"] = None
         doc["proxima"] = (_now() + timedelta(minutes=REFRESH_MINUTES)).isoformat()
+        if changed and previous.get("paineis") and previous.get("fonte_hash") != source_hash:
+            # So mudanca nos dados gera alerta. Editar paineis ou papeis nao conta como novidade.
+            alerts = build_alerts(doc["paineis"], previous["paineis"], panels, doc.get("metas"), previous.get("versao", 0) + 1)
+            if alerts:
+                doc["alertas"] = [*alerts, *(doc.get("alertas") or [])][:MAX_ALERTS]
+                self.audit.append("alertas_gerados", analise=doc["id"], quantidade=len(alerts), versao_dados=previous.get("versao", 0) + 1)
         if changed:
             doc["resultado"] = {
                 "versao": previous.get("versao", 0) + 1, "atualizado_em": now, "fonte_hash": source_hash,
@@ -662,7 +670,7 @@ class Service:
             roles = clean_roles(profile, doc["papeis_confirmados"]) if doc.get("papeis_confirmados") else detect_roles(profile)
         except ValueError:  # a estrutura mudou e a escolha anterior nao vale mais
             roles = detect_roles(profile)
-        business, panels = build_business(source.con, profile, roles, labels, doc.get("moeda", DEFAULT_CURRENCY))
+        business, panels = build_business(source.con, profile, roles, labels, doc.get("moeda", DEFAULT_CURRENCY), doc.get("termos"))
         doc["negocio"] = business
         times = [c for c in profile["detalhe_colunas"] if c["classe"] == "temporal" and c["tipo"].startswith(("DATE", "TIMESTAMP"))]
         period = complete_period(source.con, times[0]["nome"]) if times else None
@@ -680,8 +688,8 @@ class Service:
             previous = current.get(panel["id"])
             if previous and previous.get("visual"):
                 # A unidade e a legenda vem da regra atual. Tipo, ordem e rotulos sao escolhas do usuario.
-                units = {key: value for key, value in (panel.get("visual") or {}).items() if key in UNIT_KEYS}
-                kept = {key: value for key, value in previous["visual"].items() if key not in UNIT_KEYS}
+                units = {key: value for key, value in (panel.get("visual") or {}).items() if key in RULE_KEYS}
+                kept = {key: value for key, value in previous["visual"].items() if key not in RULE_KEYS}
                 fresh.append({**panel, "tipo": previous["tipo"], "visual": {**kept, **units}})
             else:
                 fresh.append(panel)
@@ -719,6 +727,40 @@ class Service:
             doc.pop("negocio", None)
             self.audit.append("papeis_confirmados", analise=analysis_id, papeis=sorted(doc["papeis_confirmados"]))
             self._execute(doc, self._db_passwords.get(analysis_id))
+            self._save(doc)
+        return self.get(analysis_id)
+
+    def update_targets(self, analysis_id: str, metas: dict) -> dict:
+        """Metas por indicador. Mudam so o semaforo: a consulta e o resultado continuam iguais."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            doc["metas"] = clean_targets(metas, doc["paineis"])
+            self._save(doc)
+            self.audit.append("metas_definidas", analise=analysis_id, quantidade=len(doc["metas"]))
+        return self.get(analysis_id)
+
+    def update_terms(self, analysis_id: str, temas: list) -> dict:
+        """Temas e palavras que o analista quer procurar nos comentarios."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            if not doc.get("resultado"):
+                raise ValueError("A análise ainda não tem resultado.")
+            doc["termos"] = clean_terms(temas)
+            # Quem define temas quer ver os paineis, mesmo que antes os tenha retirado.
+            doc["negocio_removidos"] = [item for item in doc.get("negocio_removidos") or [] if not item.startswith("n_termos")]
+            doc.pop("negocio", None)
+            self.audit.append("temas_definidos", analise=analysis_id, temas=len(doc["termos"]), palavras=sum(len(item["palavras"]) for item in doc["termos"]))
+            self._execute(doc, self._db_passwords.get(analysis_id))
+            self._save(doc)
+        return self.get(analysis_id)
+
+    def read_alerts(self, analysis_id: str) -> dict:
+        with self.lock:
+            doc = self._load(analysis_id)
+            for item in doc.get("alertas") or []:
+                item["lido"] = True
             self._save(doc)
         return self.get(analysis_id)
 

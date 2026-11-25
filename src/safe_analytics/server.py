@@ -169,6 +169,18 @@ def create_app(
     def roles(analysis_id: str, papeis: dict = Body(embed=True)):
         return _guard(service.update_roles, analysis_id, papeis)
 
+    @app.put("/api/analises/{analysis_id}/metas")
+    def targets(analysis_id: str, metas: dict = Body(embed=True)):
+        return _guard(service.update_targets, analysis_id, metas)
+
+    @app.put("/api/analises/{analysis_id}/termos")
+    def terms(analysis_id: str, temas: list = Body(embed=True)):
+        return _guard(service.update_terms, analysis_id, temas)
+
+    @app.post("/api/analises/{analysis_id}/alertas/lidos")
+    def read_alerts(analysis_id: str):
+        return _guard(service.read_alerts, analysis_id)
+
     @app.put("/api/analises/{analysis_id}/rotulos")
     def labels(analysis_id: str, rotulos: dict[str, str] = Body(embed=True)):
         return _guard(service.update_labels, analysis_id, rotulos)

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fileToBase64, fmt, fmtDate, fmtSize, onProgress } from "./api.js";
 import AuditPage from "./AuditPage.jsx";
 import Chart from "./Chart.jsx";
-import { chartChoices, chartSeries, resolveChart } from "./chartRules.js";
+import { chartChoices, chartSeries, columnValue, recentChange, resolveChart, smallGroups, targetStatus } from "./chartRules.js";
 import Perguntas from "./Perguntas.jsx";
 
 const ACTIONS = [
@@ -597,6 +597,112 @@ function UnitValue({ value, visual = {} }) {
   );
 }
 
+const signed = (value) => `${value > 0 ? "+" : ""}${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+// Aceita 1.234,5, 14.000.000 e 1234.5: com virgula ou em grupos de 3, o ponto e separador de milhar.
+const parseNumber = (value) => {
+  const text = String(value).trim().replace(/\s/g, "");
+  if (text.includes(",")) return Number(text.replace(/\./g, "").replace(",", "."));
+  return Number(/^-?\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, "") : text);
+};
+
+function TargetEditor({ target, better, busy, onSave, onClose }) {
+  const [valor, setValor] = useState(target ? String(target.valor).replace(".", ",") : "");
+  const [sentido, setSentido] = useState(target?.sentido || better || "maior");
+  const [tolerancia, setTolerancia] = useState(String(target?.tolerancia ?? 5).replace(".", ","));
+  const ready = valor.trim() && Number.isFinite(parseNumber(valor)) && Number.isFinite(parseNumber(tolerancia));
+  return (
+    <div className="target-form no-present">
+      <label>Meta<input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} /></label>
+      <label>Melhor quando<select value={sentido} onChange={(e) => setSentido(e.target.value)}><option value="maior">Maior</option><option value="menor">Menor</option></select></label>
+      <label>Tolerância (%)<input inputMode="decimal" value={tolerancia} onChange={(e) => setTolerancia(e.target.value)} /></label>
+      <p className="muted small">Verde quando cumpre a meta, amarelo até {tolerancia || 0}% longe dela e vermelho além disso.</p>
+      <div className="actions">
+        {target && <button type="button" disabled={busy} onClick={() => onSave(null)}>Remover meta</button>}
+        <button type="button" onClick={onClose}>Cancelar</button>
+        <button type="button" className="primary" disabled={busy || !ready} onClick={() => onSave({ valor: parseNumber(valor), sentido, tolerancia: parseNumber(tolerancia) })}>Salvar meta</button>
+      </div>
+    </div>
+  );
+}
+
+function KpiCard({ panel, result, target, busy, onTarget }) {
+  const [editing, setEditing] = useState(false);
+  const visual = panel.visual || {};
+  const value = columnValue(result, "valor");
+  const margin = columnValue(result, "margem");
+  const percent = visual.sufixo === "%";
+  const moved = recentChange(result, percent);
+  const better = target?.sentido || visual.melhor || "maior";
+  const status = targetStatus(value, target);
+  const tone = moved === null || Math.abs(moved) < 0.05 ? "flat" : (moved > 0) === (better === "maior") ? "up" : "down";
+  return (
+    <article className={`card kpi ${status ? `meta-${status.situacao}` : ""}`}>
+      <span>{panel.titulo}</span>
+      <strong>
+        {result?.erro ? "Erro" : <UnitValue value={value} visual={visual} />}
+        {margin !== null && <span className="margin" title="Margem de erro de 95%"> ± {fmt(margin)}{percent ? "%" : ""}</span>}
+      </strong>
+      {moved !== null && visual.comparacao && (
+        <span className={`delta ${tone}`}>
+          <b>{tone === "flat" ? "= estável" : `${moved > 0 ? "▲" : "▼"} ${signed(moved)}${percent ? " p.p." : "%"}`}</b> {visual.comparacao}
+        </span>
+      )}
+      {status && <span className={`light ${status.situacao}`}><i aria-hidden="true" />{status.texto} · meta {target.sentido === "menor" ? "≤" : "≥"} <UnitValue value={target.valor} visual={visual} /></span>}
+      {visual.legenda && <small>{visual.legenda}</small>}
+      {onTarget && <button type="button" className="link small no-present" onClick={() => setEditing(!editing)}>{target ? "Alterar meta" : "Definir meta"}</button>}
+      {editing && <TargetEditor target={target} better={visual.melhor} busy={busy} onClose={() => setEditing(false)} onSave={async (next) => { if (await onTarget(panel.id, next)) setEditing(false); }} />}
+    </article>
+  );
+}
+
+function Alerts({ items, busy, onRead }) {
+  const unread = (items || []).filter((item) => !item.lido);
+  if (!unread.length) return null;
+  const mark = { critico: "▲", atencao: "●", bom: "✓" };
+  return (
+    <section className="card alerts no-present" aria-live="polite">
+      <div className="executive-head">
+        <div><h2>Alertas da atualização</h2><p className="muted small">{unread.length} {unread.length === 1 ? "novidade" : "novidades"} desde a última leitura: variações de 10% ou mais (2 p.p. nos percentuais) e mudanças de meta.</p></div>
+        <button type="button" disabled={busy} onClick={onRead}>Marcar como lidos</button>
+      </div>
+      <ul>{unread.slice(0, 10).map((item) => <li key={item.id} className={`alert ${item.severidade}`}><b aria-hidden="true">{mark[item.severidade] || "●"}</b> {item.texto} <span className="muted small">{fmtDate(item.criado_em)}</span></li>)}</ul>
+    </section>
+  );
+}
+
+const themesToText = (items) => (items || []).map((item) => `${item.tema}: ${item.palavras.join(", ")}`).join("\n");
+const textToThemes = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+  const [name, ...rest] = line.split(":");
+  const words = rest.length ? rest.join(":") : name;
+  return { tema: name.trim(), palavras: words.split(/[,;]/).map((word) => word.trim()).filter(Boolean) };
+});
+
+function Themes({ doc, busy, onSave }) {
+  const [text, setText] = useState(themesToText(doc.termos));
+  const [open, setOpen] = useState(!doc.termos?.length);
+  const column = doc.negocio?.papeis?.comentario;
+  useEffect(() => { setText(themesToText(doc.termos)); }, [doc.termos]);
+  if (!column) return null;
+  return (
+    <section className="card stack no-present">
+      <div className="executive-head">
+        <div>
+          <h2>Temas nos comentários</h2>
+          <p className="muted small">Coluna analisada: {doc.rotulos?.[column] || column}. {doc.termos?.length ? `${doc.termos.length} ${doc.termos.length === 1 ? "tema definido" : "temas definidos"}.` : "Nenhum tema definido ainda."}</p>
+        </div>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Recolher" : "Editar temas"}</button>
+      </div>
+      {open && (
+        <>
+          <p className="muted small">Escreva um tema por linha, no formato <b>Tema: palavra, palavra</b>. A busca ignora acentos e maiúsculas e aceita pequenos erros de digitação: atraso também encontra atrazo e atrasso. Use * no fim para pegar variações (atras* encontra atraso, atrasou e atrasado). Palavras juntas formam uma expressão: nao chegou exige as duas palavras juntas e nessa ordem. A primeira letra precisa estar certa. Confira o painel de palavras encontradas: uma palavra como prazo também aparece em elogios (chegou antes do prazo).</p>
+          <textarea rows={6} aria-label="Temas e palavras" value={text} placeholder={"Atraso: atras*, demora, demorou\nProduto com defeito: quebrado, defeito, danificado\nNão recebeu: nao chegou, nao recebi"} onChange={(e) => setText(e.target.value)} />
+          <div className="actions start"><button type="button" className="primary" disabled={busy} onClick={async () => { if (await onSave(textToThemes(text))) setOpen(false); }}>{busy ? "Buscando..." : "Salvar e buscar"}</button></div>
+        </>
+      )}
+    </section>
+  );
+}
+
 function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
   const [editing, setEditing] = useState(false);
   const [tuning, setTuning] = useState(false);
@@ -653,6 +759,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme }) {
       {result?.erro && <p className="notice critical"><b>Erro:</b> {result.erro}</p>}
       {result && !result.erro && (isChart ? <Chart panel={{ ...panel, tipo: shown }} result={result} theme={theme} /> : <ResultTable result={result} />)}
       {isChart && shown !== "rosca" && series.valores.length < series.total && <p className="muted small">Mostrando {series.valores.length} de {series.total} itens.</p>}
+      {result && !result.erro && smallGroups(panel, result) > 0 && <p className="notice warning small-groups"><b>● Atenção:</b> {smallGroups(panel, result)} {smallGroups(panel, result) === 1 ? "grupo tem" : "grupos têm"} menos de 30 registros. Trate esses valores com cautela.</p>}
       {result?.sha256 && <p className="hash" title={result.sha256}>SHA-256 {result.sha256.slice(0, 16)}…</p>}
       {editing && <PanelEditor panel={panel} busy={busy} onClose={() => setEditing(false)} onDelete={() => onDelete(panel.id)} onSave={async (draft) => { if (await onSave(draft)) setEditing(false); }} />}
     </article>
@@ -923,6 +1030,14 @@ function Dashboard({ id, onBack, theme, onFocus }) {
   const cleaningLog = doc.higienizacao_registro;
   const saveRoles = (papeis) => run(async () => { setDoc(await api.put(`/api/analises/${id}/papeis`, { papeis })); return true; });
   const saveLabels = (rotulos) => run(async () => { setDoc(await api.put(`/api/analises/${id}/rotulos`, { rotulos })); return true; });
+  const saveTarget = (panelId, next) => run(async () => {
+    const metas = { ...(doc.metas || {}) };
+    if (next) metas[panelId] = next; else delete metas[panelId];
+    setDoc(await api.put(`/api/analises/${id}/metas`, { metas }));
+    return true;
+  });
+  const saveThemes = (temas) => run(async () => { setDoc(await api.put(`/api/analises/${id}/termos`, { temas })); return true; });
+  const readAlerts = () => run(async () => setDoc(await api.post(`/api/analises/${id}/alertas/lidos`, {})));
   return (
     <div className="page">
       <section className="hero">
@@ -960,6 +1075,7 @@ function Dashboard({ id, onBack, theme, onFocus }) {
       {exportJob && <ExportDialog id={id} job={exportJob} onClose={() => setExportJob(null)} onDone={finishExport} />}
       {exported && <p className="notice good"><b>Base salva em:</b> <code>{exported.caminho}</code><br /><b>Dicionário:</b> <code>{exported.dicionario}</code></p>}
       <Notice error={error || doc.erro_atualizacao} />
+      <Alerts items={doc.alertas} busy={busy} onRead={readAlerts} />
       {doc.precisa_senha && (
         <p className="notice warning inline"><b>Atualização pausada:</b> a senha do banco não é salva.
           <input type="password" aria-label="Senha do banco" value={password} autoComplete="off" onChange={(e) => setPassword(e.target.value)} />
@@ -982,15 +1098,10 @@ function Dashboard({ id, onBack, theme, onFocus }) {
         </div>
       )}
       <div className={`kpis ${busy ? "dim" : ""}`}>
-        {indicators.map((p) => (
-          <article className="card kpi" key={p.id}>
-            <span>{p.titulo}</span>
-            <strong>{results[p.id]?.erro ? "Erro" : <UnitValue value={results[p.id]?.linhas?.[0]?.[0]} visual={p.visual} />}</strong>
-            {p.visual?.legenda && <small>{p.visual.legenda}</small>}
-          </article>
-        ))}
+        {indicators.map((p) => <KpiCard key={p.id} panel={p} result={results[p.id]} target={doc.metas?.[p.id]} busy={busy} onTarget={presenting ? null : saveTarget} />)}
       </div>
       <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} />
+      <Themes doc={doc} busy={busy} onSave={saveThemes} />
       <div className={`panels ${busy ? "dim" : ""}`}>
         {others.map((p) => <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} />)}
       </div>
@@ -1026,6 +1137,10 @@ function possibilities(columns, business) {
   if (has((c) => c.classe === "identificador") && has(isDateColumn)) list.push("Retorno e permanência de clientes ou fornecedores");
   if (business?.papeis?.valor) list.push("Indicadores de vendas, ticket e concentração");
   if (business?.papeis?.data_prometida) list.push("Prazo, atraso e impacto na satisfação");
+  if (business?.papeis?.valor && (business?.papeis?.produto || business?.papeis?.categoria)) list.push("Curva ABC: os itens que concentram o faturamento");
+  if (business?.papeis?.cliente && business?.papeis?.pedido) list.push("Segmentos de clientes por recência, frequência e valor");
+  if (business?.papeis?.valor && business?.periodo?.meses >= 6) list.push("Comparação com o período anterior e projeção de 3 meses");
+  if (business?.papeis?.comentario) list.push("Temas citados nos comentários, com as palavras que você escolher");
   return list;
 }
 

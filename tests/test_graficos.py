@@ -26,6 +26,8 @@ CASOS = {
     "codigo_quatro_digitos": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["codigo", "t"], "linhas": [["1234", 2], ["0042", 3]]}),
     "um_item": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["c", "t"], "linhas": [["A", 10]]}),
     "sem_numero": ({"tipo": "tabela", "sql": "SELECT a, b FROM dados"}, {"colunas": ["a", "b"], "linhas": [["x", "y"]]}),
+    "projecao": ({"tipo": "linha", "sql": SOMA, "visual": {"series": ["realizado", "projecao"]}},
+                 {"colunas": ["periodo", "realizado", "projecao"], "linhas": [["2025-01", 10, None], ["2025-02", 12, 12], ["2025-03", None, 14]]}),
 }
 
 
