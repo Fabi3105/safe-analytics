@@ -273,3 +273,18 @@ def test_codigo_de_cliente_pseudonimizado_continua_servindo(tmp_path):
     assert doc["resultado"]["paineis"][clientes["id"]]["linhas"][0][0] > 100
     pessoais = next(i for i in service.checklist(doc["id"])["itens"] if i["id"] == "pessoais")
     assert pessoais["situacao"] == "ok"
+
+
+def test_libra_esterlina_disponivel(tmp_path):
+    # Online Retail: vendas do Reino Unido, em libras. Antes so havia real, dolar e euro.
+    service = Service(tmp_path / "drive" / "workspace")
+    service.vault = Vault.create(service.workspace, "frase-de-teste-123")
+    path = tmp_path / "itens.csv"
+    linhas = ["Invoice,Quantity,InvoiceDate,Price,Customer ID"]
+    linhas += [f"{500000 + i // 3},{i % 6 + 1},{date(2023, 1, 1) + timedelta(days=i % 400)} 10:00:00,{(i % 9) + 0.5},{12000 + i % 120}" for i in range(3000)]
+    path.write_text(chr(10).join(linhas), encoding="utf-8")
+    doc = service.create("Itens", {"tipo": "arquivo", "caminho": str(path)}, {})
+    assert "£" in doc["negocio"]["moedas"]
+    doc = service.update_roles(doc["id"], {**doc["negocio"]["papeis"], "_moeda": "£"})
+    faturamento = next(p for p in doc["paineis"] if p["id"] == "n_vendas")
+    assert doc["negocio"]["moeda"] == "£" and faturamento["visual"]["prefixo"] == "£"

@@ -31,7 +31,15 @@ STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
 # Sobe quando as regras mudam, para analises antigas ganharem os indicadores novos na proxima execucao.
 BUSINESS_VERSION = 6
-CURRENCIES = {"R$": "Real (R$)", "US$": "Dólar (US$)", "€": "Euro (€)", "": "Sem moeda"}
+# O simbolo aparece antes dos valores no painel e no relatorio. A ordem e a da lista na tela.
+CURRENCIES = {
+    "R$": "Real (R$)", "US$": "Dólar americano (US$)", "€": "Euro (€)", "£": "Libra esterlina (£)",
+    "C$": "Dólar canadense (C$)", "A$": "Dólar australiano (A$)", "CHF": "Franco suíço (CHF)",
+    "¥": "Iene japonês (¥)", "CN¥": "Yuan chinês (CN¥)",
+    "AR$": "Peso argentino (AR$)", "CLP$": "Peso chileno (CLP$)", "COL$": "Peso colombiano (COL$)",
+    "MX$": "Peso mexicano (MX$)", "UY$": "Peso uruguaio (UY$)", "S/": "Sol peruano (S/)", "Gs": "Guarani paraguaio (Gs)",
+    "": "Sem moeda",
+}
 DEFAULT_CURRENCY = "R$"
 MONTHS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 ENTITY_WORDS = {"produto": "produtos", "categoria": "categorias"}
