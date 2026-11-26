@@ -12,8 +12,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Safe Analytics")]
 [assembly: AssemblyProduct("Safe Analytics")]
 [assembly: AssemblyDescription("Analise local e auditavel de dados sigilosos")]
-[assembly: AssemblyVersion("0.12.1.0")]
-[assembly: AssemblyFileVersion("0.12.1.0")]
+[assembly: AssemblyVersion("0.12.2.0")]
+[assembly: AssemblyFileVersion("0.12.2.0")]
 
 static class Program
 {

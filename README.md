@@ -15,7 +15,7 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
    - **projeção de 3 meses** por tendência linear, com faixa de previsão de 95%;
    - **temas nos comentários**, com as palavras que o analista escolhe. A busca ignora acentos e aceita pequenos erros de digitação: palavras de 4 a 7 letras aceitam 1 diferença, de 8 ou mais aceitam 2, sempre com a primeira letra igual. `atras*` encontra atraso, atrasou e atrasado, e uma expressão como `nao chegou` exige as palavras juntas e nessa ordem. Um painel mostra as grafias encontradas, para o analista conferir.
 6. **Apresenta** um dashboard interativo com modo apresentação, que verifica novos dados a cada 15 minutos. Cada indicador pode ter uma **meta com semáforo** (verde na meta, amarelo dentro da tolerância, vermelho fora). Quando a atualização traz dados novos, os **alertas** apontam o indicador que saiu ou voltou para a meta e as variações de 10% ou mais (2 pontos nos percentuais).
-7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente, e a base higienizada com dicionário de dados, na pasta ou no servidor escolhido, com avisos de segurança. Também exporta o painel para encaminhar junto com o relatório:
+7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente (o logo é enquadrado na tela, com zoom, posição e corte das bordas vazias, na mesma área que aparece no painel e no relatório), e a base higienizada com dicionário de dados, na pasta ou no servidor escolhido, com avisos de segurança. Também exporta o painel para encaminhar junto com o relatório:
    - **Painel em HTML:** um arquivo único que abre em qualquer navegador, sem instalar nada e sem internet. Leva gráficos, indicadores, metas e conclusões daquela versão dos dados, mas não a base nem o SQL. Os filtros ficam de fora.
    - **Pacote para Power BI:** um .zip com a base higienizada em Parquet, o dicionário, a consulta do Power Query, as medidas em DAX equivalentes aos indicadores (mesmo período e mesmas exclusões), os valores de referência para conferir e o painel em HTML.
 8. **Responde perguntas** sobre o peso de cada fator descontando os demais (regressão múltipla validada), comparação, causas prováveis, evolução, mudança entre períodos, combinações, relação, concentração, retorno e meses atípicos, com evidência, SQL visível e próximas perguntas, sem IA.
@@ -57,7 +57,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.12.1` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.12.2` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

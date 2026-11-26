@@ -227,8 +227,17 @@ td select { min-height: 28px; padding: 2px 6px; }
 .id-group { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .id-group legend { padding: 0 6px; font-weight: 650; font-size: 13px; color: var(--text); }
 .logo-pick { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.logo-slot { display: grid; place-items: center; width: 150px; height: 72px; padding: 8px; border: 1px dashed var(--axis); border-radius: 7px; background: #ffffff; font-size: 12px; }
+.logo-slot { display: grid; place-items: center; width: 162px; height: 72px; padding: 0; border: 1px dashed var(--axis); border-radius: 7px; background: #ffffff; font-size: 12px; }
 .logo-slot img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.logo-editor { padding: 14px; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface, #ffffff); }
+.logo-frame { display: flex; justify-content: center; padding: 18px; border-radius: 8px;
+  background: repeating-conic-gradient(#e9e8e4 0% 25%, #f7f6f3 0% 50%) 50% / 16px 16px; }
+.logo-frame canvas { outline: 2px dashed var(--accent); outline-offset: 0; cursor: grab; touch-action: none; background: transparent; }
+.logo-frame canvas:active { cursor: grabbing; }
+.logo-frame canvas:focus-visible { outline-style: solid; }
+.logo-zoom { display: grid !important; grid-template-columns: auto minmax(0, 1fr) 48px; align-items: center; gap: 10px; }
+.logo-zoom input { flex: 1; }
+.logo-zoom span { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 
 .hero { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 22px 26px; border-radius: var(--radius); background: #0f2747; border-bottom: 3px solid #22b8cf; color: #ffffff; }
 .hero-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

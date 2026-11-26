@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import LogoEditor from "./LogoEditor.jsx";
 import { api, fileToBase64, fmt, fmtDate, fmtSize, onProgress } from "./api.js";
 import AuditPage from "./AuditPage.jsx";
 import Chart from "./Chart.jsx";
@@ -80,15 +81,20 @@ function IdentityForm({ initial, submitLabel, onSubmit, onCancel, busy, error })
   const [logo, setLogo] = useState(initial?.logo || null);
   const [upload, setUpload] = useState(null);
   const [removed, setRemoved] = useState(false);
+  const [editing, setEditing] = useState(null);
   const set = (key) => (event) => setData((old) => ({ ...old, [key]: event.target.value }));
+  // A imagem escolhida abre no editor: o analista enquadra o logo na area que vai ao painel e ao relatorio.
   const pick = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    const encoded = await fileToBase64(file);
+    setEditing(`data:${file.type || "image/png"};base64,${await fileToBase64(file)}`);
+  };
+  const applyLogo = (encoded) => {
     setUpload(encoded);
     setLogo(encoded);
     setRemoved(false);
+    setEditing(null);
   };
   const submit = (event) => {
     event.preventDefault();
@@ -112,9 +118,11 @@ function IdentityForm({ initial, submitLabel, onSubmit, onCancel, busy, error })
           <div className="logo-slot">{logo ? <img src={`data:image/png;base64,${logo}`} alt="Logo da empresa" /> : <span className="muted">Sem logo</span>}</div>
           <div className="actions start">
             <label className="file-btn">{logo ? "Trocar logo" : "Enviar logo (opcional)"}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={pick} /></label>
+            {logo && <button type="button" onClick={() => setEditing(`data:image/png;base64,${logo}`)}>Ajustar logo</button>}
             {logo && <button type="button" onClick={() => { setLogo(null); setUpload(null); setRemoved(true); }}>Remover</button>}
           </div>
         </div>
+        {editing && <LogoEditor source={editing} onApply={applyLogo} onCancel={() => setEditing(null)} />}
       </fieldset>
       <Notice error={error} />
       <div className="actions">
