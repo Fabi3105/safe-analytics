@@ -470,3 +470,5 @@ details.tool > summary { cursor: pointer; list-style-position: outside; }
 .exported .hero select, .exported .hero button { background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); }
 .exported .hero select option { color: #111; }
 @media print { .no-print { display: none !important; } .exported .notice.warning { display: none; } }
+.crossing-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.crossing-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 7px; }

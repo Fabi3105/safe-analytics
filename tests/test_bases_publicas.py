@@ -288,3 +288,73 @@ def test_libra_esterlina_disponivel(tmp_path):
     doc = service.update_roles(doc["id"], {**doc["negocio"]["papeis"], "_moeda": "£"})
     faturamento = next(p for p in doc["paineis"] if p["id"] == "n_vendas")
     assert doc["negocio"]["moeda"] == "£" and faturamento["visual"]["prefixo"] == "£"
+
+
+def _excel_duas_abas(path):
+    from openpyxl import Workbook
+    book = Workbook()
+    for index, (title, year) in enumerate((("Year 2009-2010", 2010), ("Year 2010-2011", 2011))):
+        sheet = book.active if index == 0 else book.create_sheet()
+        sheet.title = title
+        sheet.append(["Invoice", "Quantity", "InvoiceDate", "Price", "Country"])
+        for i in range(600):
+            sheet.append([f"{year}{i // 3:05d}", i % 5 + 1, f"{year}-{i % 12 + 1:02d}-10 10:00:00", 2.5, ("United Kingdom", "France")[i % 2]])
+    book.save(path)
+
+
+def test_todas_as_abas_do_excel_empilhadas(tmp_path):
+    # Online Retail: cada aba e um ano. Uma aba so trazia 12 meses dos 25 da base.
+    path = tmp_path / "vendas.xlsx"
+    _excel_duas_abas(path)
+    with open_source(path, sheet="*") as fonte:
+        assert fonte.con.execute("SELECT count(*) FROM dados").fetchone()[0] == 1200
+    with open_source(path) as fonte:
+        assert fonte.con.execute("SELECT count(*) FROM dados").fetchone()[0] == 600
+
+
+def test_periodo_escolhido_alem_dos_dados_avisa(tmp_path):
+    service = Service(tmp_path / "drive" / "workspace")
+    service.vault = Vault.create(service.workspace, "frase-de-teste-123")
+    path = tmp_path / "vendas.xlsx"
+    _excel_duas_abas(path)
+    doc = service.create("Uma aba", {"tipo": "arquivo", "caminho": str(path)}, {})
+    doc = service.set_period(doc["id"], {"inicio": "2010-01", "fim": "2011-12"})
+    aviso = next(a for a in doc["negocio"]["avisos_papeis"] if "sem nenhum dado" in a["texto"])
+    assert aviso["severidade"] == "critico" and "Todas as abas" in aviso["texto"]
+    todas = service.create("Todas", {"tipo": "arquivo", "caminho": str(path), "aba": "*"}, {})
+    assert todas["negocio"]["periodo"]["meses"] >= 23  # o ultimo mes so tem o dia 10 e sai como incompleto
+
+
+def test_valores_extremos_mostram_parte_dos_registros_e_do_total(tmp_path):
+    from safe_analytics.insights import suggest_focus
+    path = tmp_path / "extremos.csv"
+    linhas = ["pedido,quantidade"] + [f"{i},{5000 if i % 50 == 0 else 2 + i % 3}" for i in range(2000)]
+    path.write_text(chr(10).join(linhas), encoding="utf-8")
+    with open_source(path) as fonte:
+        item = next(f for f in suggest_focus(fonte, profile_source(fonte)) if f["tipo"] == "extremos")
+        painel = item["paineis"][0]
+        linhas = dict(fonte.con.execute(painel["sql"]).fetchall())
+    assert linhas["Registros com valor extremo"] == 2.0 and linhas["Parte do total de quantidade"] > 90
+    assert painel["visual"]["sufixo"] == "%" and "intervalos interquartis" in painel["visual"]["legenda"]
+
+
+
+def test_abas_sobrepostas_avisam_e_duplicadas_saem(tmp_path):
+    # Online Retail: as duas abas repetem 1 a 9 de dez/2010. Empilhadas, essas vendas contariam duas vezes.
+    from openpyxl import Workbook
+    service = Service(tmp_path / "drive" / "workspace")
+    service.vault = Vault.create(service.workspace, "frase-de-teste-123")
+    book = Workbook()
+    for index, meses in enumerate(((1, 2, 3), (3, 4, 5))):
+        sheet = book.active if index == 0 else book.create_sheet()
+        sheet.title = f"Parte {index + 1}"
+        sheet.append(["Invoice", "Quantity", "InvoiceDate", "Price"])
+        for mes in meses:
+            for i in range(100):
+                sheet.append([f"{mes}{i:04d}", i % 5 + 1, f"2024-{mes:02d}-{i % 28 + 1:02d} 10:00:00", 2.5])
+    path = tmp_path / "vendas.xlsx"
+    book.save(path)
+    previa = service.preview_source({"tipo": "arquivo", "caminho": str(path), "aba": "*"})
+    assert any("se repetem" in aviso and "Remover linhas totalmente duplicadas" in aviso for aviso in previa["avisos"])
+    doc = service.create("Sem repeticao", {"tipo": "arquivo", "caminho": str(path), "aba": "*"}, {}, {"remover_duplicatas": True})
+    assert doc["resultado"]["perfil"]["linhas"] == 500 and doc["higienizacao_registro"]["duplicatas_removidas"] == 100

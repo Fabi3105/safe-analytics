@@ -249,7 +249,18 @@ def chosen_period(con, date_column: str, chosen: dict) -> dict:
         "meses_excluidos": [row[0] for row in outside], "linhas_excluidas": sum(row[1] for row in outside),
         # Mes escolhido com volume muito abaixo dos demais costuma estar incompleto.
         "meses_fracos": [row[0] for row in inside if row[1] < statistics.median(item[1] for item in inside) * MIN_EDGE_SHARE],
+        # Meses escolhidos sem nenhum dado: o periodo pedido vai alem do que a base tem.
+        "meses_sem_dados": [m for m in _months_between(start, end) if m not in {row[0] for row in inside}],
     }
+
+
+def _months_between(start: str, end: str) -> list[str]:
+    year, month = int(start[:4]), int(start[5:7])
+    out = []
+    while f"{year:04d}-{month:02d}" <= end:
+        out.append(f"{year:04d}-{month:02d}")
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return out
 
 
 def _context(con, roles: dict, chosen: dict | None = None) -> dict:
@@ -761,6 +772,11 @@ def role_warnings(con, profile: dict, roles: dict, context: dict | None = None) 
         shown = ", ".join(_month(item) for item in excluded[:4]) + (f" e mais {len(excluded) - 4}" if len(excluded) > 4 else "")
         reason = "fora do período escolhido" if period.get("manual") else "incompletos ou com volume residual"
         add("data_evento", "atencao", f"{_num(period['linhas_excluidas'])} registros de {len(excluded)} meses ficaram fora das conclusões, por estarem {reason}: {shown}.")
+    if period and period.get("meses_sem_dados"):
+        empty = period["meses_sem_dados"]
+        add("data_evento", "critico", f"O período escolhido tem {len(empty)} meses sem nenhum dado ({_month(empty[0])} a {_month(empty[-1])}). "
+            f"A base só tem dados de {_month(period['primeiro_dado'][:7])} a {_month(period['ultimo_dado'][:7])}. "
+            "Se os dados estão em outro arquivo ou em outra aba do Excel, crie a análise com Todas as abas ou com a pasta inteira.")
     if period and period.get("meses_fracos"):
         add("data_evento", "atencao", "Meses com volume muito abaixo dos demais no período escolhido: " + ", ".join(_month(item) for item in period["meses_fracos"][:4]) + ". Podem estar incompletos.")
     if (context or {}).get("perdidos"):

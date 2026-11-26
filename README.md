@@ -4,7 +4,7 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
 
 ## O que faz
 
-1. **Conecta** a arquivos (CSV, TSV, TXT, Excel, Parquet, JSON) ou bancos de dados, sempre em leitura, e **cruza várias fontes** por colunas-chave, medindo cobertura e multiplicação de linhas antes de executar.
+1. **Conecta** a arquivos (CSV, TSV, TXT, Excel, Parquet, JSON) ou bancos de dados, inclusive todas as abas de um Excel empilhadas, quando cada aba é um período, sempre em leitura, e **cruza várias fontes** por colunas-chave, medindo cobertura e multiplicação de linhas antes de executar.
 2. **Protege** dados pessoais, com uma pergunta antes de cada análise: manter, mascarar, pseudonimizar ou remover.
 3. **Higieniza** a base com regras escolhidas pelo usuário e registra cada ajuste. Quando a base tem preço unitário e quantidade, cria `valor_total_calculado` (preço × quantidade) para o faturamento não ficar subestimado. Linhas malformadas do CSV, como aspas sem fechar, ficam fora da leitura e são contadas na tela e na auditoria.
 4. **Apresenta** a base higienizada, com colunas, preenchimento, resumo e possibilidades, e **ressalta** os pontos mais relevantes por regras estatísticas. O analista escolhe o foco e pode montar cruzamentos próprios.
@@ -57,7 +57,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.12.2` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.12.3` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

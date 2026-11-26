@@ -70,18 +70,44 @@ def _unique_headers(raw: tuple) -> list[str]:
     return headers
 
 
+ALL_SHEETS = "*"
+
+
+def _read_sheet(worksheet) -> tuple[list[str], list[list]]:
+    rows = worksheet.iter_rows(values_only=True)
+    headers = _unique_headers(next(rows, ()))
+    columns: list[list] = [[] for _ in headers]
+    for row in rows:
+        for index in range(len(headers)):
+            columns[index].append(row[index] if index < len(row) else None)
+    return headers, columns
+
+
 def _excel_to_arrow(path: Path, sheet: str | None) -> pa.Table:
+    """Le uma aba, ou todas as abas com as mesmas colunas, empilhadas (como um ano por aba)."""
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
-        if sheet and sheet not in workbook.sheetnames:
-            raise ValueError("Aba do Excel não encontrada.")
-        worksheet = workbook[sheet] if sheet else workbook.worksheets[0]
-        rows = worksheet.iter_rows(values_only=True)
-        headers = _unique_headers(next(rows, ()))
-        columns: list[list] = [[] for _ in headers]
-        for row in rows:
-            for index in range(len(headers)):
-                columns[index].append(row[index] if index < len(row) else None)
+        if sheet == ALL_SHEETS:
+            headers, columns = None, None
+            for worksheet in workbook.worksheets:
+                names, values = _read_sheet(worksheet)
+                if not names or not any(name for name in names):
+                    continue
+                if headers is None:
+                    headers, columns = names, values
+                elif [str(n).strip().lower() for n in names] != [str(n).strip().lower() for n in headers]:
+                    raise ValueError(f"As abas do Excel têm colunas diferentes ({workbook.sheetnames[0]} e {worksheet.title}) e não podem ser empilhadas. Escolha uma aba.")
+                else:
+                    for index in range(len(headers)):
+                        columns[index].extend(values[index])
+            if headers is None:
+                raise ValueError("O Excel não tem abas com dados.")
+            # Sem coluna de origem: abas que se sobrepoem num periodo geram linhas identicas, e a
+            # opcao Remover linhas totalmente duplicadas consegue retira-las.
+        else:
+            if sheet and sheet not in workbook.sheetnames:
+                raise ValueError("Aba do Excel não encontrada.")
+            headers, columns = _read_sheet(workbook[sheet] if sheet else workbook.worksheets[0])
     finally:
         workbook.close()
 

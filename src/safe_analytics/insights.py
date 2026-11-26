@@ -247,6 +247,10 @@ def _correlations(con, metrics: list[dict]) -> list[dict]:
     return found
 
 
+def _lit(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def _extremes(con, metric: dict) -> dict | None:
     stats = metric["estatisticas"]
     q1, q3 = stats.get("p25"), stats.get("p75")
@@ -265,11 +269,20 @@ def _extremes(con, metric: dict) -> dict | None:
     row_share = count / rows
     if row_share < 0.001 or share < 0.05:
         return None
-    why = f"{_pct(row_share)} dos registros têm {metric['nome']} extremo e representam {_pct(share)} do total. Verifique se são casos reais antes de usar médias."
-    sql = (f"SELECT CASE WHEN {condition} THEN 'Extremos' ELSE 'Demais' END AS categoria, sum(abs({v}::DOUBLE)) AS valor "
-           f"FROM {VIEW_NAME} WHERE {v} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC")
-    return _item("extremos", [metric["nome"]], f"Poucos valores extremos pesam em {metric['nome']}", why, min(100, share * 160 + 15),
-                 [{"titulo": f"Peso dos valores extremos em {metric['nome']}", "tipo": "barra", "sql": sql}])
+    name = metric["nome"]
+    limits = f"acima de {_num(high, 2)}" + (f" ou abaixo de {_num(low, 2)}" if low > (stats.get("min") or 0) else "")
+    why = (f"Só {_pct(row_share)} dos registros têm {name} extremo ({limits}), mas eles somam {_pct(share)} do total de {name}. "
+           "Médias e somas dependem desses poucos casos: confira se são reais, como grandes clientes ou vendas no atacado, ou erros de digitação.")
+    # Duas porcentagens lado a lado contam a historia: poucos registros, grande parte do total.
+    sql = (f"WITH b AS (SELECT count(*) FILTER ({condition}) e, count(*) n, sum(abs({v}::DOUBLE)) FILTER ({condition}) pe, sum(abs({v}::DOUBLE)) pt "
+           f"FROM {VIEW_NAME} WHERE isfinite({v}::DOUBLE)) "
+           f"SELECT 'Registros com valor extremo' AS categoria, round(100.0 * e / nullif(n, 0), 1) AS percentual FROM b "
+           f"UNION ALL SELECT {_lit('Parte do total de ' + name)}, round(100.0 * coalesce(pe, 0) / nullif(pt, 0), 1) FROM b")
+    caption = (f"Extremo é o valor {limits}, além de 3 intervalos interquartis da mediana. "
+               "Se a segunda barra é muito maior que a primeira, poucos registros concentram o total.")
+    return _item("extremos", [name], f"Poucos valores extremos pesam em {name}", why, min(100, share * 160 + 15),
+                 [{"titulo": f"Valores extremos de {name}: % dos registros e % do total", "tipo": "barra", "sql": sql,
+                   "visual": {"y": "percentual", "rotulos": True, "sufixo": "%", "legenda": caption}}])
 
 
 def _caution(profile: dict) -> list[dict]:

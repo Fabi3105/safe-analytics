@@ -189,7 +189,7 @@ class Service:
             raise ValueError("No cruzamento, use Verificar cruzamento.")
         with self._open(clean, secret) as source:
             path = clean.get("caminho") if clean.get("tipo") == "arquivo" else None
-            return jornada.preview(source, path)
+            return jornada.preview(source, path, clean.get("aba"))
 
     # Preferencias do usuario
     def preferences(self) -> dict:

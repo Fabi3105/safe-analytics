@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .acompanhamento import value_of
 from .analysis import run_panel
-from .connectors import VIEW_NAME
+from .connectors import ALL_SHEETS, VIEW_NAME
 from .privacy import detect_personal, personal_columns
 from .report import small_groups
 
@@ -28,7 +28,7 @@ def _cell(value):
     return str(value)[:120]
 
 
-def preview(source, path: str | None = None) -> dict:
+def preview(source, path: str | None = None, sheet: str | None = None) -> dict:
     """Colunas, primeiras linhas e repeticoes, antes de qualquer protecao ou limpeza."""
     cursor = source.con.execute(f"SELECT * FROM {VIEW_NAME} LIMIT {PREVIEW_ROWS}")
     columns = [item[0] for item in cursor.description]
@@ -43,7 +43,10 @@ def preview(source, path: str | None = None) -> dict:
     warnings = []
     if columns and sum(1 for name in columns if AUTO_HEADER.match(str(name)) or not str(name).strip()) > len(columns) / 2:
         warnings.append("Os nomes das colunas parecem automáticos. O cabeçalho pode não estar na primeira linha: ajuste Linhas antes do cabeçalho.")
-    if duplicates:
+    if duplicates and sheet == ALL_SHEETS:
+        warnings.append(f"{duplicates} linhas se repetem, provavelmente porque as abas se sobrepõem num período. "
+                        "Ligue Remover linhas totalmente duplicadas na etapa 3 para não contar essas vendas duas vezes.")
+    elif duplicates:
         warnings.append(f"{duplicates} linhas são cópias exatas de outras. Avalie ligar Remover linhas totalmente duplicadas na etapa 3.")
     if total == 0:
         warnings.append("A fonte não tem nenhuma linha.")
@@ -56,8 +59,9 @@ def preview(source, path: str | None = None) -> dict:
             book.close()
         except Exception:  # Arquivo protegido ou corrompido: a abertura normal mostrara o erro.
             sheets = []
-        if len(sheets) > 1:
-            warnings.append(f"Este Excel tem {len(sheets)} abas. Sem escolher, a análise usa a primeira: {sheets[0]}.")
+        if len(sheets) > 1 and sheet != ALL_SHEETS:
+            warnings.append(f"Este Excel tem {len(sheets)} abas e a análise usa só uma ({sheets[0]}, se nenhuma for escolhida). "
+                            "Se cada aba é um período ou uma parte da mesma tabela, escolha Todas as abas para empilhar.")
     return {"colunas": columns, "linhas": masked, "total": total, "duplicadas": duplicates, "pessoais": personal, "abas": sheets, "avisos": warnings}
 
 

@@ -362,7 +362,7 @@ function JoinBuilder({ onNext }) {
                 <label>Nome desta fonte<input value={draft.apelido} maxLength={30} onChange={(e) => setDraft({ ...draft, apelido: e.target.value, nomeEditado: true })} /></label>
                 <label>Linhas antes do cabeçalho<input type="number" min="0" max="1000" value={draft.linhas_ignoradas} onChange={(e) => setDraft({ ...draft, linhas_ignoradas: e.target.value })} /></label>
                 {draft.pasta && <label>Padrão de nome (opcional)<input value={draft.padrao} placeholder="vendas_*.csv" onChange={(e) => setDraft({ ...draft, padrao: e.target.value })} /></label>}
-                {/\.xls[xm]$/i.test(draft.caminho) && <label>Aba do Excel (vazio usa a primeira)<input value={draft.aba} onChange={(e) => setDraft({ ...draft, aba: e.target.value })} /></label>}
+                {/\.xls[xm]$/i.test(draft.caminho) && <label>Aba do Excel (vazio usa a primeira; * empilha todas)<input value={draft.aba} onChange={(e) => setDraft({ ...draft, aba: e.target.value })} /></label>}
               </div>
               {!tables.length && draft.arquivos?.length > 1 && <p className="muted small">Arquivos com colunas diferentes, como pedidos, itens e clientes, devem ser cruzados. Use <b>Detectar relações</b>. Partes da mesma tabela, como um arquivo por mês, podem ser adicionadas como uma fonte.</p>}
               <div className="actions start">
@@ -446,7 +446,7 @@ function SourceStep({ onNext }) {
   const [preview, setPreview] = useState(null);
   const { busy, error, run } = useAction();
   useEffect(() => { api.get("/api/bancos").then(setTypes); }, []);
-  useEffect(() => { setPreview(null); }, [file, sheet, skipLines, pickedFiles, picked, sql, mode]);
+  useEffect(() => { setPreview(null); }, [file, skipLines, pickedFiles, picked, sql, mode]);
   const type = types.find((item) => item.tipo === conn.tipo);
   const set = (key, value) => { setConn((old) => ({ ...old, [key]: value })); setTables(null); };
   const connect = () => run(async () => setTables(await api.post("/api/tabelas", { conexao: conn })));
@@ -482,7 +482,7 @@ function SourceStep({ onNext }) {
               <label>Linhas antes do cabeçalho<input type="number" min="0" max="1000" value={skipLines} onChange={(e) => setSkipLines(e.target.value)} /></label>
             </div>
           )}
-          {/\.xls[xm]$/i.test(file) && <label>Aba do Excel (vazio usa a primeira)<input value={sheet} onChange={(e) => setSheet(e.target.value)} /></label>}
+          {/\.xls[xm]$/i.test(file) && !(preview?.abas?.length > 1) && <label>Aba do Excel (vazio usa a primeira; * empilha todas)<input value={sheet} onChange={(e) => { setSheet(e.target.value); setPreview(null); }} /></label>}
         </>
       ) : (
         <>
@@ -525,7 +525,7 @@ function SourceStep({ onNext }) {
         </>
       )}
       {mode !== "cruzar" && <Notice error={error} />}
-      {mode !== "cruzar" && preview?.abas?.length > 1 && <label>Aba do Excel<select value={sheet || preview.abas[0]} onChange={(e) => setSheet(e.target.value)}>{preview.abas.map((name) => <option key={name}>{name}</option>)}</select></label>}
+      {mode !== "cruzar" && preview?.abas?.length > 1 && <label>Aba do Excel<select value={sheet || preview.abas[0]} onChange={(e) => { const chosen = e.target.value; setSheet(chosen); run(async () => setPreview(await api.post("/api/previa", { fonte: { ...describe(), aba: chosen } }))); }}>{preview.abas.map((name) => <option key={name} value={name}>{name}</option>)}<option value="*">Todas as abas (empilhar)</option></select><small className="muted">Escolha Todas as abas quando cada aba for um período ou uma parte da mesma tabela. As abas precisam ter as mesmas colunas.</small></label>}
       {mode !== "cruzar" && <PreviewTable preview={preview} />}
       {mode !== "cruzar" && (
         <div className="actions">
@@ -1144,19 +1144,30 @@ const ROLE_HINTS = {
 };
 const SEVERITY = { critico: ["critical", "▲ Crítico:"], atencao: ["warning", "● Atenção:"], info: ["", "Observação:"] };
 
-function PeriodPicker({ doc, busy, onSave }) {
+const MONTH_NAMES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const monthLabel = (text) => (text ? `${MONTH_NAMES[Number(text.slice(5, 7)) - 1]}/${text.slice(0, 4)}` : "–");
+
+function PeriodPicker({ doc, busy, onSave, onDraft }) {
   const period = doc.negocio?.periodo;
-  const [start, setStart] = useState(period?.inicio?.slice(0, 7) || "");
-  const [end, setEnd] = useState(() => { if (!period?.fim) return ""; const [y, m] = period.fim.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; });
+  const initialStart = period?.inicio?.slice(0, 7) || "";
+  const initialEnd = (() => { if (!period?.fim) return ""; const [y, m] = period.fim.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; })();
+  const [start, setStart] = useState(initialStart);
+  const [end, setEnd] = useState(initialEnd);
   const [reason, setReason] = useState("");
+  const pending = !!start && !!end && (start !== initialStart || end !== initialEnd);
+  // A tela de colunas aplica o periodo alterado ao salvar, mesmo sem clicar em Usar este periodo.
+  useEffect(() => { onDraft?.(pending ? { periodo: { inicio: start, fim: end }, justificativa: reason } : null); }, [pending, start, end, reason, onDraft]);
   if (!doc.negocio?.papeis?.data_evento) return null;
+  const first = period?.primeiro_dado?.slice(0, 7), last = period?.ultimo_dado?.slice(0, 7);
+  const outside = (first && start && start < first) || (last && end && end > last);
   return (
     <fieldset className="options">
       <legend>Período analisado</legend>
-      <p className="muted small">{period?.manual ? "Escolhido à mão" : "Encontrado pelo programa: só meses completos"}: <b>{period?.rotulo || "–"}</b>{period?.meses ? `, ${period.meses} meses` : ""}.</p>
+      <p className="muted small">{period?.manual ? "Escolhido à mão" : "Encontrado pelo programa: só meses completos"}: <b>{period?.rotulo || "–"}</b>{period?.meses ? `, ${period.meses} meses` : ""}. {first && <>A base tem dados de <b>{monthLabel(first)}</b> a <b>{monthLabel(last)}</b>.</>}</p>
+      {outside && <p className="notice warning">O período escolhido passa dos dados desta base, que vão de {monthLabel(first)} a {monthLabel(last)}. Meses sem dados não entram na análise. Se o restante está em outra aba do Excel ou em outro arquivo, crie a análise de novo escolhendo Todas as abas ou a pasta inteira.</p>}
       <div className="grid-form">
-        <label>Mês inicial<input type="month" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-        <label>Mês final<input type="month" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <label>Mês inicial<input type="month" value={start} min={first} max={last} onChange={(e) => setStart(e.target.value)} /></label>
+        <label>Mês final<input type="month" value={end} min={first} max={last} onChange={(e) => setEnd(e.target.value)} /></label>
         <label className="wide">Por que mudar? <span className="muted small">(opcional, vai para o relatório)</span><input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
       </div>
       <div className="actions start">
@@ -1174,6 +1185,7 @@ function ConfirmColumns({ id, onDone }) {
   const [currency, setCurrency] = useState("R$");
   const [reason, setReason] = useState("");
   const { busy, error, run } = useAction();
+  const [periodDraft, setPeriodDraft] = useState(null);
   const adopt = (loaded) => { setDoc(loaded); setRoles(loaded.negocio?.papeis || {}); setCurrency(loaded.negocio?.moeda ?? "R$"); };
   useEffect(() => { run(async () => adopt(await api.get(`/api/analises/${id}`))); }, [id, run]);
   if (!doc) return <div className="page narrow"><Notice error={error} /><p className="muted">Carregando...</p></div>;
@@ -1182,7 +1194,12 @@ function ConfirmColumns({ id, onDone }) {
   const byName = Object.fromEntries(columns.map((c) => [c.nome, c]));
   const labels = doc.rotulos || {};
   const changed = Object.keys({ ...(business?.papeis || {}), ...roles }).some((key) => (business?.papeis?.[key] || "") !== (roles[key] || ""));
-  const confirm = () => run(async () => { adopt(await api.put(`/api/analises/${id}/papeis`, { papeis: { ...roles, _moeda: currency, _conferido: true, _justificativa: reason || null } })); onDone(); });
+  const confirm = () => run(async () => {
+    // Periodo alterado e ainda nao aplicado entra junto, para a mudanca nao se perder.
+    if (periodDraft) await api.put(`/api/analises/${id}/periodo`, { periodo: periodDraft.periodo, justificativa: periodDraft.justificativa || null });
+    adopt(await api.put(`/api/analises/${id}/papeis`, { papeis: { ...roles, _moeda: currency, _conferido: true, _justificativa: reason || null } }));
+    onDone();
+  });
   const savePeriod = (periodo, justificativa) => run(async () => adopt(await api.put(`/api/analises/${id}/periodo`, { periodo, justificativa: justificativa || null })));
   const warnings = business?.avisos_papeis || [];
   return (
@@ -1215,10 +1232,10 @@ function ConfirmColumns({ id, onDone }) {
         </label>
         {changed && <label>Por que mudar a sugestão? <span className="muted small">(opcional, vai para o relatório)</span><input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>}
       </section>
-      {atLeast(level, "analista") && <section className="card"><PeriodPicker key={business?.periodo?.rotulo} doc={doc} busy={busy} onSave={savePeriod} /></section>}
+      {atLeast(level, "analista") && <section className="card"><PeriodPicker key={business?.periodo?.rotulo} doc={doc} busy={busy} onSave={savePeriod} onDraft={setPeriodDraft} /></section>}
       <div className="actions sticky-actions">
         <button disabled={busy} onClick={onDone}>Pular por agora</button>
-        <button className="primary" disabled={busy} onClick={confirm}>{busy ? "Recalculando..." : changed ? "Salvar e continuar" : "Está correto, continuar"}</button>
+        <button className="primary" disabled={busy} onClick={confirm}>{busy ? "Recalculando..." : changed || periodDraft ? "Salvar e continuar" : "Está correto, continuar"}</button>
       </div>
     </div>
   );
@@ -1591,7 +1608,8 @@ function CrossingForm({ id, doc, onAdded }) {
   const labels = doc.rotulos || {};
   const columns = doc.resultado.perfil.detalhe_colunas.filter((c) => c.classe !== "protegida" && c.distintos > 0);
   const numeric = columns.filter(isNumericColumn);
-  const groups = columns.filter((c) => !isNumericColumn(c) && !isDateColumn(c) && c.distintos >= 2);
+  // Codigos com milhares de valores, como numero da fatura, nao formam grupos legiveis.
+  const groups = columns.filter((c) => !isNumericColumn(c) && !isDateColumn(c) && c.classe !== "identificador" && c.distintos >= 2 && c.distintos <= 500);
   const dates = columns.filter(isDateColumn);
   const [form, setForm] = useState({ funcao: "contagem", coluna: "", grupo: "", grupo2: "", data: "", percentual: true });
   const { busy, error, run } = useAction();
@@ -1599,14 +1617,25 @@ function CrossingForm({ id, doc, onAdded }) {
   const option = (c) => <option key={c.nome} value={c.nome}>{labels[c.nome] || c.nome}</option>;
   const needsColumn = form.funcao !== "contagem";
   const ready = (form.grupo || form.data) && (!needsColumn || form.coluna);
+  const [added, setAdded] = useState("");
+  const crossings = doc.paineis.filter((p) => p.id.startsWith("c_"));
   const submit = () => run(async () => {
     const spec = { medida: { funcao: form.funcao, coluna: needsColumn ? form.coluna : null }, grupo: form.grupo || null, grupo2: form.grupo2 || null, data: form.data || null, percentual: form.percentual };
-    onAdded(await api.post(`/api/analises/${id}/cruzamentos`, { spec }));
+    const before = new Set(crossings.map((p) => p.id));
+    const updated = await api.post(`/api/analises/${id}/cruzamentos`, { spec });
+    onAdded(updated);
+    setAdded(updated.paineis.find((p) => p.id.startsWith("c_") && !before.has(p.id))?.titulo || "Cruzamento");
     set({ grupo: "", grupo2: "", data: "" });
   });
+  // O analista pode montar quantos cruzamentos quiser e retirar os que nao servirem.
+  const remove = (panelId) => run(async () => {
+    onAdded(await api.put(`/api/analises/${id}/paineis`, { paineis: doc.paineis.filter((p) => p.id !== panelId) }));
+    setAdded("");
+  });
+  const missing = !form.grupo && !form.data ? "Escolha Cruzar por ou Ao longo do tempo para montar o cruzamento." : needsColumn && !form.coluna ? "Escolha de qual coluna calcular." : "";
   return (
     <section className="card stack">
-      <div><h2>Cruzamento específico</h2><p className="muted small">Monte um cruzamento que não aparece nos pontos sugeridos. Ele entra no painel junto com o foco escolhido.</p></div>
+      <div><h2>Cruzamentos específicos</h2><p className="muted small">Monte cruzamentos que não aparecem nos pontos sugeridos. Adicione quantos quiser: cada um entra no painel junto com o foco escolhido.</p></div>
       <div className="grid-form">
         <label>O que medir<select value={form.funcao} onChange={(e) => set({ funcao: e.target.value })}><option value="contagem">Quantidade de registros</option><option value="soma">Soma</option><option value="media">Média</option><option value="mediana">Mediana</option></select></label>
         {needsColumn && <label>De qual coluna<select value={form.coluna} onChange={(e) => set({ coluna: e.target.value })}><option value="">Selecione</option>{numeric.map(option)}</select></label>}
@@ -1616,8 +1645,13 @@ function CrossingForm({ id, doc, onAdded }) {
       </div>
       {["contagem", "soma"].includes(form.funcao) && form.grupo && !form.data && <label className="check"><input type="checkbox" checked={form.percentual} onChange={(e) => set({ percentual: e.target.checked })} />Mostrar como % do total</label>}
       <Notice error={error} />
-      <div className="actions start"><button type="button" className="primary" disabled={busy || !ready} onClick={submit}>{busy ? "Montando..." : "Adicionar cruzamento"}</button></div>
-      {doc.paineis.some((p) => p.id.startsWith("c_")) && <div><b>Cruzamentos adicionados:</b><ul className="possibilities">{doc.paineis.filter((p) => p.id.startsWith("c_")).map((p) => <li key={p.id}>{p.titulo}</li>)}</ul></div>}
+      {added && <p className="notice good"><b>✓ “{added}” adicionado.</b> Monte o próximo, se quiser.</p>}
+      <div className="actions start"><button type="button" className="primary" disabled={busy || !ready} onClick={submit}>{busy ? "Montando..." : crossings.length ? "Adicionar outro cruzamento" : "Adicionar cruzamento"}</button>{missing && <span className="muted small">{missing}</span>}</div>
+      {!!crossings.length && (
+        <div><b>Cruzamentos adicionados ({crossings.length}):</b>
+          <ul className="crossing-list">{crossings.map((p) => <li key={p.id}><span>{p.titulo}</span><button type="button" disabled={busy} onClick={() => remove(p.id)}>Remover</button></li>)}</ul>
+        </div>
+      )}
     </section>
   );
 }
