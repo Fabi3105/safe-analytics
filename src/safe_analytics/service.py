@@ -563,7 +563,7 @@ class Service:
         target = Path(info["pasta"]) / name
         exists = target.exists() or (tipo == "base" and target.with_name(f"{target.stem}_dicionario.csv").exists())
         columns = (doc.get("resultado") or {}).get("perfil", {}).get("detalhe_colunas", [])
-        kept = personal_columns([col["nome"] for col in columns if col["classe"] != "protegida"])
+        kept = personal_columns([col["nome"] for col in columns if col["classe"] != "protegida" and not col.get("pseudonimizada")])
         if kept:
             shown = ", ".join(kept[:4]) + (f" e mais {len(kept) - 4}" if len(kept) > 4 else "")
             if tipo in {"base", "powerbi"}:
@@ -944,12 +944,18 @@ class Service:
     @staticmethod
     def _mark_protected(profile: dict, cleaning: dict, decisions: dict[str, str]) -> None:
         """Coluna mascarada nao vira categoria, filtro nem alerta de qualidade."""
-        protected = {c["final"] for c in cleaning["colunas"] if c["final"] and decisions.get(c["original"], "manter") != "manter"}
+        protected = {c["final"] for c in cleaning["colunas"] if c["final"] and decisions.get(c["original"], "manter") not in {"manter", "pseudonimizar"}}
+        # Pseudonimo preserva a contagem de pessoas distintas: o codigo do cliente continua servindo
+        # para clientes, recompra e RFM, sem mostrar valores frequentes.
+        pseudonyms = {c["final"] for c in cleaning["colunas"] if c["final"] and decisions.get(c["original"]) == "pseudonimizar"}
         removed = 0
         for col in profile["detalhe_colunas"]:
             if col["nome"] in protected:
                 removed += len(col["problemas"])
                 col.update(classe="protegida", problemas=[], mais_frequentes=[])
+            elif col["nome"] in pseudonyms:
+                removed += len(col["problemas"])
+                col.update(classe="identificador", problemas=[], mais_frequentes=[], pseudonimizada=True)
         profile["total_problemas"] -= removed
         classes: dict[str, int] = {}
         for col in profile["detalhe_colunas"]:

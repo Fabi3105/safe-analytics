@@ -29,7 +29,7 @@ def servico(tmp_path):
 def analise(tmp_path, servico):
     linhas = [linha + ["canceled" if n % 40 == 0 else "delivered"] for n, linha in enumerate(vendas())]
     caminho = grava(tmp_path / "v.csv", COLUNAS + ["order_status"], linhas)
-    doc = servico.create("Vendas </script>", {"tipo": "arquivo", "caminho": caminho}, {}, objetivo="Onde agir primeiro?")
+    doc = servico.create("Vendas </script>", {"tipo": "arquivo", "caminho": caminho}, {"customer_unique_id": "pseudonimizar"}, objetivo="Onde agir primeiro?")
     servico.update_targets(doc["id"], {"n_nota": {"valor": 4.5, "sentido": "maior"}})
     return servico.get(doc["id"])
 

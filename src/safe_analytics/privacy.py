@@ -15,7 +15,7 @@ NAME_RULES = [
     ("E-mail", r"(^|_)e?_?mail($|_)", "mascarar"),
     ("Telefone", r"(^|_)(telefone|fone|celular|whatsapp|phone)($|_)", "mascarar"),
     # Vem antes de "Nome": pseudonimizar preserva a contagem de pessoas distintas.
-    ("Código de pessoa", r"(^|_)(id|cod|codigo|matricula)_(cliente|funcionario|colaborador|paciente|pessoa|usuario)($|_)", "pseudonimizar"),
+    ("Código de pessoa", r"(^|_)(id|cod|codigo|matricula)_(cliente|funcionario|colaborador|paciente|pessoa|usuario)($|_)|(^|_)(customer|client|cliente|user|usuario|employee|funcionario|patient|paciente|member|associado)_(unique_)?(id|cod|codigo|key|number|no)($|_)", "pseudonimizar"),
     ("Nome", r"(^|_)(nome|name|nom|cliente|funcionario|colaborador|paciente|responsavel|razao_social|titular|portador|beneficiario|favorecido|proprietario)($|_)", "mascarar"),
     ("Endereço", r"(^|_)(endereco|logradouro|address|rua|cep|complemento)($|_)", "mascarar"),
     ("Nascimento", r"(^|_)(nascimento|birth|dt_nasc|data_nasc)($|_)", "remover"),

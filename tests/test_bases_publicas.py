@@ -255,3 +255,21 @@ def test_estado_civil_nao_e_regiao(tmp_path):
     linhas = ["TP_ESTADO_CIVIL;SG_UF_PROVA;NU_NOTA_MT"] + [f"{i % 4};{('SP', 'RJ', 'BA')[i % 3]};{400 + i % 300}.5" for i in range(900)]
     path.write_text("\n".join(linhas), encoding="utf-8")
     assert detect_roles(perfil(path)).get("regiao") == "SG_UF_PROVA"
+
+
+def test_codigo_de_cliente_pseudonimizado_continua_servindo(tmp_path):
+    # Online Retail: Customer ID nao era sugerido para protecao. Pseudonimizado, ainda conta clientes.
+    service = Service(tmp_path / "drive" / "workspace")
+    service.vault = Vault.create(service.workspace, "frase-de-teste-123")
+    path = tmp_path / "itens.csv"
+    linhas = ["Invoice,Quantity,InvoiceDate,Price,Customer ID"]
+    linhas += [f"{500000 + i // 3},{i % 6 + 1},{date(2023, 1, 1) + timedelta(days=i % 400)} 10:00:00,{(i % 9) + 0.5},{12000 + i % 120}" for i in range(3000)]
+    path.write_text("\n".join(linhas), encoding="utf-8")
+    sugestoes = {s["coluna"]: s["sugestao"] for s in service.suggest_privacy({"tipo": "arquivo", "caminho": str(path)})}
+    assert sugestoes["Customer ID"] == "pseudonimizar"
+    doc = service.create("Itens", {"tipo": "arquivo", "caminho": str(path)}, {"Customer ID": "pseudonimizar"})
+    assert doc["negocio"]["papeis"]["cliente"] == "customer_id"
+    clientes = next(p for p in doc["paineis"] if p["id"] == "n_clientes")
+    assert doc["resultado"]["paineis"][clientes["id"]]["linhas"][0][0] > 100
+    pessoais = next(i for i in service.checklist(doc["id"])["itens"] if i["id"] == "pessoais")
+    assert pessoais["situacao"] == "ok"

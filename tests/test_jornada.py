@@ -22,7 +22,7 @@ def servico(tmp_path):
 @pytest.fixture
 def analise(tmp_path, servico):
     caminho = grava(tmp_path / "v.csv", COLUNAS + ["regiao"], [linha + ["Sul" if n % 3 else "Norte"] for n, linha in enumerate(vendas())])
-    return servico.create("Vendas", {"tipo": "arquivo", "caminho": caminho}, {}, objetivo="Por que a nota caiu?"), caminho
+    return servico.create("Vendas", {"tipo": "arquivo", "caminho": caminho}, {"customer_unique_id": "pseudonimizar"}, objetivo="Por que a nota caiu?"), caminho
 
 
 def test_previa_mascara_pessoais_e_conta_repetidas(tmp_path, servico):

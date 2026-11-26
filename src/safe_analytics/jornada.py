@@ -88,7 +88,7 @@ def checklist(doc: dict, manual: list[dict] | None = None) -> list[dict]:
     small = [panel["titulo"] for panel in doc.get("paineis") or [] if panels.get(panel["id"]) and small_groups(panels[panel["id"]], panel)]
     items.append(_item("grupos", "Grupos com registros suficientes", "atencao" if small else "ok",
                        f"Grupos com menos de 30 registros em: {', '.join(small[:3])}." if small else ""))
-    columns = [c["nome"] for c in (result.get("perfil") or {}).get("detalhe_colunas", []) if c["classe"] != "protegida"]
+    columns = [c["nome"] for c in (result.get("perfil") or {}).get("detalhe_colunas", []) if c["classe"] != "protegida" and not c.get("pseudonimizada")]
     kept = personal_columns(columns)
     items.append(_item("pessoais", "Dados pessoais protegidos", "critico" if kept else "ok",
                        f"Colunas sem máscara que podem ser pessoais: {', '.join(kept[:4])}." if kept else ""))

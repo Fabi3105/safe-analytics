@@ -205,6 +205,9 @@ def test_fluxo_completo_com_relatorios(client, base_csv):
     fonte = {"tipo": "arquivo", "caminho": str(base_csv)}
     suggestions = test.post("/api/privacidade", json={"fonte": fonte}).json()
     decisions = {s["coluna"]: s["sugestao"] for s in suggestions if s["categoria"]}
+    assert decisions["cpf"] == "pseudonimizar"
+    # Mascarado, o CPF sai dos papeis e o painel padrao continua sendo o testado aqui.
+    decisions["cpf"] = "mascarar"
     assert test.post("/api/analises", json={"nome": "Teste", "fonte": fonte, "decisoes": decisions}).status_code == 400
     assert test.put("/api/identificacao", json={"dados": {"analista": "", "empresa": "X"}}).status_code == 400
     assert test.put("/api/identificacao", json={"dados": {"analista": "Analista Exemplo", "cargo": "Cientista de dados", "empresa": "Cliente A", "logo": _png()}}).status_code == 200

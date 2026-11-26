@@ -561,7 +561,7 @@ def build_dossier(doc: dict, source: Source, events: list[dict], chain: tuple, j
     if protected:
         caveats.append("Colunas protegidas não participam dos testes estatísticos.")
     identity = doc.get("identificacao") or {}
-    kept_personal = personal_columns([c["nome"] for c in profile["detalhe_colunas"] if c["classe"] != "protegida"])
+    kept_personal = personal_columns([c["nome"] for c in profile["detalhe_colunas"] if c["classe"] != "protegida" and not c.get("pseudonimizada")])
     dossier = {
         "gerado_em": datetime.now(timezone.utc).isoformat(), "versao_dados": result["versao"],
         "ambiente": {"safe_analytics": __version__, "python": platform.python_version(), "duckdb": duckdb.__version__, "scipy": scipy.__version__, "numpy": np.__version__},

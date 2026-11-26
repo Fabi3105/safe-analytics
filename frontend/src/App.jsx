@@ -561,6 +561,9 @@ function PrivacyStep({ source, initial, onBack, onNext }) {
             <button aria-pressed={choice === "proteger"} onClick={() => decide("proteger")}><b>Sim, proteger</b><span>Aplica a sugestão por coluna. Você pode ajustar abaixo.</span></button>
             <button aria-pressed={choice === "sem"} onClick={() => decide("sem")}><b>Não, manter originais</b><span>Resultados e relatórios podem exibir os dados reais.</span></button>
           </div>
+          {choice && !flagged.length && (
+            <p className="notice">Como nenhuma coluna foi reconhecida como dado pessoal, as duas opções deixam todas as colunas como estão. Se alguma coluna identificar pessoas, como um código de cliente, escolha a ação dela na tabela abaixo.</p>
+          )}
           {choice && (
             <div className="table-wrap tall">
               <table>
