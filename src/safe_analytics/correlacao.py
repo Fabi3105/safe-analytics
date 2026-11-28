@@ -54,7 +54,7 @@ def _pair(left: int, right: int, label: str) -> str:
 def _finish(parts: list[str], base: str) -> str:
     return (f"WITH b AS ({base}), p AS ({' UNION ALL '.join(parts)}) "
             f"SELECT par, round(rho, 2) AS correlacao, {_strength_sql('rho')} AS forca, registros FROM p "
-            f"WHERE isfinite(rho) AND registros >= {MIN_PAIRS} ORDER BY abs(rho) DESC, par LIMIT {SHOWN}")
+            f"WHERE isfinite(rho) AND registros >= {MIN_PAIRS} ORDER BY round(abs(rho), 6) DESC, par LIMIT {SHOWN}")  # empates exatos: a ultima casa varia com o paralelismo
 
 
 def matrix_sql(measures: list[tuple[str, str]], where: str = "TRUE", rows: int | None = None) -> str | None:

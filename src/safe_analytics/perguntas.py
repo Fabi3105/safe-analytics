@@ -470,7 +470,7 @@ def _variation(con, spec, columns, context, labels, roles) -> dict:
     case = "sum(" + value + ")" if function == "soma" else "count(*)" if function == "contagem" else f"sum({value}) / nullif(count(*), 0)"
     filter_case = lambda cond: case.replace("sum(" + value + ")", f"sum({value}) FILTER ({cond})").replace("count(*)", f"count(*) FILTER ({cond})")
     sql = (f"SELECT {g}::VARCHAR AS categoria, coalesce({filter_case(in_b)}, 0) - coalesce({filter_case(in_a)}, 0) AS variacao FROM {VIEW_NAME} "
-           f"WHERE {base} AND {spec_not_null(spec)} GROUP BY 1 HAVING count(*) >= {spec['minimo']} ORDER BY abs(variacao) DESC LIMIT 20")
+           f"WHERE {base} AND {spec_not_null(spec)} GROUP BY 1 HAVING count(*) >= {spec['minimo']} ORDER BY round(abs(variacao), 6) DESC, 1 LIMIT 20")
     follow = []
     if leaders:
         selected = {"coluna": spec["grupo"], "op": "=", "valor": leaders[0][0]}
@@ -689,7 +689,7 @@ def _segments(con, spec, columns, context, labels, roles) -> dict:
     answer = f"A combinação que mais foge do padrão é {leader[0]} com {leader[1]}: {_value(leader[3], spec)}, contra {_value(overall[0], spec)} no geral ({_num(leader[2], 0)} registros)."
     details = [f"{row[0]} · {row[1]}: {_value(row[3], spec)} em {_num(row[2], 0)} registros." for row in top[1:]]
     sql = (f"SELECT {a}::VARCHAR || ' · ' || {b}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY {a}, {b} HAVING count(*) >= {spec['minimo']} "
-           f"ORDER BY abs(({measure})::DOUBLE - {overall[0]!r}) * sqrt(count(*)) DESC LIMIT 15")
+           f"ORDER BY abs(({measure})::DOUBLE - {overall[0]!r}) * sqrt(count(*)) DESC, 1 LIMIT 15")
     chosen = [{"coluna": spec["grupo"], "op": "=", "valor": leader[0]}, {"coluna": spec["grupo2"], "op": "=", "valor": leader[1]}]
     follow = [_follow("O que explica esta combinação?", spec, tipo="fatores", filtros=[*spec["filtros"], *chosen])]
     date = _first_date(columns, roles)

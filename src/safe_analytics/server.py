@@ -161,6 +161,10 @@ def create_app(
     def join_preview(tabelas: list[dict] = Body(), ligacoes: list[dict] = Body()):
         return _guard(service.join_preview, tabelas, ligacoes)
 
+    @app.post("/api/cruzamento/nivel/previa")
+    def level_preview(tabelas: list[dict] = Body(), nivel: dict = Body()):
+        return _guard(service.level_preview, tabelas, nivel)
+
     @app.post("/api/cruzamento/sugerir")
     def join_suggestion(arquivos: list[str] = Body(embed=True)):
         return _guard(service.join_suggestion, arquivos)

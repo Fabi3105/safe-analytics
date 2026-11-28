@@ -24,13 +24,14 @@ from .audit import AuditLog
 from . import exportacao, jornada
 from .audit_checks import lineage, manual_changes, source_controls
 from .audit_report import build_audit_docx, build_audit_pdf
-from .cleaning import FORMATS, clean_source, export_clean, normalize_options
+from .cleaning import FORMATS, clean_source, export_clean, normalize_options, snake_case
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
 from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .evidence import _canonical, build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
+from .nivel import LEVEL_CAVEAT, is_level, level_labels, level_panels, level_reading, open_level, preview_level, size_note
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
 from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
 from . import valores
@@ -172,11 +173,18 @@ class Service:
         self.require_vault()
         return preview_join(tabelas, ligacoes)
 
+    def level_preview(self, tabelas: list[dict], nivel: dict) -> dict:
+        """Cobertura de cada fonte no campo comum, como o municipio, antes de executar."""
+        self.require_vault()
+        return preview_level(tabelas, nivel)
+
     def join_suggestion(self, arquivos: list[str]) -> dict:
         self.require_vault()
         return suggest_model(arquivos)
 
     def _open(self, fonte: dict, secret: dict | None):
+        if is_level(fonte):
+            return open_level(fonte["tabelas"], fonte["nivel"])
         if fonte["tipo"] == "cruzamento":
             return open_join(fonte["tabelas"], fonte["ligacoes"])
         if fonte["tipo"] == "arquivo":
@@ -275,7 +283,11 @@ class Service:
     def _labels(doc: dict) -> dict[str, str]:
         columns = [c["nome"] for c in ((doc.get("resultado") or {}).get("perfil") or {}).get("detalhe_colunas", [])]
         sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
-        return labels_for(columns, sources, doc.get("rotulos_personalizados"))
+        labels = labels_for(columns, sources, None)
+        if is_level(doc["fonte"]):
+            labels = level_labels(columns, doc["fonte"]["nivel"], labels)
+        # Nomes escolhidos pelo analista valem por ultimo.
+        return {**labels, **{key: str(value).strip()[:80] for key, value in (doc.get("rotulos_personalizados") or {}).items() if key in labels and str(value or "").strip()}}
 
     @classmethod
     def _readable(cls, doc: dict) -> dict:
@@ -634,7 +646,7 @@ class Service:
                 raise PermissionError("Informe a senha do banco.")
             fonte = doc["fonte"]
             with progresso.scope(0, 25):
-                joins = preview_join(fonte["tabelas"], fonte["ligacoes"])["ligacoes"] if fonte["tipo"] == "cruzamento" else []
+                joins = (preview_level(fonte["tabelas"], fonte["nivel"]) if is_level(fonte) else preview_join(fonte["tabelas"], fonte["ligacoes"]))["ligacoes"] if fonte["tipo"] == "cruzamento" else []
             progresso.step(25, "Calculando arquivos e hashes")
             inventory = lineage(fonte)
             # Totais de controle vem da fonte bruta, antes de qualquer protecao ou limpeza.
@@ -794,7 +806,7 @@ class Service:
         clean, secret = self.split_secret(fonte)
         if clean["tipo"] == "cruzamento":
             with progresso.scope(0, 20):
-                check = preview_join(clean["tabelas"], clean["ligacoes"])
+                check = preview_level(clean["tabelas"], clean["nivel"]) if is_level(clean) else preview_join(clean["tabelas"], clean["ligacoes"])
             if check["sem_correspondencia"]:
                 raise ValueError("Há uma ligação sem nenhuma chave em comum.")
             if check["multiplica"] and not clean.get("aceitar_multiplicacao"):
@@ -848,19 +860,25 @@ class Service:
             else:
                 profile = profile_source(source, progress=(35, 58))
             self._mark_protected(profile, cleaning, doc["decisoes"])
-            sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
-            labels = labels_for([c["nome"] for c in profile["detalhe_colunas"]], sources, doc.get("rotulos_personalizados"))
+            labels = self._labels({**doc, "resultado": {"perfil": profile}})
+            level = is_level(doc["fonte"])
             outdated = (doc.get("negocio") or {}).get("versao") != BUSINESS_VERSION
             if "negocio" not in doc or previous.get("fonte_hash") != source_hash or outdated:
                 progresso.step(60, "Calculando indicadores e correlações")
-                self._update_business(doc, source, profile, labels)
+                if level:
+                    self._update_level(doc, source, profile)
+                else:
+                    self._update_business(doc, source, profile, labels)
                 progresso.step(68, "Preparando perguntas sugeridas")
                 doc["perguntas_sugeridas"] = suggest_questions(profile, doc["negocio"]["papeis"], labels, source.con)
             self._refine_quality(profile, cleaning, (doc.get("negocio") or {}).get("papeis") or {})
+            if level:
+                self._expected_gaps(profile, doc["fonte"]["nivel"])
             # Sem indicadores de vendas, o painel padrao entra antes dos graficos que sustentam as conclusoes.
             own = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
             if not own and not doc.get("padrao_criado") and not _business_kpis(doc["paineis"]):
-                doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"), labels) + doc["paineis"]
+                standard = level_panels(profile, doc["fonte"]["nivel"]) if level else default_panels(profile, doc.get("periodo_padrao"), labels)
+                doc["paineis"] = standard + doc["paineis"]
                 doc["padrao_criado"] = True
             if doc.get("paineis_modelo"):
                 # Paineis proprios do modelo entram depois dos automaticos. Os que falharem aparecem com erro para revisao.
@@ -874,7 +892,8 @@ class Service:
             # Recalcula os pontos relevantes so quando os dados mudam, pois varre a base inteira.
             if "focos" not in doc or previous.get("fonte_hash") != source_hash:
                 progresso.step(86, "Procurando os pontos mais relevantes")
-                doc["focos"] = suggest_focus(source, profile)
+                doc["focos"] = doc.pop("_focos_nivel", None) if level and "_focos_nivel" in doc else suggest_focus(source, profile)
+            doc.pop("_focos_nivel", None)
             progresso.step(97, "Salvando a análise")
         # Listas, e nao tuplas, para comparar igual depois de voltar do JSON.
         fingerprint = [source_hash, [[key, panels[key]["sha256"]] for key in sorted(panels)]]
@@ -882,6 +901,8 @@ class Service:
         changed = previous.get("impressao") != fingerprint or not stored_same
         now = _now().isoformat()
         doc["privacidade_resumo"] = summary
+        # Base no nivel de um campo comum: totais crescem com o tamanho do lugar, e o aviso acompanha a analise.
+        doc["aviso_nivel"] = size_note(doc["fonte"]["nivel"]) if is_level(doc["fonte"]) else None
         doc["higienizacao_registro"] = cleaning
         doc["verificado_em"] = now
         doc["erro_atualizacao"] = None
@@ -910,6 +931,28 @@ class Service:
             indicators = {panel["id"] for panel in doc["paineis"] if panel["tipo"] == "indicador"}
             doc["metas"] = {key: value for key, value in doc["metas"].items() if key in indicators}
         return changed
+
+    @staticmethod
+    def _update_level(doc: dict, source, profile: dict) -> None:
+        """Base por campo comum: as conclusoes vem das relacoes entre fontes, e nao de regras de vendas."""
+        nivel = doc["fonte"]["nivel"]
+        focus, conclusions = level_reading(source.con, profile, nivel)
+        doc["_focos_nivel"] = focus
+        doc["negocio"] = {"versao": BUSINESS_VERSION, "avisos_papeis": [], "perdidos": [], "moeda": doc.get("moeda", DEFAULT_CURRENCY), "moedas": CURRENCIES,
+                          "papeis": {}, "rotulos_papeis": ROLES, "periodo": None, "conclusoes": conclusions, "limites": [size_note(nivel), LEVEL_CAVEAT], "indicadores": []}
+        doc["sql_regras"] = {}
+
+    @staticmethod
+    def _expected_gaps(profile: dict, nivel: dict) -> None:
+        """Lugar que uma fonte nao cobre deixa as colunas dela vazias: e cobertura da fonte, nao defeito."""
+        sources = [snake_case(item.get("apelido") or "") for item in nivel.get("fontes") or []]
+        removed = 0
+        for column in profile["detalhe_colunas"]:
+            if any(column["nome"].startswith(f"{source}_") for source in sources):
+                kept = [item for item in column["problemas"] if item["codigo"] != "muitos_nulos"]
+                removed += len(column["problemas"]) - len(kept)
+                column["problemas"] = kept
+        profile["total_problemas"] -= removed
 
     @staticmethod
     def _update_business(doc: dict, source, profile: dict, labels: dict | None = None) -> None:
@@ -1300,7 +1343,8 @@ class Service:
             available = {item["id"]: item for item in doc.get("focos", [])}
             if set(ids) - set(available):
                 raise ValueError("Ponto de foco inválido.")
-            standard = default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), self._labels(doc))
+            standard = (level_panels(doc["resultado"]["perfil"], doc["fonte"]["nivel"]) if is_level(doc["fonte"])
+                        else default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), self._labels(doc)))
             standard_ids = {panel["id"] for panel in standard}
             if _business_kpis(doc["paineis"]):
                 standard = []  # os indicadores de negocio ja ocupam o lugar do painel padrao

@@ -117,7 +117,7 @@ def _text_profile(con, relation: str, column: str) -> dict:
     total, plain, br, leading, three, scale, dates = con.execute(f"""
         SELECT count({v}),
           count(*) FILTER (regexp_matches({v}, '^-?\\d+(\\.\\d+)?$')),
-          count(*) FILTER (regexp_matches({v}, '^-?(\\d{{1,3}}(\\.\\d{{3}})+|\\d+),\\d+$')),
+          count(*) FILTER (regexp_matches({v}, '^-?(\\d{{1,3}}(\\.\\d{{3}})+|\\d*),\\d+$')),  -- ",5" e 0,5 sem o zero
           count(*) FILTER (regexp_matches({v}, '^-?0\\d')),
           count(*) FILTER (regexp_matches({v}, '^-?\\d{{1,3}}\\.\\d{{3}}$')),
           coalesce(max(length(regexp_extract({v}, '[.,](\\d+)$', 1))), 0),

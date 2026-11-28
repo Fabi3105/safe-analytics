@@ -331,7 +331,8 @@ def _summary_lines(doc: dict) -> list[str]:
         f"Apontamentos de qualidade: {profile['total_problemas']}",
         "Proteção aplicada: " + (", ".join(f"{k} em {v} coluna(s)" for k, v in decisions.items() if v) or "nenhuma coluna alterada"),
         f"Última atualização da análise: {result['atualizado_em'][:19].replace('T', ' ')} UTC",
-    ]
+    ] + ([f"Fontes cruzadas por {doc['fonte']['nivel'].get('nome', 'campo comum')}: {', '.join(f['apelido'] for f in doc['fonte']['nivel'].get('fontes', []))}. {doc['aviso_nivel']}"]
+         if doc.get("aviso_nivel") else [])
 
 
 def _executive(doc: dict) -> dict | None:
@@ -364,7 +365,7 @@ def _support(doc: dict, item: dict) -> tuple[dict, dict] | None:
 def _brief_lines(doc: dict) -> list[str]:
     """Base analisada em duas linhas: quantos registros e de quando sao os dados."""
     lines = _summary_lines(doc)
-    return [lines[0], lines[-1]]
+    return [lines[0], *[line for line in lines if line.startswith(("Última atualização", "Fontes cruzadas por"))]]
 
 
 SUMMARY_NOTE = ("Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, "

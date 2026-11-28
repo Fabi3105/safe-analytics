@@ -279,7 +279,69 @@ function suggestLink(leftTable, rightTable) {
 
 const CARDINALITY = { "1:1": "um para um", "1:N": "um para muitos, agregada", "N:1": "muitos para um" };
 
+const LEVEL_NORMALIZERS = [["ibge6", "Código IBGE (6 ou 7 dígitos viram o mesmo)"], ["digitos", "Só números (códigos, CNPJ)"], ["nome", "Nome (ignora acentos, maiúsculas e pontuação)"], ["texto", "Texto (ignora maiúsculas e espaços)"]];
+
+// Fontes de origens diferentes ligadas por um campo comum, como o município. Cada fonte é somada nesse nível antes de juntar.
+function LevelSetup({ tables, level, setLevel, invalidate }) {
+  const sources = level.fontes || {};
+  const set = (name, change) => { setLevel({ ...level, fontes: { ...sources, [name]: { ...sources[name], ...change } } }); invalidate(); };
+  const byName = (name) => tables.find((t) => t.apelido === name);
+  const columnSelect = (table, value, onChange, label, optional = false) => (
+    <label>{label}<select value={value || ""} onChange={(e) => onChange(e.target.value)}>{optional && <option value="">Nenhuma</option>}{table.colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
+  );
+  return (
+    <div className="stack">
+      <div className="grid-form">
+        <label>Nome do campo comum<input value={level.nome} maxLength={30} placeholder="municipio" onChange={(e) => { setLevel({ ...level, nome: e.target.value }); invalidate(); }} /></label>
+        <label>Dividir os totais por (opcional)
+          <select value={level.denominador ? `${level.denominador.fonte}|${level.denominador.coluna}` : ""} onChange={(e) => { const [fonte, coluna] = e.target.value.split("|"); setLevel({ ...level, denominador: e.target.value ? { fonte, coluna } : null }); invalidate(); }}>
+            <option value="">Não dividir</option>
+            {tables.flatMap((t) => t.colunas.map((c) => <option key={`${t.apelido}|${c}`} value={`${t.apelido}|${c}`}>{t.apelido}: {c}</option>))}
+          </select>
+        </label>
+      </div>
+      <p className="muted small">O denominador, como o total de eleitores ou de habitantes, cria colunas "por mil" para comparar lugares de tamanhos diferentes. Totais sem divisão crescem com o tamanho do lugar.</p>
+      {tables.map((t) => {
+        const item = sources[t.apelido] || {};
+        const bridge = item.traducao ? byName(item.traducao.fonte) : null;
+        return (
+          <fieldset className="id-group" key={t.apelido}>
+            <legend>Campo comum em {t.apelido}</legend>
+            <div className="join-grid">
+              {columnSelect(t, item.colunas?.[0], (value) => set(t.apelido, { colunas: [value, ...(item.colunas || []).slice(1)].filter(Boolean) }), "Coluna")}
+              {columnSelect(t, item.colunas?.[1], (value) => set(t.apelido, { colunas: [item.colunas?.[0], value].filter(Boolean) }), "E também (ex.: UF)", true)}
+              <label>Comparar como<select value={item.normalizacao || "texto"} onChange={(e) => set(t.apelido, { normalizacao: e.target.value })}>{LEVEL_NORMALIZERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+              {columnSelect(t, item.rotulos?.nome, (value) => set(t.apelido, { rotulos: { ...(item.rotulos || {}), nome: value || undefined } }), "Nome do lugar (opcional)", true)}
+            </div>
+            <label className="check"><input type="checkbox" checked={!!item.traducao} onChange={(e) => set(t.apelido, { traducao: e.target.checked ? { fonte: tables.find((o) => o.apelido !== t.apelido)?.apelido, colunas: [], para: "", normalizacao_para: "ibge6" } : null })} />Esta fonte não tem o mesmo código: traduzir pelo dicionário de outra fonte (ex.: nome e UF → código)</label>
+            {item.traducao && bridge && (
+              <div className="join-grid">
+                <label>Fonte com código e nome<select value={item.traducao.fonte} onChange={(e) => set(t.apelido, { traducao: { ...item.traducao, fonte: e.target.value, colunas: [], para: "" } })}>{tables.filter((o) => o.apelido !== t.apelido).map((o) => <option key={o.apelido}>{o.apelido}</option>)}</select></label>
+                {(item.colunas || []).map((_c, index) => columnSelect(bridge, item.traducao.colunas[index], (value) => { const cols = [...item.traducao.colunas]; cols[index] = value; set(t.apelido, { traducao: { ...item.traducao, colunas: cols } }); }, `Equivale a ${item.colunas[index]} em`))}
+                {columnSelect(bridge, item.traducao.para, (value) => set(t.apelido, { traducao: { ...item.traducao, para: value } }), "Código usado no campo comum")}
+                <label>Comparar o código como<select value={item.traducao.normalizacao_para} onChange={(e) => set(t.apelido, { traducao: { ...item.traducao, normalizacao_para: e.target.value } })}>{LEVEL_NORMALIZERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+              </div>
+            )}
+            <details>
+              <summary>Filtrar linhas ou abrir por categoria (opcional)</summary>
+              <div className="join-grid">
+                {columnSelect(t, item.filtro?.coluna, (value) => set(t.apelido, { filtro: value ? { ...(item.filtro || {}), coluna: value } : null }), "Usar só as linhas em que", true)}
+                {item.filtro?.coluna && <label>for igual a<input value={item.filtro.valor || ""} placeholder="ex.: 2 (segundo turno)" onChange={(e) => set(t.apelido, { filtro: { ...item.filtro, valor: e.target.value } })} /></label>}
+                {columnSelect(t, item.abrir?.coluna, (value) => set(t.apelido, { abrir: value ? { ...(item.abrir || {}), coluna: value, medida: item.abrir?.medida || t.colunas[0] } : null }), "Abrir em % por categoria de", true)}
+                {item.abrir?.coluna && columnSelect(t, item.abrir.medida, (value) => set(t.apelido, { abrir: { ...item.abrir, medida: value } }), "Somando a coluna")}
+              </div>
+              <p className="muted small">Exemplo: na eleição, use só o 2º turno e abra os votos por candidato. Cada candidato vira uma coluna com o percentual dos votos em cada lugar.</p>
+            </details>
+          </fieldset>
+        );
+      })}
+    </div>
+  );
+}
+
 function JoinBuilder({ onNext }) {
+  const [mode, setMode] = useState("chave");
+  const [level, setLevel] = useState({ nome: "municipio", fontes: {}, denominador: null });
   const [tables, setTables] = useState([]);
   const [links, setLinks] = useState({});
   const [draft, setDraft] = useState(null);
@@ -304,6 +366,8 @@ function JoinBuilder({ onNext }) {
     const info = await api.post("/api/cruzamento/colunas", { tabela: { ...draft, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 } });
     const table = { ...draft, apelido: info.apelido, colunas: info.colunas, linhas: info.linhas, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 };
     if (tables.length) setLinks((old) => ({ ...old, [table.apelido]: suggestLink(tables[0], table) }));
+    const guess = table.colunas.find((c) => /mun|ibge|cidade/i.test(c) && /(cod|^co_|^cd_|ibge|^id)/i.test(c)) || table.colunas.find((c) => /munic|cidade/i.test(c)) || table.colunas[0];
+    setLevel((old) => ({ ...old, fontes: { ...old.fontes, [table.apelido]: { colunas: [guess], normalizacao: /ibge|mun/i.test(guess) && !/^(nm|no|nom)_?/i.test(guess) ? "ibge6" : "nome" } } }));
     setTables((old) => [...old, table]);
     setDraft(null);
     setBrowsing(false);
@@ -335,18 +399,33 @@ function JoinBuilder({ onNext }) {
     tabelas: tables.map(({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba }) => ({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba })),
     ligacoes: tables.slice(1).map((t) => links[t.apelido]),
   });
-  const check = () => run(async () => { setPreview(await api.post("/api/cruzamento/previa", payload())); setAccepted(false); });
+  const levelPayload = () => ({
+    tabelas: payload().tabelas,
+    nivel: { nome: level.nome || "chave", denominador: level.denominador, fontes: tables.map((t) => ({ apelido: t.apelido, ...(level.fontes[t.apelido] || {}) })) },
+  });
+  const check = () => run(async () => {
+    if (mode === "nivel") setPreview({ nivel: true, ...(await api.post("/api/cruzamento/nivel/previa", levelPayload())) });
+    else setPreview(await api.post("/api/cruzamento/previa", payload()));
+    setAccepted(false);
+  });
   const ready = preview && !preview.sem_correspondencia && (!preview.multiplica || accepted);
   const byName = (name) => tables.find((t) => t.apelido === name);
   return (
     <div className="stack">
-      <p className="muted">Adicione a <b>fonte principal</b> primeiro: cada linha dela será uma linha da análise. Depois adicione as fontes que completam essas informações.</p>
+      <fieldset className="options">
+        <legend>Como cruzar</legend>
+        <div className="choice">
+          <button type="button" aria-pressed={mode === "chave"} onClick={() => { setMode("chave"); invalidate(); }}><b>Por chave</b><span>Uma fonte principal e as que a completam, como pedidos, itens e clientes do mesmo sistema.</span></button>
+          <button type="button" aria-pressed={mode === "nivel"} onClick={() => { setMode("nivel"); invalidate(); }}><b>Por um campo comum</b><span>Fontes de órgãos ou sistemas diferentes, ligadas por município, CNPJ ou mês. Cada fonte é somada nesse nível antes de juntar.</span></button>
+        </div>
+      </fieldset>
+      <p className="muted">{mode === "nivel" ? "Adicione as fontes. Depois diga, em cada uma, qual coluna identifica o campo comum." : <>Adicione a <b>fonte principal</b> primeiro: cada linha dela será uma linha da análise. Depois adicione as fontes que completam essas informações.</>}</p>
       {!!tables.length && (
         <ol className="join-sources">
           {tables.map((t, index) => (
             <li key={t.apelido}>
               <span className="join-index">{index + 1}</span>
-              <span className="grow"><b>{t.apelido}</b>{index === 0 && <span className="tag good">Principal</span>}<small>{fmt(t.linhas)} linhas · {t.colunas.length} colunas{t.pasta ? " · pasta" : t.arquivos?.length > 1 ? ` · ${t.arquivos.length} arquivos` : ""}</small></span>
+              <span className="grow"><b>{t.apelido}</b>{index === 0 && mode === "chave" && <span className="tag good">Principal</span>}<small>{fmt(t.linhas)} linhas · {t.colunas.length} colunas{t.pasta ? " · pasta" : t.arquivos?.length > 1 ? ` · ${t.arquivos.length} arquivos` : ""}</small></span>
               <button type="button" aria-label={`Remover ${t.apelido}`} onClick={() => remove(t.apelido)}>Remover</button>
             </li>
           ))}
@@ -375,7 +454,8 @@ function JoinBuilder({ onNext }) {
       ) : (
         <div className="actions start"><button type="button" disabled={tables.length >= 16} onClick={() => setBrowsing(true)}>+ Adicionar outra fonte</button></div>
       )}
-      {tables.slice(1).map((t) => {
+      {mode === "nivel" && tables.length >= 2 && <LevelSetup tables={tables} level={level} setLevel={setLevel} invalidate={invalidate} />}
+      {mode === "chave" && tables.slice(1).map((t) => {
         const link = links[t.apelido];
         const options = tables.filter((other) => other.apelido !== t.apelido && tables.indexOf(other) < tables.indexOf(t));
         return (
@@ -394,7 +474,21 @@ function JoinBuilder({ onNext }) {
       {!!unlinked.length && <p className="notice warning"><b>● Fora do modelo:</b> {unlinked.join(", ")} não tem chave em comum com as demais fontes e não será usada.</p>}
       <Notice error={error} />
       {tables.length >= 2 && <div className="actions start"><button type="button" disabled={busy} onClick={check}>{busy ? "Verificando..." : "Verificar cruzamento"}</button></div>}
-      {preview && (
+      {preview?.nivel && (
+        <section className="join-result">
+          <h3>Resultado da verificação</h3>
+          <p><b>{fmt(preview.chaves)} valores de {preview.nivel}</b> no total; {fmt(preview.chaves_em_todas)} aparecem em todas as fontes. A análise terá uma linha por valor.</p>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Fonte</th><th className="num">Linhas</th><th className="num">Com o campo comum</th><th className="num">Cobertura</th><th className="num">Valores distintos</th></tr></thead>
+              <tbody>{preview.fontes.map((item) => <tr key={item.fonte}><td>{item.fonte}{item.traduzida ? " (traduzida)" : ""}</td><td className="num">{fmt(item.linhas)}</td><td className="num">{fmt(item.com_chave)}</td><td className="num">{fmt(Math.round(item.taxa * 1000) / 10)}%</td><td className="num">{fmt(item.chaves)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          {preview.avisos.map((item) => <p className={`notice ${item.severidade === "critico" ? "critical" : "warning"}`} key={item.texto}><b>{item.severidade === "critico" ? "▲ Crítico:" : "● Atenção:"}</b> {item.texto}</p>)}
+          {!preview.avisos.length && <p className="notice good"><b>✓ Todas as fontes encontraram o campo comum.</b> Cada uma será somada por {preview.nivel}, sem multiplicar linhas.</p>}
+        </section>
+      )}
+      {preview && !preview.nivel && (
         <section className="join-result">
           <h3>Resultado da verificação</h3>
           <p>{fmt(preview.linhas_principal)} linhas na fonte principal → <b>{fmt(preview.linhas_resultado)} linhas</b> após o cruzamento.</p>
@@ -411,7 +505,7 @@ function JoinBuilder({ onNext }) {
           {preview.multiplica && <label className="check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />Entendo que linhas serão multiplicadas e quero continuar</label>}
         </section>
       )}
-      <div className="actions"><button type="button" className="primary" disabled={!ready} onClick={() => onNext({ tipo: "cruzamento", ...payload(), aceitar_multiplicacao: accepted })}>Continuar</button></div>
+      <div className="actions"><button type="button" className="primary" disabled={!ready} onClick={() => onNext(mode === "nivel" ? { tipo: "cruzamento", ...levelPayload() } : { tipo: "cruzamento", ...payload(), aceitar_multiplicacao: accepted })}>Continuar</button></div>
     </div>
   );
 }
@@ -1616,6 +1710,7 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
         </div>
       </header>
       {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
+      {doc.aviso_nivel && <p className="notice warning no-present"><b>● Uma linha por {doc.fonte?.nivel?.nome || "valor do campo comum"}, com {doc.fonte?.nivel?.fontes?.length || 0} fontes.</b> {doc.aviso_nivel}</p>}
       {!!cleaningLog?.linhas_defeituosas && <p className="notice warning"><b>{fmt(cleaningLog.linhas_defeituosas)} linha(s) malformada(s) do arquivo ficaram fora da análise.</b> Elas têm aspas sem fechar ou colunas a mais, e o programa não consegue separar os campos com segurança. As demais linhas foram lidas normalmente. Se o total precisar fechar com a fonte, corrija essas linhas no sistema de origem e atualize a análise.</p>}
       {exportJob && <ExportDialog id={id} job={exportJob} onClose={() => setExportJob(null)} onDone={finishExport} />}
       {exported && <p className="notice good"><b>Base salva em:</b> <code>{exported.caminho}</code><br /><b>Dicionário:</b> <code>{exported.dicionario}</code></p>}

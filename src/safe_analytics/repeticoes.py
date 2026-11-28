@@ -48,7 +48,9 @@ def _same_numbers(left: dict, right: dict) -> bool:
         return False
     order = [by_label[str(row[0])] for row in rows_left]
     right = {**right, "linhas": [rows_right[index] for index in order]}
-    return any(_proportional(a, b) for a in _numeric_columns(left) for b in _numeric_columns(right))
+    # So a medida principal (a primeira numerica): contagens auxiliares iguais, como "lugares", nao fazem dois paineis repetidos.
+    first_left, first_right = _numeric_columns(left)[:1], _numeric_columns(right)[:1]
+    return bool(first_left and first_right) and _proportional(first_left[0], first_right[0])
 
 
 def find_repeats(panels: list[dict], results: dict) -> dict[str, dict]:
