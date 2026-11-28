@@ -17,7 +17,7 @@ def _digest(entry: dict) -> str:
 
 
 EVENT_NAMES = {
-    "analise_executada": "Análise executada", "paineis_alterados": "Painéis alterados", "foco_definido": "Foco definido",
+    "analise_executada": "Análise executada", "paineis_alterados": "Painéis alterados", "paineis_restaurados": "Painéis restaurados", "conclusoes_retiradas": "Conclusões retiradas do resumo", "resumo_gerado": "Resumo executivo gerado", "textos_editados": "Textos editados pelo analista", "foco_definido": "Foco definido",
     "relatorio_gerado": "Relatório gerado", "base_exportada": "Base exportada", "identificacao_alterada": "Identificação alterada",
     "analise_excluida": "Análise excluída", "dossie_gerado": "Dossiê de auditoria gerado", "dossie_exportado": "Dossiê de auditoria exportado",
     "revisao_registrada": "Revisão do auditor registrada", "painel_exportado": "Painel exportado", "sql_exportado": "Consultas SQL exportadas",

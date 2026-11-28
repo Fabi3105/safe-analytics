@@ -47,6 +47,12 @@ COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 IDENTITY_FIELDS = {"analista": 120, "cargo": 120, "contato": 160, "empresa": 160}
 MAX_QUESTIONS = 100
 MAX_NOTES = 200
+MAX_REMOVED = 50  # paineis removidos guardados para restaurar
+# Textos que o analista pode reescrever, com o tamanho maximo de cada um.
+TEXT_FIELDS = {
+    "painel": {"titulo": 120, "legenda": 600},
+    "conclusao": {"titulo": 160, "o_que": 1200, "por_que": 1200, "acao": 800, "limite": 600},
+}
 LEVELS = {"guiado", "analista", "avancado"}
 MODEL_PANEL = re.compile(r"^(c_|q_|p_\d)")
 IDLE_MINUTES = 10
@@ -269,13 +275,83 @@ class Service:
         """Copia para exibicao. SQL, chaves e nomes usados nas consultas continuam tecnicos."""
         labels = cls._labels(doc)
         view = {**doc, "rotulos": labels, "rotulos_personalizados": doc.get("rotulos_personalizados") or {}}
-        view["paineis"] = [{**panel, "titulo": relabel(panel["titulo"], labels)} for panel in doc["paineis"]]
+        texts = doc.get("textos") or {}
+        version = (doc.get("resultado") or {}).get("versao")
+        view["paineis"] = [cls._own_panel_text({**panel, "titulo": relabel(panel["titulo"], labels)}, (texts.get("painel") or {}).get(panel["id"]), version) for panel in doc["paineis"]]
+        if doc.get("paineis_removidos"):
+            view["paineis_removidos"] = [{**panel, "titulo": relabel(panel["titulo"], labels)} for panel in doc["paineis_removidos"]]
         if doc.get("focos"):
             view["focos"] = [{**item, "titulo": relabel(item["titulo"], labels), "por_que": relabel(item["por_que"], labels),
                               "paineis": [{**panel, "titulo": relabel(panel["titulo"], labels)} for panel in item["paineis"]]} for item in doc["focos"]]
         if doc.get("negocio"):
-            view["negocio"] = {**doc["negocio"], "conclusoes": [{**item, **{key: relabel(item.get(key), labels) for key in ("titulo", "o_que", "por_que", "acao", "limite")}} for item in doc["negocio"].get("conclusoes") or []]}
+            # Conclusoes retiradas pelo analista somem do painel, do relatorio e do painel exportado.
+            hidden = set(doc.get("conclusoes_ocultas") or [])
+            items = [cls._own_conclusion_text({**item, **{key: relabel(item.get(key), labels) for key in ("titulo", "o_que", "por_que", "acao", "limite")}}, (texts.get("conclusao") or {}).get(item["id"]), version)
+                     for item in doc["negocio"].get("conclusoes") or []]
+            view["negocio"] = {**doc["negocio"], "conclusoes": [item for item in items if item["id"] not in hidden]}
+            view["conclusoes_retiradas"] = [{"id": item["id"], "titulo": item["titulo"], "painel": item.get("painel")} for item in items if item["id"] in hidden]
         return view
+
+    @staticmethod
+    def _keep_rule_caption(panel: dict, stored: dict) -> dict:
+        visual = {key: value for key, value in (panel.get("visual") or {}).items() if key != "legenda"}
+        if (stored.get("visual") or {}).get("legenda"):
+            visual["legenda"] = stored["visual"]["legenda"]
+        panel["visual"] = visual
+        if not visual:
+            panel.pop("visual")
+        return panel
+
+    @staticmethod
+    def _own_panel_text(panel: dict, own: dict | None, version) -> dict:
+        """Titulo e legenda escritos pelo analista valem sobre os da regra, mesmo depois de atualizar os dados."""
+        if not own:
+            return panel
+        panel = {**panel, "texto_editado": True, "texto_desatualizado": own.get("versao") != version}
+        if own.get("titulo"):
+            panel["titulo"] = own["titulo"]
+        if "legenda" in own:
+            panel["visual"] = {**(panel.get("visual") or {}), "legenda": own["legenda"]}
+        return panel
+
+    @staticmethod
+    def _own_conclusion_text(item: dict, own: dict | None, version) -> dict:
+        if not own:
+            return item
+        # Texto escrito com outra versao dos dados pode citar numeros que ja mudaram.
+        return {**item, **{key: value for key, value in own.items() if key in TEXT_FIELDS["conclusao"]},
+                "texto_editado": True, "texto_desatualizado": own.get("versao") != version}
+
+    def update_texts(self, analysis_id: str, alvo: str, item_id: str, campos: dict | None) -> dict:
+        """O analista reescreve titulos, legendas e conclusoes. `campos` vazio volta ao texto automatico.
+
+        Nao reexecuta a analise: muda so o que e apresentado no painel, nos relatorios e no painel exportado.
+        """
+        if alvo not in TEXT_FIELDS:
+            raise ValueError("Texto inválido.")
+        limits = TEXT_FIELDS[alvo]
+        with self.lock:
+            doc = self._load(analysis_id)
+            known = {p["id"] for p in doc["paineis"]} if alvo == "painel" else {c["id"] for c in (doc.get("negocio") or {}).get("conclusoes") or []}
+            if item_id not in known:
+                raise KeyError(item_id)
+            texts = doc.setdefault("textos", {}).setdefault(alvo, {})
+            clean = {}
+            for key, value in (campos or {}).items():
+                if key not in limits or value is None:
+                    continue
+                text = str(value).strip()
+                if len(text) > limits[key]:
+                    raise ValueError(f"Texto longo demais (máximo de {limits[key]} caracteres).")
+                if text or key == "legenda":  # legenda vazia e escolha do analista; titulo vazio volta ao automatico
+                    clean[key] = text
+            if clean:
+                texts[item_id] = {**clean, "versao": (doc.get("resultado") or {}).get("versao"), "editado_em": _now().isoformat()}
+            else:
+                texts.pop(item_id, None)
+            self.audit.append("textos_editados", analise=analysis_id, alvo=alvo, campos=sorted(clean), restaurado=not clean)
+            self._save(doc)
+        return self.get(analysis_id)
 
     def update_labels(self, analysis_id: str, rotulos: dict) -> dict:
         """O analista pode renomear colunas para a apresentacao, sem alterar os dados."""
@@ -549,14 +625,14 @@ class Service:
     @staticmethod
     def _suggested_name(doc: dict, tipo: str) -> str:
         safe = re.sub(r"[^A-Za-z0-9_-]+", "_", doc["nome"]).strip("_")[:50] or "analise"
-        middle = {"base": "_base_higienizada", "auditoria": "_dossie_auditoria", "painel": "_painel", "powerbi": "_powerbi"}.get(tipo, "")
+        middle = {"base": "_base_higienizada", "auditoria": "_dossie_auditoria", "painel": "_painel", "powerbi": "_powerbi", "resumo": "_resumo_executivo"}.get(tipo, "")
         return f"{safe}{middle}_{datetime.now():%Y%m%d_%H%M%S}"
 
     def destination_check(self, analysis_id: str, pasta: str, tipo: str, formato: str, nome: str | None = None) -> dict:
         """Avisa sobre o destino e sobre dados pessoais antes de gravar qualquer arquivo."""
         doc = self._load(analysis_id)
         allowed = {"base": FORMATS, "painel": {"html"}, "powerbi": {"zip"}}.get(tipo, {"pdf", "docx"})
-        if tipo not in {"base", "relatorio", "auditoria", "painel", "powerbi"} or formato not in allowed:
+        if tipo not in {"base", "relatorio", "resumo", "auditoria", "painel", "powerbi"} or formato not in allowed:
             raise ValueError("Formato inválido.")
         info = inspect_folder(pasta, self.workspace)
         name = safe_filename(nome or self._suggested_name(doc, tipo), formato)
@@ -880,7 +956,13 @@ class Service:
         doc = self._load(analysis_id)
         if not doc.get("resultado"):
             raise ValueError("A análise ainda não tem resultado.")
-        items = jornada.checklist(doc, manual_changes(self._readable(doc)))
+        view = self._readable(doc)
+        items = jornada.checklist(doc, manual_changes(view))
+        stale = [item["titulo"] for item in [*view["paineis"], *((view.get("negocio") or {}).get("conclusoes") or [])] if item.get("texto_desatualizado")]
+        if stale:
+            # Texto escrito a mao nao se atualiza sozinho: os numeros citados podem ser de outra versao dos dados.
+            items.append({"id": "textos", "texto": "Textos editados conferidos com os dados atuais", "situacao": "atencao",
+                          "detalhe": f"Os dados mudaram depois da edição de: {', '.join(stale[:3])}{' e outros' if len(stale) > 3 else ''}. Confira os números citados."})
         return {"itens": items, "pendentes": sum(1 for item in items if item["situacao"] != "ok"),
                 "criticos": sum(1 for item in items if item["situacao"] == "critico")}
 
@@ -1045,6 +1127,15 @@ class Service:
             if self._needs_secret(doc):
                 raise PermissionError("Informe a senha do banco.")
             kept = {panel["id"] for panel in clean}
+            own = (doc.get("textos") or {}).get("painel") or {}
+            stored = {panel["id"]: panel for panel in doc["paineis"]}
+            for panel in clean:
+                # O editor de SQL tambem muda o titulo: se ha um titulo proprio, ele acompanha a mudanca.
+                if own.get(panel["id"], {}).get("titulo"):
+                    own[panel["id"]]["titulo"] = panel["titulo"]
+                # A legenda propria vem da tela; a guardada no painel continua a da regra.
+                if "legenda" in own.get(panel["id"], {}) and panel["id"] in stored:
+                    self._keep_rule_caption(panel, stored[panel["id"]])
             removed = [panel["titulo"] for panel in doc["paineis"] if panel["id"] not in kept]
             edited = [panel["titulo"] for panel in clean if any(old["id"] == panel["id"] and old["sql"] != panel["sql"] for old in doc["paineis"])]
             if removed or edited:
@@ -1052,9 +1143,41 @@ class Service:
             gone = {panel["id"] for panel in doc["paineis"] if panel["id"].startswith("n_") and panel["id"] not in kept}
             # Um indicador retirado pelo usuario nao volta sozinho quando os dados mudam.
             doc["negocio_removidos"] = sorted((set(doc.get("negocio_removidos") or []) | gone) - kept)
+            # Os removidos ficam guardados para o analista restaurar. Restaurar e so devolver o painel a lista.
+            now = _now().isoformat()
+            old_trash = doc.get("paineis_removidos") or []
+            restored = [item["id"] for item in old_trash if item["id"] in kept]
+            if restored:
+                self.audit.append("paineis_restaurados", analise=analysis_id, quantidade=len(restored))
+            trash = [item for item in old_trash if item["id"] not in kept]
+            for position, panel in enumerate(doc["paineis"]):
+                if panel["id"] not in kept:
+                    trash = [item for item in trash if item["id"] != panel["id"]]
+                    before = doc["paineis"][position - 1]["id"] if position else None
+                    trash.insert(0, {**panel, "removido_em": now, "posicao": position, "depois_de": before, "motivo": str(justificativa or "").strip()[:500] or None})
+            doc["paineis_removidos"] = trash[:MAX_REMOVED]
             doc["paineis"] = clean
             self.audit.append("paineis_alterados", analise=analysis_id, quantidade=len(clean))
             self._execute(doc, self._db_passwords.get(analysis_id))
+            self._save(doc)
+        return self.get(analysis_id)
+
+    def hide_conclusions(self, analysis_id: str, ocultas: list[str], justificativa: str | None = None) -> dict:
+        """O analista retira conclusoes do resumo. Nao reexecuta nada: so muda o que e apresentado."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            known = {item["id"]: item["titulo"] for item in (doc.get("negocio") or {}).get("conclusoes") or []}
+            wanted = [str(item) for item in ocultas or []]
+            if any(item not in known for item in wanted):
+                raise ValueError("Conclusão não encontrada.")
+            before = set(doc.get("conclusoes_ocultas") or [])
+            # Ocultas que sumiram da leitura atual continuam guardadas: voltam a valer se a conclusao voltar.
+            kept = sorted({item for item in before if item not in known} | set(wanted))
+            added = [known[item] for item in wanted if item not in before]
+            if added:
+                self._note(doc, "conclusao_retirada", ", ".join(added), justificativa)
+            doc["conclusoes_ocultas"] = kept
+            self.audit.append("conclusoes_retiradas", analise=analysis_id, quantidade=len([item for item in kept if item in known]))
             self._save(doc)
         return self.get(analysis_id)
 
@@ -1070,13 +1193,16 @@ class Service:
             if panel["tipo"] == "indicador":
                 raise ValueError("Indicadores não têm tipo de gráfico.")
             cleaned = clean_visual(visual)
+            if "legenda" in ((doc.get("textos") or {}).get("painel") or {}).get(panel_id, {}):
+                cleaned = self._keep_rule_caption({"visual": cleaned}, panel).get("visual", {})
             result = (doc.get("resultado") or {}).get("paineis", {}).get(panel_id)
             if result and not result.get("erro") and tipo not in compatible_charts({**panel, "visual": cleaned}, result):
                 raise ValueError("Este tipo de gráfico não é compatível com os dados do painel.")
             panel["tipo"] = tipo
             panel["visual"] = cleaned
             self._save(doc)
-        return {"id": panel_id, "tipo": tipo, "visual": panel["visual"]}
+            shown = self._own_panel_text(panel, ((doc.get("textos") or {}).get("painel") or {}).get(panel_id), None)
+        return {"id": panel_id, "tipo": tipo, "visual": shown.get("visual") or {}}
 
     def choose_focus(self, analysis_id: str, ids: list[str]) -> dict:
         """Monta o painel com os pontos escolhidos. Lista vazia volta ao painel padrao."""
@@ -1214,13 +1340,16 @@ class Service:
         return raw
 
     def build_report(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
-                     confirmado: bool = False, sobrescrever: bool = False) -> dict:
+                     confirmado: bool = False, sobrescrever: bool = False, resumo: bool = False) -> dict:
+        """Relatorio completo ou, com `resumo`, so o resumo executivo para encaminhar ao gestor."""
         doc = self._load(analysis_id)
         if not doc.get("resultado"):
             raise ValueError("A análise ainda não tem resultado.")
         if formato not in {"pdf", "docx"}:
             raise ValueError("Formato inválido.")
-        target, kind = self._export_target(analysis_id, doc, "relatorio", formato, destino, nome, confirmado, sobrescrever)
+        if resumo and not (doc.get("negocio") or {}).get("conclusoes"):
+            raise ValueError("Esta análise não tem resumo executivo.")
+        target, kind = self._export_target(analysis_id, doc, "resumo" if resumo else "relatorio", formato, destino, nome, confirmado, sobrescrever)
         identity = doc.get("identificacao") or {}
         theme = {
             **self.theme(), "autor": identity.get("analista", ""), "cargo": identity.get("cargo", ""),
@@ -1230,14 +1359,14 @@ class Service:
         try:
             draft = work / f"relatorio.{formato}"
             progresso.step(15, "Montando gráficos e textos")
-            (build_pdf if formato == "pdf" else build_docx)(self._readable(doc), theme, draft)
+            (build_pdf if formato == "pdf" else build_docx)(self._readable(doc), theme, draft, resumo=resumo)
             progresso.step(92, "Salvando o arquivo")
             digest = deliver(draft, target, sobrescrever)
         finally:
             shutil.rmtree(work, ignore_errors=True)
         if destino is not None:
             self.last_destination = str(target.parent)
-        self.audit.append("relatorio_gerado", analise=analysis_id, formato=formato, sha256=digest, versao_dados=doc["resultado"]["versao"], destino_tipo=kind)
+        self.audit.append("resumo_gerado" if resumo else "relatorio_gerado", analise=analysis_id, formato=formato, sha256=digest, versao_dados=doc["resultado"]["versao"], destino_tipo=kind)
         with self.lock:
             saved = self._load(analysis_id)
             saved["entregas"] = int(saved.get("entregas") or 0) + 1

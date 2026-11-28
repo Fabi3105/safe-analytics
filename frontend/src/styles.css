@@ -472,3 +472,19 @@ details.tool > summary { cursor: pointer; list-style-position: outside; }
 @media print { .no-print { display: none !important; } .exported .notice.warning { display: none; } }
 .crossing-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
 .crossing-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 7px; }
+
+/* Remocao de paineis: confirmacao no proprio cartao e lista para restaurar */
+.panel .mini button.remove { color: var(--crit-ink); }
+.kpi-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.remove-confirm { display: grid; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface-2, transparent); font-size: 13px; }
+.remove-confirm p { margin: 0; }
+.remove-confirm label { display: grid; gap: 4px; }
+.remove-confirm .actions { justify-content: flex-end; }
+.removed-panels .crossing-list li > span { display: block; }
+
+/* Textos escritos pelo analista */
+.text-editor { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--axis); border-radius: 8px; font-size: 13px; }
+.text-editor label { display: grid; gap: 4px; }
+.text-editor textarea { resize: vertical; }
+.edited-mark { display: inline-block; font-size: 11px; color: var(--text-muted); }
+.edited-mark.stale { color: var(--crit-ink); font-weight: 600; }

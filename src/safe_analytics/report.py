@@ -8,6 +8,7 @@ import io
 import os
 import re
 import tempfile
+import textwrap
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -211,6 +212,11 @@ def _lines(panel: dict, result: dict, color: str) -> bytes:
     return buffer.getvalue()
 
 
+def _short(text: str, size: int) -> str:
+    """Corta rotulos longos com reticencias, para o leitor saber que o nome continua."""
+    return text if len(text) <= size else text[: size - 1].rstrip() + "…"
+
+
 def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     if panel["tipo"] == "indicador":
         return None
@@ -249,14 +255,18 @@ def _chart(panel: dict, result: dict, color: str) -> bytes | None:
         axis.set_xticks(range(0, len(labels), step), labels[::step], rotation=35, ha="right", fontsize=7)
     elif kind == "barra":
         shown = list(zip(labels, values))[:20][::-1]
-        bars = axis.barh([s[0][:28] for s in shown], [s[1] for s in shown], color=color, height=0.68)
+        bars = axis.barh([_short(s[0], 30) for s in shown], [s[1] for s in shown], color=color, height=0.68)
         axis.tick_params(axis="y", labelsize=7)
         if show_values:
             axis.bar_label(bars, labels=[compact(s[1]) for s in shown], fontsize=6.5, padding=2, color="#52514e")
     else:
         bars = axis.bar(range(len(values)), values, color=color, width=0.88 if kind == "histograma" else 0.62)
         step = max(1, len(labels) // (8 if kind == "histograma" else 12))
-        axis.set_xticks(range(0, len(labels), step), [item[:18] for item in labels[::step]], rotation=30, ha="right", fontsize=7)
+        if len(labels) <= 7 and kind != "histograma":
+            # Poucas colunas: o nome inteiro cabe em ate tres linhas, sem inclinar.
+            axis.set_xticks(range(len(labels)), [textwrap.fill(_short(item, 54), 18) for item in labels], fontsize=7)
+        else:
+            axis.set_xticks(range(0, len(labels), step), [_short(item, 20) for item in labels[::step]], rotation=30, ha="right", fontsize=7)
         if show_values and len(values) <= 24:
             axis.bar_label(bars, labels=[compact(v) for v in values], fontsize=6.5, padding=2, color="#52514e")
     for side in ("top", "right"):
@@ -337,7 +347,27 @@ def _executive(doc: dict) -> dict | None:
 
 
 NOTES_HEAD = ["Quando", "Decisão", "Sobre", "Justificativa"]
-NOTE_NAMES = {"colunas": "Significado das colunas", "periodo": "Período", "painel_removido": "Painel removido", "painel_alterado": "Painel alterado"}
+NOTE_NAMES = {"colunas": "Significado das colunas", "periodo": "Período", "painel_removido": "Painel removido", "painel_alterado": "Painel alterado", "conclusao_retirada": "Conclusão retirada do resumo"}
+
+
+def _support(doc: dict, item: dict) -> tuple[dict, dict] | None:
+    """Painel que sustenta uma conclusao, para o resumo levar o grafico junto do texto."""
+    for key in ("painel", "painel_correlacao"):
+        panel = next((p for p in doc["paineis"] if p["id"] == item.get(key) and p["tipo"] != "indicador"), None)
+        result = doc["resultado"]["paineis"].get(panel["id"]) if panel else None
+        if panel and result and not result.get("erro"):
+            return panel, result
+    return None
+
+
+def _brief_lines(doc: dict) -> list[str]:
+    """Base analisada em duas linhas: quantos registros e de quando sao os dados."""
+    lines = _summary_lines(doc)
+    return [lines[0], lines[-1]]
+
+
+SUMMARY_NOTE = ("Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, "
+                "as decisões do analista e as consultas para conferência, está com o analista responsável.")
 
 
 def _notes(doc: dict) -> list[list[str]]:
@@ -366,7 +396,8 @@ def _evidence_line(item: dict) -> str:
     return " · ".join(parts)
 
 
-def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
+def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Path:
+    """Relatorio completo ou, com `resumo`, so a capa e o resumo executivo para o gestor."""
     primary, secondary = theme["cor_primaria"], theme["cor_secundaria"]
     base = getSampleStyleSheet()
     title = ParagraphStyle("T", parent=base["Title"], alignment=TA_LEFT, fontName="Helvetica-Bold", fontSize=24, leading=29, textColor=colors.HexColor(primary))
@@ -392,6 +423,8 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
     story.append(Paragraph(escape(doc["nome"]), h1))
     story += [Paragraph(escape(line), body) for line in _credit_lines(theme)]
     executive = _executive(doc)
+    if resumo and not executive:
+        raise ValueError("Esta análise não tem resumo executivo.")
     if doc.get("objetivo"):
         story += [Spacer(1, 0.4 * cm), Paragraph(f"<b>Pergunta do negócio:</b> {escape(doc['objetivo'])}", body)]
     if executive:
@@ -399,77 +432,86 @@ def build_pdf(doc: dict, theme: dict, output: Path) -> Path:
         if executive["escopo"]:
             story.append(Paragraph(escape(executive["escopo"]), body))
         story += [Spacer(1, 0.2 * cm), table([INDICATOR_HEAD, *executive["indicadores"]], [w * cm for w in INDICATOR_WIDTHS])]
-        if executive["conclusoes"]:
-            story.append(Paragraph("Principais conclusões", h1))
         for number, item in enumerate(executive["conclusoes"], 1):
-            block = [Paragraph(escape(f"{number}. {item['titulo']}"), h2), Paragraph(escape(item["o_que"]), body),
+            # O titulo da secao vai junto da primeira conclusao, para nao ficar sozinho no pe da pagina.
+            block = [Paragraph("Principais conclusões", h1)] if number == 1 else []
+            block += [Paragraph(escape(f"{number}. {item['titulo']}"), h2), Paragraph(escape(item["o_que"]), body),
                      Paragraph(f"<b>Por que importa:</b> {escape(item['por_que'])}", body), Paragraph(f"<b>Próximo passo sugerido:</b> {escape(item['acao'])}", body)]
             if item.get("limite"):
                 block.append(Paragraph(f"<b>Cuidado:</b> {escape(item['limite'])}", body))
+            support = _support(doc, item) if resumo else None
+            png = _chart(*support, primary) if support else None
+            if png:
+                block += [Paragraph(escape(support[0]["titulo"]), cell), RLImage(io.BytesIO(png), width=15 * cm, height=15 * cm * 3.1 / 7.2)]
             story.append(KeepTogether(block))
         story.append(Paragraph("Limites desta leitura", h2))
         story += [Paragraph(escape(line), body) for line in executive["limites"]]
         story.append(Paragraph("Base analisada", h1))
-    else:
+    if resumo:
+        story += [Paragraph(escape(line), body) for line in _brief_lines(doc)]
+        story += [Spacer(1, 0.3 * cm), Paragraph(escape(SUMMARY_NOTE), cell),
+                  Paragraph(f"Hash da fonte: {escape(doc['resultado']['fonte_hash'])} · versão {doc['resultado']['versao']} dos dados", mono)]
+    elif not executive:
         story += [Spacer(1, 0.8 * cm), Paragraph("Resumo", h1)]
-    story += [Paragraph(escape(line), body) for line in _summary_lines(doc)]
-    focus = _chosen_focus(doc)
-    if focus:
-        story.append(Paragraph("Foco da análise", h1))
-        for item in focus:
-            story += [Paragraph(escape(f"{item['tipo_nome']}: {item['titulo']}"), h2), Paragraph(escape(item["por_que"]), body)]
-    story.append(PageBreak())
+    if not resumo:
+        story += [Paragraph(escape(line), body) for line in _summary_lines(doc)]
+        focus = _chosen_focus(doc)
+        if focus:
+            story.append(Paragraph("Foco da análise", h1))
+            for item in focus:
+                story += [Paragraph(escape(f"{item['tipo_nome']}: {item['titulo']}"), h2), Paragraph(escape(item["por_que"]), body)]
+        story.append(PageBreak())
 
-    story.append(Paragraph("Resultados", h1))
-    panels = doc["paineis"]
-    results = doc["resultado"]["paineis"]
-    # Os indicadores de negocio ja aparecem no resumo executivo.
-    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
-    if indicators:
-        story.append(table([INDICATOR_HEAD, *indicators], [w * cm for w in INDICATOR_WIDTHS]))
-    for panel in panels:
-        result = results.get(panel["id"])
-        if panel["tipo"] == "indicador" or not result or result.get("erro"):
-            continue
-        block = [Paragraph(escape(panel["titulo"]), h2)]
-        if (panel.get("visual") or {}).get("legenda"):
-            block.append(Paragraph(escape(panel["visual"]["legenda"]), cell))
-        png = _chart(panel, result, primary)
-        if png:
-            block.append(RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2))
-        elif result["linhas"]:
-            rows = [result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]]
-            block.append(table(rows, [17 * cm / len(result["colunas"])] * len(result["colunas"])))
-        if small_groups(result, panel):
-            block.append(Paragraph(f"<b>Atenção:</b> {escape(small_note(small_groups(result, panel)))}", cell))
-        story.append(KeepTogether(block))
-
-    investigations = _investigations(doc)
-    if investigations:
-        story += [PageBreak(), Paragraph("Aprofundamentos", h1)]
-        for number, item in enumerate(investigations, 1):
-            block = [Paragraph(escape(f"{number}. {item['pergunta']}"), h2), Paragraph(f"<b>Resposta:</b> {escape(item['resposta'])}", body)]
-            block += [Paragraph(escape(line), body) for line in item.get("detalhes") or []]
-            if item.get("desatualizada"):
-                block.append(Paragraph("<b>Atenção:</b> os dados mudaram depois desta resposta. Refaça a pergunta antes de usar.", body))
+        story.append(Paragraph("Resultados", h1))
+        panels = doc["paineis"]
+        results = doc["resultado"]["paineis"]
+        # Os indicadores de negocio ja aparecem no resumo executivo.
+        indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
+        if indicators:
+            story.append(table([INDICATOR_HEAD, *indicators], [w * cm for w in INDICATOR_WIDTHS]))
+        for panel in panels:
+            result = results.get(panel["id"])
+            if panel["tipo"] == "indicador" or not result or result.get("erro"):
+                continue
+            block = [Paragraph(escape(panel["titulo"]), h2)]
+            if (panel.get("visual") or {}).get("legenda"):
+                block.append(Paragraph(escape(panel["visual"]["legenda"]), cell))
+            png = _chart(panel, result, primary)
+            if png:
+                block.append(RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2))
+            elif result["linhas"]:
+                rows = [result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]]
+                block.append(table(rows, [17 * cm / len(result["colunas"])] * len(result["colunas"])))
+            if small_groups(result, panel):
+                block.append(Paragraph(f"<b>Atenção:</b> {escape(small_note(small_groups(result, panel)))}", cell))
             story.append(KeepTogether(block))
-            png = _chart({**item["painel"], "id": item["id"]}, item["resultado"], primary) if item.get("painel") and item.get("resultado") else None
-            closing = [RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2)] if png else []
-            closing.append(Paragraph(escape(_evidence_line(item)), cell))
-            closing += [Paragraph(f"<b>Cuidado:</b> {escape(line)}", cell) for line in item.get("cuidados") or []]
-            story.append(KeepTogether(closing))
-    story += [PageBreak(), Paragraph("Qualidade dos dados", h1), table(_quality_rows(doc["resultado"]["perfil"], doc.get("rotulos")), [4.5 * cm, 2.5 * cm, 1.6 * cm, 8.4 * cm])]
-    notes = _notes(doc)
-    if notes:
-        story += [PageBreak(), Paragraph("Decisões do analista", h1), table([NOTES_HEAD, *notes], [3 * cm, 3.2 * cm, 4.4 * cm, 6.4 * cm])]
-    story += [PageBreak(), Paragraph("Anexo de verificação", h1), Paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.", body)]
-    story.append(Paragraph(f"Hash da fonte: {escape(doc['resultado']['fonte_hash'])}", mono))
-    for panel in panels:
-        result = results.get(panel["id"], {})
-        story.append(KeepTogether([Paragraph(escape(panel["titulo"]), h2), Paragraph(escape(panel["sql"]), mono), Paragraph(f"SHA-256: {escape(str(result.get('sha256')))}", mono)]))
-    for item in investigations:
-        if (item.get("painel") or {}).get("sql"):
-            story.append(KeepTogether([Paragraph(escape(f"Aprofundamento: {item['pergunta']}"), h2), Paragraph(escape(item["painel"]["sql"]), mono), Paragraph(f"SHA-256: {escape(str((item.get('resultado') or {}).get('sha256')))}", mono)]))
+
+        investigations = _investigations(doc)
+        if investigations:
+            story += [PageBreak(), Paragraph("Aprofundamentos", h1)]
+            for number, item in enumerate(investigations, 1):
+                block = [Paragraph(escape(f"{number}. {item['pergunta']}"), h2), Paragraph(f"<b>Resposta:</b> {escape(item['resposta'])}", body)]
+                block += [Paragraph(escape(line), body) for line in item.get("detalhes") or []]
+                if item.get("desatualizada"):
+                    block.append(Paragraph("<b>Atenção:</b> os dados mudaram depois desta resposta. Refaça a pergunta antes de usar.", body))
+                story.append(KeepTogether(block))
+                png = _chart({**item["painel"], "id": item["id"]}, item["resultado"], primary) if item.get("painel") and item.get("resultado") else None
+                closing = [RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2)] if png else []
+                closing.append(Paragraph(escape(_evidence_line(item)), cell))
+                closing += [Paragraph(f"<b>Cuidado:</b> {escape(line)}", cell) for line in item.get("cuidados") or []]
+                story.append(KeepTogether(closing))
+        story += [PageBreak(), Paragraph("Qualidade dos dados", h1), table(_quality_rows(doc["resultado"]["perfil"], doc.get("rotulos")), [4.5 * cm, 2.5 * cm, 1.6 * cm, 8.4 * cm])]
+        notes = _notes(doc)
+        if notes:
+            story += [PageBreak(), Paragraph("Decisões do analista", h1), table([NOTES_HEAD, *notes], [3 * cm, 3.2 * cm, 4.4 * cm, 6.4 * cm])]
+        story += [PageBreak(), Paragraph("Anexo de verificação", h1), Paragraph("Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.", body)]
+        story.append(Paragraph(f"Hash da fonte: {escape(doc['resultado']['fonte_hash'])}", mono))
+        for panel in panels:
+            result = results.get(panel["id"], {})
+            story.append(KeepTogether([Paragraph(escape(panel["titulo"]), h2), Paragraph(escape(panel["sql"]), mono), Paragraph(f"SHA-256: {escape(str(result.get('sha256')))}", mono)]))
+        for item in investigations:
+            if (item.get("painel") or {}).get("sql"):
+                story.append(KeepTogether([Paragraph(escape(f"Aprofundamento: {item['pergunta']}"), h2), Paragraph(escape(item["painel"]["sql"]), mono), Paragraph(f"SHA-256: {escape(str((item.get('resultado') or {}).get('sha256')))}", mono)]))
 
     footer = theme.get("rodape") or ""
 
@@ -519,7 +561,10 @@ def _rgb(hex_color: str) -> RGBColor:
     return RGBColor.from_string(hex_color[1:].upper())
 
 
-def build_docx(doc: dict, theme: dict, output: Path) -> Path:
+def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Path:
+    """Relatorio completo ou, com `resumo`, so a capa e o resumo executivo para o gestor."""
+    if resumo and not _executive(doc):
+        raise ValueError("Esta análise não tem resumo executivo.")
     document = Document(io.BytesIO(base64.b64decode(theme["modelo_docx"]))) if theme.get("modelo_docx") else Document()
     primary = _rgb(theme["cor_primaria"])
     secondary = _rgb(theme["cor_secundaria"])
@@ -583,9 +628,26 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
                     paragraph = document.add_paragraph()
                     paragraph.add_run(label).bold = True
                     paragraph.add_run(item[key])
+            support = _support(doc, item) if resumo else None
+            png = _chart(*support, theme["cor_primaria"]) if support else None
+            if png:
+                caption = document.add_paragraph(support[0]["titulo"])
+                caption.runs[0].font.size = Pt(8)
+                caption.paragraph_format.keep_with_next = True
+                document.add_picture(io.BytesIO(png), width=Cm(15))
+                document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
         document.add_heading("Limites desta leitura", 2)
         for line in executive["limites"]:
             document.add_paragraph(line, style="List Bullet")
+        if resumo:
+            document.add_heading("Base analisada", 2)
+            for line in _brief_lines(doc):
+                document.add_paragraph(line, style="List Bullet")
+            note = document.add_paragraph(SUMMARY_NOTE)
+            note.runs[0].font.size = Pt(8)
+            stamp = document.add_paragraph(f"Hash da fonte: {doc['resultado']['fonte_hash']} · versão {doc['resultado']['versao']} dos dados")
+            stamp.runs[0].font.size = Pt(7)
+            return _save_docx(document, theme, output)
         document.add_page_break()
     document.add_heading("Base analisada" if executive else "Resumo", 1)
     for line in _summary_lines(doc):
@@ -670,6 +732,11 @@ def build_docx(doc: dict, theme: dict, output: Path) -> Path:
             digest = document.add_paragraph().add_run(f"SHA-256: {(item.get('resultado') or {}).get('sha256')}")
             digest.font.size = Pt(7.5)
 
+    return _save_docx(document, theme, output)
+
+
+def _save_docx(document, theme: dict, output: Path) -> Path:
+    """Rodape com a assinatura e propriedades do arquivo, iguais no relatorio e no resumo."""
     footer = document.sections[0].footer.paragraphs[0]
     footer.text = ""
     footer.add_run().add_picture(io.BytesIO(mark_png(128)), height=Cm(0.45))

@@ -18,6 +18,14 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
 7. **Entrega** relatórios PDF e Word com a marca do Safe Analytics e do cliente (o logo é enquadrado na tela, com zoom, posição e corte das bordas vazias, na mesma área que aparece no painel e no relatório), e a base higienizada com dicionário de dados, na pasta ou no servidor escolhido, com avisos de segurança. Também exporta o painel para encaminhar junto com o relatório:
    - **Painel em HTML:** um arquivo único que abre em qualquer navegador, sem instalar nada e sem internet. Leva gráficos, indicadores, metas e conclusões daquela versão dos dados, mas não a base nem o SQL. Os filtros ficam de fora.
    - **Pacote para Power BI:** um .zip com a base higienizada em Parquet, o dicionário, a consulta do Power Query, as medidas em DAX equivalentes aos indicadores (mesmo período e mesmas exclusões), os valores de referência para conferir e o painel em HTML.
+   - **Resumo executivo em PDF ou Word:** só a capa, os indicadores e as conclusões, cada uma com o gráfico que a sustenta, para encaminhar ao gestor. O relatório completo continua com o analista.
+
+   A pasta de destino pode ser digitada, escolhida na lista ou na janela **Procurar pasta...** do próprio Windows.
+
+   Antes da apresentação, o analista **limpa e ajusta o painel**:
+   - **Remove** gráficos e indicadores repetidos ou que não servem, com motivo opcional. Os removidos ficam em "Painéis removidos" e podem ser restaurados no mesmo lugar. Se uma conclusão do resumo usa o painel removido, a tela oferece retirá-la junto.
+   - **Retira conclusões** do resumo executivo e as devolve quando quiser.
+   - **Reescreve** o título e a explicação de cada gráfico e indicador e os textos de cada conclusão. O texto próprio vale no painel, nos relatórios e no painel exportado, e sobrevive à atualização dos dados. Quando os dados mudam depois da edição, a marca "confira os números" aparece e a conferência antes da entrega avisa.
 8. **Responde perguntas** sobre o peso de cada fator descontando os demais (regressão múltipla validada), comparação, causas prováveis, evolução, mudança entre períodos, combinações, relação, concentração, retorno e meses atípicos, com evidência, SQL visível e próximas perguntas, sem IA.
 9. **Audita** com um dossiê técnico: conciliação com a fonte, linhagem, integridade, testes estatísticos, robustez, reprodução, amostra para teste, checklist e registro do parecer do revisor. Quando um painel não repete o resultado guardado, o dossiê diz qual painel, a causa provável (resultado guardado desatualizado, consulta instável ou resultado cortado no limite de linhas), quantas linhas mudaram e como corrigir. Para o caso mais comum, o botão **Atualizar a análise e gerar de novo** resolve.
 
@@ -36,7 +44,7 @@ A jornada ajuda a evitar os erros mais comuns:
 3. **Pergunta do negócio**, que abre o relatório e destaca os pontos de foco ligados a ela.
 4. **Confirmação do significado das colunas** logo depois da execução. Avisa sobre preço unitário com quantidade, colunas candidatas em dobro, data de outra etapa e meses deixados fora. Ali também se escolhe o período à mão.
 5. **Conferência antes de entregar**: colunas confirmadas, período, painéis com erro, grupos pequenos, dados pessoais, respostas desatualizadas e painéis alterados à mão.
-6. **Justificativas** ao mudar colunas ou período e ao alterar ou excluir painéis. Elas vão para o relatório, em "Decisões do analista". A trilha de auditoria guarda só o tipo da decisão.
+6. **Justificativas** ao mudar colunas ou período, ao alterar ou excluir painéis e ao retirar conclusões. Elas vão para o relatório, em "Decisões do analista". A trilha de auditoria guarda só o tipo da decisão.
 
 ## Validação
 
@@ -57,7 +65,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.12.3` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.12.4` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

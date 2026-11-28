@@ -22,8 +22,9 @@ function track(token) {
   return () => { clearTimeout(timer); running.delete(token); emit(); };
 }
 
-async function call(method, url, body) {
-  const token = method === "GET" ? null : newToken();
+async function call(method, url, body, quiet = false) {
+  // `quiet`: sem barra de progresso, para esperas que dependem do usuario, como a janela de pastas.
+  const token = method === "GET" || quiet ? null : newToken();
   const stop = token ? track(token) : () => {};
   try {
     const headers = body === undefined ? {} : { "Content-Type": "application/json" };
@@ -44,7 +45,7 @@ async function call(method, url, body) {
 
 export const api = {
   get: (url) => call("GET", url),
-  post: (url, body = {}) => call("POST", url, body),
+  post: (url, body = {}, quiet = false) => call("POST", url, body, quiet),
   put: (url, body) => call("PUT", url, body),
   patch: (url, body) => call("PATCH", url, body),
   del: (url) => call("DELETE", url),

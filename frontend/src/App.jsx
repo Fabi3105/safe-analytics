@@ -763,8 +763,60 @@ function TargetEditor({ target, better, current, busy, onSave, onClose }) {
   );
 }
 
-function KpiCard({ panel, result, target, busy, onTarget }) {
+// Textos que o analista pode reescrever. Vale no painel, nos relatorios e no painel exportado.
+const TEXT_FORMS = {
+  painel: [["titulo", "Título", 120, false], ["legenda", "Explicação abaixo do título", 600, true]],
+  conclusao: [["titulo", "Título", 160, false], ["o_que", "O que os dados mostram", 1200, true], ["por_que", "Por que importa", 1200, true], ["acao", "Próximo passo sugerido", 800, true], ["limite", "Cuidado", 600, true]],
+};
+
+function TextEditor({ kind, item, busy, onSave, onClose }) {
+  const fields = TEXT_FORMS[kind];
+  const initial = Object.fromEntries(fields.map(([key]) => [key, key === "legenda" ? item.visual?.legenda || "" : item[key] || ""]));
+  const [draft, setDraft] = useState(initial);
+  const changed = fields.some(([key]) => draft[key] !== initial[key]);
+  return (
+    <div className="text-editor no-present stack">
+      {fields.map(([key, label, max, long]) => (
+        <label key={key}>{label}
+          {long ? <textarea rows={key === "legenda" ? 2 : 3} maxLength={max} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
+            : <input maxLength={max} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />}
+        </label>
+      ))}
+      <p className="muted small">O texto vale no painel, no PDF, no Word e no painel exportado. Os números do gráfico não mudam. Se os dados forem atualizados, o programa avisa para você conferir o texto.</p>
+      <div className="actions">
+        {item.texto_editado && <button type="button" disabled={busy} onClick={() => onSave(null)}>Voltar ao texto automático</button>}
+        <span className="grow" />
+        <button type="button" onClick={onClose}>Cancelar</button>
+        <button type="button" className="primary" disabled={busy || !changed} onClick={() => onSave(draft)}>Salvar texto</button>
+      </div>
+    </div>
+  );
+}
+
+const EditedMark = ({ item }) => (item.texto_editado ? <span className={`edited-mark no-present ${item.texto_desatualizado ? "stale" : ""}`} title={item.texto_desatualizado ? "Os dados mudaram depois desta edição. Confira os números do texto." : "Texto escrito pelo analista"}>{item.texto_desatualizado ? "● texto editado: confira os números" : "texto editado"}</span> : null);
+
+// Confirma a remocao. O motivo e opcional e vai para o relatorio e para a auditoria.
+function RemoveConfirm({ title, busy, onConfirm, onClose, linked = [] }) {
+  const [reason, setReason] = useState("");
+  // Conclusao do resumo apoiada neste painel: sem ele, ela ficaria sem o grafico de apoio.
+  const [alsoHide, setAlsoHide] = useState(true);
+  return (
+    <div className="remove-confirm no-present" role="group" aria-label={`Remover ${title}`}>
+      <p><b>Remover “{title}” do painel?</b> Ele sai também do PDF, do Word e do painel exportado. Dá para restaurar depois em Painéis removidos.</p>
+      <label>Motivo (opcional)<input value={reason} maxLength={500} placeholder="Ex.: repete o gráfico de vendas por mês" onChange={(e) => setReason(e.target.value)} /></label>
+      {!!linked.length && <label className="check"><input type="checkbox" checked={alsoHide} onChange={(e) => setAlsoHide(e.target.checked)} />Retirar também do resumo executivo a conclusão que usa este painel: {linked.map((item) => `“${item.titulo}”`).join(", ")}</label>}
+      <div className="actions">
+        <button type="button" onClick={onClose}>Cancelar</button>
+        <button type="button" className="danger" disabled={busy} onClick={() => onConfirm(reason, alsoHide ? linked.map((item) => item.id) : [])}>Remover</button>
+      </div>
+    </div>
+  );
+}
+
+function KpiCard({ panel, result, target, busy, onTarget, onRemove, linked, onText }) {
   const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [writing, setWriting] = useState(false);
   const visual = panel.visual || {};
   const value = columnValue(result, "valor");
   const margin = columnValue(result, "margem");
@@ -787,7 +839,16 @@ function KpiCard({ panel, result, target, busy, onTarget }) {
       )}
       {status && <span className={`light ${status.situacao}`}><i aria-hidden="true" />{status.texto} · meta {target.sentido === "menor" ? "≤" : "≥"} <UnitValue value={target.valor} visual={visual} /></span>}
       {visual.legenda && <small>{visual.legenda}</small>}
-      {onTarget && <button type="button" className="link small no-present" onClick={() => setEditing(!editing)}>{target ? "Alterar meta" : "Definir meta"}</button>}
+      {(onTarget || onRemove || onText) && (
+        <span className="kpi-actions no-present">
+          {onTarget && <button type="button" className="link small" onClick={() => setEditing(!editing)}>{target ? "Alterar meta" : "Definir meta"}</button>}
+          {onText && <button type="button" className="link small" onClick={() => setWriting(!writing)}>Editar texto</button>}
+          {onRemove && <button type="button" className="link small" onClick={() => setRemoving(!removing)}>Remover</button>}
+        </span>
+      )}
+      <EditedMark item={panel} />
+      {writing && <TextEditor kind="painel" item={panel} busy={busy} onClose={() => setWriting(false)} onSave={async (campos) => { if (await onText("painel", panel.id, campos)) setWriting(false); }} />}
+      {removing && <RemoveConfirm title={panel.titulo} linked={linked} busy={busy} onClose={() => setRemoving(false)} onConfirm={(reason, hide) => onRemove(panel.id, reason, hide)} />}
       {editing && <TargetEditor target={target} better={visual.melhor} current={value} busy={busy} onClose={() => setEditing(false)} onSave={async (next) => { if (await onTarget(panel.id, next)) setEditing(false); }} />}
     </article>
   );
@@ -853,9 +914,11 @@ function Themes({ doc, busy, onSave }) {
   );
 }
 
-function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onDeepen }) {
+function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onDeepen, presenting, linked, onText }) {
   const level = useLevel();
   const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [tuning, setTuning] = useState(false);
   const series = result && !result.erro ? chartSeries(panel, result) : null;
   const shown = result && !result.erro ? resolveChart(panel, result) : panel.tipo;
@@ -879,8 +942,13 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
           {isChart && <button aria-expanded={tuning} onClick={() => setTuning(!tuning)}>Ajustar</button>}
           {onDeepen && <button onClick={onDeepen} title="Abrir em Perguntar aos dados">Aprofundar</button>}
           {atLeast(level, "analista") && <button onClick={() => setEditing(!editing)}>SQL</button>}
+          {onText && <button onClick={() => setWriting(!writing)}>Editar texto</button>}
+          {!presenting && <button className="remove" aria-label={`Remover ${panel.titulo}`} title="Remover este painel" onClick={() => setRemoving(!removing)}>Remover</button>}
         </div>
       </header>
+      {removing && <RemoveConfirm title={panel.titulo} linked={linked} busy={busy} onClose={() => setRemoving(false)} onConfirm={(reason, hide) => onDelete(panel.id, reason, hide)} />}
+      <EditedMark item={panel} />
+      {writing && <TextEditor kind="painel" item={panel} busy={busy} onClose={() => setWriting(false)} onSave={async (campos) => { if (await onText("painel", panel.id, campos)) setWriting(false); }} />}
       {tuning && isChart && (
         <div className="tune no-present">
           <label>Ordenar
@@ -938,7 +1006,7 @@ function Checklist({ id, onState }) {
 
 function ExportDialog({ id, job, onClose, onDone }) {
   const isBase = job.tipo === "base";
-  const [checked, setChecked] = useState(!["relatorio", "painel"].includes(job.tipo));
+  const [checked, setChecked] = useState(!["relatorio", "resumo", "painel"].includes(job.tipo));
   const exportsPanel = job.tipo === "painel" || job.tipo === "powerbi";
   const [formato, setFormato] = useState(job.formato);
   const [pasta, setPasta] = useState("");
@@ -986,26 +1054,44 @@ function ExportDialog({ id, job, onClose, onDone }) {
     return () => { active = false; clearTimeout(timer); };
   }, [id, job.tipo, pasta, formato, nome]);
   const create = () => run(async () => { const made = await api.post("/api/pastas", { pai: pasta, nome: newFolder }); setNewFolder(""); await go(made.pasta); });
+  // Janela "Selecionar pasta" do proprio Windows. Cancelar mantem a pasta atual.
+  const [picking, setPicking] = useState(false);
+  const pick = async () => {
+    setPicking(true);
+    setProblem("");
+    try {
+      const chosen = await api.post("/api/pastas/escolher", { inicial: pasta || null }, true);
+      if (chosen.pasta) await go(chosen.pasta);
+    } catch (failure) {
+      setProblem(failure.message);
+    } finally {
+      setPicking(false);
+    }
+  };
   const save = () => run(async () => {
     const url = job.tipo === "auditoria" ? `/api/auditoria/${id}/exportar` : exportsPanel ? `/api/analises/${id}/painel` : `/api/analises/${id}/${isBase ? "base" : "relatorio"}`;
     const sent = job.tipo === "powerbi" ? "powerbi" : formato;
-    onDone(job.tipo, await api.post(url, { formato: sent, destino: pasta, nome, confirmado: confirmed, sobrescrever: overwrite }));
+    const extra = job.tipo === "resumo" ? { resumo: true } : {};
+    onDone(job.tipo, await api.post(url, { formato: sent, destino: pasta, nome, confirmado: confirmed, sobrescrever: overwrite, ...extra }));
   });
   const blocked = !check || !check.gravavel || (check.exige_confirmacao && !confirmed) || (check.existe && !overwrite) || !nome.trim() || !checked;
   return (
     <div className="modal-back" role="presentation">
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
-        <header><h2 id="export-title">{isBase ? "Exportar base higienizada" : job.tipo === "painel" ? "Exportar painel em HTML" : job.tipo === "powerbi" ? "Exportar pacote para Power BI" : `Salvar ${job.tipo === "auditoria" ? "dossiê de auditoria" : "relatório"} ${formato === "pdf" ? "PDF" : "Word"}`}</h2><button aria-label="Fechar" onClick={onClose}>×</button></header>
+        <header><h2 id="export-title">{isBase ? "Exportar base higienizada" : job.tipo === "painel" ? "Exportar painel em HTML" : job.tipo === "powerbi" ? "Exportar pacote para Power BI" : `Salvar ${job.tipo === "auditoria" ? "dossiê de auditoria" : job.tipo === "resumo" ? "resumo executivo" : "relatório"} ${formato === "pdf" ? "PDF" : "Word"}`}</h2><button aria-label="Fechar" onClick={onClose}>×</button></header>
         <div className="modal-body">
-          {(job.tipo === "relatorio" || job.tipo === "painel") && <Checklist id={id} onState={setChecked} />}
+          {["relatorio", "resumo", "painel"].includes(job.tipo) && <Checklist id={id} onState={setChecked} />}
+          {job.tipo === "resumo" && <p className="muted small">Só a capa, os indicadores e as conclusões do resumo executivo, cada uma com o gráfico que a sustenta. Feito para encaminhar ao gestor. Os resultados detalhados, a qualidade dos dados e as consultas ficam no relatório completo.</p>}
           {job.tipo === "painel" && <p className="muted small">Um arquivo único que abre em qualquer navegador, sem instalar nada e sem internet. Leva os gráficos, indicadores e conclusões desta versão dos dados, mas não a base: os filtros ficam de fora.</p>}
           {job.tipo === "powerbi" && <p className="muted small">Um .zip com a base higienizada em Parquet, o dicionário, a consulta do Power Query, as medidas em DAX equivalentes aos indicadores, os valores de referência para conferir e o painel em HTML. Siga o LEIA-ME.txt dentro do pacote.</p>}
           <label>Pasta ou servidor
             <span className="path-row">
               <input value={typed} placeholder="D:\Relatorios ou \\servidor\pasta" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(typed); }} />
               <button type="button" onClick={() => go(typed)}>Ir</button>
+              <button type="button" className="primary" disabled={picking} onClick={pick}>{picking ? "Aguardando..." : "Procurar pasta..."}</button>
             </span>
           </label>
+          {picking && <p className="muted small">A janela de pastas do Windows foi aberta. Se não aparecer, procure por ela na barra de tarefas.</p>}
           <div className="browser">
             <div className="browser-path">
               <button type="button" disabled={!folder || folder.pai === null} onClick={() => (folder.pai ? go(folder.pai) : api.get("/api/arquivos?extensoes=__nenhuma__").then((d) => { setFolder(d); setPasta(""); setTyped(""); }))}>Voltar</button>
@@ -1106,7 +1192,9 @@ function RolesEditor({ business, columns, labels = {}, busy, onSave, onClose }) 
   );
 }
 
-function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles }) {
+function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles, retired = [], onHide, onText }) {
+  const [writing, setWriting] = useState(null);
+  const retiredIds = retired.map((item) => item.id);
   const [editing, setEditing] = useState(false);
   const items = business?.conclusoes || [];
   if (!business) return null;
@@ -1126,9 +1214,20 @@ function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles }) {
             <p><b>Por que importa:</b> {item.por_que}</p>
             <p><b>Próximo passo sugerido:</b> {item.acao}</p>
             {item.limite && <p className="muted small">Cuidado: {item.limite}</p>}
+            <span className="kpi-actions no-present">
+              {onText && <button type="button" className="link small" onClick={() => setWriting(writing === item.id ? null : item.id)}>Editar texto</button>}
+              {onHide && <button type="button" className="link small" disabled={busy} onClick={() => onHide([...retiredIds, item.id])}>Retirar do resumo</button>}
+              <EditedMark item={item} />
+            </span>
+            {writing === item.id && <TextEditor kind="conclusao" item={item} busy={busy} onClose={() => setWriting(null)} onSave={async (campos) => { if (await onText("conclusao", item.id, campos)) setWriting(null); }} />}
           </li>
         ))}
       </ol>
+      {onHide && !!retired.length && (
+        <details className="no-present"><summary>Conclusões retiradas do resumo ({retired.length})</summary>
+          <ul className="crossing-list">{retired.map((item) => <li key={item.id}><span>{item.titulo}</span><button type="button" disabled={busy} onClick={() => onHide(retiredIds.filter((other) => other !== item.id))}>Voltar ao resumo</button></li>)}</ul>
+        </details>
+      )}
       {!!business.limites?.length && <details className="no-present"><summary>Limites desta leitura</summary><ul>{business.limites.map((line) => <li key={line}>{line}</li>)}</ul></details>}
     </section>
   );
@@ -1401,7 +1500,27 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
   const indicators = doc.paineis.filter((p) => p.tipo === "indicador");
   const others = doc.paineis.filter((p) => p.tipo !== "indicador");
   const savePanel = (draft, reason) => save(doc.paineis.some((p) => p.id === draft.id) ? doc.paineis.map((p) => (p.id === draft.id ? draft : p)) : [...doc.paineis, draft], reason);
-  const deletePanel = (panelId, reason) => save(doc.paineis.filter((p) => p.id !== panelId), reason);
+  const hidden = (doc.conclusoes_retiradas || []).map((item) => item.id);
+  const saveText = (alvo, itemId, campos) => run(async () => { setDoc(await api.put(`/api/analises/${id}/textos/${alvo}/${itemId}`, { campos })); return true; });
+  const hideConclusions = (ids, justificativa) => run(async () => { setDoc(await api.put(`/api/analises/${id}/conclusoes/ocultas`, { ocultas: ids, justificativa: justificativa || null })); return true; });
+  const linkedTo = (panelId) => (doc.negocio?.conclusoes || []).filter((item) => item.painel === panelId || item.painel_correlacao === panelId);
+  const deletePanel = async (panelId, reason, hide = []) => {
+    // Retira a conclusao antes: o painel removido nao pode continuar citado no resumo.
+    if (hide.length && !(await hideConclusions([...hidden, ...hide], reason))) return false;
+    return save(doc.paineis.filter((p) => p.id !== panelId), reason);
+  };
+  // Volta para a posicao em que estava. O servidor tira o painel da lista de removidos.
+  const restorePanel = async (item) => {
+    const list = [...doc.paineis];
+    // Volta logo depois do painel que vinha antes dele; se esse tambem saiu, usa a posicao antiga.
+    const after = item.depois_de ? list.findIndex((p) => p.id === item.depois_de) : -1;
+    const at = !item.depois_de ? 0 : after >= 0 ? after + 1 : Math.min(item.posicao ?? list.length, list.length);
+    list.splice(at, 0, item);
+    if (!(await save(list))) return false;
+    // A conclusao retirada junto com o painel volta com ele.
+    const back = (doc.conclusoes_retiradas || []).filter((c) => c.painel === item.id).map((c) => c.id);
+    return back.length ? hideConclusions(hidden.filter((other) => !back.includes(other))) : true;
+  };
   const saveGoal = (objetivo) => run(async () => { setDoc(await api.put(`/api/analises/${id}/objetivo`, { objetivo })); return true; });
   const downloadSql = () => run(async () => {
     const bundle = await api.get(`/api/analises/${id}/sql`);
@@ -1471,6 +1590,8 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
           <button disabled={busy} onClick={refresh}>{busy ? "Processando..." : "Atualizar agora"}</button>
           <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "pdf" })}>Gerar PDF</button>
           <button disabled={busy} onClick={() => setExportJob({ tipo: "relatorio", formato: "docx" })}>Gerar Word</button>
+          {!!doc.negocio?.conclusoes?.length && <button disabled={busy} onClick={() => setExportJob({ tipo: "resumo", formato: "pdf" })}>Resumo em PDF</button>}
+          {!!doc.negocio?.conclusoes?.length && <button disabled={busy} onClick={() => setExportJob({ tipo: "resumo", formato: "docx" })}>Resumo em Word</button>}
           <button disabled={busy} onClick={() => setExportJob({ tipo: "painel", formato: "html" })}>Exportar painel</button>
           {atLeast(level, "analista") && <button disabled={busy} onClick={() => setExportJob({ tipo: "powerbi", formato: "zip" })}>Pacote Power BI</button>}
           {atLeast(level, "analista") && <button disabled={busy} onClick={() => setExportJob({ tipo: "base", formato: "parquet" })}>Exportar base</button>}
@@ -1491,7 +1612,7 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
           <button disabled={!password || busy} onClick={refresh}>Reconectar</button>
         </p>
       )}
-      {report && <p className="notice good"><b>{{ painel: "Painel salvo em", powerbi: "Pacote para Power BI salvo em" }[report.tipo] || "Relatório salvo em"}:</b> <code>{report.caminho}</code><br />{report.tipo === "powerbi" ? "Abra o LEIA-ME.txt do pacote para montar o painel no Power BI e conferir os valores." : "Antes de enviar, leia as 3 primeiras conclusões e confira se respondem à pergunta do negócio."}</p>}
+      {report && <p className="notice good"><b>{{ painel: "Painel salvo em", powerbi: "Pacote para Power BI salvo em", resumo: "Resumo executivo salvo em" }[report.tipo] || "Relatório salvo em"}:</b> <code>{report.caminho}</code><br />{report.tipo === "powerbi" ? "Abra o LEIA-ME.txt do pacote para montar o painel no Power BI e conferir os valores." : "Antes de enviar, leia as 3 primeiras conclusões e confira se respondem à pergunta do negócio."}</p>}
       <NextStep doc={doc} onAction={act} />
       {period?.meses_excluidos?.length > 0 && (
         <p className="notice warning no-present"><b>● Período analisado: {period.rotulo}.</b> {fmt(period.linhas_excluidas)} registros de {period.meses_excluidos.length} {period.meses_excluidos.length === 1 ? "mês ficaram" : "meses ficaram"} fora ({period.manual ? "fora do período escolhido" : "incompletos ou com volume residual"}). <button className="link" onClick={onColumns}>Ver ou mudar o período</button></p>
@@ -1511,21 +1632,46 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
         </div>
       )}
       <div className={`kpis ${busy ? "dim" : ""}`}>
-        {indicators.map((p) => <KpiCard key={p.id} panel={p} result={results[p.id]} target={doc.metas?.[p.id]} busy={busy} onTarget={presenting ? null : saveTarget} />)}
+        {indicators.map((p) => <KpiCard key={p.id} panel={p} result={results[p.id]} target={doc.metas?.[p.id]} busy={busy} onTarget={presenting ? null : saveTarget} onRemove={presenting ? null : deletePanel} linked={linkedTo(p.id)} onText={presenting ? null : saveText} />)}
       </div>
-      <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} />
+      <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} retired={doc.conclusoes_retiradas || []} onHide={presenting ? null : (ids) => hideConclusions(ids)} onText={presenting ? null : saveText} />
       <Themes doc={doc} busy={busy} onSave={saveThemes} />
       <div className={`panels ${busy ? "dim" : ""}`}>
         {others.map((p) => {
           const spec = deepenSpec(p, doc, filters);
-          return <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} onDeepen={spec && !presenting ? () => setAsking(spec) : null} />;
+          return <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} presenting={presenting} linked={linkedTo(p.id)} onText={presenting ? null : saveText} onDeepen={spec && !presenting ? () => setAsking(spec) : null} />;
         })}
       </div>
+      {!presenting && <RemovedPanels doc={doc} busy={busy} onRestore={restorePanel} />}
       {atLeast(level, "analista") && <CompareCuts id={id} doc={doc} />}
       {atLeast(level, "analista") && <Changes id={id} doc={doc} />}
       <div className="no-present"><Quality profile={data.perfil} labels={doc.rotulos} custom={doc.rotulos_personalizados} busy={busy} onSaveLabels={saveLabels} /></div>
       <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>
     </div>
+  );
+}
+
+function RemovedPanels({ doc, busy, onRestore }) {
+  const [open, setOpen] = useState(false);
+  const items = doc.paineis_removidos || [];
+  if (!items.length) return null;
+  return (
+    <section className="card stack removed-panels">
+      <div className="executive-head">
+        <div><h2>Painéis removidos ({items.length})</h2><p className="muted small">Não aparecem no painel nem nos relatórios. Restaure os que fizerem falta.</p></div>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Recolher" : "Ver removidos"}</button>
+      </div>
+      {open && (
+        <ul className="crossing-list">
+          {items.map((item) => (
+            <li key={item.id}>
+              <span>{item.titulo}<span className="muted small"> · removido em {fmtDate(item.removido_em)}{item.motivo ? ` · ${item.motivo}` : ""}</span></span>
+              <button type="button" disabled={busy} onClick={() => onRestore(item)}>Restaurar</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

@@ -198,6 +198,25 @@ def test_api_bloqueia_host_e_origem(client):
     assert test.post("/api/desbloquear", json={"senha": FRASE_TESTE}, headers={"origin": "http://malicioso.example"}).status_code == 403
 
 
+def test_janela_de_pastas_exige_sessao_e_devolve_so_o_caminho(client, monkeypatch, tmp_path):
+    from safe_analytics import seletor
+    test, _ = client
+    pedidos = []
+    monkeypatch.setattr(seletor, "choose_folder", lambda inicial: pedidos.append(inicial) or str(tmp_path))
+    assert test.post("/api/pastas/escolher", json={"inicial": None}).status_code == 401
+    test.get("/entrar?t=token-unico", follow_redirects=False)
+    assert test.post("/api/pastas/escolher", json={"inicial": "D:\\Relatorios"}).json() == {"pasta": str(tmp_path)}
+    monkeypatch.setattr(seletor, "choose_folder", lambda inicial: None)
+    assert test.post("/api/pastas/escolher", json={}).json() == {"pasta": None}, "cancelar nao muda a pasta"
+
+    def aberta(inicial):
+        raise RuntimeError("A janela de escolha de pasta já está aberta.")
+    monkeypatch.setattr(seletor, "choose_folder", aberta)
+    resposta = test.post("/api/pastas/escolher", json={})
+    assert resposta.status_code == 400 and "já está aberta" in resposta.json()["detail"]
+    assert pedidos == ["D:\\Relatorios"]
+
+
 def test_fluxo_completo_com_relatorios(client, base_csv):
     test, service = client
     test.get("/entrar?t=token-unico", follow_redirects=False)

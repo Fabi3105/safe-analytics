@@ -11,7 +11,7 @@ from typing import Any, Callable
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
-from . import progresso
+from . import progresso, seletor
 from .connectors import SUPPORTED
 from .service import Service
 from .sqlguard import UnsafeSQL
@@ -293,6 +293,22 @@ def create_app(
     def new_folder(pai: str = Body(), nome: str = Body()):
         return _guard(service.new_folder, pai, nome)
 
+    @app.put("/api/analises/{analysis_id}/textos/{alvo}/{item_id}")
+    def own_texts(analysis_id: str, alvo: str, item_id: str, campos: dict | None = Body(default=None, embed=True)):
+        return _guard(service.update_texts, analysis_id, alvo, item_id, campos)
+
+    @app.put("/api/analises/{analysis_id}/conclusoes/ocultas")
+    def hide_conclusions(analysis_id: str, ocultas: list[str] = Body(), justificativa: str | None = Body(default=None)):
+        return _guard(service.hide_conclusions, analysis_id, ocultas, justificativa)
+
+    @app.post("/api/pastas/escolher")
+    def pick_folder(inicial: str | None = Body(default=None, embed=True)):
+        """Abre a janela de pastas do Windows. Devolve so o caminho escolhido, ou nada se cancelar."""
+        try:
+            return {"pasta": seletor.choose_folder(inicial or None)}
+        except RuntimeError as error:
+            raise HTTPException(400, str(error)) from error
+
     @app.patch("/api/analises/{analysis_id}/paineis/{panel_id}/visual")
     def panel_visual(analysis_id: str, panel_id: str, tipo: str = Body(), visual: dict = Body(default={})):
         return _guard(service.update_visual, analysis_id, panel_id, tipo, visual)
@@ -324,8 +340,8 @@ def create_app(
 
     @app.post("/api/analises/{analysis_id}/relatorio")
     def report(analysis_id: str, formato: str = Body(), destino: str | None = Body(default=None), nome: str | None = Body(default=None),
-               confirmado: bool = Body(default=False), sobrescrever: bool = Body(default=False)):
-        return _guard(service.build_report, analysis_id, formato, destino, nome, confirmado, sobrescrever)
+               confirmado: bool = Body(default=False), sobrescrever: bool = Body(default=False), resumo: bool = Body(default=False)):
+        return _guard(service.build_report, analysis_id, formato, destino, nome, confirmado, sobrescrever, resumo)
 
     @app.get("/api/tema")
     def theme():

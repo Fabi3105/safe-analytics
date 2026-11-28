@@ -106,6 +106,101 @@ def test_remover_painel_guarda_a_justificativa_e_vai_ao_relatorio(analise, servi
     assert servico.get(doc["id"])["entregas"] == 1
 
 
+def test_painel_removido_pode_ser_restaurado_no_lugar(analise, servico):
+    doc, _caminho = analise
+    ids = [p["id"] for p in doc["paineis"]]
+    alvo = ids[1]
+    doc = servico.update_panels(doc["id"], [p for p in doc["paineis"] if p["id"] != alvo], "Grafico repetido.")
+    assert alvo not in doc["resultado"]["paineis"] and alvo not in [p["id"] for p in doc["paineis"]]
+    removido = doc["paineis_removidos"][0]
+    assert removido["id"] == alvo and removido["posicao"] == 1 and removido["depois_de"] == ids[0] and removido["motivo"] == "Grafico repetido."
+    # O indicador de negocio removido nao volta sozinho quando a regra roda de novo.
+    assert alvo in doc["negocio_removidos"] or not alvo.startswith("n_")
+    lista = [*doc["paineis"]]
+    lista.insert(removido["posicao"], removido)
+    doc = servico.update_panels(doc["id"], lista)
+    assert [p["id"] for p in doc["paineis"]] == ids and not doc["paineis_removidos"]
+    assert alvo in doc["resultado"]["paineis"] and alvo not in (doc.get("negocio_removidos") or [])
+    assert "removido_em" not in doc["paineis"][1], "os dados da lixeira nao entram no painel"
+    assert any(e["evento"] == "Painéis restaurados" for e in servico.audit.events_for(doc["id"]))
+
+
+def test_conclusao_retirada_sai_do_resumo_e_do_relatorio(analise, servico):
+    doc, _caminho = analise
+    conclusoes = doc["negocio"]["conclusoes"]
+    assert len(conclusoes) >= 2
+    alvo = conclusoes[0]
+    versao = doc["resultado"]["versao"]
+    doc = servico.hide_conclusions(doc["id"], [alvo["id"]], "O painel de apoio saiu da apresentação.")
+    assert alvo["id"] not in [c["id"] for c in doc["negocio"]["conclusoes"]]
+    assert doc["conclusoes_retiradas"] == [{"id": alvo["id"], "titulo": alvo["titulo"], "painel": alvo.get("painel")}]
+    assert doc["resultado"]["versao"] == versao, "retirar conclusao nao reexecuta a analise"
+    assert doc["justificativas"][0]["acao"] == "conclusao_retirada"
+    relatorio = Document(servico.build_report(doc["id"], "docx")["caminho"])
+    textos = " ".join(p.text for p in relatorio.paragraphs)
+    assert alvo["titulo"] not in textos and conclusoes[1]["titulo"] in textos
+    with pytest.raises(ValueError):
+        servico.hide_conclusions(doc["id"], ["nao_existe"])
+    doc = servico.hide_conclusions(doc["id"], [])
+    assert alvo["id"] in [c["id"] for c in doc["negocio"]["conclusoes"]] and not doc["conclusoes_retiradas"]
+
+
+def test_textos_do_analista_valem_no_painel_e_no_relatorio(analise, servico):
+    doc, caminho = analise
+    painel = next(p for p in doc["paineis"] if p["tipo"] != "indicador")
+    conclusao = doc["negocio"]["conclusoes"][0]
+    versao = doc["resultado"]["versao"]
+    doc = servico.update_texts(doc["id"], "painel", painel["id"], {"titulo": "Vendas do trimestre", "legenda": "Explicação do analista."})
+    doc = servico.update_texts(doc["id"], "conclusao", conclusao["id"], {"titulo": "Atraso derruba a nota", "acao": "Rever transportadora."})
+    editado = next(p for p in doc["paineis"] if p["id"] == painel["id"])
+    assert editado["titulo"] == "Vendas do trimestre" and editado["visual"]["legenda"] == "Explicação do analista." and editado["texto_editado"]
+    nova = next(c for c in doc["negocio"]["conclusoes"] if c["id"] == conclusao["id"])
+    assert nova["titulo"] == "Atraso derruba a nota" and nova["o_que"] == conclusao["o_que"] and not nova["texto_desatualizado"]
+    assert doc["resultado"]["versao"] == versao, "editar texto nao reexecuta a analise"
+    # Trocar o tipo de grafico ou salvar os paineis nao grava a legenda propria no lugar da regra.
+    servico.update_visual(doc["id"], painel["id"], painel["tipo"], editado["visual"])
+    doc = servico.update_panels(doc["id"], doc["paineis"])
+    guardado = next(p for p in servico._load(doc["id"])["paineis"] if p["id"] == painel["id"])
+    assert (guardado.get("visual") or {}).get("legenda") == (painel.get("visual") or {}).get("legenda")
+    relatorio = Document(servico.build_report(doc["id"], "docx")["caminho"])
+    textos = " ".join(p.text for p in relatorio.paragraphs)
+    assert "Vendas do trimestre" in textos and "Atraso derruba a nota" in textos and "Rever transportadora." in textos
+    assert not any(i["id"] == "textos" for i in servico.checklist(doc["id"])["itens"])
+    # Dados novos: o texto continua, mas a conferencia pede para revisar os numeros.
+    with open(caminho, "a", encoding="utf-8") as arquivo:
+        arquivo.write("x1,c1,p1,2024-08-10,2024-08-15,2024-08-20,99.0,5,otimo,Sul\n")
+    doc = servico.refresh(doc["id"])
+    nova = next(c for c in doc["negocio"]["conclusoes"] if c["id"] == conclusao["id"])
+    assert nova["titulo"] == "Atraso derruba a nota" and nova["texto_desatualizado"]
+    assert next(i for i in servico.checklist(doc["id"])["itens"] if i["id"] == "textos")["situacao"] == "atencao"
+    doc = servico.update_texts(doc["id"], "conclusao", conclusao["id"], None)
+    assert next(c for c in doc["negocio"]["conclusoes"] if c["id"] == conclusao["id"]).get("texto_editado") is None
+    with pytest.raises(ValueError):
+        servico.update_texts(doc["id"], "painel", painel["id"], {"titulo": "x" * 200})
+    with pytest.raises(KeyError):
+        servico.update_texts(doc["id"], "painel", "nao_existe", {"titulo": "x"})
+
+
+def test_resumo_executivo_sozinho_para_o_gestor(analise, servico):
+    doc, _caminho = analise
+    completo = Document(servico.build_report(doc["id"], "docx")["caminho"])
+    resumo = Document(servico.build_report(doc["id"], "docx", resumo=True)["caminho"])
+    texto = " ".join(p.text for p in resumo.paragraphs)
+    assert "Resumo executivo" in texto and doc["negocio"]["conclusoes"][0]["titulo"] in texto
+    assert "Anexo de verificação" not in texto and "Qualidade dos dados" not in texto and "relatório completo" in texto
+    assert len(resumo.inline_shapes) > 1, "cada conclusao leva o grafico que a sustenta"
+    assert len(resumo.paragraphs) < len(completo.paragraphs)
+    import re
+    from pathlib import Path
+
+    def paginas(caminho):
+        return len(re.findall(rb"/Type\s*/Page[^s]", Path(caminho).read_bytes()))
+    pdf = servico.build_report(doc["id"], "pdf", resumo=True)
+    assert Path(pdf["caminho"]).read_bytes()[:4] == b"%PDF" and "resumo_executivo" in pdf["caminho"]
+    assert 1 < paginas(pdf["caminho"]) < paginas(servico.build_report(doc["id"], "pdf")["caminho"])
+    assert any(e["evento"] == "Resumo executivo gerado" for e in servico.audit.events_for(doc["id"]))
+
+
 def test_comparar_dois_recortes(analise, servico):
     doc, _caminho = analise
     comparacao = servico.compare_cuts(doc["id"], "regiao", "Sul", "Norte")
