@@ -57,7 +57,9 @@ def responder(base, spec):
 
 def test_nomes_legiveis():
     assert friendly_name("order_items_price", ["orders", "order_items"]) == "Preço"
-    assert friendly_name("sellers_seller_state_principal", ["sellers"]) == "Estado do vendedor (principal)"
+    assert friendly_name("sellers_seller_state_principal", ["sellers"]) == "Estado do vendedor"
+    rotulos = labels_for(["produtos_categoria", "produtos_categoria_principal"], ["produtos"])
+    assert rotulos == {"produtos_categoria": "Categoria", "produtos_categoria_principal": "Categoria (item principal)"}
     assert friendly_name("preco_m2") == "Preço por m²"
     assert friendly_name("regiao") == "Região"
     rotulos = labels_for(["a_cidade", "b_cidade"], ["a", "b"], {"b_cidade": "Cidade de destino"})

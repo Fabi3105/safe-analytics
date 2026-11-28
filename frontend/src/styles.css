@@ -177,9 +177,10 @@ label.check { flex-direction: row; align-items: center; gap: 8px; grid-column: 1
 .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; transition: opacity 0.15s; }
 .dim { opacity: 0.62; }
 .panel { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 15px 16px; }
-.panel > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px 8px; }
+.panel > header h3 { flex: 1 1 240px; min-width: 0; margin: 0; }
 .span-2 { grid-column: 1 / -1; }
-.mini { display: flex; gap: 4px; flex: none; }
+.mini { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; justify-content: flex-end; }
 .mini button { min-height: 26px; padding: 2px 8px; font-size: 12px; color: var(--text-2); }
 .chart { width: 100%; height: 280px; }
 .hash { font: 10.5px ui-monospace, Consolas, monospace; color: var(--text-muted); }
@@ -488,3 +489,8 @@ details.tool > summary { cursor: pointer; list-style-position: outside; }
 .text-editor textarea { resize: vertical; }
 .edited-mark { display: inline-block; font-size: 11px; color: var(--text-muted); }
 .edited-mark.stale { color: var(--crit-ink); font-weight: 600; }
+
+/* Secoes, comentario do analista e aviso de repeticao */
+.panels .section-title { grid-column: 1 / -1; margin: 14px 0 0; font-size: 17px; padding-bottom: 4px; border-bottom: 2px solid var(--axis); }
+.analyst-note { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent, #1c5cab); background: var(--surface-2, transparent); font-size: 13px; }
+.notice.repeat { font-size: 13px; }

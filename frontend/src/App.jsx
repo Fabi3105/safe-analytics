@@ -765,13 +765,15 @@ function TargetEditor({ target, better, current, busy, onSave, onClose }) {
 
 // Textos que o analista pode reescrever. Vale no painel, nos relatorios e no painel exportado.
 const TEXT_FORMS = {
-  painel: [["titulo", "Título", 120, false], ["legenda", "Explicação abaixo do título", 600, true]],
+  painel: [["titulo", "Título", 120, false], ["legenda", "Explicação abaixo do título", 600, true], ["comentario", "Comentário do analista (aparece abaixo do gráfico)", 1000, true], ["secao", "Seção (agrupa painéis, como Vendas, Entrega ou Clientes)", 60, false]],
+  indicador: [["titulo", "Título", 120, false], ["legenda", "Explicação abaixo do valor", 600, true]],
   conclusao: [["titulo", "Título", 160, false], ["o_que", "O que os dados mostram", 1200, true], ["por_que", "Por que importa", 1200, true], ["acao", "Próximo passo sugerido", 800, true], ["limite", "Cuidado", 600, true]],
 };
 
 function TextEditor({ kind, item, busy, onSave, onClose }) {
   const fields = TEXT_FORMS[kind];
   const initial = Object.fromEntries(fields.map(([key]) => [key, key === "legenda" ? item.visual?.legenda || "" : item[key] || ""]));
+  const sections = [...new Set((window.__secoes || []).filter(Boolean))];
   const [draft, setDraft] = useState(initial);
   const changed = fields.some(([key]) => draft[key] !== initial[key]);
   return (
@@ -779,9 +781,10 @@ function TextEditor({ kind, item, busy, onSave, onClose }) {
       {fields.map(([key, label, max, long]) => (
         <label key={key}>{label}
           {long ? <textarea rows={key === "legenda" ? 2 : 3} maxLength={max} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
-            : <input maxLength={max} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />}
+            : <input maxLength={max} value={draft[key]} list={key === "secao" ? "secoes-usadas" : undefined} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />}
         </label>
       ))}
+      {kind === "painel" && <datalist id="secoes-usadas">{sections.map((name) => <option key={name} value={name} />)}</datalist>}
       <p className="muted small">O texto vale no painel, no PDF, no Word e no painel exportado. Os números do gráfico não mudam. Se os dados forem atualizados, o programa avisa para você conferir o texto.</p>
       <div className="actions">
         {item.texto_editado && <button type="button" disabled={busy} onClick={() => onSave(null)}>Voltar ao texto automático</button>}
@@ -796,8 +799,8 @@ function TextEditor({ kind, item, busy, onSave, onClose }) {
 const EditedMark = ({ item }) => (item.texto_editado ? <span className={`edited-mark no-present ${item.texto_desatualizado ? "stale" : ""}`} title={item.texto_desatualizado ? "Os dados mudaram depois desta edição. Confira os números do texto." : "Texto escrito pelo analista"}>{item.texto_desatualizado ? "● texto editado: confira os números" : "texto editado"}</span> : null);
 
 // Confirma a remocao. O motivo e opcional e vai para o relatorio e para a auditoria.
-function RemoveConfirm({ title, busy, onConfirm, onClose, linked = [] }) {
-  const [reason, setReason] = useState("");
+function RemoveConfirm({ title, busy, onConfirm, onClose, linked = [], initialReason = "" }) {
+  const [reason, setReason] = useState(initialReason);
   // Conclusao do resumo apoiada neste painel: sem ele, ela ficaria sem o grafico de apoio.
   const [alsoHide, setAlsoHide] = useState(true);
   return (
@@ -847,7 +850,7 @@ function KpiCard({ panel, result, target, busy, onTarget, onRemove, linked, onTe
         </span>
       )}
       <EditedMark item={panel} />
-      {writing && <TextEditor kind="painel" item={panel} busy={busy} onClose={() => setWriting(false)} onSave={async (campos) => { if (await onText("painel", panel.id, campos)) setWriting(false); }} />}
+      {writing && <TextEditor kind="indicador" item={panel} busy={busy} onClose={() => setWriting(false)} onSave={async (campos) => { if (await onText("painel", panel.id, campos)) setWriting(false); }} />}
       {removing && <RemoveConfirm title={panel.titulo} linked={linked} busy={busy} onClose={() => setRemoving(false)} onConfirm={(reason, hide) => onRemove(panel.id, reason, hide)} />}
       {editing && <TargetEditor target={target} better={visual.melhor} current={value} busy={busy} onClose={() => setEditing(false)} onSave={async (next) => { if (await onTarget(panel.id, next)) setEditing(false); }} />}
     </article>
@@ -914,7 +917,7 @@ function Themes({ doc, busy, onSave }) {
   );
 }
 
-function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onDeepen, presenting, linked, onText }) {
+function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onDeepen, presenting, linked, onText, repeat, onMove }) {
   const level = useLevel();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -943,10 +946,13 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
           {onDeepen && <button onClick={onDeepen} title="Abrir em Perguntar aos dados">Aprofundar</button>}
           {atLeast(level, "analista") && <button onClick={() => setEditing(!editing)}>SQL</button>}
           {onText && <button onClick={() => setWriting(!writing)}>Editar texto</button>}
+          {onMove && <button aria-label={`Mover ${panel.titulo} para cima`} title="Mover para cima" disabled={busy || !onMove.up} onClick={() => onMove.up()}>↑</button>}
+          {onMove && <button aria-label={`Mover ${panel.titulo} para baixo`} title="Mover para baixo" disabled={busy || !onMove.down} onClick={() => onMove.down()}>↓</button>}
           {!presenting && <button className="remove" aria-label={`Remover ${panel.titulo}`} title="Remover este painel" onClick={() => setRemoving(!removing)}>Remover</button>}
         </div>
       </header>
-      {removing && <RemoveConfirm title={panel.titulo} linked={linked} busy={busy} onClose={() => setRemoving(false)} onConfirm={(reason, hide) => onDelete(panel.id, reason, hide)} />}
+      {repeat && !presenting && <p className="notice warning repeat no-present"><b>● Parece repetir “{repeat.titulo}”:</b> {repeat.motivo}. Se não acrescenta nada, remova um dos dois antes de apresentar. <button type="button" className="link" onClick={() => setRemoving(true)}>Remover este painel</button></p>}
+      {removing && <RemoveConfirm title={panel.titulo} linked={linked} busy={busy} initialReason={repeat ? `Repete “${repeat.titulo}”.` : ""} onClose={() => setRemoving(false)} onConfirm={(reason, hide) => onDelete(panel.id, reason, hide)} />}
       <EditedMark item={panel} />
       {writing && <TextEditor kind="painel" item={panel} busy={busy} onClose={() => setWriting(false)} onSave={async (campos) => { if (await onText("painel", panel.id, campos)) setWriting(false); }} />}
       {tuning && isChart && (
@@ -979,6 +985,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
       {result?.erro && <p className="notice critical"><b>Erro:</b> {result.erro}</p>}
       {result && !result.erro && (isChart ? <Chart panel={{ ...panel, tipo: shown }} result={result} theme={theme} /> : <ResultTable result={result} />)}
       {isChart && shown !== "rosca" && series.valores.length < series.total && <p className="muted small">Mostrando {series.valores.length} de {series.total} itens.</p>}
+      {panel.comentario && <p className="analyst-note"><b>Comentário do analista:</b> {panel.comentario}</p>}
       {result && !result.erro && smallGroups(panel, result) > 0 && <p className="notice warning small-groups"><b>● Atenção:</b> {smallGroups(panel, result)} {smallGroups(panel, result) === 1 ? "grupo tem" : "grupos têm"} menos de 30 registros. Trate esses valores com cautela.</p>}
       {result?.sha256 && atLeast(level, "analista") && <p className="hash" title={result.sha256}>SHA-256 {result.sha256.slice(0, 16)}…</p>}
       {editing && <PanelEditor panel={panel} busy={busy} onClose={() => setEditing(false)} onDelete={(reason) => onDelete(panel.id, reason)} onSave={async (draft, reason) => { if (await onSave(draft, reason)) setEditing(false); }} />}
@@ -1499,6 +1506,14 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
   const save = (list, justificativa) => run(async () => { setDoc(await api.put(`/api/analises/${id}/paineis`, { paineis: list, justificativa: justificativa || null })); return true; });
   const indicators = doc.paineis.filter((p) => p.tipo === "indicador");
   const others = doc.paineis.filter((p) => p.tipo !== "indicador");
+  window.__secoes = others.map((p) => p.secao);
+  // Muda so a ordem de apresentacao: nada e recalculado.
+  const movePanel = (panelId, step) => run(async () => {
+    const list = others.map((p) => p.id);
+    const at = list.indexOf(panelId);
+    [list[at], list[at + step]] = [list[at + step], list[at]];
+    setDoc(await api.put(`/api/analises/${id}/paineis/ordem`, { ids: [...indicators.map((p) => p.id), ...list] }));
+  });
   const savePanel = (draft, reason) => save(doc.paineis.some((p) => p.id === draft.id) ? doc.paineis.map((p) => (p.id === draft.id ? draft : p)) : [...doc.paineis, draft], reason);
   const hidden = (doc.conclusoes_retiradas || []).map((item) => item.id);
   const saveText = (alvo, itemId, campos) => run(async () => { setDoc(await api.put(`/api/analises/${id}/textos/${alvo}/${itemId}`, { campos })); return true; });
@@ -1637,17 +1652,83 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
       <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} retired={doc.conclusoes_retiradas || []} onHide={presenting ? null : (ids) => hideConclusions(ids)} onText={presenting ? null : saveText} />
       <Themes doc={doc} busy={busy} onSave={saveThemes} />
       <div className={`panels ${busy ? "dim" : ""}`}>
-        {others.map((p) => {
+        {others.map((p, index) => {
           const spec = deepenSpec(p, doc, filters);
-          return <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} presenting={presenting} linked={linkedTo(p.id)} onText={presenting ? null : saveText} onDeepen={spec && !presenting ? () => setAsking(spec) : null} />;
+          const heading = p.secao && p.secao !== others[index - 1]?.secao ? <h2 key={`s_${p.id}`} className="section-title">{p.secao}</h2> : null;
+          const sameGroup = (other) => other && (other.secao || "") === (p.secao || "");
+          const move = presenting ? null : { up: sameGroup(others[index - 1]) ? () => movePanel(p.id, -1) : null, down: sameGroup(others[index + 1]) ? () => movePanel(p.id, 1) : null };
+          const card = <PanelCard key={p.id} panel={p} result={results[p.id]} theme={theme} busy={busy} onSave={savePanel} onDelete={deletePanel} onVisual={changeVisual} presenting={presenting} linked={linkedTo(p.id)} onText={presenting ? null : saveText} repeat={doc.repeticoes?.[p.id]} onMove={move} onDeepen={spec && !presenting ? () => setAsking(spec) : null} />;
+          return heading ? [heading, card] : card;
         })}
       </div>
       {!presenting && <RemovedPanels doc={doc} busy={busy} onRestore={restorePanel} />}
+      {!presenting && <ValueNames id={id} doc={doc} onSaved={setDoc} />}
       {atLeast(level, "analista") && <CompareCuts id={id} doc={doc} />}
       {atLeast(level, "analista") && <Changes id={id} doc={doc} />}
       <div className="no-present"><Quality profile={data.perfil} labels={doc.rotulos} custom={doc.rotulos_personalizados} busy={busy} onSaveLabels={saveLabels} /></div>
       <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>
     </div>
+  );
+}
+
+// Nomes legiveis para os valores das categorias. Muda so a exibicao: consultas e hashes continuam iguais.
+function ValueNames({ id, doc, onSaved }) {
+  const columns = doc.resultado.perfil.detalhe_colunas.filter((c) => ["dimensao", "booleano"].includes(c.classe) && c.distintos >= 2 && c.distintos <= 300);
+  const [open, setOpen] = useState(false);
+  const [column, setColumn] = useState("");
+  const [values, setValues] = useState(null);
+  const [names, setNames] = useState({});
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  const load = (name) => {
+    setColumn(name);
+    setValues(null);
+    setSaved(false);
+    if (!name) return;
+    run(async () => {
+      const data = await api.get(`/api/analises/${id}/valores?coluna=${encodeURIComponent(name)}`);
+      setValues(data.valores);
+      setNames(Object.fromEntries(data.valores.map((item) => [item.valor, item.rotulo])));
+    });
+  };
+  const suggest = () => setNames((old) => Object.fromEntries(values.map((item) => [item.valor, old[item.valor] || (item.sugestao !== item.valor ? item.sugestao : "")])));
+  const save = () => run(async () => { onSaved(await api.put(`/api/analises/${id}/rotulos-valores`, { coluna: column, rotulos: names })); setSaved(true); });
+  if (!columns.length) return null;
+  const count = Object.values(doc.rotulos_valores || {}).reduce((total, item) => total + Object.keys(item).length, 0);
+  return (
+    <section className="card stack no-present">
+      <div className="executive-head">
+        <div><h2>Nomes nos gráficos</h2><p className="muted small">Troque códigos como cama_mesa_banho por nomes para apresentar, como Cama, mesa e banho. Muda só o que aparece no painel e nos relatórios: as consultas e os dados continuam iguais. {count ? `${count} ${count === 1 ? "nome definido" : "nomes definidos"}.` : ""}</p></div>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Recolher" : "Renomear valores"}</button>
+      </div>
+      {open && (
+        <>
+          <label className="inline-select">Coluna
+            <select value={column} onChange={(e) => load(e.target.value)}>
+              <option value="">Escolha...</option>
+              {columns.map((c) => <option key={c.nome} value={c.nome}>{doc.rotulos?.[c.nome] || c.nome}</option>)}
+            </select>
+          </label>
+          <Notice error={error} />
+          {values && (
+            <>
+              <div className="actions start"><button type="button" onClick={suggest}>Sugerir nomes</button><span className="muted small">Troca sublinhados por espaços e põe a primeira letra maiúscula. Acentos e vírgulas ficam por sua conta.</span></div>
+              <div className="table-wrap tall">
+                <table>
+                  <thead><tr><th>Valor na base</th><th className="num">Registros</th><th>Nome na apresentação</th></tr></thead>
+                  <tbody>{values.map((item) => (
+                    <tr key={item.valor}><td><code>{item.valor}</code></td><td className="num">{fmt(item.registros)}</td>
+                      <td><input aria-label={`Nome para ${item.valor}`} maxLength={80} value={names[item.valor] || ""} placeholder={item.valor} onChange={(e) => { setSaved(false); setNames({ ...names, [item.valor]: e.target.value }); }} /></td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              {saved && <p className="notice good"><b>✓ Nomes salvos.</b> Já valem no painel e nos próximos relatórios.</p>}
+              <div className="actions start"><button type="button" className="primary" disabled={busy} onClick={save}>{busy ? "Salvando..." : "Salvar nomes"}</button></div>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

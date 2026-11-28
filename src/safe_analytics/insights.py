@@ -15,11 +15,13 @@ import statistics
 from scipy import stats as scipy_stats
 
 from .analysis import is_additive, is_summable
+from .cleaning import DERIVED_VALUE
 from .connectors import VIEW_NAME, Source
 from .negocio import complete_period, period_filter
 
 MAX_ITEMS = 12
 MAX_PER_KIND = 3
+REDUNDANT = 0.95  # correlacao a partir da qual duas colunas repetem a mesma informacao
 MIN_GROUP = 30
 MAX_NULLS = 0.5
 MIN_ATYPICAL = 0.25
@@ -109,13 +111,17 @@ def _group_difference(con, dim: dict, metric: dict, large: bool = False) -> dict
         c AS (SELECT g, v, least(greatest(v, lo), hi) w FROM b, q),
         k AS (SELECT g FROM c GROUP BY 1 HAVING count(*) >= {MIN_GROUP}),
         f AS (SELECT c.* FROM c JOIN k USING (g)),
-        s AS (SELECT g, count(*) n, avg(w) m, {median.format('v')} med FROM f GROUP BY 1),
+        s AS (SELECT g, count(*) n, avg(w) m, {median.format('v')} med, min(v) = max(v) fixo FROM f GROUP BY 1),
         t AS (SELECT avg(w) gm, var_pop(w) tv, count(*) tn FROM f)
         SELECT sum(n * (m - gm) * (m - gm)) / nullif(any_value(tn) * any_value(tv), 0), count(*),
                arg_max(g, med), max(med), arg_min(g, med), min(med),
-               arg_max(g, m), max(m), arg_min(g, m), min(m)
+               arg_max(g, m), max(m), arg_min(g, m), min(m),
+               bool_or(fixo) FILTER (WHERE med = (SELECT max(med) FROM s) OR med = (SELECT min(med) FROM s))
         FROM s, t""").fetchone()
     if row[0] is None or row[1] < 2 or row[0] < 0.01:
+        return None
+    if row[10]:
+        # Um grupo extremo com valor unico e regra do negocio, nao descoberta: debito sempre tem 1 parcela.
         return None
     eta, _groups, high, high_value, low, low_value = row[:6]
     word, function = "mediana", median.format(v)
@@ -229,20 +235,21 @@ def _atypical(rows: list[tuple[str, float]], label: str, sql: str, time_name: st
 
 def _correlations(con, metrics: list[dict]) -> list[dict]:
     found = []
+    # O valor calculado e o produto de duas outras medidas: a relacao com elas e construida, nao descoberta.
+    metrics = [metric for metric in metrics if metric["nome"] != DERIVED_VALUE]
     for index, left in enumerate(metrics):
         for right in metrics[index + 1:]:
             a, b = _q(left["nome"]), _q(right["nome"])
             r = con.execute(f"SELECT corr({a}::DOUBLE, {b}::DOUBLE) FROM {VIEW_NAME}").fetchone()[0]
-            if r is None or not math.isfinite(r) or abs(r) < 0.5:
+            # Acima de 0,95 uma coluna praticamente contem a outra (valor pago e preco): nao e descoberta.
+            if r is None or not math.isfinite(r) or abs(r) < 0.5 or abs(r) >= REDUNDANT:
                 continue
-            redundant = abs(r) >= 0.98
             sense = "sobem juntas" if r > 0 else "se movem em direções opostas"
-            why = (f"{left['nome']} e {right['nome']} têm correlação de {_num(r, 2)}: {sense}. "
-                   + ("As colunas podem ser redundantes." if redundant else "Correlação não prova causa."))
+            why = f"{left['nome']} e {right['nome']} têm correlação de {_num(r, 2)}: {sense}. Correlação não prova causa."
             sql = (f"WITH a AS (SELECT {a}::DOUBLE x, {b}::DOUBLE y FROM {VIEW_NAME} WHERE {a} IS NOT NULL AND {b} IS NOT NULL), "
                    "f AS (SELECT x, y, ntile(10) OVER (ORDER BY x) AS d FROM (SELECT * FROM a ORDER BY hash(x, y) LIMIT 200000)) "
                    "SELECT round(avg(x), 2) AS faixa, avg(y) AS media FROM f GROUP BY d ORDER BY d")
-            found.append(_item("correlacao", [left["nome"], right["nome"]], f"{left['nome']} e {right['nome']} andam juntas", why, abs(r) * (55 if redundant else 85),
+            found.append(_item("correlacao", [left["nome"], right["nome"]], f"{left['nome']} e {right['nome']} andam juntas", why, abs(r) * 85,
                                [{"titulo": f"Média de {right['nome']} por faixa de {left['nome']}", "tipo": "linha", "sql": sql}]))
     return found
 
@@ -280,9 +287,24 @@ def _extremes(con, metric: dict) -> dict | None:
            f"UNION ALL SELECT {_lit('Parte do total de ' + name)}, round(100.0 * coalesce(pe, 0) / nullif(pt, 0), 1) FROM b")
     caption = (f"Extremo é o valor {limits}, além de 3 intervalos interquartis da mediana. "
                "Se a segunda barra é muito maior que a primeira, poucos registros concentram o total.")
-    return _item("extremos", [name], f"Poucos valores extremos pesam em {name}", why, min(100, share * 160 + 15),
+    item = _item("extremos", [name], f"Poucos valores extremos pesam em {name}", why, min(100, share * 160 + 15),
                  [{"titulo": f"Valores extremos de {name}: % dos registros e % do total", "tipo": "barra", "sql": sql,
                    "visual": {"y": "percentual", "rotulos": True, "sufixo": "%", "legenda": caption}}])
+    return {**item, "peso": _pct(share)}
+
+
+def _merge_extremes(found: list[dict]) -> dict:
+    """Varias medidas com extremos viram um ponto so: e o mesmo recado repetido para cada coluna."""
+    found = sorted(found, key=lambda item: -item["relevancia"])
+    main = {key: value for key, value in found[0].items() if key != "peso"}
+    if len(found) == 1:
+        return main
+    others = ", ".join(f"{item['colunas'][0]} ({item['peso']})" for item in found[1:])
+    names = [item["colunas"][0] for item in found]
+    title = f"Poucos valores extremos pesam em {', '.join(names[:-1])} e {names[-1]}"
+    why = main["por_que"] + f" O mesmo acontece em {others}, parte do total que vem dos extremos."
+    panels = [panel for item in found for panel in item["paineis"]]
+    return {**main, "titulo": title, "por_que": why, "paineis": panels}
 
 
 def _caution(profile: dict) -> list[dict]:
@@ -305,11 +327,46 @@ def _caution(profile: dict) -> list[dict]:
                   [{"titulo": "Preenchimento das colunas com alerta (%)", "tipo": "barra", "sql": sql}])]
 
 
+CODE_LIKE = re.compile(r"^(nr|sq|cd|co|cod|id|num|numero|codigo)_|_(id|cod|codigo|numero|nr|sq)$")
+
+
+def _distinct_dims(con, dims: list[dict]) -> list[dict]:
+    """Tira colunas equivalentes: nome, numero e sequencial do mesmo candidato contam a mesma historia.
+
+    Duas colunas sao equivalentes quando quase todo valor de uma corresponde a um unico valor da outra.
+    Fica a mais legivel (nome, e nao codigo).
+    """
+    ordered = sorted(dims, key=lambda c: bool(CODE_LIKE.search(c["nome"].lower())))
+    kept: list[dict] = []
+    for dim in ordered:
+        twin = False
+        for other in kept:
+            # A contagem do perfil pode ser aproximada em bases grandes: so serve de filtro, a prova e exata.
+            if min(other["distintos"], dim["distintos"]) < 0.75 * max(other["distintos"], dim["distintos"]):
+                continue
+            a, b = _q(other["nome"]), _q(dim["nome"])
+            try:
+                pairs, left, right = con.execute(f"SELECT count(*), count(DISTINCT x), count(DISTINCT y) FROM (SELECT DISTINCT {a} x, {b} y FROM {VIEW_NAME} "
+                                                 f"WHERE {a} IS NOT NULL AND {b} IS NOT NULL)").fetchone()
+            except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+                continue
+            # Quase um para um basta: o codigo do candidato muda entre turnos, mas conta a mesma historia.
+            exact = pairs == left == right
+            near = min(left, right) >= 3 and pairs <= 1.15 * max(left, right) and min(left, right) >= 0.75 * max(left, right)
+            if exact or near:
+                twin = True
+                break
+        if not twin:
+            kept.append(dim)
+    return [dim for dim in dims if dim in kept]
+
+
 def suggest_focus(source: Source, profile: dict) -> list[dict]:
     """Retorna os pontos ordenados por relevancia. Uma regra que falha nao derruba as demais."""
     con = source.con
     metrics, dims, times = _columns(profile)
     metrics = [{**metric, "somavel": is_summable(metric["nome"], profile)} for metric in metrics]
+    dims = _distinct_dims(con, dims)
     items: list[dict] = []
 
     def attempt(function, *args):
@@ -335,8 +392,16 @@ def suggest_focus(source: Source, profile: dict) -> list[dict]:
             attempt(_trend, rows, label, sql, time_col["nome"])
             attempt(_atypical, rows, label, sql, time_col["nome"])
     attempt(_correlations, con, metrics)
+    extremes: list[dict] = []
     for metric in metrics:
-        attempt(_extremes, con, metric)
+        try:
+            found = _extremes(con, metric)
+        except Exception:
+            continue
+        if found:
+            extremes.append(found)
+    if extremes:
+        items.append(_merge_extremes(extremes))
     attempt(_caution, profile)
 
     selected: list[dict] = []

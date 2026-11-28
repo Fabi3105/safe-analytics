@@ -85,7 +85,8 @@ def friendly_name(column: str, sources: list[str] | tuple = ()) -> str:
     if name == "qtd_registros":
         return f"Quantidade de registros de {_base(source).lower()}" if source else "Quantidade de registros"
     if name.endswith("_principal"):
-        return f"{_base(name[:-10])} (principal)"
+        # O "item de maior valor" ja esta nos limites da leitura: o rotulo fica limpo para a apresentacao.
+        return _base(name[:-10])
     if name.endswith("_media"):
         base = _base(name[:-6])
         return f"Média de {base[0].lower()}{base[1:]}" if not base[:2].isupper() else f"Média de {base}"
@@ -99,6 +100,12 @@ def labels_for(columns: list[str], sources: list[str] | tuple = (), custom: dict
     for column, label in labels.items():
         seen.setdefault(label.casefold(), []).append(column)
     for group in seen.values():
+        if len(group) < 2:
+            continue
+        principal = [column for column in group if column.endswith("_principal")]
+        for column in principal:
+            labels[column] = f"{labels[column]} (item principal)"
+        group = [column for column in group if column not in principal]
         if len(group) < 2:
             continue
         for column in group:

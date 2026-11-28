@@ -297,6 +297,18 @@ def create_app(
     def own_texts(analysis_id: str, alvo: str, item_id: str, campos: dict | None = Body(default=None, embed=True)):
         return _guard(service.update_texts, analysis_id, alvo, item_id, campos)
 
+    @app.put("/api/analises/{analysis_id}/paineis/ordem")
+    def panel_order(analysis_id: str, ids: list[str] = Body(embed=True)):
+        return _guard(service.reorder_panels, analysis_id, ids)
+
+    @app.get("/api/analises/{analysis_id}/valores")
+    def list_values(analysis_id: str, coluna: str):
+        return _guard(service.list_values, analysis_id, coluna)
+
+    @app.put("/api/analises/{analysis_id}/rotulos-valores")
+    def value_labels(analysis_id: str, coluna: str = Body(), rotulos: dict = Body()):
+        return _guard(service.update_value_labels, analysis_id, coluna, rotulos)
+
     @app.put("/api/analises/{analysis_id}/conclusoes/ocultas")
     def hide_conclusions(analysis_id: str, ocultas: list[str] = Body(), justificativa: str | None = Body(default=None)):
         return _guard(service.hide_conclusions, analysis_id, ocultas, justificativa)

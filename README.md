@@ -26,6 +26,11 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
    - **Remove** gráficos e indicadores repetidos ou que não servem, com motivo opcional. Os removidos ficam em "Painéis removidos" e podem ser restaurados no mesmo lugar. Se uma conclusão do resumo usa o painel removido, a tela oferece retirá-la junto.
    - **Retira conclusões** do resumo executivo e as devolve quando quiser.
    - **Reescreve** o título e a explicação de cada gráfico e indicador e os textos de cada conclusão. O texto próprio vale no painel, nos relatórios e no painel exportado, e sobrevive à atualização dos dados. Quando os dados mudam depois da edição, a marca "confira os números" aparece e a conferência antes da entrega avisa.
+   - **Vê os painéis que se repetem**: o programa aponta o gráfico com a mesma consulta, o mesmo resultado, o mesmo título ou os mesmos números em outra escala (como a soma e o percentual da soma), e o Pareto que repete a curva ABC. A conferência antes da entrega também avisa.
+   - **Organiza**: muda a ordem dos gráficos (↑ ↓, sem recalcular), agrupa em seções como Vendas, Entrega e Clientes, e escreve um comentário do analista abaixo de cada gráfico. Seções e comentários vão para o PDF, o Word e o painel exportado.
+   - **Renomeia valores** para a apresentação, como `cama_mesa_banho` para "Cama, mesa e banho", com sugestão automática. Muda só o que aparece: consultas, hashes e dados continuam com os valores originais.
+
+   Cada conclusão do resumo executivo tem um gráfico que a sustenta, inclusive a concentração de vendedores e os cancelamentos, e também em bases sem valor de venda. Os pontos de foco deixam de fora o que é óbvio por construção: colunas que repetem a mesma informação (correlação de 0,95 ou mais, ou o valor calculado contra o preço e a quantidade), grupos de valor fixo (débito sempre tem 1 parcela) e colunas equivalentes (nome, número e código do mesmo candidato). Valores extremos em várias medidas viram um ponto só. Quando a base tem frete, o indicador se chama "Faturamento no período (sem frete)".
 8. **Responde perguntas** sobre o peso de cada fator descontando os demais (regressão múltipla validada), comparação, causas prováveis, evolução, mudança entre períodos, combinações, relação, concentração, retorno e meses atípicos, com evidência, SQL visível e próximas perguntas, sem IA.
 9. **Audita** com um dossiê técnico: conciliação com a fonte, linhagem, integridade, testes estatísticos, robustez, reprodução, amostra para teste, checklist e registro do parecer do revisor. Quando um painel não repete o resultado guardado, o dossiê diz qual painel, a causa provável (resultado guardado desatualizado, consulta instável ou resultado cortado no limite de linhas), quantas linhas mudaram e como corrigir. Para o caso mais comum, o botão **Atualizar a análise e gerar de novo** resolve.
 
@@ -65,7 +70,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.12.4` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.13.0` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

@@ -27,7 +27,7 @@ def payload(doc: dict) -> dict:
     result = doc["resultado"]
     identity = doc.get("identificacao") or {}
     business = doc.get("negocio") or {}
-    panels = [{key: panel[key] for key in ("id", "titulo", "tipo", "visual") if key in panel} for panel in doc["paineis"]]
+    panels = [{key: panel[key] for key in ("id", "titulo", "tipo", "visual", "secao", "comentario") if key in panel} for panel in doc["paineis"]]
     results = {panel["id"]: {key: value for key, value in (result["paineis"].get(panel["id"]) or {}).items() if key in ("colunas", "linhas", "erro")}
                for panel in doc["paineis"]}
     return {

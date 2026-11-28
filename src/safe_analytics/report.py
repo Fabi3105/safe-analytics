@@ -339,7 +339,8 @@ def _executive(doc: dict) -> dict | None:
     business = doc.get("negocio") or {}
     results = doc["resultado"]["paineis"]
     kpis = _indicator_rows(doc["paineis"], results, lambda panel: panel["id"].startswith("n_"), doc.get("metas"))
-    if not kpis:
+    # Sem indicadores de vendas, as conclusoes ainda formam um resumo (bases de reservas, pesquisas, saude).
+    if not kpis and not business.get("conclusoes"):
         return None
     period = business.get("periodo") or {}
     scope = f"Período analisado: {period['rotulo']} ({period['meses']} meses completos)." if period.get("rotulo") else ""
@@ -431,7 +432,8 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
         story += [PageBreak(), Paragraph("Resumo executivo", h1)]
         if executive["escopo"]:
             story.append(Paragraph(escape(executive["escopo"]), body))
-        story += [Spacer(1, 0.2 * cm), table([INDICATOR_HEAD, *executive["indicadores"]], [w * cm for w in INDICATOR_WIDTHS])]
+        if executive["indicadores"]:
+            story += [Spacer(1, 0.2 * cm), table([INDICATOR_HEAD, *executive["indicadores"]], [w * cm for w in INDICATOR_WIDTHS])]
         for number, item in enumerate(executive["conclusoes"], 1):
             # O titulo da secao vai junto da primeira conclusao, para nao ficar sozinho no pe da pagina.
             block = [Paragraph("Principais conclusões", h1)] if number == 1 else []
@@ -469,11 +471,15 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
         indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
         if indicators:
             story.append(table([INDICATOR_HEAD, *indicators], [w * cm for w in INDICATOR_WIDTHS]))
+        section = None
         for panel in panels:
             result = results.get(panel["id"])
             if panel["tipo"] == "indicador" or not result or result.get("erro"):
                 continue
-            block = [Paragraph(escape(panel["titulo"]), h2)]
+            # Secao escolhida pelo analista vira um titulo antes do primeiro painel do grupo.
+            block = [Paragraph(escape(panel["secao"]), h1)] if panel.get("secao") and panel["secao"] != section else []
+            section = panel.get("secao")
+            block.append(Paragraph(escape(panel["titulo"]), h2))
             if (panel.get("visual") or {}).get("legenda"):
                 block.append(Paragraph(escape(panel["visual"]["legenda"]), cell))
             png = _chart(panel, result, primary)
@@ -484,6 +490,8 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
                 block.append(table(rows, [17 * cm / len(result["colunas"])] * len(result["colunas"])))
             if small_groups(result, panel):
                 block.append(Paragraph(f"<b>Atenção:</b> {escape(small_note(small_groups(result, panel)))}", cell))
+            if panel.get("comentario"):
+                block.append(Paragraph(f"<b>Comentário do analista:</b> {escape(panel['comentario'])}", body))
             story.append(KeepTogether(block))
 
         investigations = _investigations(doc)
@@ -617,7 +625,8 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
         document.add_heading("Resumo executivo", 1)
         if executive["escopo"]:
             document.add_paragraph(executive["escopo"])
-        add_table([INDICATOR_HEAD, *executive["indicadores"]])
+        if executive["indicadores"]:
+            add_table([INDICATOR_HEAD, *executive["indicadores"]])
         if executive["conclusoes"]:
             document.add_heading("Principais conclusões", 1)
         for number, item in enumerate(executive["conclusoes"], 1):
@@ -665,10 +674,14 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
     indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
     if indicators:
         add_table([INDICATOR_HEAD, *indicators])
+    section = None
     for panel in panels:
         result = results.get(panel["id"])
         if panel["tipo"] == "indicador" or not result or result.get("erro"):
             continue
+        if panel.get("secao") and panel["secao"] != section:
+            document.add_heading(panel["secao"], 1).paragraph_format.keep_with_next = True
+        section = panel.get("secao")
         heading = document.add_heading(panel["titulo"], 2)
         heading.paragraph_format.keep_with_next = True
         if (panel.get("visual") or {}).get("legenda"):
@@ -684,6 +697,10 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
             note = document.add_paragraph()
             note.add_run("Atenção: ").bold = True
             note.add_run(small_note(small_groups(result, panel)))
+        if panel.get("comentario"):
+            comment = document.add_paragraph()
+            comment.add_run("Comentário do analista: ").bold = True
+            comment.add_run(panel["comentario"])
 
     investigations = _investigations(doc)
     if investigations:

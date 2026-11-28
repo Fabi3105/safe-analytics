@@ -6,6 +6,7 @@ as colunas necessarias existem. As acoes sao sugestoes a validar, nunca afirmaco
 
 from __future__ import annotations
 
+import math
 import re
 import statistics
 from datetime import date
@@ -14,6 +15,7 @@ from scipy import stats as scipy_stats
 
 from . import carteira, projecao, termos
 from .analysis import is_additive
+from .cleaning import DERIVED_VALUE
 from .connectors import VIEW_NAME
 from .correlacao import matrix_sql, strength, target_sql
 from .indicadores import MARGIN_CAPTION, between, compose, mean_margin, share_margin, windows
@@ -30,7 +32,9 @@ RECENT_MONTHS = 8
 STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
 # Sobe quando as regras mudam, para analises antigas ganharem os indicadores novos na proxima execucao.
-BUSINESS_VERSION = 6
+BUSINESS_VERSION = 7
+SELLER_CAPTION = ("Vendedores ordenados do que mais vende para o que menos vende. Cada barra mostra quanto do total vem daquela faixa: "
+                  "se os 10% maiores fazem a maior parte, o resultado depende de poucos.")
 # O simbolo aparece antes dos valores no painel e no relatorio. A ordem e a da lista na tela.
 CURRENCIES = {
     "R$": "Real (R$)", "US$": "Dólar americano (US$)", "€": "Euro (€)", "£": "Libra esterlina (£)",
@@ -317,7 +321,8 @@ def _measures(roles: dict, profile: dict | None, labels: dict) -> list[tuple[str
         chosen.append((delivery[1], "Prazo de entrega (dias)"))
     used = {roles.get(role) for role in ("nota", "valor", "frete")}
     for role in ("valor", "frete"):
-        if roles.get(role):
+        # O valor calculado (preco x quantidade) anda junto com as proprias fontes por construcao.
+        if roles.get(role) and roles[role] != DERIVED_VALUE:
             chosen.append((_q(roles[role]), labels.get(roles[role], roles[role])))
     for column in (profile or {}).get("detalhe_colunas", []):
         if len(chosen) >= 7:
@@ -367,7 +372,8 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
                                     f"(SELECT {orders} AS k, sum({value})::DOUBLE AS v FROM {VIEW_NAME} WHERE {where} AND {orders} IS NOT NULL GROUP BY 1) o")
         else:
             ticket = lambda where: f"SELECT round(avg({value}), 2) AS valor, {mean_margin(value)} AS margem FROM {VIEW_NAME} WHERE {where}"
-        panels += [indicator("vendas", "Faturamento no período", lambda where: f"SELECT sum({value}) AS valor FROM {VIEW_NAME} WHERE {where}", prefix=currency,
+        # Sem frete, o nome diz isso: quem compara com o valor pago nao confunde os dois totais.
+        panels += [indicator("vendas", "Faturamento no período (sem frete)" if roles.get("frete") else "Faturamento no período", lambda where: f"SELECT sum({value}) AS valor FROM {VIEW_NAME} WHERE {where}", prefix=currency,
                              caption=f"Soma de {source}{freight_note}. É valor em dinheiro, não quantidade."),
                    indicator("ticket", "Ticket médio por pedido" if roles.get("pedido") else "Valor médio por registro", ticket, prefix=currency,
                              caption=f"Faturamento dividido pelo número de {unit}{freight_note}.", margin=True)]
@@ -430,6 +436,22 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
                 f"WHEN {gap} <= 14 THEN '4. 8 a 14 dias de atraso' ELSE '5. 15 dias ou mais' END")
         panels.append(_panel("atraso_nota", "Nota média por faixa de atraso", "coluna",
                              f"SELECT {band} AS categoria, round(avg({_q(roles['nota'])}), 2) AS nota_media, count(*) AS registros {base} AND {delivery[0]} IS NOT NULL AND {_q(roles['nota'])} IS NOT NULL GROUP BY 1 ORDER BY 1"))
+    if roles.get("vendedor"):
+        # Grafico da conclusao de concentracao: mesma regra de corte dos 10% maiores.
+        seller = _q(roles["vendedor"])
+        panels.append({**_panel("vendedores", f"{label} por faixa de vendedores, dos maiores para os menores (% do total)", "coluna",
+                                f"WITH v AS (SELECT {seller} AS k, {measure}::DOUBLE AS v {base} AND {seller} IS NOT NULL GROUP BY 1 HAVING v > 0), "
+                                "r AS (SELECT v, row_number() OVER (ORDER BY v DESC) AS n, count(*) OVER () AS t FROM v) "
+                                "SELECT CASE WHEN n <= greatest(1, floor(t * 0.1 + 0.5)) THEN '1. 10% maiores' WHEN n <= floor(t * 0.3 + 0.5) THEN '2. Do 11% ao 30%' "
+                                "WHEN n <= floor(t * 0.6 + 0.5) THEN '3. Do 31% ao 60%' ELSE '4. Os 40% menores' END AS categoria, "
+                                "count(*) AS vendedores, round(100.0 * sum(v) / sum(sum(v)) OVER (), 1) AS percentual FROM r GROUP BY 1 ORDER BY 1"),
+                       "visual": {"y": "percentual", "rotulos": True, "sufixo": "%", "legenda": SELLER_CAPTION}})
+    if roles.get("status") and context.get("perdidos"):
+        status = _q(roles["status"])
+        panels.append({**_panel("status", "Registros por situação (% do total)", "barra",
+                                f"SELECT {status}::VARCHAR AS categoria, count(*) AS registros, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percentual "
+                                f"FROM {VIEW_NAME} WHERE {context['no_periodo']} AND {status} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15"),
+                       "visual": {"y": "percentual", "rotulos": True, "sufixo": "%", "legenda": "Situações consideradas perdidas: " + ", ".join(context["perdidos"][:6]) + "."}})
     rows = (profile or {}).get("linhas")
     measures = _measures(roles, profile, labels)
     if roles.get("nota"):
@@ -545,13 +567,13 @@ def _concentration(con, roles: dict, context: dict) -> dict | None:
     values = [row[0] for row in con.execute(f"SELECT {measure} v FROM {VIEW_NAME} WHERE {context['efetivos']} AND {s} IS NOT NULL GROUP BY {s} HAVING v > 0 ORDER BY v DESC").fetchall()]
     if len(values) < 20:
         return None
-    top = max(1, round(len(values) * 0.1))
+    top = max(1, math.floor(len(values) * 0.1 + 0.5))
     share = 100 * sum(values[:top]) / sum(values)
     if share < 40:
         return None
     return _finding("concentracao", "O resultado depende de poucos vendedores", f"Os {_num(top)} maiores ({_pct(10, 0)} de {_num(len(values))}) respondem por {_pct(share)} das vendas.",
                     "A perda de um grupo pequeno teria efeito direto no resultado total.", "Criar acompanhamento dos maiores vendedores e um plano para desenvolver a faixa intermediária.",
-                    35 + share / 2, None, "Quando um pedido tem mais de um vendedor, vale o do item de maior valor.")
+                    35 + share / 2, "vendedores", "Quando um pedido tem mais de um vendedor, vale o do item de maior valor.")
 
 
 def _repeat(con, roles: dict, context: dict) -> dict | None:
@@ -600,7 +622,7 @@ def _losses(con, roles: dict, context: dict) -> dict | None:
     caveat = "" if complete or not roles.get("valor") else f"{_pct(100 * (lost - valued) / lost, 0)} dos registros perdidos não têm valor informado, então a perda em valor não foi estimada."
     return _finding("perdas", "Cancelamentos têm peso pequeno" if rate < 3 else "Cancelamentos consomem parte relevante das vendas", f"{_pct(rate)} dos registros foram perdidos{detail}.",
                     "Medir a perda evita priorizar um problema pequeno ou ignorar um grande.", "Manter o indicador em acompanhamento." if rate < 3 else "Abrir os motivos de cancelamento e atacar os mais frequentes.",
-                    20 if rate < 3 else 55 + min(30, rate * 2), None, caveat)
+                    20 if rate < 3 else 55 + min(30, rate * 2), "status", caveat)
 
 
 def _categories(con, roles: dict, context: dict) -> dict | None:

@@ -33,6 +33,8 @@ from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
 from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
+from . import valores
+from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
@@ -50,7 +52,7 @@ MAX_NOTES = 200
 MAX_REMOVED = 50  # paineis removidos guardados para restaurar
 # Textos que o analista pode reescrever, com o tamanho maximo de cada um.
 TEXT_FIELDS = {
-    "painel": {"titulo": 120, "legenda": 600},
+    "painel": {"titulo": 120, "legenda": 600, "secao": 60, "comentario": 1000},
     "conclusao": {"titulo": 160, "o_que": 1200, "por_que": 1200, "acao": 800, "limite": 600},
 }
 LEVELS = {"guiado", "analista", "avancado"}
@@ -65,6 +67,11 @@ def _same_rows(before: list | None, after: list) -> bool:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _business_kpis(panels: list[dict]) -> bool:
+    """Indicadores de vendas ocupam o lugar do painel padrao. Graficos de apoio sozinhos nao ocupam."""
+    return any(panel["id"].startswith("n_") and panel["tipo"] == "indicador" for panel in panels)
 
 
 class Service:
@@ -278,6 +285,19 @@ class Service:
         texts = doc.get("textos") or {}
         version = (doc.get("resultado") or {}).get("versao")
         view["paineis"] = [cls._own_panel_text({**panel, "titulo": relabel(panel["titulo"], labels)}, (texts.get("painel") or {}).get(panel["id"]), version) for panel in doc["paineis"]]
+        view["paineis"] = group_sections(view["paineis"])
+        names = valores.merged(doc.get("rotulos_valores"))
+        if names and doc.get("resultado"):
+            # Nomes legiveis dos valores so na exibicao: o resultado guardado e o hash continuam os originais.
+            result = doc["resultado"]
+            sqls = {panel["id"]: panel["sql"] for panel in doc["paineis"]}
+            view["resultado"] = {**result, "paineis": {key: valores.apply_result(item, valores.for_panel(doc["rotulos_valores"], sqls.get(key)))
+                                                      for key, item in (result.get("paineis") or {}).items()}}
+            if view.get("negocio"):
+                view["negocio"] = {**view["negocio"], "conclusoes": [{**item, **{key: valores.apply_text(item.get(key), names) for key in ("titulo", "o_que", "por_que", "acao", "limite")}}
+                                                                    for item in view["negocio"].get("conclusoes") or []]}
+        if doc.get("resultado"):
+            view["repeticoes"] = find_repeats(view["paineis"], view["resultado"].get("paineis") or {})
         if doc.get("paineis_removidos"):
             view["paineis_removidos"] = [{**panel, "titulo": relabel(panel["titulo"], labels)} for panel in doc["paineis_removidos"]]
         if doc.get("focos"):
@@ -307,11 +327,18 @@ class Service:
         """Titulo e legenda escritos pelo analista valem sobre os da regra, mesmo depois de atualizar os dados."""
         if not own:
             return panel
-        panel = {**panel, "texto_editado": True, "texto_desatualizado": own.get("versao") != version}
+        # A marca de texto editado vale para o que o leitor le: titulo, explicacao e comentario. Secao so agrupa.
+        panel = {**panel, "texto_editado": any(key in own for key in ("titulo", "legenda", "comentario")), "texto_desatualizado": own.get("versao") != version}
         if own.get("titulo"):
             panel["titulo"] = own["titulo"]
         if "legenda" in own:
             panel["visual"] = {**(panel.get("visual") or {}), "legenda": own["legenda"]}
+        for key in ("secao", "comentario"):
+            if own.get(key):
+                panel[key] = own[key]
+        # So secao e comentario nao citam numeros: nao pedem conferencia quando os dados mudam.
+        if not any(own.get(key) for key in ("titulo", "legenda", "comentario")):
+            panel["texto_desatualizado"] = False
         return panel
 
     @staticmethod
@@ -336,6 +363,13 @@ class Service:
             if item_id not in known:
                 raise KeyError(item_id)
             texts = doc.setdefault("textos", {}).setdefault(alvo, {})
+            # Texto automatico de cada campo: o que nao mudou continua seguindo a regra.
+            automatic = self._readable({**doc, "textos": {}})
+            if alvo == "painel":
+                base = next(p for p in automatic["paineis"] if p["id"] == item_id)
+                auto = {"titulo": base["titulo"], "legenda": (base.get("visual") or {}).get("legenda") or ""}
+            else:
+                auto = next((c for c in (automatic.get("negocio") or {}).get("conclusoes") or [] if c["id"] == item_id), {})
             clean = {}
             for key, value in (campos or {}).items():
                 if key not in limits or value is None:
@@ -343,7 +377,10 @@ class Service:
                 text = str(value).strip()
                 if len(text) > limits[key]:
                     raise ValueError(f"Texto longo demais (máximo de {limits[key]} caracteres).")
-                if text or key == "legenda":  # legenda vazia e escolha do analista; titulo vazio volta ao automatico
+                if text == str(auto.get(key) or "").strip():
+                    continue
+                # Legenda vazia e escolha do analista; titulo, secao e comentario vazios voltam ao automatico.
+                if text or key == "legenda":
                     clean[key] = text
             if clean:
                 texts[item_id] = {**clean, "versao": (doc.get("resultado") or {}).get("versao"), "editado_em": _now().isoformat()}
@@ -363,6 +400,34 @@ class Service:
             doc["rotulos_personalizados"] = {key: str(value).strip()[:80] for key, value in rotulos.items() if str(value or "").strip()}
             self._save(doc)
             self.audit.append("rotulos_alterados", analise=analysis_id, quantidade=len(doc["rotulos_personalizados"]))
+        return self.get(analysis_id)
+
+    def _value_columns(self, doc: dict) -> dict[str, dict]:
+        """Colunas de categoria que podem ter os valores renomeados: nunca dados protegidos ou codigos."""
+        columns = ((doc.get("resultado") or {}).get("perfil") or {}).get("detalhe_colunas", [])
+        return {c["nome"]: c for c in columns if c["classe"] in {"dimensao", "booleano"} and 2 <= (c.get("distintos") or 0) <= valores.MAX_VALUES}
+
+    def list_values(self, analysis_id: str, coluna: str) -> dict:
+        """Valores de uma categoria, com a contagem e a sugestao de nome legivel."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if coluna not in self._value_columns(doc):
+                raise ValueError("Coluna inválida.")
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            column = '"' + coluna.replace('"', '""') + '"'
+            with self._base(doc, self._db_passwords.get(analysis_id)) as base:
+                rows = base["fonte"].con.execute(
+                    f"SELECT {column}::VARCHAR, count(*) FROM dados WHERE {column} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT {valores.MAX_VALUES}").fetchall()
+            current = (doc.get("rotulos_valores") or {}).get(coluna, {})
+            return {"coluna": coluna, "valores": [{"valor": value, "registros": count, "rotulo": current.get(value, ""), "sugestao": valores.suggestion(value)} for value, count in rows]}
+
+    def update_value_labels(self, analysis_id: str, coluna: str, rotulos: dict) -> dict:
+        with self.lock:
+            doc = self._load(analysis_id)
+            doc["rotulos_valores"] = valores.clean(doc.get("rotulos_valores"), coluna, rotulos, set(self._value_columns(doc)))
+            self._save(doc)
+            self.audit.append("rotulos_valores_alterados", analise=analysis_id, quantidade=sum(len(item) for item in doc["rotulos_valores"].values()))
         return self.get(analysis_id)
 
     # Base preparada em memoria
@@ -792,8 +857,11 @@ class Service:
                 progresso.step(68, "Preparando perguntas sugeridas")
                 doc["perguntas_sugeridas"] = suggest_questions(profile, doc["negocio"]["papeis"], labels, source.con)
             self._refine_quality(profile, cleaning, (doc.get("negocio") or {}).get("papeis") or {})
-            if not doc["paineis"]:
-                doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"), labels)
+            # Sem indicadores de vendas, o painel padrao entra antes dos graficos que sustentam as conclusoes.
+            own = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
+            if not own and not doc.get("padrao_criado") and not _business_kpis(doc["paineis"]):
+                doc["paineis"] = default_panels(profile, doc.get("periodo_padrao"), labels) + doc["paineis"]
+                doc["padrao_criado"] = True
             if doc.get("paineis_modelo"):
                 # Paineis proprios do modelo entram depois dos automaticos. Os que falharem aparecem com erro para revisao.
                 ids = {panel["id"] for panel in doc["paineis"]}
@@ -857,9 +925,10 @@ class Service:
         doc["periodo_padrao"] = {**period, "coluna": times[0]["nome"]} if period else None
         entity = any(roles.get(role) for role in ("pedido", "cliente", "vendedor", "produto"))
         if not (roles.get("valor") and roles.get("data_evento") and entity):
-            # Sem vendas, o painel de negocio nao entra. Os temas foram pedidos pelo analista e entram
-            # mesmo assim: bases de avaliacoes e pesquisas costumam nao ter valor de venda.
-            panels = [panel for panel in panels if panel["id"].startswith("n_termos")]
+            # Sem vendas, os indicadores de negocio nao entram. Ficam os temas, pedidos pelo analista, e os
+            # graficos que sustentam as conclusoes: uma conclusao no resumo nunca fica sem a evidencia.
+            support = {item.get("painel") for item in business.get("conclusoes") or []} | {item.get("painel_correlacao") for item in business.get("conclusoes") or []}
+            panels = [panel for panel in panels if panel["id"].startswith("n_termos") or (panel["id"] in support and panel["tipo"] != "indicador")]
             if not panels:
                 doc["paineis"] = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
                 return
@@ -958,6 +1027,12 @@ class Service:
             raise ValueError("A análise ainda não tem resultado.")
         view = self._readable(doc)
         items = jornada.checklist(doc, manual_changes(view))
+        repeats = view.get("repeticoes") or {}
+        if repeats:
+            titles = {panel["id"]: panel["titulo"] for panel in view["paineis"]}
+            names = [f"{titles[key]} (repete {item['titulo']})" for key, item in repeats.items() if key in titles]
+            items.append({"id": "repeticoes", "texto": "Painéis sem repetição", "situacao": "atencao",
+                          "detalhe": f"{len(names)} {'painel parece repetir' if len(names) == 1 else 'painéis parecem repetir'} outro: {'; '.join(names[:3])}{' e outros' if len(names) > 3 else ''}. Remova o que sobrar antes de apresentar."})
         stale = [item["titulo"] for item in [*view["paineis"], *((view.get("negocio") or {}).get("conclusoes") or [])] if item.get("texto_desatualizado")]
         if stale:
             # Texto escrito a mao nao se atualiza sozinho: os numeros citados podem ser de outra versao dos dados.
@@ -1162,6 +1237,18 @@ class Service:
             self._save(doc)
         return self.get(analysis_id)
 
+    def reorder_panels(self, analysis_id: str, ids: list[str]) -> dict:
+        """Muda so a ordem de apresentacao. Nao reexecuta nada e nao muda o resultado."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            current = {panel["id"]: panel for panel in doc["paineis"]}
+            if sorted(ids or []) != sorted(current):
+                raise ValueError("A ordem precisa ter todos os painéis.")
+            doc["paineis"] = [current[key] for key in ids]
+            self.audit.append("paineis_reordenados", analise=analysis_id, quantidade=len(ids))
+            self._save(doc)
+        return self.get(analysis_id)
+
     def hide_conclusions(self, analysis_id: str, ocultas: list[str], justificativa: str | None = None) -> dict:
         """O analista retira conclusoes do resumo. Nao reexecuta nada: so muda o que e apresentado."""
         with self.lock:
@@ -1215,7 +1302,7 @@ class Service:
                 raise ValueError("Ponto de foco inválido.")
             standard = default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), self._labels(doc))
             standard_ids = {panel["id"] for panel in standard}
-            if any(panel["id"].startswith("n_") for panel in doc["paineis"]):
+            if _business_kpis(doc["paineis"]):
                 standard = []  # os indicadores de negocio ja ocupam o lugar do painel padrao
             custom = [p for p in doc["paineis"] if p["id"] not in standard_ids and not p["id"].startswith("f_")]
             if ids:

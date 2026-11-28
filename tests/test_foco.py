@@ -44,7 +44,9 @@ def test_detecta_padroes_conhecidos_e_consultas_executam(patterned):
         profile = profile_source(source)
         items = suggest_focus(source, profile)
         kinds = {item["tipo"] for item in items}
-        assert {"concentracao", "diferenca", "tendencia", "atipico", "correlacao", "extremos"} <= kinds
+        assert {"concentracao", "diferenca", "tendencia", "atipico", "extremos"} <= kinds
+        # Custo e 60% da receita: uma coluna contem a outra, e isso nao e descoberta.
+        assert not any(i["tipo"] == "correlacao" and {"receita", "custo"} <= set(i["colunas"]) for i in items)
         assert [i["relevancia"] for i in items] == sorted((i["relevancia"] for i in items), reverse=True)
         assert len(items) <= 12 and len({i["id"] for i in items}) == len(items)
         assert any("Matriz" in i["por_que"] for i in items if i["tipo"] == "concentracao")
@@ -110,3 +112,40 @@ def test_escolha_monta_painel_e_coluna_protegida_fica_fora(tmp_path, patterned):
     with pytest.raises(ValueError):
         service.choose_focus(doc["id"], ["inexistente"])
     assert service.audit.verify()[0]
+
+
+def test_achado_por_definicao_fica_fora_e_extremos_viram_um_ponto(tmp_path):
+    """Debito sempre tem 1 parcela: diferenca de grupo com valor fixo nao e descoberta."""
+    rng = random.Random(3)
+    linhas = ["forma;parcelas;preco;pago;frete"]
+    for n in range(3000):
+        forma = rng.choice(["credito", "debito", "boleto"])
+        parcelas = rng.randint(1, 10) if forma == "credito" else 1
+        preco = 60000.0 if n % 97 == 0 else rng.uniform(20, 200)
+        frete = 5000.0 if n % 89 == 0 else rng.uniform(5, 30)
+        linhas.append(f"{forma};{parcelas};{preco:.2f};{preco + frete + rng.uniform(0, 400):.2f};{frete:.2f}")
+    caminho = tmp_path / "pagamentos.csv"
+    caminho.write_text(chr(10).join(linhas), encoding="utf-8")
+    with open_source(caminho) as source:
+        items = suggest_focus(source, profile_source(source))
+    assert not any(i["tipo"] == "diferenca" and "parcelas" in i["colunas"] for i in items)
+    extremos = [i for i in items if i["tipo"] == "extremos"]
+    assert len(extremos) == 1 and len(extremos[0]["paineis"]) >= 2 and "O mesmo acontece em" in extremos[0]["por_que"]
+    assert "peso" not in extremos[0]
+
+
+def test_colunas_equivalentes_nao_repetem_o_mesmo_ponto(tmp_path):
+    """Nome, numero e sequencial do mesmo candidato contam a mesma historia: fica so o nome."""
+    rng = random.Random(7)
+    # O sequencial muda no 2o turno para Ana: a correspondencia e quase, e nao exatamente, um para um.
+    candidatos = [("Ana", 13, 9001), ("Ana", 13, 9101), ("Beto", 22, 9002), ("Caio", 30, 9003), ("Dora", 44, 9004)]
+    linhas = ["nm_votavel;nr_votavel;sq_candidato;regiao;qt_votos"]
+    for _ in range(4000):
+        nome, numero, sequencial = rng.choices(candidatos, weights=[40, 20, 25, 10, 5])[0]
+        linhas.append(f"{nome};{numero};{sequencial};{rng.choice(['N', 'S', 'L', 'O'])};{rng.randint(1, 400) * (5 if nome == 'Ana' else 1)}")
+    caminho = tmp_path / "votos.csv"
+    caminho.write_text(chr(10).join(linhas), encoding="utf-8")
+    with open_source(caminho) as source:
+        items = suggest_focus(source, profile_source(source))
+    colunas = {c for i in items if i["tipo"] in {"diferenca", "concentracao"} for c in i["colunas"]}
+    assert "nm_votavel" in colunas and not {"nr_votavel", "sq_candidato"} & colunas

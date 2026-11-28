@@ -54,6 +54,7 @@ function Panel({ panel, result, theme }) {
       {panel.visual?.legenda && <p className="muted small caption">{panel.visual.legenda}</p>}
       {result?.erro && <p className="notice critical">Este painel não pôde ser calculado.</p>}
       {result && !result.erro && (series && shown !== "tabela" ? <Chart panel={{ ...panel, tipo: shown }} result={result} theme={theme} /> : <Table result={result} />)}
+      {panel.comentario && <p className="analyst-note"><b>Comentário do analista:</b> {panel.comentario}</p>}
       {small > 0 && <p className="notice warning small-groups"><b>● Atenção:</b> {small} {small === 1 ? "grupo tem" : "grupos têm"} menos de 30 registros. Trate esses valores com cautela.</p>}
     </article>
   );
@@ -103,7 +104,10 @@ function Viewer() {
             {!!business.limites?.length && <details><summary>Limites desta leitura</summary><ul>{business.limites.map((line) => <li key={line}>{line}</li>)}</ul></details>}
           </section>
         )}
-        <div className="panels">{others.map((p) => <Panel key={p.id} panel={p} result={results[p.id]} theme={theme} />)}</div>
+        <div className="panels">{others.map((p, index) => {
+          const card = <Panel key={p.id} panel={p} result={results[p.id]} theme={theme} />;
+          return p.secao && p.secao !== others[index - 1]?.secao ? [<h2 key={`s_${p.id}`} className="section-title">{p.secao}</h2>, card] : card;
+        })}</div>
         <footer className="signature">
           <span>Gerado com <b>Safe Analytics</b>{identity.empresa ? ` · Preparado para ${identity.empresa}` : ""}</span><span className="grow" />
           <span>Documento confidencial · fonte SHA-256 {String(data.fonte_hash || "").slice(0, 16)}…</span>

@@ -82,7 +82,7 @@ def test_indicadores_dizem_a_grandeza(loja, servico):
     doc = servico.create("Loja", {"tipo": "cruzamento", "tabelas": tabelas, "ligacoes": ligacoes}, {})
     visual = {p["id"]: p.get("visual") or {} for p in doc["paineis"]}
     titulos = {p["id"]: p["titulo"] for p in doc["paineis"]}
-    assert titulos["n_vendas"] == "Faturamento no período" and visual["n_vendas"]["prefixo"] == "R$"
+    assert titulos["n_vendas"] == "Faturamento no período (sem frete)" and visual["n_vendas"]["prefixo"] == "R$"
     assert "dinheiro" in visual["n_vendas"]["legenda"] and "sem frete" in visual["n_vendas"]["legenda"]
     assert visual["n_ticket"]["prefixo"] == "R$" and visual["n_pedidos"]["sufixo"] == "pedidos"
     assert visual["n_prazo"]["sufixo"] == "dias" and visual["n_atraso"]["sufixo"] == "%" and visual["n_nota"]["sufixo"] == "de 5"
