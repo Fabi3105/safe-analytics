@@ -6,7 +6,7 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
 
 1. **Conecta** a arquivos (CSV, TSV, TXT, Excel, Parquet, JSON) ou bancos de dados, inclusive todas as abas de um Excel empilhadas, quando cada aba é um período, sempre em leitura, e **cruza várias fontes** por colunas-chave, medindo cobertura e multiplicação de linhas antes de executar.
    - **Por chave:** uma fonte principal e as que a completam, como pedidos, itens e clientes do mesmo sistema.
-   - **Por um campo comum:** fontes de órgãos ou sistemas diferentes, como emprego (MTE), energia (ANEEL), saúde, educação (INEP) e eleição (TSE), ligadas por município, CNPJ ou mês. Cada fonte é levada a esse nível antes de juntar (soma e média das medidas, percentual dos indicadores 0/1, contagem de registros), então nenhuma linha é multiplicada mesmo quando nenhuma fonte tem uma linha por município. As chaves podem ter formatos diferentes: código IBGE de 6 ou 7 dígitos, só números, ou nome sem acento com a UF. Uma fonte sem o mesmo código é ligada pela tradução de outra (o TSE pelo nome e UF, usando a ANEEL, que traz código e nome). Também filtra linhas (só o 2º turno), abre uma medida em % por categoria (votos por candidato) e divide os totais por um denominador (por mil eleitores). A verificação mostra a cobertura de cada fonte antes de executar. A análise compara as fontes entre si: correlação só entre medidas de fontes diferentes, ranking, mediana por UF, e o aviso de que correlação entre lugares não descreve pessoas.
+   - **Por um campo comum:** fontes de órgãos ou sistemas diferentes, como emprego (MTE), energia (ANEEL), saúde, educação (INEP) e eleição (TSE), ligadas por município, CNPJ ou mês. Cada fonte é levada a esse nível antes de juntar (soma e média das medidas, percentual dos indicadores 0/1, contagem de registros), então nenhuma linha é multiplicada mesmo quando nenhuma fonte tem uma linha por município. As chaves podem ter formatos diferentes: código IBGE de 6 ou 7 dígitos, só números, ou nome sem acento com a UF. Uma fonte sem o mesmo código é ligada pela tradução de outra (o TSE pelo nome e UF, usando a ANEEL, que traz código e nome). Também filtra linhas (só o 2º turno), abre uma medida em % por categoria (votos por candidato) e divide os totais por um denominador (por mil eleitores). A verificação mostra a cobertura de cada fonte antes de executar. A análise compara as fontes entre si: correlação só entre medidas de fontes diferentes, ranking, mediana por UF, e o aviso de que correlação entre lugares não descreve pessoas. **Sugerir automaticamente** reconhece o campo comum pelo formato dos valores (código IBGE, nome do município com UF, CNPJ) e já monta a tradução. Nomes que não acharam o cadastro aparecem com a grafia mais parecida na mesma UF, e só as equivalências aceitas pelo analista entram. Cada relação é comparada também **dentro da mesma UF**, para separar o que é diferença entre estados do que acontece em cada lugar. A configuração pode ser salva como **modelo de cruzamento** e reaproveitada no mês seguinte com **Trocar arquivo**, e a base resumida fica guardada cifrada no cofre: reabrir a análise e gerar o dossiê não refazem o cruzamento.
 2. **Protege** dados pessoais, com uma pergunta antes de cada análise: manter, mascarar, pseudonimizar ou remover.
 3. **Higieniza** a base com regras escolhidas pelo usuário e registra cada ajuste. Quando a base tem preço unitário e quantidade, cria `valor_total_calculado` (preço × quantidade) para o faturamento não ficar subestimado. Linhas malformadas do CSV, como aspas sem fechar, ficam fora da leitura e são contadas na tela e na auditoria.
 4. **Apresenta** a base higienizada, com colunas, preenchimento, resumo e possibilidades, e **ressalta** os pontos mais relevantes por regras estatísticas. O analista escolhe o foco e pode montar cruzamentos próprios.
@@ -53,6 +53,12 @@ A jornada ajuda a evitar os erros mais comuns:
 5. **Conferência antes de entregar**: colunas confirmadas, período, painéis com erro, grupos pequenos, dados pessoais, respostas desatualizadas e painéis alterados à mão.
 6. **Justificativas** ao mudar colunas ou período, ao alterar ou excluir painéis e ao retirar conclusões. Elas vão para o relatório, em "Decisões do analista". A trilha de auditoria guarda só o tipo da decisão.
 
+## Nomes e sigilo nas entregas
+
+- **Dicionário de dados:** em Qualidade dos dados, **Carregar dicionário de dados** lê o dicionário oficial que acompanha a base (Excel ou CSV, sem layout fixo, como o do ENEM) e usa as descrições como nomes das colunas. Muda só o que é exibido.
+- **Proteção de grupos pequenos:** grupos com poucos registros podem identificar pessoas. Com a proteção ligada (3, 5, 10 ou 20 registros), PDF, Word, resumo e painel exportado ocultam os números desses grupos e dizem quantas linhas foram ocultadas. A tela do analista continua completa.
+- **Aviso antes de exportar:** colunas pessoais sem máscara (pelo nome ou mantidas pelo analista) e grupos com menos de 3 registros são apontados antes de gravar o arquivo.
+
 ## Validação
 
 O programa reproduziu 33 de 33 indicadores publicados em dois estudos com bases públicas, em tabelas de até 73,8 milhões de linhas. Na versão 0.12, foi testado também em 10 bases públicas de setores diferentes (trabalho, eleições, educação, saúde, energia, varejo, hotelaria, gasto público, mobilidade e avaliações), com os números conferidos contra os valores oficiais. Veja [VALIDACAO.md](VALIDACAO.md).
@@ -72,7 +78,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.14.0` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.15.0` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.
@@ -91,6 +97,14 @@ cd frontend; npm ci; npm run build; cd ..
 ```
 
 `scripts\test_bancos.py` testa os conectores em contêineres Docker descartáveis com dados sintéticos.
+
+Testes além da suíte, todos com dados sintéticos:
+
+- `scripts\e2e.py`: jornada na tela, no Edge sem janela (cofre, cruzamento com sugestão, grafias, modelo, dicionário, painel e proteção de grupos). Reprova se a página pedir qualquer coisa fora do computador.
+- `scripts\teste_pacote_limpo.py <pacote>`: copia o pacote para uma pasta com acentos, roda com o ambiente zerado e a rede bloqueada, faz a jornada inteira e sobe o servidor.
+- `scripts\teste_sandbox.ps1 -Pacote <pacote>`: o mesmo dentro do Windows Sandbox sem rede, mais o duplo clique no `.exe` (exige o recurso do Windows ativado).
+- `scripts\teste_desempenho.py`: bases de milhões de linhas com limite de tempo por etapa.
+- `tests\test_sigilo.py` (na suíte): a jornada inteira com a rede bloqueada; qualquer tentativa de conexão externa reprova.
 
 ## Arquitetura
 

@@ -1,6 +1,7 @@
 """Roda o teste de tela (frontend/e2e/jornada.mjs) com dados sinteticos e mostra o resultado de cada etapa.
 
-Uso:  .venv\\Scripts\\python.exe scripts\\e2e.py
+Uso:  .venv\\Scripts\\python.exe scripts\\e2e.py [pasta do pacote portatil]
+Com a pasta do pacote, a tela testada e a do pacote, com o Python dele.
 Precisa do Edge instalado e de `npm install` em frontend. Compile a interface antes (npm run build).
 """
 
@@ -28,7 +29,13 @@ def main() -> int:
         print("Node nao encontrado.")
         return 2
     env = {**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")}
-    run = subprocess.run([node, str(ROOT / "frontend/e2e/jornada.mjs"), sys.executable, str(work), str(dados)], cwd=str(ROOT / "frontend"),
+    python = sys.executable
+    if len(sys.argv) > 1:
+        # Pasta do pacote portatil: a tela testada e a do pacote, com o Python dele.
+        python = str(Path(sys.argv[1]).resolve() / "runtime/python/python.exe")
+        env.pop("PYTHONPATH")
+        print("testando o pacote:", Path(sys.argv[1]).name)
+    run = subprocess.run([node, str(ROOT / "frontend/e2e/jornada.mjs"), python, str(work), str(dados)], cwd=str(ROOT / "frontend"),
                          env=env, capture_output=True, text=True, encoding="utf-8", timeout=1800)
     line = next((item for item in reversed(run.stdout.strip().splitlines()) if item.startswith("{")), None)
     if not line:

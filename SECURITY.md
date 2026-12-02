@@ -11,6 +11,9 @@
 - **Auditoria:** cada execução, relatório e exportação registra hash, contagens e versão.
 - **Git:** o hook de pre-commit bloqueia formatos de dados, pastas de dados, arquivos acima de 1 MB e credenciais conhecidas.
 - **Sem IA:** o produto não contém chamadas a modelos nem telemetria. O campo de perguntas é interpretado por regras locais.
+- **Prova de sigilo nos testes:** `tests/test_sigilo.py` roda análise, relatórios, dossiê, exportações e cruzamento com a rede bloqueada e reprova qualquer tentativa de conexão. A interface e o painel exportado são conferidos para não carregar nada de fora, e a suíte de tela reprova qualquer pedido que não vá para `127.0.0.1`.
+- **Base cruzada guardada:** o cruzamento por campo comum fica cifrado no cofre, como os demais resultados. O parquet é montado e lido só na memória, nunca aberto no disco, e é apagado junto com a análise. A prévia guardada tem só contagens e nomes já normalizados de lugares sem tradução.
+- **Grupos pequenos:** a opção por análise oculta, nas entregas, os números de grupos abaixo do mínimo escolhido. O tamanho do grupo é calculado na própria consulta, sem mudar o resultado nem o hash do dossiê.
 - **Perguntas aos dados:** colunas protegidas não podem ser usadas. Respostas ficam no cofre, a trilha guarda só tipo e hash, e a base aberta sai da memória após 10 minutos sem uso.
 
 ## Limites conhecidos
@@ -26,6 +29,8 @@
 - **O `SafeAnalytics.exe` não tem assinatura digital.** O Windows ou o antivírus da empresa podem alertar ou bloquear a execução.
 - **O dossiê de auditoria apoia o auditor, mas não é uma opinião de auditoria** e não atesta conformidade a normas. A amostra de teste exibe identificadores e valores de registros, então o dossiê deve ser tratado como confidencial.
 - **Mascaramento reduz o risco, mas não garante anonimização.** Combinações de colunas ainda podem identificar pessoas, e a detecção automática pode falhar. Revise a lista antes de executar.
+- **Proteção de grupos pequenos não vale para a base exportada nem para o pacote Power BI**, que levam a base linha a linha. Para esses, use máscara, pseudônimo ou remoção das colunas pessoais.
+- **Hash das fontes reaproveitado por 30 minutos:** na mesma sessão, um arquivo com o mesmo tamanho e a mesma data de alteração não é lido de novo para calcular o hash. Uma alteração que preserve tamanho e data exatos só é percebida depois desse prazo.
 - **CSV exportado** preserva os valores. Um texto iniciado por `=` pode ser interpretado como fórmula se aberto em planilha.
 - **A auditoria** detecta alterações pontuais, mas quem controla o drive pode reescrever a cadeia inteira. Para prova contra terceiros, guarde o hash final fora do drive.
 - **O hook de Git** é local e pode ser ignorado com `--no-verify`.
