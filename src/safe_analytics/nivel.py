@@ -510,6 +510,16 @@ def _lit(text: str) -> str:
     return "'" + str(text).replace("'", "''") + "'"
 
 
+def per_thousand_words(column: str) -> str:
+    """"por mil habitantes" para populacao, "por mil votos" para votos; senao o nome da coluna em palavras."""
+    name = snake_case(column)
+    if re.search(r"popula|habitant|residente", name):
+        return "por mil habitantes"
+    if re.search(r"(^|_)(votos|eleitores|eleitorado)($|_)", name):
+        return "por mil votos" if "voto" in name else "por mil eleitores"
+    return f"por mil de {name.replace('_', ' ')}"
+
+
 def level_labels(columns: list[str], nivel: dict, labels: dict[str, str]) -> dict[str, str]:
     """Rotulos que dizem de qual fonte vem cada coluna: Media de nota de matematica (enem)."""
     sources = [snake_case(item.get("apelido") or "") for item in nivel.get("fontes") or []]
@@ -540,7 +550,7 @@ def level_labels(columns: list[str], nivel: dict, labels: dict[str, str]) -> dic
             text = labels.get(column[:-8] if per_thousand else column, rest.replace("_", " "))
             text = re.sub(r"\s*\([^)]*\)$", "", text)
         if per_thousand:
-            text += f" por mil de {str(denominator.get('coluna') or 'denominador').lower()}"
+            text += " " + per_thousand_words(str(denominator.get("coluna") or "denominador"))
         out[column] = f"{text} ({source})"
     return out
 
@@ -548,17 +558,24 @@ def level_labels(columns: list[str], nivel: dict, labels: dict[str, str]) -> dic
 def choose_measures(profile: dict, nivel: dict) -> list[tuple[str, str]]:
     """Ate 3 medidas por fonte que nao dependem do tamanho do lugar: percentual da categoria aberta, medias e "por mil".
 
-    Prefere renda, nota, saldo e potencia; deixa por ultimo os indicadores 0/1. Coluna constante nao entra, e a
-    fonte do denominador nao ganha "por mil" de si mesma."""
+    Prefere renda, nota, saldo e potencia; deixa por ultimo os indicadores 0/1. Coluna constante nao entra, a
+    fonte do denominador nao ganha "por mil" de si mesma, e o proprio denominador (populacao) nao vira medida."""
     sources = [snake_case(item.get("apelido") or "") for item in nivel.get("fontes") or []]
     denominator = snake_case((nivel.get("denominador") or {}).get("fonte") or "")
     columns = [c for c in profile["detalhe_colunas"] if c["classe"] == "metrica" and c["distintos"] > 2
                and not any(p["codigo"] == "coluna_constante" for p in c["problemas"])]
 
+    size = snake_case((nivel.get("denominador") or {}).get("coluna") or "")
+    opened_sources = {snake_case(item.get("apelido") or "") for item in nivel.get("fontes") or [] if item.get("abrir")}
+
     def rank(column: str, source: str) -> int:
         rest = column[len(source) + 1:]
         if rest.endswith("_por_mil") and source == denominator:
             return 9
+        if source == denominator and size and re.sub(r"(_media|_por_mil)$", "", rest) == size:
+            return 9  # o denominador e a regua do tamanho: comparar com ele so mostra o tamanho do lugar
+        if rest == "registros_por_mil" and source in opened_sources:
+            return 9  # fonte aberta por categoria: cada linha e um pedaco da contagem (secao x candidato), nao um evento
         if "_pct_" in rest and not rest.endswith("_pct_sim"):
             return 0  # categoria aberta pelo analista, como o candidato
         if rest == "registros_por_mil":

@@ -289,3 +289,24 @@ def test_controle_por_uf_separa_regiao_de_relacao_local():
     _par, geral, dentro, _n = con.execute(_within_pair("x", "z", "municipio_uf", "x × z")).fetchone()
     assert geral > 0.8 and dentro > 0.5
     assert "continua" in within_reading(geral, dentro)
+
+
+def test_por_mil_em_palavras():
+    from safe_analytics.nivel import per_thousand_words
+    assert per_thousand_words("populacao_censo_2022") == "por mil habitantes"
+    assert per_thousand_words("QT_VOTOS") == "por mil votos"
+    assert per_thousand_words("total_eleitores") == "por mil eleitores"
+    assert per_thousand_words("area_km2") == "por mil de area km2"
+
+
+def test_denominador_e_contagem_tecnica_nao_viram_medida():
+    from safe_analytics.nivel import choose_measures
+    coluna = lambda nome: {"nome": nome, "classe": "metrica", "distintos": 50, "problemas": []}  # noqa: E731
+    perfil = {"detalhe_colunas": [coluna(n) for n in (
+        "ibge_populacao_media", "ibge_populacao", "tse_registros_por_mil", "tse_qt_votos_pct_ana", "saude_registros_por_mil", "saude_idade_media")]}
+    nivel = {"denominador": {"fonte": "ibge", "coluna": "populacao"}, "fontes": [
+        {"apelido": "ibge"}, {"apelido": "tse", "abrir": {"coluna": "NM_VOTAVEL", "medida": "QT_VOTOS"}}, {"apelido": "saude"}]}
+    escolhidas = [c for c, _f in choose_measures(perfil, nivel)]
+    assert "ibge_populacao_media" not in escolhidas, "populacao e a regua, nao medida"
+    assert "tse_registros_por_mil" not in escolhidas, "linhas secao x candidato nao sao eventos"
+    assert {"tse_qt_votos_pct_ana", "saude_registros_por_mil", "saude_idade_media"} <= set(escolhidas)
