@@ -193,6 +193,35 @@ try {
     if ((await page.getByLabel("Proteção de grupos pequenos nas entregas").inputValue()) !== "5") throw new Error("a escolha nao ficou salva");
   });
 
+  await step("perguntas com modelos e graficos avancados", async () => {
+    await page.getByRole("button", { name: "Perguntar aos dados" }).click();
+    await page.getByRole("heading", { name: "Perguntar aos dados" }).waitFor();
+    const pick = async (select, text) => {
+      await select.first().waitFor();
+      const texts = (await select.first().locator("option").allTextContents()).map((item) => item.trim());
+      const index = texts.findIndex((item) => item.toLowerCase().startsWith(text.toLowerCase()));
+      if (index < 0) throw new Error(`opção "${text}" não encontrada: ${texts.join(" | ").slice(0, 160)}`);
+      await select.first().selectOption({ index });
+    };
+    const ask = async (type, fields) => {
+      const before = await page.locator("article.answer").count();
+      await pick(page.getByLabel("Tipo de pergunta"), type);
+      for (const [label, option] of fields) await pick(page.getByLabel(label), option);
+      await page.getByRole("button", { name: "Responder" }).click();
+      await page.waitForFunction((n) => document.querySelectorAll("article.answer").length > n || document.querySelector(".notice.critical"), before);
+      if (await page.locator(".notice.critical").count()) throw new Error(`${type}: ${await page.locator(".notice.critical").first().innerText()}`);
+      await page.locator("article.answer").first().locator("canvas").first().waitFor();
+    };
+    await ask("Lei de Benford", [["Coluna de valores", "Pre"]]);
+    await ask("Perfis parecidos", [["Quem agrupar", "Pedido"]]);
+    await ask("Comparar grupos", [["O que medir", "Média"], ["Coluna da medida", "Nota"], ["Comparar por", "Região"]]);
+    await ask("Relação entre medidas", [["O que medir", "Média"], ["Coluna da medida", "Nota"], ["Medida a relacionar", "Pre"]]);
+    await ask("Concentração", [["O que medir", "Soma"], ["Coluna da medida", "Pre"], ["Comparar por", "Produto"]]);
+    // Para conferencia visual: E2E_FOTOS aponta uma pasta que recebe a imagem das respostas.
+    if (process.env.E2E_FOTOS) await page.screenshot({ path: path.join(process.env.E2E_FOTOS, "perguntas.png"), fullPage: true });
+    await page.getByRole("button", { name: "‹ Voltar ao painel" }).click();
+  });
+
   await step("bloquear o cofre e voltar com a senha", async () => {
     await page.getByRole("button", { name: "Bloquear", exact: true }).click();
     await page.getByRole("heading", { name: "Abrir o cofre" }).waitFor();

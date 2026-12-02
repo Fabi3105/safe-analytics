@@ -33,7 +33,16 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
    - **Renomeia valores** para a apresentação, como `cama_mesa_banho` para "Cama, mesa e banho", com sugestão automática. Muda só o que aparece: consultas, hashes e dados continuam com os valores originais.
 
    Cada conclusão do resumo executivo tem um gráfico que a sustenta, inclusive a concentração de vendedores e os cancelamentos, e também em bases sem valor de venda. Os pontos de foco deixam de fora o que é óbvio por construção: colunas que repetem a mesma informação (correlação de 0,95 ou mais, ou o valor calculado contra o preço e a quantidade), grupos de valor fixo (débito sempre tem 1 parcela) e colunas equivalentes (nome, número e código do mesmo candidato). Valores extremos em várias medidas viram um ponto só. Quando a base tem frete, o indicador se chama "Faturamento no período (sem frete)".
-8. **Responde perguntas** sobre o peso de cada fator descontando os demais (regressão múltipla validada), comparação, causas prováveis, evolução, mudança entre períodos, combinações, relação, concentração, retorno e meses atípicos, com evidência, SQL visível e próximas perguntas, sem IA.
+8. **Responde perguntas** sobre o peso de cada fator descontando os demais (regressão múltipla validada), comparação, causas prováveis, evolução, mudança entre períodos, combinações, relação, concentração, retorno e meses atípicos, com evidência, SQL visível e próximas perguntas, sem IA. Também tem modelos clássicos de ciência de dados, todos determinísticos (a mesma base dá a mesma resposta) e explicados em português:
+   - **Previsão com sazonalidade:** Holt-Winters, Holt, tendência linear e repetição do ano anterior competem num teste com os últimos meses, que o modelo não vê; ganha o de menor erro, e a resposta mostra o erro de cada um e a faixa provável dos próximos 6 meses.
+   - **Lei de Benford:** primeiro e dois primeiros dígitos, com o desvio médio de Nigrini, os prefixos em excesso (como valores logo abaixo de um limite de aprovação) e o valor mais repetido.
+   - **Registros atípicos:** cada registro comparado com o próprio grupo pela mediana e pelo desvio absoluto mediano, em escala logarítmica quando os valores são muito assimétricos.
+   - **Chance de um evento:** regressão logística validada em 20% dos dados separados, com AUC e a mudança na chance de cada característica, mantidas as demais.
+   - **Perfis parecidos:** k-means com o número de grupos escolhido pela silhueta, e o que distingue cada perfil.
+   - **Comprados juntos:** pares de itens com suporte, confiança e lift, e teste de acaso do par principal.
+   - **Tempo de permanência:** curva de Kaplan-Meier, que trata quem ainda está ativo, e teste log-rank para comparar grupos.
+
+   **Gráficos:** além de barras, colunas, linha, área, histograma, rosca e tabela, há dispersão com linha de tendência, mapa de calor, caixa (distribuição por grupo), Pareto, cascata, curva em degraus, colunas com o valor esperado e mosaico. O programa só oferece os que representam corretamente aquele resultado, e o PDF e o Word desenham o mesmo gráfico da tela.
 9. **Audita** com um dossiê técnico: conciliação com a fonte, linhagem, integridade, testes estatísticos, robustez, reprodução, amostra para teste, checklist e registro do parecer do revisor. Quando um painel não repete o resultado guardado, o dossiê diz qual painel, a causa provável (resultado guardado desatualizado, consulta instável ou resultado cortado no limite de linhas), quantas linhas mudaram e como corrigir. Para o caso mais comum, o botão **Atualizar a análise e gerar de novo** resolve.
 
 ## Para cada nível de experiência
@@ -78,7 +87,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.16.0` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.17.0` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.
@@ -100,7 +109,7 @@ cd frontend; npm ci; npm run build; cd ..
 
 Testes além da suíte, todos com dados sintéticos:
 
-- `scripts\e2e.py`: jornada na tela, no Edge sem janela (cofre, cruzamento com sugestão, grafias, modelo, dicionário, painel e proteção de grupos). Reprova se a página pedir qualquer coisa fora do computador.
+- `scripts\e2e.py`: jornada na tela, no Edge sem janela (cofre, cruzamento com sugestão, grafias, modelo, dicionário, painel, proteção de grupos e perguntas com os gráficos avançados). Reprova se a página pedir qualquer coisa fora do computador.
 - `scripts\teste_pacote_limpo.py <pacote>`: copia o pacote para uma pasta com acentos, roda com o ambiente zerado e a rede bloqueada, faz a jornada inteira e sobe o servidor.
 - `scripts\teste_sandbox.ps1 -Pacote <pacote>`: o mesmo dentro do Windows Sandbox sem rede, mais o duplo clique no `.exe` (exige o recurso do Windows ativado).
 - `scripts\teste_desempenho.py`: bases de milhões de linhas com limite de tempo por etapa.

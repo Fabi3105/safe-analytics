@@ -1557,6 +1557,10 @@ class Service:
             if panel["tipo"] == "indicador":
                 raise ValueError("Indicadores não têm tipo de gráfico.")
             cleaned = clean_visual(visual)
+            # A forma especial vem da analise que gerou o painel. A tela nao a troca.
+            cleaned.pop("forma", None)
+            if (panel.get("visual") or {}).get("forma"):
+                cleaned["forma"] = panel["visual"]["forma"]
             if "legenda" in ((doc.get("textos") or {}).get("painel") or {}).get(panel_id, {}):
                 cleaned = self._keep_rule_caption({"visual": cleaned}, panel).get("visual", {})
             result = (doc.get("resultado") or {}).get("paineis", {}).get(panel_id)

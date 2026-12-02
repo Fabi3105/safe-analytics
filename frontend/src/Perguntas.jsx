@@ -4,12 +4,13 @@ import Chart from "./Chart.jsx";
 import { chartSeries, resolveChart } from "./chartRules.js";
 
 const OPERATOR_LABELS = { "=": "igual a", "!=": "diferente de", ">": "maior que", ">=": "maior ou igual a", "<": "menor que", "<=": "menor ou igual a", contem: "contém" };
-const FIELD_LABELS = { grupo: "Comparar por", grupo2: "E também por", x: "Medida a relacionar", data: "Coluna de data", entidade: "Quem acompanhar" };
+const FIELD_LABELS = { grupo: "Comparar por", grupo2: "E também por", x: "Medida a relacionar", data: "Coluna de data", entidade: "Quem acompanhar", valor: "Coluna de valores" };
 const MEASURE_LABELS = { contagem: "Quantidade de registros", soma: "Soma", media: "Média", mediana: "Mediana", taxa: "Taxa (% que atende a uma condição)" };
 const TYPE_MEASURES = {
   modelo: ["media", "mediana", "taxa"],
   concentracao: ["soma", "contagem"], segmentos: ["media", "mediana", "taxa"], fatores: ["media", "mediana", "taxa"],
   relacao: ["media", "mediana", "soma"], variacao: ["soma", "contagem", "media", "taxa"],
+  previsao: ["soma", "contagem", "media", "taxa"], chance: ["taxa"],
 };
 const emptySpec = (tipo = "comparar") => ({ tipo, medida: { funcao: "contagem", coluna: null, condicao: null }, filtros: [], escopo: true });
 
@@ -40,7 +41,9 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
   const numeric = columns.filter((c) => c.numerica);
   const dates = columns.filter((c) => c.data);
   const groups = columns.filter((c) => !c.data && !c.numerica);
-  const options = { grupo: groups, grupo2: groups, x: numeric, data: dates, entidade: groups };
+  const options = { grupo: groups, grupo2: groups, x: numeric, data: dates, entidade: groups, valor: numeric };
+  const fieldLabel = (field) => type.rotulos?.[field] || FIELD_LABELS[field];
+  const fields = [...type.campos.filter((field) => field !== "medida"), ...(type.opcionais || [])];
   const functions = TYPE_MEASURES[spec.tipo] || Object.keys(MEASURE_LABELS);
   const measure = spec.medida || { funcao: "contagem" };
   const setMeasure = (change) => setSpec({ ...spec, medida: { ...measure, ...change } });
@@ -67,10 +70,10 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
           </label>
         )}
         {type.campos.includes("medida") && ["soma", "media", "mediana"].includes(measure.funcao) && <ColumnSelect label="Coluna da medida" value={measure.coluna} options={numeric} onChange={(coluna) => setMeasure({ coluna })} />}
-        {type.campos.filter((field) => field !== "medida").map((field) => <ColumnSelect key={field} label={FIELD_LABELS[field]} value={spec[field]} options={options[field]} onChange={(value) => setSpec({ ...spec, [field]: value })} />)}
+        {fields.map((field) => <ColumnSelect key={field} label={fieldLabel(field)} value={spec[field]} options={options[field]} onChange={(value) => setSpec({ ...spec, [field]: value })} />)}
       </div>
       {type.campos.includes("medida") && measure.funcao === "taxa" && (
-        <fieldset className="id-group"><legend>A taxa conta os registros em que</legend>
+        <fieldset className="id-group"><legend>{spec.tipo === "chance" ? "O evento acontece quando" : "A taxa conta os registros em que"}</legend>
           <div className="grid-form"><ConditionFields item={measure.condicao || { op: "=" }} columns={columns} operators={info.operadores} onChange={(condicao) => setMeasure({ condicao })} /></div>
         </fieldset>
       )}
@@ -110,7 +113,7 @@ function plainReading(value) {
   return "A diferença pode ser só acaso: não decida com base nela sozinha.";
 }
 
-const CAUSAL_TYPES = new Set(["relacao", "fatores", "modelo", "segmentos"]);
+const CAUSAL_TYPES = new Set(["relacao", "fatores", "modelo", "segmentos", "chance", "cesta"]);
 
 function Evidence({ value, tipo }) {
   if (!value) return null;

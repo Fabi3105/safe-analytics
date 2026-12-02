@@ -29,10 +29,12 @@ DERIVED_LIMIT = 0.95
 MODEL_FEATURES = 14
 PERCENT_VISUAL = {"y": "percentual", "rotulos": True}
 MODEL_LEVELS = 12
+SCATTER_POINTS = 1500
+HEAT_LEVELS = 15
 BAND_WORDS = {"faixa", "classe", "bucket", "nivel", "categoria"}
 FUNCTIONS = {"contagem", "soma", "media", "mediana", "taxa"}
 OPERATORS = {"=", "!=", ">", ">=", "<", "<=", "contem"}
-FIELDS = {"grupo", "grupo2", "x", "data", "entidade"}
+FIELDS = {"grupo", "grupo2", "x", "data", "entidade", "valor"}
 TYPES = {
     "modelo": {"nome": "Peso de cada fator", "pergunta": "Quanto cada coluna pesa, descontando as demais?", "campos": ["medida"]},
     "comparar": {"nome": "Comparar grupos", "pergunta": "Os grupos são realmente diferentes?", "campos": ["medida", "grupo"]},
@@ -44,9 +46,27 @@ TYPES = {
     "concentracao": {"nome": "Concentração", "pergunta": "Poucos respondem pela maior parte?", "campos": ["medida", "grupo"]},
     "retencao": {"nome": "Retorno e permanência", "pergunta": "Quem começa continua ativo?", "campos": ["entidade", "data"]},
     "atipicos": {"nome": "Períodos atípicos", "pergunta": "Quais meses fogem do padrão?", "campos": ["medida", "data"]},
+    "previsao": {"nome": "Previsão com sazonalidade", "pergunta": "Quanto deve dar nos próximos meses, e com que erro?", "campos": ["medida", "data"]},
+    "benford": {"nome": "Lei de Benford", "pergunta": "Os valores seguem o padrão natural dos dígitos?", "campos": ["valor"]},
+    "registros_atipicos": {"nome": "Registros atípicos", "pergunta": "Quais grupos têm valores muito fora do comum?", "campos": ["valor", "grupo"],
+                           "rotulos": {"grupo": "Comparar dentro de"}},
+    "chance": {"nome": "Chance de um evento", "pergunta": "O que aumenta ou reduz a chance de acontecer?", "campos": ["medida"]},
+    "perfis": {"nome": "Perfis parecidos", "pergunta": "Que grupos naturais existem entre clientes, lojas ou municípios?", "campos": ["entidade"],
+               "rotulos": {"entidade": "Quem agrupar"}},
+    "cesta": {"nome": "Comprados juntos", "pergunta": "Quais itens aparecem juntos mais do que o acaso?", "campos": ["entidade", "grupo"],
+              "rotulos": {"entidade": "Pedido ou cesta", "grupo": "Item"}},
+    "sobrevivencia": {"nome": "Tempo de permanência", "pergunta": "Por quanto tempo quem começa continua ativo?", "campos": ["entidade", "data"],
+                      "opcionais": ["grupo"], "rotulos": {"grupo": "Comparar por (opcional)"}},
 }
 FUNCTION_NAMES = {"contagem": "quantidade de registros", "soma": "soma", "media": "média", "mediana": "mediana", "taxa": "taxa"}
 INTENTS = [
+    ("benford", r"benford|manipula|maquiad|fraud|digitos?"),
+    ("registros_atipicos", r"(registros?|lancamentos?|valores?|notas?|pagamentos?|gastos?) (atipic|suspeit|fora do comum|estranh)"),
+    ("previsao", r"previs|projec|proxim[oa]s? mes|quanto (vai|vamos|devemos)|forecast"),
+    ("chance", r"chance|probabilidade|risco de|propensao"),
+    ("cesta", r"comprad[oa]s? junt|cesta|junto com|venda cruzada|leva junto"),
+    ("perfis", r"perfis|perfil|segmentac|clusters?|grupos parecidos|agrupar"),
+    ("sobrevivencia", r"quanto tempo .*(fica|permanec|dura|continua)|sobreviv|tempo (ate|de) (sair|cancelar|abandon)|permanencia"),
     ("modelo", r"descontando|isolando|ao mesmo tempo|peso de cada|modelo|multivariad|controlando|mantendo .* constante"),
     ("variacao", r"por ?que .*(cai|caiu|cairam|subi|subiu|mud|aument|diminu|pior|melhor|recu|cresc)|o que (causou|provocou)|motivo d[ao] (queda|alta|mudanca)"),
     ("fatores", r"o que (mais )?(explica|influencia|afeta|determina|impacta)|fatores?|principais causas"),
@@ -187,6 +207,14 @@ def clean_spec(spec: dict, profile: dict) -> dict:
         raise ValueError("Escolha uma coluna numérica para a medida.")
     if kind == "variacao" and function == "mediana":
         raise ValueError("Mediana não pode ser decomposta entre grupos. Use média.")
+    if clean.get("valor") and not _is_numeric(columns[clean["valor"]]):
+        raise ValueError("Escolha uma coluna numérica de valores.")
+    if kind == "chance" and function != "taxa":
+        raise ValueError("Defina o evento como uma taxa: a condição que conta como acontecer.")
+    if kind == "previsao" and function == "mediana":
+        raise ValueError("Use soma, quantidade, média ou taxa para prever.")
+    if kind == "cesta" and clean["entidade"] == clean["grupo"]:
+        raise ValueError("Escolha colunas diferentes para a cesta e o item.")
     if kind == "segmentos" and clean["grupo"] == clean["grupo2"]:
         raise ValueError("Escolha duas colunas diferentes.")
     clean["filtros"] = []
@@ -269,6 +297,13 @@ def describe(spec: dict, labels: dict) -> str:
         "concentracao": lambda: f"Quanto de {measure} está concentrado em poucos grupos de {name('grupo')}?",
         "retencao": lambda: f"{name('entidade')} continua ativo depois da primeira atividade?",
         "atipicos": lambda: f"Quais meses fogem do padrão em {measure}?",
+        "previsao": lambda: f"Quanto deve dar {measure} nos próximos meses?",
+        "benford": lambda: f"{name('valor')} segue a Lei de Benford?",
+        "registros_atipicos": lambda: f"Quais grupos de {name('grupo')} têm valores de {name('valor')} fora do comum?",
+        "chance": lambda: f"O que aumenta ou reduz a {measure.replace('taxa de ', 'chance de ', 1)}?",
+        "perfis": lambda: f"Que perfis parecidos existem entre {name('entidade')}?",
+        "cesta": lambda: f"Quais {name('grupo')} aparecem juntos no mesmo {name('entidade')}?",
+        "sobrevivencia": lambda: f"Por quanto tempo {name('entidade')} continua ativo?" + (f" Comparando por {name('grupo')}." if spec.get("grupo") else ""),
     }[kind]()
     if spec.get("filtros"):
         text += " Recorte: " + "; ".join(f"{labels.get(f['coluna'], f['coluna'])} {f['op']} {f['valor']}" for f in spec["filtros"]) + "."
@@ -361,6 +396,14 @@ def _compare(con, spec, columns, context, labels, roles) -> dict:
     panel = {"titulo": f"{label.capitalize()} por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "barra", "sql": sql}
     if additive:
         panel["visual"] = PERCENT_VISUAL
+    elif function in {"media", "mediana"} and columns[spec["medida"]["coluna"]]["distintos"] > 2:
+        # Caixa (so para medidas com mais de dois valores; num 0/1 a caixa nao diz nada): a distribuicao de cada grupo, e nao so o centro. Os bigodes vao de 5% a 95% para um extremo nao achatar o grafico.
+        v = _q(spec["medida"]["coluna"]) + "::DOUBLE"
+        quantiles = ", ".join(f"round(quantile_cont({v}, {q}), 4) AS {name}" for name, q in (("p5", 0.05), ("q1", 0.25), ("mediana", 0.5), ("q3", 0.75), ("p95", 0.95)))
+        panel = {"titulo": f"Distribuição de {labels.get(spec['medida']['coluna'], spec['medida']['coluna'])} por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "caixa",
+                 "sql": f"SELECT {g}::VARCHAR AS categoria, {quantiles}, round(avg({v}), 4) AS media, count(*) AS registros FROM {VIEW_NAME} WHERE {w} AND {spec_not_null(spec)} "
+                        f"GROUP BY 1 HAVING count(*) >= {spec['minimo']} ORDER BY {'media' if function == 'media' else 'mediana'} DESC, 1 LIMIT 25",
+                 "visual": {"forma": "caixa", "y": function, "legenda": "A caixa vai do 1º ao 3º quartil, o traço é a mediana e as linhas vão de 5% a 95% dos registros."}}
     return _result(spec, labels, answer, details, evidence, caveats, panel, follow)
 
 
@@ -483,7 +526,19 @@ def _variation(con, spec, columns, context, labels, roles) -> dict:
     caveats = ["A decomposição mostra onde a mudança aconteceu, e não por que aconteceu."]
     if function in {"media", "taxa"}:
         caveats.append("A contribuição de cada grupo soma a mudança dentro do grupo e o efeito da composição.")
-    return _result(spec, labels, answer, details, evidence, caveats, {"titulo": f"Variação em {label} por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "barra", "sql": sql}, follow)
+    panel = {"titulo": f"Variação em {label} por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "barra", "sql": sql}
+    if function in {"soma", "contagem"}:
+        # Cascata: do total anterior ao atual, somando o que cada grupo acrescentou ou tirou. Os grupos menores ficam em Outros.
+        a_value, b_value = f"coalesce({filter_case(in_a)}, 0)", f"coalesce({filter_case(in_b)}, 0)"
+        panel = {"titulo": f"{label.capitalize()}: do período anterior ao atual, por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "cascata",
+                 "visual": {"forma": "cascata", "legenda": f"Primeira barra: {period_a[0]} a {period_a[-1]}. Última: {period_b[0]} a {period_b[-1]}. As do meio mostram quanto cada grupo somou ou tirou."},
+                 "sql": (f"WITH v AS (SELECT {g}::VARCHAR AS categoria, ({a_value})::DOUBLE AS a, ({b_value})::DOUBLE AS b FROM {VIEW_NAME} WHERE {base} AND {spec_not_null(spec)} GROUP BY 1), "
+                         "r AS (SELECT categoria, b - a AS variacao, row_number() OVER (ORDER BY abs(b - a) DESC, categoria) AS n FROM v), t AS (SELECT sum(a) AS a, sum(b) AS b FROM v), "
+                         "u AS (SELECT 'Período anterior' AS categoria, round(a, 2) AS valor, 'total' AS etapa, 0 AS ordem FROM t "
+                         "UNION ALL SELECT categoria, round(variacao, 2), 'variacao', n FROM r WHERE n <= 12 "
+                         "UNION ALL SELECT 'Outros', round(sum(variacao), 2), 'variacao', 13 FROM r WHERE n > 12 HAVING count(*) > 0 "
+                         "UNION ALL SELECT 'Período atual', round(b, 2), 'total', 99 FROM t) SELECT categoria, valor, etapa FROM u ORDER BY ordem")}
+    return _result(spec, labels, answer, details, evidence, caveats, panel, follow)
 
 
 def _factors(con, spec, columns, context, labels, roles) -> dict:
@@ -628,12 +683,18 @@ def _relation(con, spec, columns, context, labels, roles) -> dict:
         if len(inner_x) >= 30:
             inside = float(scipy_stats.spearmanr(inner_x, inner_y).statistic)
             details.append(f"Dentro de cada grupo de {labels.get(control, control)}, a relação é {_num(inside, 2)}.")
-    sql = _band_sql(con, x, y, w)
+    # Dispersao com ate 1.500 pontos, escolhidos de forma reproduzivel. A reta de tendencia e calculada sobre eles.
+    x_alias, y_alias = labels.get(spec["x"], spec["x"]), labels.get(spec["medida"]["coluna"], spec["medida"]["coluna"])
+    if x_alias == y_alias:
+        y_alias += " (medida)"
+    sql = f"SELECT {x}::DOUBLE AS {_q(x_alias)}, {y}::DOUBLE AS {_q(y_alias)} FROM {VIEW_NAME} WHERE {w} ORDER BY hash({x}, {y}), 1, 2 LIMIT {SCATTER_POINTS}"
     dimension = next(iter(_dimensions(columns, {control} if control else set())), None)
     follow = [_follow(f"A relação se mantém dentro de {labels.get(dimension, dimension)}?", spec, grupo=dimension)] if dimension else []
     follow.append(_follow(f"O que mais explica {label}?", spec, tipo="fatores"))
     evidence = {"teste": "Correlação de Spearman", "valor_p": p_value, "efeito": rho, "efeito_nome": "ρ", "leitura": strength, "n": len(rows)}
-    return _result(spec, labels, answer, details, evidence, ["Correlação não prova causa.", "Uma terceira variável pode explicar as duas."], {"titulo": f"{label.capitalize()} por faixa de {x_name}", "tipo": "linha", "sql": sql}, follow)
+    panel = {"titulo": f"{y_alias} contra {x_name}", "tipo": "dispersao", "sql": sql,
+             "visual": {"forma": "dispersao", "legenda": f"Cada ponto é um registro (até {_num(SCATTER_POINTS, 0)}, escolhidos de forma reproduzível). A reta é a tendência linear desses pontos."}}
+    return _result(spec, labels, answer, details, evidence, ["Correlação não prova causa.", "Uma terceira variável pode explicar as duas."], panel, follow)
 
 
 def _concentration(con, spec, columns, context, labels, roles) -> dict:
@@ -665,7 +726,13 @@ def _concentration(con, spec, columns, context, labels, roles) -> dict:
         follow.append(_follow(f"{name} continua ativo?", spec, tipo="retencao", entidade=spec["grupo"], data=date))
         follow.append(_follow(f"Quais grupos explicam a mudança?", spec, tipo="variacao", data=date))
     evidence = {"teste": "Curva de concentração e HHI", "valor_p": None, "efeito": hhi, "efeito_nome": "HHI", "leitura": "alta" if hhi >= 0.25 else "moderada" if hhi >= 0.15 else "baixa", "n": count}
-    return _result(spec, labels, answer, details, evidence, ["Concentração alta não é, sozinha, um problema."], {"titulo": f"Maiores grupos de {name} (% do total)", "tipo": "barra", "sql": sql, "visual": PERCENT_VISUAL}, follow)
+    sql = (f"WITH g AS (SELECT {g}::VARCHAR AS categoria, {measure}::DOUBLE AS valor FROM {VIEW_NAME} WHERE {w} GROUP BY 1), "
+           "p AS (SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual, "
+           "round(100.0 * sum(valor) OVER (ORDER BY valor DESC, categoria ROWS UNBOUNDED PRECEDING) / nullif(sum(valor) OVER (), 0), 1) AS acumulado_pct FROM g WHERE valor > 0) "
+           "SELECT categoria, valor, percentual, acumulado_pct FROM p ORDER BY valor DESC, categoria LIMIT 20")
+    panel = {"titulo": f"Maiores grupos de {name}: % do total e % acumulado", "tipo": "pareto", "sql": sql,
+             "visual": {**PERCENT_VISUAL, "forma": "pareto", "legenda": "As barras são a participação de cada grupo. A linha soma as participações, do maior para o menor."}}
+    return _result(spec, labels, answer, details, evidence, ["Concentração alta não é, sozinha, um problema."], panel, follow)
 
 
 def _segments(con, spec, columns, context, labels, roles) -> dict:
@@ -696,7 +763,15 @@ def _segments(con, spec, columns, context, labels, roles) -> dict:
     if date:
         follow.append(_follow("Como esta combinação evoluiu?", spec, tipo="evolucao", data=date, filtros=[*spec["filtros"], *chosen]))
     evidence = {"teste": "Desvio ponderado pelo tamanho do grupo", "valor_p": None, "efeito": abs(leader[3] - overall[0]), "efeito_nome": "distância da média geral", "leitura": None, "n": overall[1]}
-    return _result(spec, labels, answer, details, evidence, [f"Só combinações com ao menos {spec['minimo']} registros.", "Ao testar muitas combinações, algumas fogem do padrão por acaso. Confirme antes de agir."], {"titulo": f"{label.capitalize()}: combinações fora do padrão", "tipo": "barra", "sql": sql}, follow)
+    first_name, second_name = labels.get(spec["grupo"], spec["grupo"]), labels.get(spec["grupo2"], spec["grupo2"])
+    if first_name == second_name:
+        second_name += " (2)"
+    heat = (f"WITH t AS (SELECT {a}::VARCHAR AS l, {b}::VARCHAR AS c, ({measure})::DOUBLE AS v, count(*) AS n FROM {VIEW_NAME} WHERE {w} GROUP BY 1, 2 HAVING count(*) >= {spec['minimo']}), "
+            f"rl AS (SELECT l FROM t GROUP BY 1 ORDER BY sum(n) DESC, 1 LIMIT {HEAT_LEVELS}), rc AS (SELECT c FROM t GROUP BY 1 ORDER BY sum(n) DESC, 1 LIMIT {HEAT_LEVELS}) "
+            f"SELECT l AS {_q(first_name)}, c AS {_q(second_name)}, round(v, 4) AS valor, n AS registros FROM t WHERE l IN (SELECT l FROM rl) AND c IN (SELECT c FROM rc) ORDER BY 1, 2")
+    panel = {"titulo": f"{label.capitalize()} por {first_name} e {second_name}", "tipo": "calor", "sql": heat,
+             "visual": {"forma": "calor", "legenda": f"Cores mais intensas indicam valores maiores. Só combinações com ao menos {spec['minimo']} registros."}}
+    return _result(spec, labels, answer, details, evidence, [f"Só combinações com ao menos {spec['minimo']} registros.", "Ao testar muitas combinações, algumas fogem do padrão por acaso. Confirme antes de agir."], panel, follow)
 
 
 def _retention(con, spec, columns, context, labels, roles) -> dict:
@@ -800,25 +875,8 @@ def _features(spec: dict, columns: dict, roles: dict) -> tuple[list[dict], list[
     return chosen[:MODEL_FEATURES], excluded
 
 
-def _model(con, spec, columns, context, labels, roles) -> dict:
-    """Regressao linear multipla: o peso de cada coluna descontando as demais."""
-    if spec["medida"]["funcao"] not in {"media", "mediana", "taxa"}:
-        raise ValueError("O modelo explica uma média ou uma taxa. Escolha uma delas.")
-    labels = {**labels, "__atraso": "Atraso na entrega", "__prazo": "Prazo de entrega (dias)"}
-    features, excluded = _features(spec, columns, roles)
-    if not features:
-        raise ValueError("Não há colunas suficientes para montar o modelo.")
-    value = _row_value(spec, columns)
-    w = _where(spec, context, columns, (spec_not_null(spec),))
-    query = f"SELECT {value} AS y, " + ", ".join(f"{item['expressao']} AS f{index}" for index, item in enumerate(features)) + f" FROM {VIEW_NAME} WHERE {w}"
-    total_rows = con.execute(f"SELECT count(*) FROM ({query})").fetchone()[0]
-    rows = con.execute(_sample(query)).fetchall()
-    rows = [row for row in rows if row[0] is not None and math.isfinite(row[0])]
-    if len(rows) < max(100, spec["minimo"] * 3):
-        raise ValueError("São necessários mais registros para montar o modelo.")
-    # A divisao entre ajuste e validacao depende do conteudo, e nao da ordem em que o motor devolve as linhas.
-    rows.sort(key=lambda row: hashlib.sha256(repr(row).encode("utf-8")).digest())
-    y = np.array([row[0] for row in rows], dtype=float)
+def design_matrix(rows: list, features: list[dict], spec: dict) -> tuple[np.ndarray, list[str], list, dict]:
+    """Matriz do modelo: medidas padronizadas e categorias em colunas 0/1, com a mais comum como referencia."""
     blocks, names, groups = [np.ones((len(rows), 1))], ["intercepto"], []
     references = {}
     for index, item in enumerate(features, 1):
@@ -856,7 +914,29 @@ def _model(con, spec, columns, context, labels, roles) -> dict:
         groups.append((item["nome"], list(range(start, start + block.shape[1]))))
     if not groups:
         raise ValueError("As colunas disponíveis não variam o suficiente para o modelo.")
-    x = np.column_stack(blocks)
+    return np.column_stack(blocks), names, groups, references
+
+
+def _model(con, spec, columns, context, labels, roles) -> dict:
+    """Regressao linear multipla: o peso de cada coluna descontando as demais."""
+    if spec["medida"]["funcao"] not in {"media", "mediana", "taxa"}:
+        raise ValueError("O modelo explica uma média ou uma taxa. Escolha uma delas.")
+    labels = {**labels, "__atraso": "Atraso na entrega", "__prazo": "Prazo de entrega (dias)"}
+    features, excluded = _features(spec, columns, roles)
+    if not features:
+        raise ValueError("Não há colunas suficientes para montar o modelo.")
+    value = _row_value(spec, columns)
+    w = _where(spec, context, columns, (spec_not_null(spec),))
+    query = f"SELECT {value} AS y, " + ", ".join(f"{item['expressao']} AS f{index}" for index, item in enumerate(features)) + f" FROM {VIEW_NAME} WHERE {w}"
+    total_rows = con.execute(f"SELECT count(*) FROM ({query})").fetchone()[0]
+    rows = con.execute(_sample(query)).fetchall()
+    rows = [row for row in rows if row[0] is not None and math.isfinite(row[0])]
+    if len(rows) < max(100, spec["minimo"] * 3):
+        raise ValueError("São necessários mais registros para montar o modelo.")
+    # A divisao entre ajuste e validacao depende do conteudo, e nao da ordem em que o motor devolve as linhas.
+    rows.sort(key=lambda row: hashlib.sha256(repr(row).encode("utf-8")).digest())
+    y = np.array([row[0] for row in rows], dtype=float)
+    x, names, groups, references = design_matrix(rows, features, spec)
     test = np.arange(len(y)) % 5 == 0
     train = ~test
 
@@ -970,6 +1050,14 @@ HANDLERS = {"modelo": _model, "comparar": _compare, "evolucao": _evolution, "var
             "concentracao": _concentration, "segmentos": _segments, "retencao": _retention, "atipicos": _atypical}
 
 
+def _handler(kind: str):
+    """Os modelos de ciencia de dados ficam em ciencia.py, que usa as funcoes deste modulo; por isso a carga e tardia."""
+    if kind not in HANDLERS:
+        from .ciencia import HANDLERS as science
+        HANDLERS.update(science)
+    return HANDLERS[kind]
+
+
 def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict, periodo: dict | None = None) -> dict:
     """Executa a pergunta e devolve a resposta com o resultado verificavel do grafico."""
     clean = clean_spec(spec, profile)
@@ -981,7 +1069,7 @@ def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict
     if about_loss:
         context = {**context, "efetivos": context["no_periodo"]}
     try:
-        result = HANDLERS[clean["tipo"]](source.con, clean, columns, context, labels, roles)
+        result = _handler(clean["tipo"])(source.con, clean, columns, context, labels, roles)
     except ValueError:
         raise
     except Exception as error:  # A mensagem do motor pode citar valores.
@@ -1071,6 +1159,22 @@ def suggest_questions(profile: dict, roles: dict, labels: dict, con=None) -> lis
     numeric = [c["nome"] for c in columns.values() if c["classe"] == "metrica" and c["taxa_nulos"] <= 0.5 and c["nome"] != target and not _stem(c["nome"]) & _stem(target)]
     if average and numeric:
         specs.append({"tipo": "relacao", "medida": average, "x": numeric[0]})
+    # Modelos de ciencia de dados, quando a base tem as colunas que eles pedem.
+    if date and _span_months(columns[date]) >= 12:
+        specs.append({"tipo": "previsao", "medida": measure, "data": date})
+    money = roles.get("valor") if roles.get("valor") in columns else (measure.get("coluna") if measure["funcao"] == "soma" else None)
+    if money:
+        specs.append({"tipo": "benford", "valor": money})
+        if dims:
+            specs.append({"tipo": "registros_atipicos", "valor": money, "grupo": dims[0]})
+    item = next((roles[key] for key in ("produto", "categoria") if roles.get(key) in columns), None)
+    if roles.get("pedido") in columns and item:
+        specs.append({"tipo": "cesta", "entidade": roles["pedido"], "grupo": item})
+    customer = roles.get("cliente") if roles.get("cliente") in columns else None
+    if customer or entity:
+        specs.append({"tipo": "perfis", "entidade": customer or entity})
+    if customer and date:
+        specs.append({"tipo": "sobrevivencia", "entidade": customer, "data": date})
     result = []
     for spec in specs:
         try:
@@ -1153,10 +1257,20 @@ def interpret(text: str, profile: dict, roles: dict, labels: dict) -> dict:
             "grupo2": groups[1] if len(groups) > 1 else next((d for d in dims if d != (groups[0] if groups else (dims[0] if dims else None))), None) if kind == "segmentos" else None,
             "x": numbers[1] if len(numbers) > 1 else None,
             "data": dates[0] if dates else _first_date(columns, roles) if "data" in TYPES[kind]["campos"] else None,
-            "entidade": (groups[0] if groups else next((roles[k] for k in ("cliente", "vendedor", "produto") if roles.get(k) in columns), None)) if kind == "retencao" else None}
+            "entidade": (groups[0] if groups else next((roles[k] for k in ("cliente", "vendedor", "produto") if roles.get(k) in columns), None)) if kind in {"retencao", "sobrevivencia", "perfis"} else None,
+            "valor": (numbers[0] if numbers else measure.get("coluna")) if kind in {"benford", "registros_atipicos"} else None}
+    if kind == "cesta":
+        # Cesta: o pedido agrupa e o produto (ou a categoria) e o item.
+        spec["entidade"] = roles.get("pedido") if roles.get("pedido") in columns else None
+        spec["grupo"] = next((name for name in [*groups, roles.get("produto"), roles.get("categoria")] if name in columns and name != spec["entidade"]), None)
+    if kind == "chance" and measure["funcao"] != "taxa":
+        spec["medida"] = {"funcao": "taxa", "coluna": None, "condicao": None}
+    if kind in {"perfis", "sobrevivencia", "benford", "registros_atipicos"} and "grupo" not in TYPES[kind]["campos"]:
+        spec["grupo"] = None
     missing = [field for field in TYPES[kind]["campos"] if field != "medida" and not spec.get(field)]
     try:
         readable = describe(clean_spec(spec, profile), labels) if not missing else None
     except ValueError:
         readable = None
     return {"spec": spec, "faltando": missing, "entendido": readable, "reconhecidas": [labels.get(name, name) for name in found[:6]]}
+

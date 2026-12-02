@@ -47,6 +47,7 @@ MAX_TABLE_ROWS = 15
 MAX_CONCLUSIONS = 5
 MAX_INVESTIGATIONS = 20
 PERCENT_COLUMN = re.compile(r"(^|_)(percentual|pct)$")
+SPECIAL_CHARTS = {"dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia", "mosaico"}
 
 
 def _luminance(hex_color: str) -> float:
@@ -217,12 +218,232 @@ def _short(text: str, size: int) -> str:
     return text if len(text) <= size else text[: size - 1].rstrip() + "…"
 
 
+def _png(figure) -> bytes:
+    figure.tight_layout()
+    buffer = io.BytesIO()
+    figure.savefig(buffer, format="png")
+    plt.close(figure)
+    return buffer.getvalue()
+
+
+def _clean_axis(axis, grid: str = "y") -> None:
+    for side in ("top", "right"):
+        axis.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color("#c3c2b7")
+    if grid:
+        axis.grid(axis=grid, color="#e1e0d9", linewidth=0.6)
+    axis.set_axisbelow(True)
+    axis.tick_params(colors="#52514e", labelsize=7, length=0)
+
+
+def _category_ticks(axis, labels: list[str]) -> None:
+    if len(labels) <= 6:
+        axis.set_xticks(range(len(labels)), [textwrap.fill(_short(item, 40), 16) for item in labels], fontsize=7)
+    else:
+        axis.set_xticks(range(len(labels)), [_short(item, 20) for item in labels], rotation=30, ha="right", fontsize=7)
+
+
+def _squarify(values: list[float], x: float, y: float, width: float, height: float) -> list[tuple[float, float, float, float]]:
+    """Mosaico em retangulos quase quadrados (algoritmo squarified), na ordem dos valores."""
+    total = sum(values)
+    scaled = [value * width * height / total for value in values]
+    boxes, row = [], []
+
+    def worst(items: list[float], side: float) -> float:
+        s = sum(items)
+        return max(max(side * side * item / (s * s), s * s / (side * side * item)) for item in items)
+
+    def place(items: list[float], x: float, y: float, width: float, height: float):
+        s = sum(items)
+        if width >= height:
+            column = s / height
+            offset = y
+            for item in items:
+                boxes.append((x, offset, column, item / column))
+                offset += item / column
+            return x + column, y, width - column, height
+        line = s / width
+        offset = x
+        for item in items:
+            boxes.append((offset, y, item / line, line))
+            offset += item / line
+        return x, y + line, width, height - line
+
+    for value in scaled:
+        side = min(width, height)
+        if not row or worst(row + [value], side) <= worst(row, side):
+            row.append(value)
+            continue
+        x, y, width, height = place(row, x, y, width, height)
+        row = [value]
+    if row:
+        place(row, x, y, width, height)
+    return boxes
+
+
+def waterfall_floor(rows: list, step: int) -> float | None:
+    """Na cascata importam as diferencas. Se elas sao pequenas perto dos totais, o eixo comeca perto do menor nivel."""
+    levels, running = [], 0.0
+    for row in rows:
+        value = float(row[1]) if is_number(row[1]) else 0.0
+        running = value if row[step] == "total" else running + value
+        levels.append(running)
+    low, high = min(levels), max(levels)
+    if low <= 0 or high - low >= 0.5 * high:
+        return None
+    return max(0.0, low - (high - low) * 0.4)
+
+
+def _special(kind: str, panel: dict, result: dict, color: str) -> bytes | None:
+    """Graficos das analises avancadas, com o mesmo desenho da tela."""
+    columns, rows = result["colunas"], result["linhas"]
+    text = lambda value: _fmt(value) if is_number(value) else str(value)
+    figure, axis = plt.subplots(figsize=(7.2, 3.1), dpi=170)
+    if kind == "dispersao":
+        points = [(row[0], row[1]) for row in rows if is_number(row[0]) and is_number(row[1])]
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        axis.scatter(xs, ys, s=5, color=color, alpha=0.4, linewidths=0)
+        if len(set(xs)) > 1:
+            mean_x, mean_y = sum(xs) / len(xs), sum(ys) / len(ys)
+            slope = sum((a - mean_x) * (b - mean_y) for a, b in points) / sum((a - mean_x) ** 2 for a in xs)
+            low, high = min(xs), max(xs)
+            axis.plot([low, high], [mean_y + slope * (low - mean_x), mean_y + slope * (high - mean_x)], color="#1b1b1b", linewidth=1, linestyle="--")
+        axis.set_xlabel(_short(columns[0], 60), fontsize=7, color="#52514e")
+        axis.set_ylabel(_short(columns[1], 40), fontsize=7, color="#52514e")
+        axis.xaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
+        axis.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
+        _clean_axis(axis, "both")
+        return _png(figure)
+    if kind == "calor":
+        from matplotlib.colors import LinearSegmentedColormap
+        ys = list(dict.fromkeys(row[0] for row in rows))
+        xs = list(dict.fromkeys(row[1] for row in rows))
+        grid = [[float("nan")] * len(xs) for _ in ys]
+        for row in rows:
+            if is_number(row[2]):
+                grid[ys.index(row[0])][xs.index(row[1])] = float(row[2])
+        values = [row[2] for row in rows if is_number(row[2])]
+        low, high = min(values), max(values)
+        if low < 0 < high:
+            limit = max(abs(low), abs(high))
+            cmap, low, high = LinearSegmentedColormap.from_list("div", ["#2f6db5", "#f2f1ec", "#c4472f"]), -limit, limit
+        else:
+            cmap = LinearSegmentedColormap.from_list("seq", ["#eef3f9", color])
+        figure.set_size_inches(7.2, max(2.4, min(6.5, 0.9 + 0.26 * len(ys))))
+        image = axis.imshow(grid, cmap=cmap, vmin=low, vmax=high, aspect="auto")
+        axis.set_yticks(range(len(ys)), [_short(text(item), 28) for item in ys], fontsize=7)
+        axis.set_xticks(range(len(xs)), [_short(text(item), 18) for item in xs], fontsize=7, rotation=30 if len(xs) > 6 else 0, ha="right" if len(xs) > 6 else "center")
+        if len(ys) * len(xs) <= 120:
+            for i, line in enumerate(grid):
+                for j, value in enumerate(line):
+                    if value == value:
+                        axis.text(j, i, _compact(value), ha="center", va="center", fontsize=6, color="#1b1b1b")
+        bar = figure.colorbar(image, ax=axis, fraction=0.03, pad=0.02)
+        bar.ax.tick_params(labelsize=6, colors="#52514e")
+        for side in axis.spines.values():
+            side.set_visible(False)
+        axis.tick_params(length=0, colors="#52514e")
+        return _png(figure)
+    if kind == "caixa":
+        index = {name: columns.index(name) for name in ("p5", "q1", "mediana", "q3", "p95")}
+        valid = [row for row in rows if all(is_number(row[i]) for i in index.values())][:25]
+        stats = [{"label": _short(text(row[0]), 20), "whislo": row[index["p5"]], "q1": row[index["q1"]], "med": row[index["mediana"]], "q3": row[index["q3"]],
+                  "whishi": row[index["p95"]], "fliers": []} for row in valid]
+        axis.bxp(stats, showfliers=False, patch_artist=True, widths=0.5,
+                 boxprops={"facecolor": "#f3f3f1", "edgecolor": color, "linewidth": 1.2}, medianprops={"color": color, "linewidth": 1.8},
+                 whiskerprops={"color": color, "linewidth": 1}, capprops={"color": color, "linewidth": 1})
+        axis.set_xticks(range(1, len(valid) + 1), [item["label"] for item in stats], rotation=30 if len(valid) > 6 else 0, ha="right" if len(valid) > 6 else "center", fontsize=7)
+        axis.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
+        _clean_axis(axis)
+        return _png(figure)
+    if kind == "pareto":
+        y = columns.index(clean_visual(panel.get("visual")).get("y")) if clean_visual(panel.get("visual")).get("y") in columns else 1
+        labels = [text(row[0]) for row in rows]
+        axis.bar(range(len(rows)), [row[y] or 0 for row in rows], color=color, width=0.62)
+        twin = axis.twinx()
+        twin.plot(range(len(rows)), [row[columns.index("acumulado_pct")] for row in rows], color="#eb6834", linewidth=1.6, marker="o", markersize=2.5)
+        twin.set_ylim(0, 105)
+        twin.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: f"{number:.0f}%"))
+        twin.tick_params(colors="#52514e", labelsize=7, length=0)
+        for side in ("top", "left", "bottom"):
+            twin.spines[side].set_visible(False)
+        twin.spines["right"].set_color("#c3c2b7")
+        _category_ticks(axis, labels)
+        percent = bool(PERCENT_COLUMN.search(str(columns[y])))
+        axis.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number) + ("%" if percent else "")))
+        _clean_axis(axis)
+        return _png(figure)
+    if kind == "cascata":
+        step = columns.index("etapa")
+        running, labels = 0.0, []
+        for position, row in enumerate(rows):
+            value = float(row[1]) if is_number(row[1]) else 0.0
+            labels.append(text(row[0]))
+            if row[step] == "total":
+                running = value
+                axis.bar(position, value, color=color, width=0.62)
+                continue
+            start, running = running, running + value
+            axis.bar(position, abs(value), bottom=min(start, running), color="#1baf7a" if value >= 0 else "#d03b3b", width=0.62)
+            if len(rows) <= 16:
+                axis.text(position, max(start, running), ("+" if value >= 0 else "−") + _compact(abs(value)), ha="center", va="bottom", fontsize=6, color="#52514e")
+        _category_ticks(axis, labels)
+        floor = waterfall_floor(rows, step)
+        if floor is not None:
+            axis.set_ylim(bottom=floor)
+        axis.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number)))
+        _clean_axis(axis)
+        return _png(figure)
+    if kind == "degrau":
+        xs = [row[0] for row in rows if is_number(row[1])]
+        ys = [row[1] for row in rows if is_number(row[1])]
+        positions = list(range(len(xs)))
+        axis.step(positions, ys, where="post", color=color, linewidth=1.8)
+        axis.fill_between(positions, ys, step="post", color=color, alpha=0.08, linewidth=0)
+        stride = max(1, len(xs) // 12)
+        axis.set_xticks(positions[::stride], [text(item) for item in xs[::stride]], fontsize=7)
+        axis.set_xlabel(columns[0], fontsize=7, color="#52514e")
+        if PERCENT_COLUMN.search(str(columns[1])):
+            axis.set_ylim(0, 102)
+            axis.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: f"{number:.0f}%"))
+        _clean_axis(axis)
+        return _png(figure)
+    if kind == "referencia":
+        labels = [text(row[0]) for row in rows]
+        axis.bar(range(len(rows)), [row[1] or 0 for row in rows], color=color, width=0.62, label="Observado")
+        axis.plot(range(len(rows)), [row[2] for row in rows], color="#1b1b1b", linestyle=":", linewidth=1, marker="o", markersize=3.5, label="Esperado")
+        axis.set_xticks(range(len(rows)), labels, fontsize=7)
+        percent = bool(PERCENT_COLUMN.search(str(columns[1])))
+        axis.yaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number) + ("%" if percent else "")))
+        axis.legend(frameon=False, fontsize=7)
+        _clean_axis(axis)
+        return _png(figure)
+    if kind == "mosaico":
+        series = chart_series(panel, result, apply_limit=False)
+        pairs = sorted(((text(label), value) for label, value in zip(series["rotulos"], series["valores"]) if value > 0), key=lambda item: -item[1])
+        total = sum(value for _label, value in pairs)
+        for position, ((label, value), (x, y, width, height)) in enumerate(zip(pairs, _squarify([value for _label, value in pairs], 0, 0, 1, 1))):
+            axis.add_patch(plt.Rectangle((x, y), width, height, facecolor=DONUT_COLORS[position % len(DONUT_COLORS)], edgecolor="white", linewidth=1.5))
+            if width * height > 0.012:
+                axis.text(x + 0.008, y + height - 0.012, f"{_short(label, 22)}\n{_fmt(round(100 * value / total, 1))}%", ha="left", va="top", fontsize=6.5, color="white")
+        axis.set_xlim(0, 1)
+        axis.set_ylim(0, 1)
+        axis.invert_yaxis()
+        axis.axis("off")
+        return _png(figure)
+    plt.close(figure)
+    return None
+
+
 def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     if panel["tipo"] == "indicador":
         return None
     kind = resolve_chart(panel, result)
     if kind == "tabela":
         return None
+    if kind in SPECIAL_CHARTS:
+        return _special(kind, panel, result, color)
     if kind == "linha" and clean_visual(panel.get("visual")).get("series"):
         return _lines(panel, result, color)
     series = chart_series(panel, result, apply_limit=kind != "rosca")

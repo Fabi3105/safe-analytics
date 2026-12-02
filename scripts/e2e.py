@@ -47,7 +47,7 @@ def main() -> int:
         print(f"  {'ok' if item['ok'] else 'FALHOU'}: {item['etapa']}" + (f" ({item['segundos']} s)" if item["ok"] else f" -> {item['erro']}"))
     print("erros de tela:", len(result["erros_de_tela"]), result["erros_de_tela"][:3])
     print("pedidos para fora do computador:", len(result["pedidos_externos"]), result["pedidos_externos"][:3])
-    expected = 10
+    expected = 11
     approved = not failed and len(result["etapas"]) == expected and not result["erros_de_tela"] and not result["pedidos_externos"]
     if not approved and (work / "e2e-falha.png").exists():
         print("imagem da falha:", work / "e2e-falha.png")

@@ -3,7 +3,7 @@ import LogoEditor from "./LogoEditor.jsx";
 import { api, fileToBase64, fmt, fmtDate, fmtSize, onProgress } from "./api.js";
 import AuditPage from "./AuditPage.jsx";
 import Chart from "./Chart.jsx";
-import { chartChoices, chartSeries, columnValue, recentChange, resolveChart, smallGroups, targetStatus } from "./chartRules.js";
+import { SHAPES, chartChoices, chartSeries, columnValue, recentChange, resolveChart, smallGroups, targetStatus } from "./chartRules.js";
 import Perguntas from "./Perguntas.jsx";
 
 export const LevelContext = React.createContext("analista");
@@ -1154,6 +1154,8 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
   const series = result && !result.erro ? chartSeries(panel, result) : null;
   const shown = result && !result.erro ? resolveChart(panel, result) : panel.tipo;
   const isChart = !!series && shown !== "tabela";
+  // Graficos especiais desenham o resultado inteiro: ordem, limite e eixos nao se aplicam.
+  const fixedShape = !!SHAPES[shown] || shown === "mosaico";
   const visual = panel.visual || {};
   const choices = result && !result.erro ? chartChoices(panel, result) : [];
   const change = (patch) => {
@@ -1170,7 +1172,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
               {choices.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           )}
-          {isChart && <button aria-expanded={tuning} onClick={() => setTuning(!tuning)}>Ajustar</button>}
+          {isChart && !fixedShape && <button aria-expanded={tuning} onClick={() => setTuning(!tuning)}>Ajustar</button>}
           {onDeepen && <button onClick={onDeepen} title="Abrir em Perguntar aos dados">Aprofundar</button>}
           {atLeast(level, "analista") && <button onClick={() => setEditing(!editing)}>SQL</button>}
           {onText && <button onClick={() => setWriting(!writing)}>Editar texto</button>}
@@ -1183,7 +1185,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
       {removing && <RemoveConfirm title={panel.titulo} linked={linked} busy={busy} initialReason={repeat ? `Repete “${repeat.titulo}”.` : ""} onClose={() => setRemoving(false)} onConfirm={(reason, hide) => onDelete(panel.id, reason, hide)} />}
       <EditedMark item={panel} />
       {writing && <TextEditor kind="painel" item={panel} busy={busy} onClose={() => setWriting(false)} onSave={async (campos) => { if (await onText("painel", panel.id, campos)) setWriting(false); }} />}
-      {tuning && isChart && (
+      {tuning && isChart && !fixedShape && (
         <div className="tune no-present">
           <label>Ordenar
             <select value={visual.ordem || "original"} onChange={(e) => change({ ordem: e.target.value })}>

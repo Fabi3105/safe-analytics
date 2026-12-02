@@ -28,6 +28,25 @@ CASOS = {
     "sem_numero": ({"tipo": "tabela", "sql": "SELECT a, b FROM dados"}, {"colunas": ["a", "b"], "linhas": [["x", "y"]]}),
     "projecao": ({"tipo": "linha", "sql": SOMA, "visual": {"series": ["realizado", "projecao"]}},
                  {"colunas": ["periodo", "realizado", "projecao"], "linhas": [["2025-01", 10, None], ["2025-02", 12, 12], ["2025-03", None, 14]]}),
+    "dispersao": ({"tipo": "dispersao", "sql": "SELECT x, y FROM dados", "visual": {"forma": "dispersao"}},
+                  {"colunas": ["Preço", "Nota"], "linhas": [[1.0, 2.0], [2.0, 3.5], [3.0, 3.9], [4.0, 5.1]]}),
+    "dispersao_sem_numero": ({"tipo": "dispersao", "sql": "SELECT x, y FROM dados", "visual": {"forma": "dispersao"}},
+                             {"colunas": ["regiao", "y"], "linhas": [["Sul", 2.0], ["Norte", 3.5]]}),
+    "calor": ({"tipo": "calor", "sql": MEDIA, "visual": {"forma": "calor"}},
+              {"colunas": ["regiao", "canal", "valor", "registros"], "linhas": [["Sul", "site", 3.2, 40], ["Sul", "loja", 4.1, 35], ["Norte", "site", 2.0, 50]]}),
+    "caixa": ({"tipo": "caixa", "sql": MEDIA, "visual": {"forma": "caixa", "y": "media"}},
+              {"colunas": ["categoria", "p5", "q1", "mediana", "q3", "p95", "media", "registros"], "linhas": [["A", 1, 2, 3, 4, 6, 3.1, 50], ["B", 2, 3, 5, 6, 9, 4.8, 40]]}),
+    "caixa_sem_quartis": ({"tipo": "caixa", "sql": MEDIA, "visual": {"forma": "caixa"}}, {"colunas": ["categoria", "media"], "linhas": [["A", 3.1], ["B", 4.8]]}),
+    "pareto": ({"tipo": "pareto", "sql": SOMA, "visual": {"forma": "pareto", "y": "percentual"}},
+               {"colunas": ["categoria", "valor", "percentual", "acumulado_pct"], "linhas": [["A", 50, 50.0, 50.0], ["B", 30, 30.0, 80.0], ["C", 20, 20.0, 100.0]]}),
+    "cascata": ({"tipo": "cascata", "sql": SOMA, "visual": {"forma": "cascata"}},
+                {"colunas": ["categoria", "valor", "etapa"], "linhas": [["Período anterior", 100, "total"], ["Sul", -20, "variacao"], ["Norte", 5, "variacao"], ["Período atual", 85, "total"]]}),
+    "degrau": ({"tipo": "degrau", "sql": "SELECT meses, permanecem_pct FROM t", "visual": {"forma": "degrau"}},
+               {"colunas": ["meses", "permanecem_pct", "em_risco"], "linhas": [[0, 100.0, 90], [1, 80.0, 90], [2, 61.5, 70]]}),
+    "referencia": ({"tipo": "referencia", "sql": "SELECT digito FROM t", "visual": {"forma": "referencia"}},
+                   {"colunas": ["digito", "observado_pct", "esperado_pct"], "linhas": [[d, 11.1, 10.0] for d in range(1, 10)]}),
+    "mosaico": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["c", "t"], "linhas": [[f"G{i}", 10 - i] for i in range(9)]}),
+    "modelo_sem_consulta": ({"tipo": "barra", "sql": None}, {"colunas": ["fator", "explicacao_unica"], "linhas": [["A", 3.0], ["B", 1.0]]}),
 }
 
 
@@ -55,6 +74,23 @@ def test_filtro_que_invalida_a_escolha_usa_tipo_adequado():
     painel = {"tipo": "rosca", "sql": SOMA}
     assert resolve_chart(painel, {"colunas": ["c", "t"], "linhas": [["A", 5], ["B", 3]]}) == "rosca"
     assert resolve_chart(painel, {"colunas": ["c", "t"], "linhas": [["A", 5]]}) == "tabela"
+
+
+def test_formas_especiais_exigem_o_formato_certo():
+    assert compatible_charts(*CASOS["dispersao"]) == ["dispersao", "tabela"]
+    assert compatible_charts(*CASOS["dispersao_sem_numero"])[0] != "dispersao"
+    assert compatible_charts(*CASOS["caixa"]) == ["caixa", "barra", "tabela"]
+    assert "caixa" not in compatible_charts(*CASOS["caixa_sem_quartis"])
+    assert compatible_charts(*CASOS["cascata"]) == ["cascata", "tabela"], "cascata mistura totais e variacoes: barras comuns enganariam"
+    assert "mosaico" in compatible_charts(*CASOS["mosaico"]) and "rosca" not in compatible_charts(*CASOS["mosaico"])
+    assert "rosca" not in compatible_charts(*CASOS["modelo_sem_consulta"]), "resultado de modelo nao e parte de um todo"
+
+
+@pytest.mark.parametrize("nome", ["dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia", "mosaico"])
+def test_relatorio_desenha_as_formas_especiais(nome):
+    painel, resultado = CASOS[nome]
+    tipo = compatible_charts(painel, resultado)[0] if nome != "mosaico" else "mosaico"
+    assert _chart({**painel, "tipo": tipo}, resultado, "#1c5cab")[:4] == b"\x89PNG"
 
 
 def test_relatorio_respeita_compatibilidade():

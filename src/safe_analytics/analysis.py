@@ -14,7 +14,18 @@ from .correlacao import matrix_sql
 from .sqlguard import UnsafeSQL, validate_select
 
 MAX_ROWS = 2000
-CHART_TYPES = {"barra", "coluna", "linha", "area", "rosca", "histograma", "tabela"}
+CHART_TYPES = {"barra", "coluna", "linha", "area", "rosca", "histograma", "tabela", "mosaico",
+               "dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia"}
+# Formas especiais: definidas pela analise que gerou o painel, porque dependem do formato do resultado.
+SHAPES = {
+    "dispersao": {"colunas": 2, "outros": []},
+    "calor": {"colunas": 3, "outros": []},
+    "caixa": {"exige": ["p5", "q1", "mediana", "q3", "p95"], "outros": ["barra"]},
+    "pareto": {"exige": ["acumulado_pct"], "outros": ["barra", "coluna"]},
+    "cascata": {"exige": ["etapa"], "outros": []},
+    "degrau": {"colunas": 2, "outros": ["linha"]},
+    "referencia": {"colunas": 3, "outros": ["coluna"]},
+}
 TYPES = CHART_TYPES | {"indicador"}
 ORDERS = {"original", "maior", "menor", "rotulo"}
 NOT_PART_OF_WHOLE = re.compile(r"\b(avg|mean|median|quantile\w*|approx_quantile|stddev\w*|var_\w+|corr|min|max)\s*\(", re.IGNORECASE)
@@ -22,7 +33,7 @@ MAX_SLICES = 6
 # Unidade e legenda: so exibicao, como "R$", "dias" ou "% das entregas".
 UNIT_KEYS = {"prefixo": 6, "sufixo": 24, "legenda": 200, "comparacao": 80, "melhor": 6}
 # Definidos pela regra que gerou o painel, e nao pelo usuario: recalculados a cada execucao.
-RULE_KEYS = {*UNIT_KEYS, "series"}
+RULE_KEYS = {*UNIT_KEYS, "series", "forma"}
 MAX_SERIES = 6
 PERIOD_LABEL = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$")
 NON_ADDITIVE = re.compile(
@@ -137,6 +148,8 @@ def clean_visual(value) -> dict:
     for key, size in UNIT_KEYS.items():
         if isinstance(data.get(key), str) and data[key].strip():
             clean[key] = data[key].strip()[:size]
+    if data.get("forma") in SHAPES:
+        clean["forma"] = data["forma"]
     if isinstance(data.get("series"), list):
         series = [str(item)[:200] for item in data["series"] if isinstance(item, str) and item][:MAX_SERIES]
         if len(series) >= 2:
@@ -174,7 +187,8 @@ def chart_series(panel: dict, result: dict, apply_limit: bool = True) -> dict | 
 
 def is_part_of_whole(panel: dict, values: list) -> bool:
     """Rosca so faz sentido para partes que somam um todo, e nao para medias."""
-    return len(values) >= 2 and min(values) >= 0 and sum(values) > 0 and not NOT_PART_OF_WHOLE.search(panel.get("sql", ""))
+    # Sem consulta (resultado de um modelo), nao ha como saber se os valores somam um todo.
+    return len(values) >= 2 and min(values) >= 0 and sum(values) > 0 and bool(panel.get("sql")) and not NOT_PART_OF_WHOLE.search(panel.get("sql") or "")
 
 
 def label_kind(labels: list) -> str:
@@ -192,6 +206,9 @@ def compatible_charts(panel: dict, result: dict) -> list[str]:
     series = chart_series(panel, result, apply_limit=False)
     if not series or len(series["valores"]) < 2:
         return ["tabela"]
+    shape = shape_of(panel, result)
+    if shape:
+        return [shape, *SHAPES[shape]["outros"], "tabela"]
     if clean_visual(panel.get("visual")).get("series"):
         return ["linha", "tabela"]  # varias linhas no mesmo eixo, como realizado e projecao
     kind = label_kind(series["rotulos"])
@@ -200,9 +217,33 @@ def compatible_charts(panel: dict, result: dict) -> list[str]:
     if kind == "faixa":
         return ["histograma", "coluna", "linha", "tabela"]
     charts = ["barra", "coluna"]
-    if len(series["valores"]) <= MAX_SLICES and is_part_of_whole(panel, series["valores"]):
+    whole = is_part_of_whole(panel, series["valores"])
+    if len(series["valores"]) <= MAX_SLICES and whole:
         charts.append("rosca")
+    # Mosaico: partes de um todo com mais fatias do que a rosca comporta.
+    if whole and len(series["valores"]) >= 3:
+        charts.append("mosaico")
     return [*charts, "tabela"]
+
+
+def shape_of(panel: dict, result: dict) -> str | None:
+    """A forma especial so vale quando o resultado tem as colunas que ela precisa."""
+    shape = clean_visual(panel.get("visual")).get("forma")
+    if not shape:
+        return None
+    rule, columns, rows = SHAPES[shape], result.get("colunas") or [], result.get("linhas") or []
+    if any(name not in columns for name in rule.get("exige", [])):
+        return None
+    size = rule.get("colunas")
+    if size:
+        numeric = lambda index: any(is_number(row[index]) for row in rows)
+        if len(columns) < size or not numeric(size - 1):
+            return None
+        if shape in {"dispersao", "degrau"} and not numeric(0):
+            return None
+        if shape == "referencia" and not numeric(1):
+            return None
+    return shape
 
 
 def resolve_chart(panel: dict, result: dict) -> str:

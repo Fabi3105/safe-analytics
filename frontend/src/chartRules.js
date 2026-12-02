@@ -2,7 +2,37 @@
 export const MAX_SLICES = 6;
 const NOT_PART_OF_WHOLE = /\b(avg|mean|median|quantile\w*|approx_quantile|stddev\w*|var_\w+|corr|min|max)\s*\(/i;
 const PERIOD_LABEL = /^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$/;
-const NAMES = { barra: "Barras horizontais", coluna: "Colunas", linha: "Linha", area: "Área", histograma: "Histograma", rosca: "Rosca (partes do total)", tabela: "Tabela" };
+const NAMES = {
+  barra: "Barras horizontais", coluna: "Colunas", linha: "Linha", area: "Área", histograma: "Histograma", rosca: "Rosca (partes do total)", tabela: "Tabela",
+  mosaico: "Mosaico (partes do total)", dispersao: "Dispersão com tendência", calor: "Mapa de calor", caixa: "Caixa (distribuição por grupo)",
+  pareto: "Pareto (barras e % acumulado)", cascata: "Cascata (o que somou e o que tirou)", degrau: "Curva em degraus", referencia: "Colunas com o esperado",
+};
+/* Formas especiais: definidas pela analise que gerou o painel. Espelha SHAPES em analysis.py. */
+export const SHAPES = {
+  dispersao: { colunas: 2, outros: [] },
+  calor: { colunas: 3, outros: [] },
+  caixa: { exige: ["p5", "q1", "mediana", "q3", "p95"], outros: ["barra"] },
+  pareto: { exige: ["acumulado_pct"], outros: ["barra", "coluna"] },
+  cascata: { exige: ["etapa"], outros: [] },
+  degrau: { colunas: 2, outros: ["linha"] },
+  referencia: { colunas: 3, outros: ["coluna"] },
+};
+
+export function shapeOf(panel, result) {
+  const shape = panel.visual?.forma;
+  if (!SHAPES[shape]) return null;
+  const rule = SHAPES[shape];
+  const columns = result?.colunas || [];
+  const rows = result?.linhas || [];
+  if ((rule.exige || []).some((name) => !columns.includes(name))) return null;
+  if (rule.colunas) {
+    const numeric = (index) => rows.some((row) => isNumber(row[index]));
+    if (columns.length < rule.colunas || !numeric(rule.colunas - 1)) return null;
+    if ((shape === "dispersao" || shape === "degrau") && !numeric(0)) return null;
+    if (shape === "referencia" && !numeric(1)) return null;
+  }
+  return shape;
+}
 const isNumber = (value) => typeof value === "number";
 
 export function chartSeries(panel, result, applyLimit = true) {
@@ -63,7 +93,8 @@ export function recentChange(result, percent) {
 }
 
 export function isPartOfWhole(panel, values) {
-  return values.length >= 2 && Math.min(...values) >= 0 && values.reduce((sum, value) => sum + value, 0) > 0 && !NOT_PART_OF_WHOLE.test(panel.sql || "");
+  // Sem consulta (resultado de um modelo), nao ha como saber se os valores somam um todo.
+  return values.length >= 2 && Math.min(...values) >= 0 && values.reduce((sum, value) => sum + value, 0) > 0 && !!panel.sql && !NOT_PART_OF_WHOLE.test(panel.sql || "");
 }
 
 export function labelKind(labels) {
@@ -75,12 +106,17 @@ export function labelKind(labels) {
 export function compatibleCharts(panel, result) {
   const series = chartSeries(panel, result, false);
   if (!series || series.valores.length < 2) return ["tabela"];
+  const shape = shapeOf(panel, result);
+  if (shape) return [shape, ...SHAPES[shape].outros, "tabela"];
   if (Array.isArray(panel.visual?.series) && panel.visual.series.length >= 2) return ["linha", "tabela"];
   const kind = labelKind(series.rotulos);
   if (kind === "tempo") return ["linha", "area", "coluna", "tabela"];
   if (kind === "faixa") return ["histograma", "coluna", "linha", "tabela"];
   const charts = ["barra", "coluna"];
-  if (series.valores.length <= MAX_SLICES && isPartOfWhole(panel, series.valores)) charts.push("rosca");
+  const whole = isPartOfWhole(panel, series.valores);
+  if (series.valores.length <= MAX_SLICES && whole) charts.push("rosca");
+  // Mosaico: partes de um todo com mais fatias do que a rosca comporta.
+  if (whole && series.valores.length >= 3) charts.push("mosaico");
   return [...charts, "tabela"];
 }
 
