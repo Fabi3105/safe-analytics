@@ -9,6 +9,9 @@ que traz codigo e nome.
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
 import re
 import shutil
 
@@ -197,11 +200,22 @@ def _aggregate(con, relation: str, source: dict, columns: list[str]) -> tuple[st
     return target, names
 
 
-def preview_level(tabelas: list[dict], nivel: dict) -> dict:
-    """Mede a cobertura de cada fonte no campo comum, sem expor valores."""
+def preview_level(tabelas: list[dict], nivel: dict, cache=None) -> dict:
+    """Mede a cobertura de cada fonte no campo comum, sem expor valores. Com `cache`, a mesma previa
+    (mesmos arquivos e configuracao) volta do cofre em vez de ler as fontes de novo."""
     tables = _normalize_tables(tabelas)
     config = _clean_config(nivel, tables)
-    con, temp_dir, _digest = _open_relations(tables)
+    con, temp_dir, digest = _open_relations(tables)
+    key = "p" + level_cache_key(digest, config)[:40] if cache is not None else None
+    if key:
+        try:
+            known = cache.get_json(key)
+        except Exception:
+            known = None
+        if known:
+            con.close()
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            return known
     try:
         report, keyed = [], []
         for number, source in enumerate(config["fontes"]):
@@ -218,7 +232,7 @@ def preview_level(tabelas: list[dict], nivel: dict) -> dict:
                 warnings.append({"severidade": "critico", "texto": f"Nenhuma linha de {item['fonte']} tem o campo comum. Revise a coluna ou a forma de comparar."})
             elif item["taxa"] < MIN_COVERAGE:
                 warnings.append({"severidade": "atencao", "texto": f"Só {item['taxa'] * 100:.1f}% das linhas de {item['fonte']} têm o campo comum. Confira a forma de comparar ou a tradução.".replace(".", ",", 1)})
-        return {
+        result = {
             "nivel": config["nome"], "fontes": report, "chaves": total, "chaves_em_todas": len(everywhere),
             "sem_correspondencia": any(not item["com_chave"] for item in report), "avisos": warnings, "multiplica": False, "regras": [],
             # Mesmo formato das ligacoes por chave, para o dossie mostrar a cobertura de cada fonte.
@@ -226,16 +240,167 @@ def preview_level(tabelas: list[dict], nivel: dict) -> dict:
                           "com_correspondencia": item["com_chave"], "taxa": item["taxa"], "chaves_repetidas_direita": 0, "multiplica": False, "agregada": True} for item in report],
             "linhas_resultado": total,
         }
+        if key:
+            try:
+                cache.put_json(key, result)
+            except Exception:
+                pass
+        return result
     finally:
         con.close()
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
-def open_level(tabelas: list[dict], nivel: dict, memory_limit: str | None = None) -> Source:
-    """Materializa uma linha por valor do campo comum, com as medidas de todas as fontes."""
+# Sugestao automatica do campo comum ----------------------------------------------------------------
+
+UF_CODES = ("11", "12", "13", "14", "15", "16", "17", "21", "22", "23", "24", "25", "26", "27", "28", "29",
+            "31", "32", "33", "35", "41", "42", "43", "50", "51", "52", "53")
+UF_LETTERS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
+              "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
+PLACE_HINT = re.compile(r"(mun|ibge|cidade|localidade)", re.IGNORECASE)
+NAME_HINT = re.compile(r"(^|_)(nm|no|nom|nome|name)(_|$)|nome|^nom[A-Z]|^Nom", re.IGNORECASE)
+SUGGEST_SAMPLE = 20000
+
+
+def _shares(con, relation: str, column: str) -> dict:
+    """Formato dos valores de uma coluna, so em proporcoes. Nenhum valor sai daqui."""
+    v = f"trim({_q(column)}::VARCHAR)"
+    ufs = ", ".join(_lit(code) for code in UF_CODES)
+    letters = ", ".join(_lit(code) for code in UF_LETTERS)
+    filled, ibge, uf, cnpj, words, distinct = con.execute(f"""
+        SELECT count({v}),
+          count(*) FILTER (regexp_matches({v}, '^[0-9]{{6,7}}$') AND left({v}, 2) IN ({ufs})),
+          count(*) FILTER (upper({v}) IN ({letters})),
+          count(*) FILTER (length(regexp_replace({v}, '[^0-9]', '', 'g')) = 14 AND regexp_matches({v}, '^[0-9./ -]+$')),
+          count(*) FILTER (regexp_matches({v}, '[A-Za-zÀ-ÿ]{{3,}}')),
+          count(DISTINCT {v})
+        FROM {relation}""").fetchone()
+    if not filled:
+        return {"preenchidos": 0}
+    return {"preenchidos": filled, "ibge": ibge / filled, "uf": uf / filled, "cnpj": cnpj / filled, "texto": words / filled, "distintos": distinct}
+
+
+def suggest_level(tabelas: list[dict]) -> dict:
+    """Propoe o campo comum olhando o formato dos valores: codigo IBGE, nome com UF ou CNPJ.
+
+    So proporcoes e nomes de colunas sao usados; nenhum valor aparece na resposta."""
+    tables = _normalize_tables(tabelas)
+    con, temp_dir, _digest = _open_relations(tables, hash_files=False)
+    try:
+        found = []
+        for index, table in enumerate(tables):
+            progresso.part(10, 90, index, len(tables), f"Reconhecendo colunas de {table['apelido']}")
+            info = {"apelido": table["apelido"], "ibge": [], "uf": None, "nome": None, "cnpj": []}
+            # Uma leitura so por fonte: cada coluna consulta a amostra ja na memoria.
+            con.execute(f"CREATE TEMP TABLE _amostra{index} AS SELECT * FROM t{index} LIMIT {SUGGEST_SAMPLE}")
+            for column in _columns(con, index):
+                shares = _shares(con, f"_amostra{index}", column)
+                if not shares["preenchidos"] or shares["distintos"] < 2:
+                    continue
+                hint = bool(PLACE_HINT.search(column))
+                if shares["ibge"] >= 0.95 and hint:
+                    # So com nome de lugar: a ocupacao (CBO) tambem tem 6 digitos. Vale a primeira do arquivo
+                    # (notificacao antes de residencia); as outras aparecem como alternativa.
+                    info["ibge"].append((len(info["ibge"]), column))
+                elif shares["uf"] >= 0.95 and info["uf"] is None:
+                    info["uf"] = column
+                elif shares["cnpj"] >= 0.95:
+                    info["cnpj"].append(column)
+                elif hint and shares["texto"] >= 0.9 and shares["distintos"] >= 2 and info["nome"] is None:
+                    info["nome"] = column
+            info["ibge"] = [column for _rank, column in sorted(info["ibge"], key=lambda item: item[0])]
+            found.append(info)
+    finally:
+        con.close()
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+    with_code = [item for item in found if item["ibge"]]
+    by_cnpj = [item for item in found if item["cnpj"]]
+    explain, sources = [], []
+    if len(with_code) >= max(1, len(found) // 2) or (with_code and all(item["ibge"] or (item["nome"] and item["uf"]) for item in found)):
+        bridge = next((item for item in with_code if item["nome"] and item["uf"]), None)
+        for item in found:
+            if item["ibge"]:
+                entry = {"apelido": item["apelido"], "colunas": [item["ibge"][0]], "normalizacao": "ibge6"}
+                if item is bridge:
+                    entry["rotulos"] = {"nome": item["nome"], "uf": item["uf"]}
+                text = f"{item['apelido']}: código IBGE em {item['ibge'][0]}"
+                if len(item["ibge"]) > 1:
+                    text += f" (também há {', '.join(item['ibge'][1:3])}; confira qual faz sentido)"
+            elif item["nome"] and item["uf"] and bridge:
+                entry = {"apelido": item["apelido"], "colunas": [item["nome"], item["uf"]], "normalizacao": "nome",
+                         "traducao": {"fonte": bridge["apelido"], "colunas": [bridge["nome"], bridge["uf"]], "para": bridge["ibge"][0], "normalizacao_para": "ibge6"}}
+                text = f"{item['apelido']}: sem código; nome ({item['nome']}) e UF ({item['uf']}) traduzidos pelo cadastro de {bridge['apelido']}"
+            else:
+                entry, text = None, f"{item['apelido']}: nenhuma coluna de município reconhecida. Escolha manualmente."
+            explain.append(text)
+            if entry:
+                sources.append(entry)
+        return {"nivel": {"nome": "municipio", "fontes": sources, "denominador": None}, "explicacao": explain, "completa": len(sources) == len(found)}
+    if len(by_cnpj) >= 2:
+        for item in found:
+            if item["cnpj"]:
+                sources.append({"apelido": item["apelido"], "colunas": [item["cnpj"][0]], "normalizacao": "digitos"})
+                explain.append(f"{item['apelido']}: CNPJ em {item['cnpj'][0]}")
+            else:
+                explain.append(f"{item['apelido']}: nenhuma coluna de CNPJ reconhecida. Escolha manualmente.")
+        return {"nivel": {"nome": "cnpj", "fontes": sources, "denominador": None}, "explicacao": explain, "completa": len(sources) == len(found)}
+    return {"nivel": None, "explicacao": ["Não reconhecemos um campo comum (município ou CNPJ) nas fontes. Escolha as colunas manualmente."], "completa": False}
+
+
+# Muda quando a forma de resumir as fontes muda: a base guardada de uma versao antiga e refeita.
+LEVEL_FORMAT = 1
+
+
+def level_cache_key(digest: str, config: dict) -> str:
+    """Mesmos arquivos (pelo hash do conteudo) e mesma configuracao: a base resumida e a mesma."""
+    from . import __version__
+    body = json.dumps({"arquivos": digest, "config": config, "formato": LEVEL_FORMAT, "versao": __version__}, sort_keys=True, default=str)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _restore(con, body: bytes) -> None:
+    """Carrega a base guardada direto da memoria: o parquet decifrado nunca vai ao disco."""
+    import pyarrow.parquet as pq
+    table = pq.read_table(io.BytesIO(body))
+    con.register("_guardada", table)
+    con.execute(f"CREATE TABLE {VIEW_NAME} AS SELECT * FROM _guardada")
+    con.unregister("_guardada")
+
+
+def _snapshot(con) -> bytes:
+    import pyarrow.parquet as pq
+    buffer = io.BytesIO()
+    pq.write_table(con.execute(f"SELECT * FROM {VIEW_NAME}").to_arrow_table(), buffer, compression="zstd")
+    return buffer.getvalue()
+
+
+def open_level(tabelas: list[dict], nivel: dict, memory_limit: str | None = None, cache=None) -> Source:
+    """Materializa uma linha por valor do campo comum, com as medidas de todas as fontes.
+
+    `cache` (opcional) guarda a base resumida cifrada no cofre: reabrir a analise, gerar o dossie ou
+    trocar um painel nao refaz o cruzamento, que em bases de milhoes de linhas leva dezenas de minutos.
+    Os arquivos sao sempre conferidos pelo hash do conteudo; qualquer mudanca refaz tudo."""
     tables = _normalize_tables(tabelas)
     config = _clean_config(nivel, tables)
     con, temp_dir, digest = _open_relations(tables, memory_limit)
+    key = level_cache_key(digest, config) if cache is not None else None
+    if key:
+        try:
+            body = cache.get(key)
+        except Exception:  # Bloco corrompido ou de outra senha: refaz como se nao existisse.
+            body = None
+        if body:
+            try:
+                progresso.step(80, "Reaproveitando o cruzamento guardado no cofre")
+                for name, kind in con.execute("SELECT table_name, table_type FROM information_schema.tables").fetchall():
+                    con.execute(f"DROP {'VIEW' if kind == 'VIEW' else 'TABLE'} IF EXISTS {_q(name)}")
+                _restore(con, body)
+                return Source(None, digest, con, temp_dir)
+            except Exception:
+                con.close()
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                raise
     try:
         grouped, measures, labels = [], {}, {}
         for number, source in enumerate(config["fontes"]):
@@ -270,6 +435,11 @@ def open_level(tabelas: list[dict], nivel: dict, memory_limit: str | None = None
         for name, kind in kinds.items():
             if name != VIEW_NAME:
                 con.execute(f"DROP {'VIEW' if kind == 'VIEW' else 'TABLE'} IF EXISTS {_q(name)}")
+        if key:
+            try:
+                cache.put(key, _snapshot(con))
+            except Exception:  # Sem espaco no cofre, por exemplo: a analise segue, so nao fica guardada.
+                pass
         return Source(None, digest, con, temp_dir)
     except Exception:
         con.close()
@@ -378,18 +548,20 @@ def choose_measures(profile: dict, nivel: dict) -> list[tuple[str, str]]:
     return chosen[:MAX_LEVEL_MEASURES]
 
 
-def _cross_sql(measures: list[tuple[str, str]]) -> str | None:
+def _cross_sql(measures: list[tuple[str, str]], names: dict[str, str] | None = None) -> str | None:
     """Correlacao de Spearman so entre medidas de fontes diferentes: dentro da mesma fonte a relacao e esperada."""
     from .correlacao import _finish, _pair
     if len({source for _c, source in measures}) < 2:
         return None
     columns = ", ".join(f"{_q(column)}::DOUBLE AS m{index}" for index, (column, _s) in enumerate(measures))
     base = f"SELECT {columns} FROM {VIEW_NAME}"
-    parts = [_pair(i, j, f"{measures[i][0]} × {measures[j][0]}") for i in range(len(measures)) for j in range(i + 1, len(measures)) if measures[i][1] != measures[j][1]]
+    # `names` deixa o grafico legivel; a leitura usa os nomes das colunas para montar as consultas.
+    name = lambda column: (names or {}).get(column, column)  # noqa: E731
+    parts = [_pair(i, j, f"{name(measures[i][0])} × {name(measures[j][0])}") for i in range(len(measures)) for j in range(i + 1, len(measures)) if measures[i][1] != measures[j][1]]
     return _finish(parts, base)
 
 
-def level_panels(profile: dict, nivel: dict) -> list[dict]:
+def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = None) -> list[dict]:
     """Painel inicial da base por campo comum: cobertura, relacoes entre fontes, ranking e UF."""
     name = snake_case(str(nivel.get("nome") or "chave"))
     words = name.replace("_", " ")
@@ -405,7 +577,7 @@ def level_panels(profile: dict, nivel: dict) -> list[dict]:
         panels.append({"id": "v_cobertura", "titulo": f"Cobertura de cada fonte (% dos valores de {words})", "tipo": "barra", "sql": coverage,
                        "visual": {"y": "percentual", "rotulos": True, "sufixo": "%",
                                   "legenda": "Uma fonte que não cobre um lugar deixa as colunas dela vazias nesse lugar. As relações usam só os lugares que as duas fontes cobrem."}})
-    cross = _cross_sql(measures)
+    cross = _cross_sql(measures, level_labels([c["nome"] for c in profile["detalhe_colunas"]], nivel, labels or {}))
     if cross:
         panels.append({"id": "v_correlacao", "titulo": f"O que anda junto entre as fontes: correlação de Spearman por {words} (-1 a 1)", "tipo": "barra", "sql": cross,
                        "visual": {"y": "correlacao", "rotulos": True, "legenda": LEVEL_CAVEAT}})

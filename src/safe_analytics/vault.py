@@ -83,6 +83,22 @@ class Vault:
         raw = path.read_bytes()
         return json.loads(self._aead.decrypt(raw[:12], raw[12:], name.encode()))
 
+    def write_bytes(self, name: str, body: bytes) -> None:
+        """Bloco binario cifrado, como a base ja cruzada. O texto aberto nunca vai ao disco."""
+        path = self._path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        nonce = os.urandom(12)
+        temp = path.with_suffix(".tmp")
+        temp.write_bytes(nonce + self._aead.encrypt(nonce, body, name.encode()))
+        os.replace(temp, path)
+
+    def read_bytes(self, name: str) -> bytes | None:
+        path = self._path(name)
+        if not path.exists():
+            return None
+        raw = path.read_bytes()
+        return self._aead.decrypt(raw[:12], raw[12:], name.encode())
+
     def delete(self, name: str) -> None:
         self._path(name).unlink(missing_ok=True)
 

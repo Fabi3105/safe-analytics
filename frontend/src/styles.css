@@ -494,3 +494,11 @@ details.tool > summary { cursor: pointer; list-style-position: outside; }
 .panels .section-title { grid-column: 1 / -1; margin: 14px 0 0; font-size: 17px; padding-bottom: 4px; border-bottom: 2px solid var(--axis); }
 .analyst-note { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent, #1c5cab); background: var(--surface-2, transparent); font-size: 13px; }
 .notice.repeat { font-size: 13px; }
+
+/* Modelos de cruzamento salvos */
+.template-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.template-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.template-list small { display: block; color: var(--muted); }
+.template-save { align-items: flex-end; flex-wrap: wrap; }
+.template-save label { display: grid; gap: 4px; flex: 1 1 260px; }
+ul.notice { margin: 0; padding-left: 28px; }

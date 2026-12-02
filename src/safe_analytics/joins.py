@@ -74,7 +74,7 @@ def _ordered_links(tables: list[dict], ligacoes: list[dict]) -> list[dict]:
     return ordered
 
 
-def _open_relations(tables: list[dict], memory_limit: str | None = None):
+def _open_relations(tables: list[dict], memory_limit: str | None = None, hash_files: bool = True):
     resolved = []
     for table in tables:
         resolved.append(resolve_selection(table["arquivos"] or table["caminho"], table["padrao"]))
@@ -89,6 +89,8 @@ def _open_relations(tables: list[dict], memory_limit: str | None = None):
         con.close()
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
+    if not hash_files:
+        return con, temp_dir, None  # so para reconhecer colunas: o hash le o arquivo inteiro
     digest = hashlib.sha256()
     for path, files in resolved:
         digest.update((file_sha256(path) if path.is_file() else _folder_fingerprint(path, files)).encode())

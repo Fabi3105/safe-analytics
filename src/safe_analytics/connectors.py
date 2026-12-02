@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import codecs
 import hashlib
+import time
 import os
 import shutil
 import tempfile
@@ -35,12 +36,27 @@ def default_memory_limit() -> str:
     return f"{max(1.0, round(available * 0.5, 1))}GB"
 
 
+# Hash ja calculado nesta sessao: o dossie confere as mesmas fontes tres vezes, e um arquivo de 2 GB leva
+# quase um minuto. Qualquer mudanca de tamanho ou data de alteracao calcula de novo; o valor vale 30 minutos.
+_HASHES: dict[tuple, tuple[float, str]] = {}
+_HASH_TTL = 30 * 60
+
+
 def file_sha256(path: Path) -> str:
+    stat = path.stat()
+    key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+    known = _HASHES.get(key)
+    if known and time.monotonic() - known[0] < _HASH_TTL:
+        return known[1]
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         while chunk := handle.read(1024 * 1024):
             digest.update(chunk)
-    return digest.hexdigest()
+    value = digest.hexdigest()
+    if len(_HASHES) > 500:
+        _HASHES.clear()
+    _HASHES[key] = (time.monotonic(), value)
+    return value
 
 
 def detect_encoding(path: Path) -> str:

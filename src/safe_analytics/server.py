@@ -165,6 +165,31 @@ def create_app(
     def level_preview(tabelas: list[dict] = Body(), nivel: dict = Body()):
         return _guard(service.level_preview, tabelas, nivel)
 
+    @app.post("/api/cruzamento/nivel/sugerir")
+    def level_suggestion(tabelas: list[dict] = Body(embed=True)):
+        return _guard(service.level_suggestion, tabelas)
+
+    @app.get("/api/cruzamento/modelos")
+    def crossing_templates():
+        return _guard(service.crossing_templates)
+
+    @app.post("/api/cruzamento/modelos")
+    def save_crossing_template(nome: str = Body(), modo: str = Body(), tabelas: list[dict] = Body(), nivel: dict | None = Body(None), ligacoes: list[dict] | None = Body(None)):
+        return _guard(service.save_crossing_template, nome, modo, tabelas, nivel, ligacoes)
+
+    @app.get("/api/cruzamento/modelos/{template_id}")
+    def crossing_template(template_id: str):
+        return _guard(service.crossing_template, template_id)
+
+    @app.delete("/api/cruzamento/modelos/{template_id}")
+    def delete_crossing_template(template_id: str):
+        _guard(service.delete_crossing_template, template_id)
+        return {"ok": True}
+
+    @app.post("/api/cruzamento/modelos/{template_id}/conferir")
+    def check_template_files(template_id: str, tabelas: list[dict] = Body(embed=True)):
+        return _guard(service.check_template_files, template_id, tabelas)
+
     @app.post("/api/cruzamento/sugerir")
     def join_suggestion(arquivos: list[str] = Body(embed=True)):
         return _guard(service.join_suggestion, arquivos)

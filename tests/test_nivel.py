@@ -143,8 +143,9 @@ def test_leitura_compara_fontes_e_nao_trata_cobertura_como_defeito(tmp_path):
         corr = doc["resultado"]["paineis"]["v_correlacao"]["linhas"]
         assert corr and all(" × " in linha[0] for linha in corr)
         primeiro = corr[0][0]
-        assert "escola_nu_nota_mt_media" in primeiro and "voto_qt_votos_pct_" in primeiro and abs(corr[0][1]) >= 0.7, "a relacao plantada aparece primeiro"
-        assert all(linha[0].split(" × ")[0].split("_")[0] != linha[0].split(" × ")[1].split("_")[0] for linha in corr), "so pares de fontes diferentes"
+        assert primeiro.startswith("Média de nu nota mt (escola) × % de qt votos:") and abs(corr[0][1]) >= 0.7, "a relacao plantada aparece primeiro, com nomes legiveis"
+        fonte = lambda texto: texto.rsplit("(", 1)[1].rstrip(")")  # noqa: E731
+        assert all(fonte(linha[0].split(" × ")[0]) != fonte(linha[0].split(" × ")[1]) for linha in corr), "so pares de fontes diferentes"
         conclusoes = doc["negocio"]["conclusoes"]
         assert conclusoes and conclusoes[0]["painel"] == "v_correlacao" and "não descreve pessoas" in conclusoes[0]["limite"]
         assert any(f["tipo"] == "correlacao" for f in doc["focos"])
@@ -155,10 +156,94 @@ def test_leitura_compara_fontes_e_nao_trata_cobertura_como_defeito(tmp_path):
         assert "escola_in_treineiro_pct_sim" in rotulos, "indicador 0/1 vira percentual"
         assert not any(k.startswith(("escola_tp_lingua", "escola_cd_cargo")) for k in rotulos), "codigo 0/1 e valor unico nao viram medida"
         assert rotulos["municipio_uf"] == "UF"
-        votos = {c for linha in corr for c in linha[0].split(" × ") if c.startswith("voto_qt_votos_pct_")}
+        votos = {c for linha in corr for c in linha[0].split(" × ") if c.startswith("% de qt votos:")}
         assert len(votos) == 1, "so um candidato: o % do outro e o espelho"
         saude = next(c for c in doc["resultado"]["perfil"]["detalhe_colunas"] if c["nome"] == "saude_registros")
         assert not any(p["codigo"] == "muitos_nulos" for p in saude["problemas"]), "metade sem saude e cobertura, nao defeito"
         assert not doc.get("repeticoes")
+    finally:
+        servico.shutdown()
+
+
+def test_base_cruzada_fica_guardada_no_cofre(tmp_path, fontes, monkeypatch):
+    """Reabrir ou gerar o dossie nao refaz o cruzamento; arquivo alterado refaz; excluir a analise apaga a base guardada."""
+    from safe_analytics import nivel as nivel_module
+    contagem = {"resumos": 0}
+    original = nivel_module._aggregate
+
+    def conta(*args, **kwargs):
+        contagem["resumos"] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(nivel_module, "_aggregate", conta)
+    servico = Service(tmp_path / "workspace")
+    servico.vault = Vault.create(servico.workspace, "frase-de-teste-123")
+    servico.save_identity({"analista": "Analista", "empresa": "Empresa"})
+    try:
+        tabelas, nivel = _modelo(fontes)
+        doc = servico.create("Municipios", {"tipo": "cruzamento", "tabelas": tabelas, "nivel": nivel}, {})
+        assert contagem["resumos"] == 3, "uma vez por fonte"
+        guardadas = servico.vault.list("nivel")
+        assert len(guardadas) == 1 and doc["id"] in guardadas[0]
+        # O arquivo guardado e cifrado: nenhum nome de municipio aparece em texto aberto.
+        bruto = servico.vault._path(guardadas[0]).read_bytes()
+        assert b"Tom" not in bruto and b"PAR1" not in bruto
+        servico._close_ready()
+        dossie = servico.generate_dossier(doc["id"])
+        assert contagem["resumos"] == 3, "o dossie reaproveita a base guardada"
+        assert dossie["reprodutibilidade"]["contagem"]["Divergente"] == 0
+        # Fonte alterada: a base guardada nao vale mais.
+        caminho = fontes["emprego"]
+        with open(caminho, "a", encoding="utf-8") as arquivo:
+            arquivo.write("\n350010;1")
+        servico._close_ready()
+        servico.refresh(doc["id"])
+        assert contagem["resumos"] == 6
+        servico.delete(doc["id"])
+        assert servico.vault.list("nivel") == []
+    finally:
+        servico.shutdown()
+
+
+def test_sugere_o_campo_comum_pelos_valores(fontes):
+    from safe_analytics.nivel import preview_level, suggest_level
+    tabelas, _nivel = _modelo(fontes)
+    sugestao = suggest_level(tabelas)
+    fontes_sugeridas = {f["apelido"]: f for f in sugestao["nivel"]["fontes"]}
+    assert sugestao["completa"] and sugestao["nivel"]["nome"] == "municipio"
+    assert fontes_sugeridas["emprego"] == {"apelido": "emprego", "colunas": ["municipio"], "normalizacao": "ibge6"}
+    assert fontes_sugeridas["energia"]["rotulos"] == {"nome": "NomMunicipio", "uf": "SigUF"}
+    eleicao = fontes_sugeridas["eleicao"]
+    assert eleicao["colunas"] == ["NM_MUNICIPIO", "SG_UF"] and eleicao["traducao"]["fonte"] == "energia", "sem codigo: traduz pelo cadastro"
+    # A sugestao funciona direto na verificacao.
+    previa = preview_level(tabelas, sugestao["nivel"])
+    assert previa["chaves"] == 5 and previa["chaves_em_todas"] == 5
+    # Nenhum valor aparece na explicacao, so nomes de colunas.
+    assert not any(cidade in texto for texto in sugestao["explicacao"] for cidade in ("Tomé", "Clara", "Paraíso", "3500105"))
+
+
+def test_modelo_de_cruzamento_salvo_e_conferido(tmp_path, fontes):
+    servico = Service(tmp_path / "workspace")
+    servico.vault = Vault.create(servico.workspace, "frase-de-teste-123")
+    servico.save_identity({"analista": "Analista", "empresa": "Empresa"})
+    try:
+        tabelas, nivel = _modelo(fontes)
+        modelo = servico.save_crossing_template("Municipios mensal", "nivel", tabelas, nivel=nivel)
+        lista = servico.crossing_templates()
+        assert [m["nome"] for m in lista] == ["Municipios mensal"] and lista[0]["fontes"] == ["emprego", "energia", "eleicao"]
+        assert servico.crossing_template(modelo["id"])["nivel"]["fontes"][2]["traducao"]["fonte"] == "energia"
+        assert servico.check_template_files(modelo["id"], tabelas)["ok"]
+        # No mes seguinte a eleicao chega com a coluna renomeada: o programa avisa antes de rodar.
+        novo = tmp_path / "eleicao_nova.csv"
+        novo.write_text(open(fontes["eleicao"], encoding="utf-8").read().replace("NM_VOTAVEL", "NOME_CANDIDATO"), encoding="utf-8")
+        trocadas = [t if t["apelido"] != "eleicao" else {**t, "caminho": str(novo)} for t in tabelas]
+        conferencia = servico.check_template_files(modelo["id"], trocadas)
+        assert conferencia == {"faltando": {"eleicao": ["NM_VOTAVEL"]}, "ok": False}
+        with pytest.raises(ValueError):
+            servico.save_crossing_template(" ", "nivel", tabelas, nivel=nivel)
+        servico.delete_crossing_template(modelo["id"])
+        assert servico.crossing_templates() == []
+        eventos = [e["evento"] for e in servico.audit._entries()]
+        assert "modelo_cruzamento_salvo" in eventos and "modelo_cruzamento_excluido" in eventos
     finally:
         servico.shutdown()

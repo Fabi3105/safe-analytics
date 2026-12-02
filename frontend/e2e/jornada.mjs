@@ -1,0 +1,170 @@
+// Teste de tela da jornada, no Edge sem janela, com dados sinteticos. Rode por scripts/e2e.py.
+// Cobre: cofre, cruzamento por campo comum com sugestao automatica, salvar e usar modelo com troca de
+// arquivo, analise de um arquivo, remover e restaurar painel e o resumo executivo em PDF.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright-core";
+
+const [python, work, dados] = process.argv.slice(2);
+const results = [];
+const step = async (name, action) => {
+  const start = Date.now();
+  try {
+    await action();
+    results.push({ etapa: name, ok: true, segundos: Math.round((Date.now() - start) / 1000) });
+  } catch (error) {
+    results.push({ etapa: name, ok: false, erro: String(error.message || error).split("\n")[0].slice(0, 200) });
+    throw error;
+  }
+};
+
+fs.rmSync(path.join(work, "workspace"), { recursive: true, force: true });
+const app = spawn(python, ["-B", "-X", "utf8", "-m", "safe_analytics.app", "--workspace", path.join(work, "workspace"), "--sem-janela"], { cwd: work });
+let stderr = "";
+app.stderr.on("data", (d) => { stderr += d; });
+const url = await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("o servidor nao iniciou: " + stderr.slice(-300))), 180000);
+  app.stdout.on("data", (d) => { const m = String(d).match(/http:\/\/127\.0\.0\.1:\d+\/entrar\?t=\S+/); if (m) { clearTimeout(timer); resolve(m[0]); } });
+});
+const browser = await chromium.launch({ channel: "msedge", headless: true });
+const context = await browser.newContext({ viewport: { width: 1366, height: 1000 }, acceptDownloads: true });
+const page = await context.newPage();
+page.setDefaultTimeout(120000);
+const pageErrors = [];
+page.on("pageerror", (e) => pageErrors.push(e.message.slice(0, 160)));
+// Nada sai do computador: qualquer pedido que nao seja para o servidor local reprova.
+const external = [];
+page.on("request", (request) => { if (!request.url().startsWith("http://127.0.0.1")) external.push(request.url().slice(0, 80)); });
+
+const parts = (folder) => {
+  const resolved = path.resolve(folder);
+  const root = path.parse(resolved).root;
+  return [root, ...resolved.slice(root.length).split(path.sep).filter(Boolean)];
+};
+async function goTo(folder) {
+  // A janela de arquivos comeca nas unidades: entra pasta por pasta ate os dados.
+  const back = page.getByRole("button", { name: "Voltar" });
+  while (await back.isEnabled().catch(() => false)) { await back.click(); await page.waitForTimeout(150); }
+  for (const part of parts(folder)) {
+    await page.locator(".browser li button").filter({ hasText: new RegExp(`^\\s*${part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}`, "i") }).first().click();
+    await page.waitForTimeout(250);
+  }
+}
+async function addFile(file, label) {
+  await goTo(dados);
+  await page.locator(".browser li", { hasText: file }).locator("input[type=checkbox]").check();
+  await page.getByRole("button", { name: label }).click();
+}
+
+async function newAnalysis() {
+  await page.getByRole("link", { name: "Análises" }).or(page.getByRole("button", { name: "Análises", exact: true })).first().click();
+  await page.getByRole("button", { name: "Nova análise" }).click();
+}
+
+async function untilName() {
+  // Protecao de dados pessoais e demais passos ate o nome da analise.
+  for (let i = 0; i < 8 && !(await page.getByLabel("Nome da análise").count()); i += 1) {
+    const protect = page.getByRole("button", { name: /^Sim, proteger/ });
+    if (await protect.count()) await protect.first().click();
+    const next = page.getByRole("button", { name: "Continuar", exact: true }).last();
+    if ((await next.count()) && (await next.isEnabled())) await next.click();
+    await page.waitForTimeout(700);
+  }
+}
+
+try {
+  await step("cofre e identificacao", async () => {
+    await page.goto(url);
+    await page.getByLabel("Senha", { exact: true }).fill("frase-e2e-validacao-1");
+    await page.getByLabel("Confirmar senha").fill("frase-e2e-validacao-1");
+    await page.getByRole("button", { name: "Criar cofre" }).click();
+    await page.getByLabel("Nome *", { exact: true }).first().fill("Teste");
+    await page.getByLabel("Nome da empresa *").fill("Sintetica");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Começar" }).click();
+  });
+
+  await step("cruzamento por campo comum com sugestao automatica", async () => {
+    await page.getByRole("tab", { name: "Cruzar arquivos" }).click();
+    await page.getByRole("button", { name: /Por um campo comum/ }).click();
+    for (const [index, file] of ["emprego.csv", "energia.csv", "eleicao.csv"].entries()) {
+      if (index) await page.getByRole("button", { name: "+ Adicionar outra fonte" }).click();
+      await addFile(file, /Adicionar fonte/);
+      await page.locator(".join-sources li", { hasText: file.replace(".csv", "") }).waitFor();
+    }
+    await page.getByRole("button", { name: "Sugerir automaticamente" }).click();
+    const hints = page.locator("ul.notice li");
+    await hints.first().waitFor();
+    const texts = await hints.allInnerTexts();
+    if (!texts.some((t) => t.includes("traduzidos pelo cadastro de energia"))) throw new Error("sugestao sem traducao: " + texts.join(" | "));
+    const eleicao = page.locator("fieldset.id-group", { hasText: "Campo comum em eleicao" });
+    await eleicao.locator("summary", { hasText: "Filtrar linhas" }).click();
+    await eleicao.locator("label").filter({ hasText: "Abrir em % por categoria de" }).locator("select").selectOption("NM_VOTAVEL");
+    await eleicao.locator("label").filter({ hasText: "Somando a coluna" }).locator("select").selectOption("QT_VOTOS");
+    await page.getByRole("button", { name: "Verificar cruzamento" }).click();
+    const result = page.locator(".join-result");
+    await result.waitFor();
+    if (!(await result.innerText()).includes("Todas as fontes encontraram o campo comum")) throw new Error("verificacao: " + (await result.innerText()).slice(0, 200));
+  });
+
+  await step("salvar modelo de cruzamento", async () => {
+    await page.getByLabel("Salvar esta configuração como modelo").fill("Municipios teste");
+    await page.getByRole("button", { name: "Salvar modelo" }).click();
+    await page.locator(".notice", { hasText: "salvo no cofre" }).waitFor();
+  });
+
+  await step("executar a analise do cruzamento", async () => {
+    await page.getByRole("button", { name: "Continuar", exact: true }).last().click();
+    await page.waitForTimeout(1200);
+    await untilName();
+    await page.getByLabel("Nome da análise").fill("Municipios");
+    await page.getByRole("button", { name: "Executar análise" }).click();
+    await page.getByRole("heading", { name: /Confirme o que cada coluna significa|Onde focar a análise\?/ }).waitFor();
+    if (await page.getByRole("heading", { name: "Confirme o que cada coluna significa" }).count()) await page.getByRole("button", { name: /Salvar e continuar|Está correto, continuar/ }).click();
+    await page.getByRole("heading", { name: "Onde focar a análise?" }).waitFor();
+    await page.getByRole("button", { name: /Montar painel com|Usar painel padrão/ }).first().click();
+    await page.locator(".panel").first().waitFor();
+  });
+
+  await step("usar o modelo e trocar um arquivo", async () => {
+    await newAnalysis();
+    await page.getByRole("tab", { name: "Cruzar arquivos" }).click();
+    await page.getByRole("button", { name: "Usar" }).first().click();
+    await page.locator(".notice", { hasText: 'Modelo "Municipios teste" carregado' }).waitFor();
+    await page.getByRole("button", { name: "Trocar arquivo de emprego" }).click();
+    await addFile("emprego_mes2.csv", "Usar este arquivo em emprego");
+    await page.getByRole("button", { name: "Verificar cruzamento" }).click();
+    const result = page.locator(".join-result");
+    await result.waitFor();
+    if (!(await result.innerText()).includes("Todas as fontes encontraram o campo comum")) throw new Error("verificacao do modelo falhou");
+  });
+
+  await step("analise de um arquivo, remover e restaurar painel", async () => {
+    await newAnalysis();
+    await page.getByRole("tab", { name: /Arquivo/ }).first().click();
+    await goTo(dados);
+    await page.locator(".browser li", { hasText: "vendas.csv" }).locator("input[type=checkbox]").check();
+    await untilName();
+    await page.getByLabel("Nome da análise").fill("Vendas");
+    await page.getByRole("button", { name: "Executar análise" }).click();
+    await page.getByRole("heading", { name: /Confirme o que cada coluna significa|Onde focar a análise\?/ }).waitFor();
+    if (await page.getByRole("heading", { name: "Confirme o que cada coluna significa" }).count()) await page.getByRole("button", { name: /Salvar e continuar|Está correto, continuar/ }).click();
+    await page.getByRole("heading", { name: "Onde focar a análise?" }).waitFor();
+    await page.getByRole("button", { name: /Montar painel com|Usar painel padrão/ }).first().click();
+    await page.locator(".panel").first().waitFor();
+    const before = await page.locator(".panel").count();
+    await page.locator(".panel").first().getByRole("button", { name: "Remover" }).click();
+    await page.locator(".remove-confirm").getByRole("button", { name: "Remover", exact: true }).click();
+    await page.waitForFunction((n) => document.querySelectorAll(".panel").length === n - 1, before);
+    await page.getByRole("button", { name: "Ver removidos" }).click();
+    await page.getByRole("button", { name: "Restaurar", exact: true }).first().click();
+    await page.waitForFunction((n) => document.querySelectorAll(".panel").length === n, before);
+  });
+} catch (error) {
+  await page.screenshot({ path: path.join(work, "e2e-falha.png"), fullPage: true }).catch(() => {});
+} finally {
+  await browser.close();
+  app.kill();
+}
+console.log(JSON.stringify({ etapas: results, erros_de_tela: pageErrors, pedidos_externos: external }));

@@ -31,6 +31,7 @@ from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .evidence import _canonical, build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
+from .nivel import suggest_level
 from .nivel import LEVEL_CAVEAT, is_level, level_labels, level_panels, level_reading, open_level, preview_level, size_note
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
 from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
@@ -73,6 +74,47 @@ def _now() -> datetime:
 def _business_kpis(panels: list[dict]) -> bool:
     """Indicadores de vendas ocupam o lugar do painel padrao. Graficos de apoio sozinhos nao ocupam."""
     return any(panel["id"].startswith("n_") and panel["tipo"] == "indicador" for panel in panels)
+
+
+class LevelCache:
+    """Base do cruzamento por campo comum guardada cifrada no cofre, ligada a uma analise.
+
+    A previa (so contagens) e compartilhada; a base resumida pertence a analise e sai junto com ela.
+    """
+
+    PREVIEWS = 30
+
+    def __init__(self, vault: Vault, analysis: str | None = None):
+        self.vault, self.analysis = vault, analysis
+
+    def get(self, key: str) -> bytes | None:
+        return self.vault.read_bytes(f"nivel/{self.analysis}_{key}") if self.analysis else None
+
+    def put(self, key: str, body: bytes) -> None:
+        if not self.analysis:
+            return
+        # So a versao atual da analise fica guardada.
+        for name in self.vault.list("nivel"):
+            if name.startswith(f"nivel/{self.analysis}_"):
+                self.vault.delete(name)
+        self.vault.write_bytes(f"nivel/{self.analysis}_{key}", body)
+
+    def get_json(self, key: str):
+        return self.vault.read_json(f"nivel_previa/{key}")
+
+    def put_json(self, key: str, value) -> None:
+        names = self.vault.list("nivel_previa")
+        if len(names) >= self.PREVIEWS:
+            oldest = sorted(names, key=lambda name: self.vault._path(name).stat().st_mtime)
+            for name in oldest[: len(names) - self.PREVIEWS + 1]:
+                self.vault.delete(name)
+        self.vault.write_json(f"nivel_previa/{key}", value)
+
+    @staticmethod
+    def forget(vault: Vault, analysis: str) -> None:
+        for name in vault.list("nivel"):
+            if name.startswith(f"nivel/{analysis}_"):
+                vault.delete(name)
 
 
 class Service:
@@ -176,15 +218,83 @@ class Service:
     def level_preview(self, tabelas: list[dict], nivel: dict) -> dict:
         """Cobertura de cada fonte no campo comum, como o municipio, antes de executar."""
         self.require_vault()
-        return preview_level(tabelas, nivel)
+        return preview_level(tabelas, nivel, cache=LevelCache(self.vault))
+
+    def level_suggestion(self, tabelas: list[dict]) -> dict:
+        """Campo comum reconhecido pelo formato dos valores (codigo IBGE, nome com UF, CNPJ)."""
+        self.require_vault()
+        return suggest_level(tabelas)
+
+    # Modelos de cruzamento: a configuracao (fontes, colunas, traducao, filtros) para refazer com arquivos novos.
+    TEMPLATE_TABLE_FIELDS = ("apelido", "caminho", "arquivos", "padrao", "linhas_ignoradas", "aba")
+
+    def crossing_templates(self) -> list[dict]:
+        vault = self.require_vault()
+        items = [vault.read_json(name) for name in vault.list("modelos_cruzamento")]
+        return sorted(({"id": t["id"], "nome": t["nome"], "modo": t["modo"], "fontes": [x["apelido"] for x in t["tabelas"]], "criado_em": t["criado_em"]}
+                       for t in items if t), key=lambda t: t["criado_em"], reverse=True)
+
+    def crossing_template(self, template_id: str) -> dict:
+        if not re.fullmatch(r"[0-9a-f]{12}", template_id or ""):
+            raise ValueError("Modelo inválido.")
+        item = self.require_vault().read_json(f"modelos_cruzamento/{template_id}")
+        if not item:
+            raise KeyError("Modelo não encontrado.")
+        return item
+
+    def save_crossing_template(self, nome: str, modo: str, tabelas: list[dict], nivel: dict | None = None, ligacoes: list[dict] | None = None) -> dict:
+        vault = self.require_vault()
+        nome = str(nome or "").strip()[:80]
+        if not nome:
+            raise ValueError("Dê um nome ao modelo.")
+        if modo not in {"nivel", "chave"} or not 2 <= len(tabelas or []) <= 16:
+            raise ValueError("Modelo inválido.")
+        if modo == "nivel" and not (nivel or {}).get("fontes"):
+            raise ValueError("Defina o campo comum antes de salvar.")
+        if modo == "chave" and len(ligacoes or []) != len(tabelas) - 1:
+            raise ValueError("Defina as ligações antes de salvar.")
+        item = {"id": uuid.uuid4().hex[:12], "nome": nome, "modo": modo, "criado_em": _now().isoformat(),
+                "tabelas": [{key: table.get(key) for key in self.TEMPLATE_TABLE_FIELDS} for table in tabelas],
+                "nivel": nivel if modo == "nivel" else None, "ligacoes": ligacoes if modo == "chave" else None}
+        vault.write_json(f"modelos_cruzamento/{item['id']}", item)
+        self.audit.append("modelo_cruzamento_salvo", modelo=item["id"], fontes=len(tabelas))
+        return item
+
+    def delete_crossing_template(self, template_id: str) -> None:
+        self.crossing_template(template_id)
+        self.require_vault().delete(f"modelos_cruzamento/{template_id}")
+        self.audit.append("modelo_cruzamento_excluido", modelo=template_id)
+
+    def check_template_files(self, template_id: str, tabelas: list[dict]) -> dict:
+        """Confere se os arquivos novos tem as colunas que o modelo usa. So nomes de colunas."""
+        template = self.crossing_template(template_id)
+        needed: dict[str, set] = {}
+        def need(alias, *columns):
+            needed.setdefault(alias, set()).update(c for c in columns if c)
+        for item in (template.get("nivel") or {}).get("fontes") or []:
+            need(item["apelido"], *item.get("colunas") or [], *(item.get("rotulos") or {}).values(), (item.get("filtro") or {}).get("coluna"),
+                 (item.get("abrir") or {}).get("coluna"), (item.get("abrir") or {}).get("medida"))
+            if item.get("traducao"):
+                para = item["traducao"]["para"]
+                need(item["traducao"]["fonte"], *item["traducao"].get("colunas") or [], *(para if isinstance(para, list) else [para]))
+        for link in template.get("ligacoes") or []:
+            need(link["esquerda"], link.get("coluna_esquerda"))
+            need(link["direita"], link.get("coluna_direita"))
+        missing = {}
+        for table in tabelas:
+            columns = set(self.join_columns(table)["colunas"])
+            lost = sorted(needed.get(table["apelido"], set()) - columns)
+            if lost:
+                missing[table["apelido"]] = lost
+        return {"faltando": missing, "ok": not missing}
 
     def join_suggestion(self, arquivos: list[str]) -> dict:
         self.require_vault()
         return suggest_model(arquivos)
 
-    def _open(self, fonte: dict, secret: dict | None):
+    def _open(self, fonte: dict, secret: dict | None, analysis: str | None = None):
         if is_level(fonte):
-            return open_level(fonte["tabelas"], fonte["nivel"])
+            return open_level(fonte["tabelas"], fonte["nivel"], cache=LevelCache(self.vault, analysis) if self.vault else None)
         if fonte["tipo"] == "cruzamento":
             return open_join(fonte["tabelas"], fonte["ligacoes"])
         if fonte["tipo"] == "arquivo":
@@ -472,7 +582,7 @@ class Service:
                 raise
             return
         progresso.step(2, "Abrindo os dados")
-        source = self._open(doc["fonte"], secret)
+        source = self._open(doc["fonte"], secret, doc["id"])
         try:
             summary, cleaning = self._prepare(source, doc)
         except Exception:
@@ -646,14 +756,14 @@ class Service:
                 raise PermissionError("Informe a senha do banco.")
             fonte = doc["fonte"]
             with progresso.scope(0, 25):
-                joins = (preview_level(fonte["tabelas"], fonte["nivel"]) if is_level(fonte) else preview_join(fonte["tabelas"], fonte["ligacoes"]))["ligacoes"] if fonte["tipo"] == "cruzamento" else []
+                joins = (preview_level(fonte["tabelas"], fonte["nivel"], cache=LevelCache(self.vault)) if is_level(fonte) else preview_join(fonte["tabelas"], fonte["ligacoes"]))["ligacoes"] if fonte["tipo"] == "cruzamento" else []
             progresso.step(25, "Calculando arquivos e hashes")
             inventory = lineage(fonte)
             # Totais de controle vem da fonte bruta, antes de qualquer protecao ou limpeza.
             progresso.step(32, "Conciliando com a fonte original")
-            with progresso.scope(32, 45), self._open(fonte, self._db_passwords.get(analysis_id)) as raw:
+            with progresso.scope(32, 45), self._open(fonte, self._db_passwords.get(analysis_id), analysis_id) as raw:
                 controls = source_controls(raw, doc.get("higienizacao_registro") or {})
-            with self._open(fonte, self._db_passwords.get(analysis_id)) as source:
+            with self._open(fonte, self._db_passwords.get(analysis_id), analysis_id) as source:
                 with progresso.scope(45, 65):
                     self._prepare(source, doc)
                 progresso.step(68, "Testando resultados e reprodução")
@@ -806,7 +916,7 @@ class Service:
         clean, secret = self.split_secret(fonte)
         if clean["tipo"] == "cruzamento":
             with progresso.scope(0, 20):
-                check = preview_level(clean["tabelas"], clean["nivel"]) if is_level(clean) else preview_join(clean["tabelas"], clean["ligacoes"])
+                check = preview_level(clean["tabelas"], clean["nivel"], cache=LevelCache(self.vault)) if is_level(clean) else preview_join(clean["tabelas"], clean["ligacoes"])
             if check["sem_correspondencia"]:
                 raise ValueError("Há uma ligação sem nenhuma chave em comum.")
             if check["multiplica"] and not clean.get("aceitar_multiplicacao"):
@@ -877,7 +987,7 @@ class Service:
             # Sem indicadores de vendas, o painel padrao entra antes dos graficos que sustentam as conclusoes.
             own = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
             if not own and not doc.get("padrao_criado") and not _business_kpis(doc["paineis"]):
-                standard = level_panels(profile, doc["fonte"]["nivel"]) if level else default_panels(profile, doc.get("periodo_padrao"), labels)
+                standard = level_panels(profile, doc["fonte"]["nivel"], labels) if level else default_panels(profile, doc.get("periodo_padrao"), labels)
                 doc["paineis"] = standard + doc["paineis"]
                 doc["padrao_criado"] = True
             if doc.get("paineis_modelo"):
@@ -1343,7 +1453,7 @@ class Service:
             available = {item["id"]: item for item in doc.get("focos", [])}
             if set(ids) - set(available):
                 raise ValueError("Ponto de foco inválido.")
-            standard = (level_panels(doc["resultado"]["perfil"], doc["fonte"]["nivel"]) if is_level(doc["fonte"])
+            standard = (level_panels(doc["resultado"]["perfil"], doc["fonte"]["nivel"], self._labels(doc)) if is_level(doc["fonte"])
                         else default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), self._labels(doc)))
             standard_ids = {panel["id"] for panel in standard}
             if _business_kpis(doc["paineis"]):
@@ -1369,6 +1479,7 @@ class Service:
         with self.lock:
             self._close_ready(analysis_id)
             self.require_vault().delete(f"analises/{analysis_id}")
+            LevelCache.forget(self.vault, analysis_id)
             self._db_passwords.pop(analysis_id, None)
             self.audit.append("analise_excluida", analise=analysis_id)
 

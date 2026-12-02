@@ -282,8 +282,19 @@ const CARDINALITY = { "1:1": "um para um", "1:N": "um para muitos, agregada", "N
 const LEVEL_NORMALIZERS = [["ibge6", "Código IBGE (6 ou 7 dígitos viram o mesmo)"], ["digitos", "Só números (códigos, CNPJ)"], ["nome", "Nome (ignora acentos, maiúsculas e pontuação)"], ["texto", "Texto (ignora maiúsculas e espaços)"]];
 
 // Fontes de origens diferentes ligadas por um campo comum, como o município. Cada fonte é somada nesse nível antes de juntar.
-function LevelSetup({ tables, level, setLevel, invalidate }) {
+function LevelSetup({ tables, level, setLevel, invalidate, tablePayload }) {
   const sources = level.fontes || {};
+  const [hints, setHints] = useState([]);
+  const { busy, error, run } = useAction();
+  const suggest = () => run(async () => {
+    const result = await api.post("/api/cruzamento/nivel/sugerir", { tabelas: tablePayload() });
+    setHints(result.explicacao);
+    if (!result.nivel) return;
+    const fontes = { ...sources };
+    result.nivel.fontes.forEach(({ apelido, ...rest }) => { fontes[apelido] = rest; });
+    setLevel({ ...level, nome: result.nivel.nome, fontes });
+    invalidate();
+  });
   const set = (name, change) => { setLevel({ ...level, fontes: { ...sources, [name]: { ...sources[name], ...change } } }); invalidate(); };
   const byName = (name) => tables.find((t) => t.apelido === name);
   const columnSelect = (table, value, onChange, label, optional = false) => (
@@ -291,6 +302,12 @@ function LevelSetup({ tables, level, setLevel, invalidate }) {
   );
   return (
     <div className="stack">
+      <div className="actions start">
+        <button type="button" disabled={busy} onClick={suggest}>{busy ? "Reconhecendo colunas..." : "Sugerir automaticamente"}</button>
+        <span className="muted small">Reconhece código IBGE, nome do município com UF e CNPJ pelo formato dos valores, sem mostrar nenhum valor.</span>
+      </div>
+      <Notice error={error} />
+      {!!hints.length && <ul className="notice good small">{hints.map((text) => <li key={text}>{text}</li>)}</ul>}
       <div className="grid-form">
         <label>Nome do campo comum<input value={level.nome} maxLength={30} placeholder="municipio" onChange={(e) => { setLevel({ ...level, nome: e.target.value }); invalidate(); }} /></label>
         <label>Dividir os totais por (opcional)
@@ -349,7 +366,13 @@ function JoinBuilder({ onNext }) {
   const [preview, setPreview] = useState(null);
   const [accepted, setAccepted] = useState(false);
   const [unlinked, setUnlinked] = useState([]);
+  const [templates, setTemplates] = useState([]);
+  const [templateName, setTemplateName] = useState("");
+  const [templateNote, setTemplateNote] = useState(null);
+  const [replacing, setReplacing] = useState(null);
   const { busy, error, run } = useAction();
+  const loadTemplates = useCallback(() => api.get("/api/cruzamento/modelos").then(setTemplates).catch(() => setTemplates([])), []);
+  useEffect(() => { loadTemplates(); }, [loadTemplates]);
   const invalidate = () => { setPreview(null); setAccepted(false); };
   const baseName = (caminho) => normalizeName(caminho.split(/[\\/]/).filter(Boolean).pop().replace(/\.[^.]+$/, "")).slice(0, 30) || "fonte";
   const pickFolder = (caminho) => setDraft({ caminho, pasta: true, arquivos: [], apelido: baseName(caminho), padrao: "", linhas_ignoradas: 0, aba: "" });
@@ -362,6 +385,17 @@ function JoinBuilder({ onNext }) {
     }));
   };
   const add = () => run(async () => {
+    if (replacing) {
+      // Troca o arquivo de uma fonte e mantém o nome e a configuração dela, como no mês seguinte de um modelo.
+      const info = await api.post("/api/cruzamento/colunas", { tabela: { ...draft, apelido: replacing, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 } });
+      setTables((old) => old.map((t) => (t.apelido === replacing ? { ...t, ...draft, apelido: replacing, colunas: info.colunas, linhas: info.linhas, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 } : t)));
+      setReplacing(null);
+      setDraft(null);
+      setBrowsing(false);
+      setTemplateNote(null);
+      invalidate();
+      return;
+    }
     if (tables.some((t) => t.apelido === normalizeName(draft.apelido))) throw new Error("Use um nome diferente para cada fonte.");
     const info = await api.post("/api/cruzamento/colunas", { tabela: { ...draft, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 } });
     const table = { ...draft, apelido: info.apelido, colunas: info.colunas, linhas: info.linhas, linhas_ignoradas: Number(draft.linhas_ignoradas) || 0 };
@@ -409,9 +443,65 @@ function JoinBuilder({ onNext }) {
     setAccepted(false);
   });
   const ready = preview && !preview.sem_correspondencia && (!preview.multiplica || accepted);
+  const tableFields = ({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba }) => ({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba });
+  const applyTemplate = (id) => run(async () => {
+    const template = await api.get(`/api/cruzamento/modelos/${id}`);
+    const loaded = [];
+    const absent = [];
+    for (const table of template.tabelas) {
+      try {
+        const info = await api.post("/api/cruzamento/colunas", { tabela: table }, true);
+        loaded.push({ ...table, pasta: false, colunas: info.colunas, linhas: info.linhas });
+      } catch {
+        absent.push(table.apelido);
+        loaded.push({ ...table, pasta: false, colunas: [], linhas: 0 });
+      }
+    }
+    setMode(template.modo);
+    setTables(loaded);
+    if (template.modo === "nivel") setLevel({ ...template.nivel, fontes: Object.fromEntries(template.nivel.fontes.map(({ apelido, ...rest }) => [apelido, rest])) });
+    else setLinks(Object.fromEntries(template.ligacoes.map((link) => [link.direita, link])));
+    setBrowsing(false);
+    setDraft(null);
+    invalidate();
+    const conferencia = absent.length ? { faltando: {} } : await api.post(`/api/cruzamento/modelos/${id}/conferir`, { tabelas: loaded.map(tableFields) }, true);
+    setTemplateNote({ nome: template.nome, ausentes: absent, faltando: conferencia.faltando || {} });
+  });
+  const saveTemplate = () => run(async () => {
+    const body = mode === "nivel" ? { nome: templateName, modo: "nivel", ...levelPayload() } : { nome: templateName, modo: "chave", ...payload() };
+    await api.post("/api/cruzamento/modelos", body, true);
+    setTemplateName("");
+    setTemplateNote({ salvo: body.nome });
+    loadTemplates();
+  });
+  const dropTemplate = (id) => run(async () => { await api.del(`/api/cruzamento/modelos/${id}`); loadTemplates(); });
   const byName = (name) => tables.find((t) => t.apelido === name);
   return (
     <div className="stack">
+      {!!templates.length && (
+        <fieldset className="id-group">
+          <legend>Modelos de cruzamento salvos</legend>
+          <ul className="template-list">
+            {templates.map((t) => (
+              <li key={t.id}>
+                <span className="grow"><b>{t.nome}</b><small>{t.modo === "nivel" ? "Por um campo comum" : "Por chave"} · {t.fontes.join(", ")}</small></span>
+                <button type="button" disabled={busy} onClick={() => applyTemplate(t.id)}>Usar</button>
+                <button type="button" disabled={busy} aria-label={`Excluir modelo ${t.nome}`} onClick={() => dropTemplate(t.id)}>Excluir</button>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">O modelo traz as fontes, colunas, traduções e filtros. Use <b>Trocar arquivo</b> em cada fonte para os dados do novo período.</p>
+        </fieldset>
+      )}
+      {templateNote?.nome && (
+        <div className={`notice ${templateNote.ausentes.length || Object.keys(templateNote.faltando).length ? "warning" : "good"}`}>
+          <b>Modelo "{templateNote.nome}" carregado.</b>
+          {!!templateNote.ausentes.length && <> Arquivos não encontrados em: {templateNote.ausentes.join(", ")}. Use Trocar arquivo.</>}
+          {Object.entries(templateNote.faltando).map(([fonte, cols]) => <div key={fonte}>{fonte}: faltam as colunas {cols.join(", ")}.</div>)}
+          {!templateNote.ausentes.length && !Object.keys(templateNote.faltando).length && " Todas as colunas usadas pelo modelo existem nos arquivos."}
+        </div>
+      )}
+      {templateNote?.salvo && <p className="notice good"><b>✓ Modelo "{templateNote.salvo}" salvo no cofre.</b></p>}
       <fieldset className="options">
         <legend>Como cruzar</legend>
         <div className="choice">
@@ -426,6 +516,7 @@ function JoinBuilder({ onNext }) {
             <li key={t.apelido}>
               <span className="join-index">{index + 1}</span>
               <span className="grow"><b>{t.apelido}</b>{index === 0 && mode === "chave" && <span className="tag good">Principal</span>}<small>{fmt(t.linhas)} linhas · {t.colunas.length} colunas{t.pasta ? " · pasta" : t.arquivos?.length > 1 ? ` · ${t.arquivos.length} arquivos` : ""}</small></span>
+              <button type="button" aria-label={`Trocar arquivo de ${t.apelido}`} onClick={() => { setReplacing(t.apelido); setDraft(null); setBrowsing(true); }}>Trocar arquivo</button>
               <button type="button" aria-label={`Remover ${t.apelido}`} onClick={() => remove(t.apelido)}>Remover</button>
             </li>
           ))}
@@ -433,6 +524,7 @@ function JoinBuilder({ onNext }) {
       )}
       {browsing ? (
         <div className="stack join-add">
+          {replacing && <p className="notice warning"><b>Trocando o arquivo de {replacing}.</b> O nome e a configuração da fonte continuam. <button type="button" onClick={() => { setReplacing(null); setDraft(null); setBrowsing(false); }}>Cancelar</button></p>}
           <FileBrowser selected={draft?.arquivos || []} onSelect={pickFiles} onPickFolder={pickFolder} />
           {draft && (
             <div className="stack">
@@ -446,7 +538,7 @@ function JoinBuilder({ onNext }) {
               {!tables.length && draft.arquivos?.length > 1 && <p className="muted small">Arquivos com colunas diferentes, como pedidos, itens e clientes, devem ser cruzados. Use <b>Detectar relações</b>. Partes da mesma tabela, como um arquivo por mês, podem ser adicionadas como uma fonte.</p>}
               <div className="actions start">
                 {!tables.length && draft.arquivos?.length > 1 && <button type="button" className="primary" disabled={busy} onClick={detect}>{busy ? "Analisando..." : "Detectar relações"}</button>}
-                <button type="button" className={!tables.length && draft.arquivos?.length > 1 ? "" : "primary"} disabled={busy || !draft.apelido.trim()} onClick={add}>{busy ? "Lendo colunas..." : tables.length ? "Adicionar fonte" : draft.arquivos?.length > 1 ? "Empilhar como uma fonte" : "Adicionar fonte principal"}</button>
+                <button type="button" className={!tables.length && draft.arquivos?.length > 1 ? "" : "primary"} disabled={busy || !draft.apelido.trim()} onClick={add}>{busy ? "Lendo colunas..." : replacing ? `Usar este arquivo em ${replacing}` : tables.length ? "Adicionar fonte" : draft.arquivos?.length > 1 ? "Empilhar como uma fonte" : "Adicionar fonte principal"}</button>
               </div>
             </div>
           )}
@@ -454,7 +546,7 @@ function JoinBuilder({ onNext }) {
       ) : (
         <div className="actions start"><button type="button" disabled={tables.length >= 16} onClick={() => setBrowsing(true)}>+ Adicionar outra fonte</button></div>
       )}
-      {mode === "nivel" && tables.length >= 2 && <LevelSetup tables={tables} level={level} setLevel={setLevel} invalidate={invalidate} />}
+      {mode === "nivel" && tables.length >= 2 && <LevelSetup tables={tables} level={level} setLevel={setLevel} invalidate={invalidate} tablePayload={() => payload().tabelas} />}
       {mode === "chave" && tables.slice(1).map((t) => {
         const link = links[t.apelido];
         const options = tables.filter((other) => other.apelido !== t.apelido && tables.indexOf(other) < tables.indexOf(t));
@@ -504,6 +596,12 @@ function JoinBuilder({ onNext }) {
           {preview.multiplica && <p className="notice critical"><b>▲ O que isso significa:</b> uma linha da tabela principal vira várias. Somar valores depois deste cruzamento contaria o mesmo pedido mais de uma vez: um pedido com 2 itens e 2 pagamentos viraria 4 linhas, e o faturamento sairia 4 vezes maior.</p>}
           {preview.multiplica && <label className="check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />Entendo que linhas serão multiplicadas e quero continuar</label>}
         </section>
+      )}
+      {ready && (
+        <div className="actions start template-save">
+          <label>Salvar esta configuração como modelo<input value={templateName} maxLength={80} placeholder="ex.: Municípios mensal" onChange={(e) => setTemplateName(e.target.value)} /></label>
+          <button type="button" disabled={busy || !templateName.trim()} onClick={saveTemplate}>Salvar modelo</button>
+        </div>
       )}
       <div className="actions"><button type="button" className="primary" disabled={!ready} onClick={() => onNext(mode === "nivel" ? { tipo: "cruzamento", ...levelPayload() } : { tipo: "cruzamento", ...payload(), aceitar_multiplicacao: accepted })}>Continuar</button></div>
     </div>
@@ -1293,7 +1391,7 @@ function RolesEditor({ business, columns, labels = {}, busy, onSave, onClose }) 
   );
 }
 
-function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles, retired = [], onHide, onText }) {
+function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles, retired = [], onHide, onText, level = false }) {
   const [writing, setWriting] = useState(null);
   const retiredIds = retired.map((item) => item.id);
   const [editing, setEditing] = useState(false);
@@ -1303,10 +1401,12 @@ function ExecutiveSummary({ business, columns, labels, busy, onSaveRoles, retire
     <section className="card executive">
       <div className="executive-head">
         <div><h2>Resumo executivo</h2>{business.periodo && <p className="muted small">Período analisado: {business.periodo.rotulo}, {business.periodo.meses} meses completos</p>}</div>
-        <button className="no-present" onClick={() => setEditing(!editing)}>Ajustar colunas</button>
+        {!level && <button className="no-present" onClick={() => setEditing(!editing)}>Ajustar colunas</button>}
       </div>
       {editing && <RolesEditor business={business} columns={columns} labels={labels} busy={busy} onClose={() => setEditing(false)} onSave={async (papeis) => { if (await onSaveRoles(papeis)) setEditing(false); }} />}
-      {!items.length && <p className="muted">Não há colunas suficientes para conclusões de negócio. Use Ajustar colunas para indicar valor, data e cliente.</p>}
+      {!items.length && (level
+        ? <p className="muted">Nenhuma relação moderada ou forte (correlação de 0,3 ou mais) entre medidas de fontes diferentes. Veja o painel de correlações: a ausência de relação também é um resultado.</p>
+        : <p className="muted">Não há colunas suficientes para conclusões de negócio. Use Ajustar colunas para indicar valor, data e cliente.</p>)}
       <ol className="conclusions">
         {items.slice(0, 5).map((item) => (
           <li key={item.id}>
@@ -1744,7 +1844,7 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
       <div className={`kpis ${busy ? "dim" : ""}`}>
         {indicators.map((p) => <KpiCard key={p.id} panel={p} result={results[p.id]} target={doc.metas?.[p.id]} busy={busy} onTarget={presenting ? null : saveTarget} onRemove={presenting ? null : deletePanel} linked={linkedTo(p.id)} onText={presenting ? null : saveText} />)}
       </div>
-      <ExecutiveSummary business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} retired={doc.conclusoes_retiradas || []} onHide={presenting ? null : (ids) => hideConclusions(ids)} onText={presenting ? null : saveText} />
+      <ExecutiveSummary level={!!doc.aviso_nivel} business={doc.negocio} columns={data.perfil.detalhe_colunas} labels={doc.rotulos} busy={busy} onSaveRoles={saveRoles} retired={doc.conclusoes_retiradas || []} onHide={presenting ? null : (ids) => hideConclusions(ids)} onText={presenting ? null : saveText} />
       <Themes doc={doc} busy={busy} onSave={saveThemes} />
       <div className={`panels ${busy ? "dim" : ""}`}>
         {others.map((p, index) => {
