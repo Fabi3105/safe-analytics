@@ -178,7 +178,7 @@ function useAction() {
   return { busy, error, run, setError };
 }
 
-function Unlock({ exists, onDone }) {
+function Unlock({ exists, onDone, idle = false }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const { busy, error, run, setError } = useAction();
@@ -195,6 +195,7 @@ function Unlock({ exists, onDone }) {
       <form className="card unlock-card" onSubmit={submit}>
         <div className="brand large"><Logo /></div>
         <h1>{exists ? "Abrir o cofre" : "Criar o cofre"}</h1>
+        {idle && <p className="notice warning">O cofre foi fechado por inatividade. Nada foi perdido: digite a senha para continuar.</p>}
         <p className="muted">
           {exists ? "Digite a senha para acessar as análises." : "Tudo que for salvo neste drive será criptografado com esta senha. Ela não pode ser recuperada."}
         </p>
@@ -2214,6 +2215,21 @@ function FocusPicker({ id, onDone }) {
   );
 }
 
+// Tempo sem uso da tela ate o cofre fechar sozinho. Pedidos automaticos de fundo nao contam.
+function AutoLock() {
+  const [prefs, setPrefs] = useState(null);
+  useEffect(() => { api.get("/api/preferencias").then(setPrefs).catch(() => {}); }, []);
+  if (!prefs) return null;
+  const save = (minutes) => api.put("/api/preferencias", { preferencias: { bloqueio_minutos: minutes } }).then(setPrefs).catch(() => {});
+  return (
+    <p className="muted small auto-lock">
+      <label>Fechar o cofre sozinho depois de
+        <select value={prefs.bloqueio_minutos} onChange={(e) => save(Number(e.target.value))}>{prefs.opcoes_bloqueio.map((m) => <option key={m} value={m}>{m} min</option>)}</select>
+        sem uso</label>. Ao voltar, basta digitar a senha: as análises continuam salvas.
+    </p>
+  );
+}
+
 function Home({ onOpen, onNew }) {
   const [items, setItems] = useState(null);
   const { error, run } = useAction();
@@ -2226,6 +2242,7 @@ function Home({ onOpen, onNew }) {
     <div className="page">
       <header className="page-head"><h1>Análises</h1><button className="primary" onClick={onNew}>Nova análise</button></header>
       <Notice error={error} />
+      <AutoLock />
       {items && !items.length && (
         <section className="card empty"><h2>Nenhuma análise ainda</h2><p className="muted">Conecte um arquivo ou banco de dados para gerar o primeiro painel.</p><button className="primary" onClick={onNew}>Começar</button></section>
       )}
@@ -2328,6 +2345,12 @@ function AppContent() {
   const [level, setLevel] = useState("analista");
   const refresh = useCallback(() => api.get("/api/estado").then(setStatus).catch((e) => setFatal(e.message)), []);
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    window.addEventListener("cofre-bloqueado", refresh);
+    // A cada minuto confere se o cofre fechou por inatividade, para a tela nao ficar exposta.
+    const timer = setInterval(() => { api.get("/api/estado").then((state) => { if (!state.desbloqueado) setStatus(state); }).catch(() => {}); }, 60000);
+    return () => { window.removeEventListener("cofre-bloqueado", refresh); clearInterval(timer); };
+  }, [refresh]);
   useEffect(() => { if (status?.desbloqueado) api.get("/api/preferencias").then((saved) => setLevel(saved.nivel)).catch(() => {}); }, [status?.desbloqueado]);
   useEffect(() => {
     // Avisa que a janela segue aberta. Ao fechar, o programa se encerra sozinho.
@@ -2349,7 +2372,7 @@ function AppContent() {
   if (closed) return <main className="unlock"><section className="card unlock-card"><div className="brand large"><Logo /></div><h1>Programa encerrado</h1><p className="muted">Aguarde esta janela fechar antes de remover o drive com segurança.</p></section></main>;
   if (fatal) return <main className="unlock"><section className="card unlock-card"><Notice error={fatal} /></section></main>;
   if (!status) return null;
-  if (!status.desbloqueado) return <Unlock exists={status.cofre_existe} onDone={refresh} />;
+  if (!status.desbloqueado) return <Unlock exists={status.cofre_existe} idle={status.bloqueado_por_inatividade} onDone={refresh} />;
   if (!status.identificado) return <IdentityStart onDone={refresh} />;
   const nav = [["home", "Análises"], ["identidade", "Identidade visual"], ...(level === "guiado" ? [] : [["auditoria", "Auditoria"]])];
   const changeLevel = (nivel) => { setLevel(nivel); api.put("/api/preferencias", { preferencias: { nivel } }).catch(() => {}); };
@@ -2364,6 +2387,7 @@ function AppContent() {
         <span className="local"><i />Somente neste computador</span>
         <select aria-label="Nível de experiência" title="Guiado esconde detalhes técnicos. Avançado mostra todas as ferramentas." value={level} onChange={(e) => changeLevel(e.target.value)}>{LEVELS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
         <select aria-label="Tema" value={mode} onChange={(e) => setMode(e.target.value)}><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select>
+        <button title="Fecha o cofre agora. As análises continuam salvas e voltam com a senha." onClick={() => api.post("/api/bloquear").then(refresh).catch(() => {})}>Bloquear</button>
         <button onClick={quit}>Encerrar</button>
       </nav>
       {view.name === "home" && <Home onOpen={(id) => setView({ name: "painel", id })} onNew={() => setView({ name: "nova" })} />}

@@ -35,6 +35,8 @@ async function call(method, url, body, quiet = false) {
       const detail = typeof data.detail === "string" ? data.detail : "Não foi possível concluir.";
       const error = new Error(detail);
       error.status = response.status;
+      // Cofre fechado (por inatividade ou pelo botao Bloquear): a tela volta para a senha.
+      if (response.status === 403 && detail === "Cofre bloqueado.") window.dispatchEvent(new Event("cofre-bloqueado"));
       throw error;
     }
     return data;

@@ -137,6 +137,16 @@ def main() -> int:
     try:
         print("copiando o pacote (sem workspace e sem exportados)...", flush=True)
         shutil.copytree(origem, destino, ignore=shutil.ignore_patterns("workspace", "exportados"))
+        # Integridade: a copia confere com o manifesto gravado no exe (rapida e completa).
+        exe = destino / "SafeAnalytics.exe"
+        if (destino / "runtime/manifesto.txt").exists():
+            for modo in ("--conferir", "--verificar"):
+                codigo = subprocess.run([str(exe), modo, "--silencioso"], timeout=300).returncode
+                print(f"integridade {modo[2:]}: {'ok' if codigo == 0 else 'FALHOU'}")
+                if codigo:
+                    falhas.append(f"integridade {modo[2:]}")
+        else:
+            print("integridade: pacote sem manifesto (gerado antes da 0.16)")
         dados, saida, ws = base / "dados", base / "saida", destino / "workspace"
         dados.mkdir()
         saida.mkdir()

@@ -192,6 +192,14 @@ try {
     await page.getByLabel("Proteção de grupos pequenos nas entregas").waitFor();
     if ((await page.getByLabel("Proteção de grupos pequenos nas entregas").inputValue()) !== "5") throw new Error("a escolha nao ficou salva");
   });
+
+  await step("bloquear o cofre e voltar com a senha", async () => {
+    await page.getByRole("button", { name: "Bloquear", exact: true }).click();
+    await page.getByRole("heading", { name: "Abrir o cofre" }).waitFor();
+    await page.getByLabel("Senha", { exact: true }).fill("frase-e2e-validacao-1");
+    await page.getByRole("button", { name: "Abrir", exact: true }).click();
+    await page.getByRole("button", { name: "Bloquear", exact: true }).or(page.getByLabel("Nome *", { exact: true }).first()).first().waitFor();
+  });
 } catch (error) {
   await page.screenshot({ path: path.join(work, "e2e-falha.png"), fullPage: true }).catch(() => {});
 } finally {

@@ -19,6 +19,7 @@ from .vault import WrongPassword
 
 COOKIE = "safe_analytics_sessao"
 WEB_DIR = Path(__file__).parent / "web"
+BACKGROUND = {"/api/presenca", "/api/estado"}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -66,6 +67,9 @@ def create_app(
         public = request.url.path == "/entrar"
         if not public and not secrets.compare_digest(request.cookies.get(COOKIE, ""), session):
             return JSONResponse({"detail": "Sessão inválida. Abra o programa pelo atalho."}, 401)
+        # Pedidos automaticos de fundo nao contam como uso: o cofre fecha se o analista se afastar.
+        if request.url.path not in BACKGROUND and not request.url.path.startswith(("/api/progresso/", "/assets/")) and not request.url.path.endswith("/versao"):
+            service.touch()
         handle = progresso.begin(request.headers.get("x-progresso"))
         try:
             response = await call_next(request)
@@ -100,7 +104,13 @@ def create_app(
 
     @app.get("/api/estado")
     def status():
-        return {"cofre_existe": service.has_vault(), "desbloqueado": service.vault is not None, "identificado": service.identified}
+        return {"cofre_existe": service.has_vault(), "desbloqueado": service.vault is not None, "identificado": service.identified,
+                "bloqueado_por_inatividade": service.locked_idle}
+
+    @app.post("/api/bloquear")
+    def lock():
+        service.lock_vault("manual")
+        return {"ok": True}
 
     @app.get("/api/identificacao")
     def identity():

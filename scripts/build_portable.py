@@ -87,8 +87,41 @@ def dependencies() -> list[str]:
     return data["project"]["dependencies"]
 
 
-def build_exe(target: Path) -> None:
-    """Compila o inicializador com o .NET Framework que acompanha o Windows."""
+MANIFEST_DIRS = ("app", "python", "lib")
+VERIFY_BAT = """@echo off
+rem Confere o hash SHA-256 de todos os arquivos do pacote (cerca de 15 segundos).
+"%~dp0SafeAnalytics.exe" --verificar
+"""
+INTEGRITY_TXT = """INTEGRIDADE DO PACOTE
+
+A cada abertura, o SafeAnalytics.exe confere o programa e o Python pelo hash SHA-256 e as bibliotecas
+pelo tamanho, e avisa se algum arquivo foi alterado, removido ou acrescentado.
+Para conferir o hash de todos os arquivos, abra "Verificar integridade.bat".
+
+O hash do proprio SafeAnalytics.exe desta versao e:
+  {exe}
+Para conferir uma copia recebida, no PowerShell:
+  Get-FileHash .\SafeAnalytics.exe
+O valor deve ser igual ao registrado por quem gerou o pacote (arquivo HASHES.md do repositorio).
+O .exe nao tem assinatura digital: esta conferencia e a forma de saber que ele nao foi trocado.
+"""
+
+
+def write_manifest(runtime: Path) -> str:
+    """runtime/manifesto.txt: hash, tamanho e caminho de cada arquivo. Devolve o hash do manifesto."""
+    lines = []
+    for folder in MANIFEST_DIRS:
+        for path in sorted((runtime / folder).rglob("*")):
+            if path.is_file():
+                relative = path.relative_to(runtime).as_posix()
+                lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()} {path.stat().st_size} {relative}")
+    body = ("\n".join(lines) + "\n").encode("utf-8")
+    (runtime / "manifesto.txt").write_bytes(body)
+    return hashlib.sha256(body).hexdigest()
+
+
+def build_exe(target: Path, manifest_sha: str = "") -> None:
+    """Compila o inicializador com o .NET Framework que acompanha o Windows. O hash do manifesto fica no .exe."""
     if not CSC.exists():
         raise SystemExit("Compilador C# do Windows nao encontrado.")
     sys.path.insert(0, str(ROOT / "src"))
@@ -96,10 +129,15 @@ def build_exe(target: Path) -> None:
     work = ROOT / "build"
     work.mkdir(exist_ok=True)
     icon = work / "safe-analytics.ico"
+    generated = work / "IntegridadeGerada.cs"
+    if not all(c in "0123456789abcdef" for c in manifest_sha):
+        raise SystemExit("Hash do manifesto invalido.")
+    generated.write_text('static class IntegridadeGerada { public const string Manifesto = "' + manifest_sha + '"; }\n', encoding="utf-8")
     Image.open(io.BytesIO(mark_png(256))).save(icon, format="ICO", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     subprocess.run([
         str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/out:{target}", f"/win32icon:{icon}",
         "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", str(ROOT / "launcher/SafeAnalytics.cs"),
+        str(ROOT / "launcher/Integridade.cs"), str(generated),
     ], check=True)
 
 
@@ -142,7 +180,19 @@ def build(output: Path) -> None:
         str(python_dir / "python.exe"), "-B", "-m", "compileall", "-q", "-j", "0",
         "--invalidation-mode", "unchecked-hash", str(lib_dir), str(app_dir),
     ], check=False)
-    build_exe(output / "SafeAnalytics.exe")
+    manifest_sha = write_manifest(output / "runtime")
+    build_exe(output / "SafeAnalytics.exe", manifest_sha)
+    exe_sha = hashlib.sha256((output / "SafeAnalytics.exe").read_bytes()).hexdigest()
+    (output / "Verificar integridade.bat").write_text(VERIFY_BAT.replace("\n", "\r\n"), encoding="ascii")
+    (output / "INTEGRIDADE.txt").write_text(INTEGRITY_TXT.format(exe=exe_sha).replace("\n", "\r\n"), encoding="utf-8")
+    # Registro no repositorio: quem recebe uma copia confere o .exe contra este valor.
+    record = ROOT / "HASHES.md"
+    if not record.exists():
+        record.write_text("# Hashes dos pacotes\n\nSHA-256 do `SafeAnalytics.exe` de cada pacote gerado. Confira com `Get-FileHash .\\SafeAnalytics.exe`.\n\n"
+                          "| Pacote | SafeAnalytics.exe | Manifesto |\n|---|---|---|\n", encoding="utf-8")
+    with record.open("a", encoding="utf-8") as handle:
+        handle.write(f"| {output.name} | `{exe_sha}` | `{manifest_sha}` |\n")
+    print(f"SafeAnalytics.exe SHA-256: {exe_sha}")
     gerar_exemplo(output / "Exemplo")
     (output / "Iniciar pelo prompt (alternativo).bat").write_text(LAUNCHER.replace("\n", "\r\n"), encoding="ascii")
     (output / "LEIA-ME.txt").write_text(README.replace("\n", "\r\n"), encoding="utf-8")

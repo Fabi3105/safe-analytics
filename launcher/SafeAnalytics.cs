@@ -20,7 +20,7 @@ static class Program
     const string Title = "Safe Analytics";
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
         Application.EnableVisualStyles();
         string root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
@@ -29,6 +29,49 @@ static class Program
         {
             Warn("A pasta \"runtime\" nao foi encontrada. Copie a pasta do Safe Analytics inteira.");
             return 2;
+        }
+        // Integridade antes de rodar qualquer codigo do pacote. --verificar confere o hash de todos os arquivos.
+        bool completa = Array.Exists(args, a => a.Equals("--verificar", StringComparison.OrdinalIgnoreCase));
+        Integridade.Resultado conferencia;
+        try
+        {
+            conferencia = Integridade.Verificar(root, completa);
+        }
+        catch (Exception)
+        {
+            conferencia = new Integridade.Resultado();
+            conferencia.Conferida = true;
+            conferencia.Problemas.Add("nao foi possivel ler os arquivos do pacote");
+        }
+        // Para testes automaticos: --conferir faz so a checagem rapida, e --silencioso responde pelo codigo de saida.
+        if (Array.Exists(args, a => a.Equals("--silencioso", StringComparison.OrdinalIgnoreCase)))
+        {
+            return conferencia.Problemas.Count == 0 ? 0 : 5;
+        }
+        if (Array.Exists(args, a => a.Equals("--conferir", StringComparison.OrdinalIgnoreCase)) && conferencia.Problemas.Count == 0)
+        {
+            return 0;
+        }
+        if (completa)
+        {
+            string texto = !conferencia.Conferida ? "Este inicializador nao tem manifesto (versao de desenvolvimento)."
+                : conferencia.Problemas.Count == 0 ? "Pacote integro: " + conferencia.Arquivos + " arquivos conferidos pelo hash SHA-256."
+                : "Problemas encontrados em " + conferencia.Problemas.Count + " arquivo(s):\n" + Integridade.Resumo(conferencia, 15);
+            MessageBox.Show(texto, Title + " - verificacao completa", MessageBoxButtons.OK,
+                conferencia.Problemas.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            return conferencia.Problemas.Count == 0 ? 0 : 5;
+        }
+        if (conferencia.Problemas.Count > 0)
+        {
+            DialogResult escolha = MessageBox.Show(
+                "A verificacao de integridade encontrou " + conferencia.Problemas.Count + " arquivo(s) alterado(s), ausente(s) ou a mais no pacote:\n\n"
+                + Integridade.Resumo(conferencia, 8)
+                + "\nIsso indica copia corrompida ou alteracao por terceiros. O recomendado e copiar o pacote de novo da fonte original.\n\nAbrir mesmo assim?",
+                Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (escolha != DialogResult.Yes)
+            {
+                return 5;
+            }
         }
 
         bool first;

@@ -504,3 +504,5 @@ details.tool > summary { cursor: pointer; list-style-position: outside; }
 ul.notice { margin: 0; padding-left: 28px; }
 .small-groups label { display: grid; gap: 6px; max-width: 520px; font-weight: 600; }
 .small-groups select { font-weight: 400; }
+.auto-lock label { display: inline-flex; gap: 6px; align-items: center; }
+.auto-lock select { padding: 2px 6px; }

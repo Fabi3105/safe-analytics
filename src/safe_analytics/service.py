@@ -12,6 +12,7 @@ import secrets
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -45,7 +46,7 @@ from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
 from .sqlguard import validate_select
-from .vault import Vault
+from .vault import Vault, WrongPassword
 
 REFRESH_MINUTES = 15
 MAX_UPLOAD = 8 * 1024 * 1024
@@ -62,6 +63,12 @@ TEXT_FIELDS = {
 LEVELS = {"guiado", "analista", "avancado"}
 MODEL_PANEL = re.compile(r"^(c_|q_|p_\d)")
 IDLE_MINUTES = 10
+# Cofre fecha sozinho depois deste tempo sem uso da tela (o analista pode escolher outro).
+LOCK_OPTIONS = (5, 15, 30, 60, 120)
+LOCK_DEFAULT = 30
+# Senha errada: depois de 5 tentativas, espera crescente (15 s, 30 s, 60 s... ate 5 min).
+FREE_ATTEMPTS = 5
+MAX_WAIT_SECONDS = 300
 
 
 def _same_rows(before: list | None, after: list) -> bool:
@@ -134,16 +141,65 @@ class Service:
         # Uma base aberta, protegida e higienizada por vez. Paineis, foco, filtros, cruzamentos
         # e perguntas reaproveitam essa base em vez de ler e higienizar tudo de novo.
         self._ready: dict | None = None
+        # Bloqueio por inatividade e espera depois de senhas erradas.
+        self.locked_idle = False
+        self._activity = time.monotonic()
+        self._lock_minutes = LOCK_DEFAULT
+        self._failures = 0
+        self._wait_until = 0.0
 
     # Cofre
     def has_vault(self) -> bool:
         return Vault.exists(self.workspace)
 
     def unlock(self, password: str) -> None:
-        self.vault = Vault.unlock(self.workspace, password) if self.has_vault() else Vault.create(self.workspace, password)
+        now = time.monotonic()
+        if now < self._wait_until:
+            raise PermissionError(f"Muitas tentativas com senha errada. Aguarde {int(self._wait_until - now) + 1} segundos.")
+        try:
+            self.vault = Vault.unlock(self.workspace, password) if self.has_vault() else Vault.create(self.workspace, password)
+        except WrongPassword:
+            self._failures += 1
+            if self._failures >= FREE_ATTEMPTS:
+                wait = min(MAX_WAIT_SECONDS, 15 * 2 ** (self._failures - FREE_ATTEMPTS))
+                self._wait_until = time.monotonic() + wait
+                self.audit.append("senha_bloqueada", tentativas=self._failures, espera_segundos=wait)
+            raise
+        self._failures, self._wait_until = 0, 0.0
         self.identified = False
+        self.locked_idle = False
+        self.touch()
+        self._lock_minutes = self._saved_lock_minutes()
         self.audit.append("cofre_aberto", versao=__version__)
         self.start_scheduler()
+
+    def touch(self) -> None:
+        """Uso da tela pelo analista (pedidos automaticos de fundo nao contam)."""
+        self._activity = time.monotonic()
+
+    def lock_vault(self, reason: str = "manual") -> None:
+        """Fecha o cofre: a chave e as senhas de banco saem da memoria, e a base aberta e descartada."""
+        with self.lock:
+            if self.vault is None:
+                return
+            self._close_ready()
+            self._db_passwords.clear()
+            self.identified = False
+            self.vault = None
+            self.locked_idle = reason == "inatividade"
+        self.audit.append("cofre_bloqueado", motivo=reason)
+
+    def lock_if_idle(self, now: float | None = None) -> bool:
+        if self.vault is None or not self._lock_minutes:
+            return False
+        if (now if now is not None else time.monotonic()) - self._activity > self._lock_minutes * 60:
+            self.lock_vault("inatividade")
+            return True
+        return False
+
+    def _saved_lock_minutes(self) -> int:
+        saved = (self.require_vault().read_json("preferencias", {}) or {}).get("bloqueio_minutos")
+        return saved if saved in LOCK_OPTIONS else LOCK_DEFAULT
 
     def require_vault(self) -> Vault:
         if self.vault is None:
@@ -327,13 +383,21 @@ class Service:
     # Preferencias do usuario
     def preferences(self) -> dict:
         saved = self.require_vault().read_json("preferencias", {}) or {}
-        return {"nivel": saved.get("nivel") if saved.get("nivel") in LEVELS else "analista"}
+        return {"nivel": saved.get("nivel") if saved.get("nivel") in LEVELS else "analista",
+                "bloqueio_minutos": saved.get("bloqueio_minutos") if saved.get("bloqueio_minutos") in LOCK_OPTIONS else LOCK_DEFAULT,
+                "opcoes_bloqueio": list(LOCK_OPTIONS)}
 
     def save_preferences(self, changes: dict) -> dict:
-        level = (changes or {}).get("nivel")
+        changes = changes or {}
+        current = self.preferences()
+        level = changes.get("nivel", current["nivel"])
+        minutes = changes.get("bloqueio_minutos", current["bloqueio_minutos"])
         if level not in LEVELS:
             raise ValueError("Nível inválido.")
-        self.require_vault().write_json("preferencias", {**self.preferences(), "nivel": level})
+        if minutes not in LOCK_OPTIONS:
+            raise ValueError("Tempo de bloqueio inválido.")
+        self.require_vault().write_json("preferencias", {"nivel": level, "bloqueio_minutos": minutes})
+        self._lock_minutes = minutes
         return self.preferences()
 
     def _note(self, doc: dict, action: str, target: str, text: str | None) -> None:
@@ -1553,6 +1617,8 @@ class Service:
 
     def _loop(self) -> None:
         while not self._stop.wait(30):
+            if self.lock_if_idle():
+                continue
             self.run_due()
 
     def run_due(self, now: datetime | None = None) -> int:
