@@ -14,6 +14,9 @@
 - **Prova de sigilo nos testes:** `tests/test_sigilo.py` roda análise, relatórios, dossiê, exportações e cruzamento com a rede bloqueada e reprova qualquer tentativa de conexão. A interface e o painel exportado são conferidos para não carregar nada de fora, e a suíte de tela reprova qualquer pedido que não vá para `127.0.0.1`.
 - **Base cruzada guardada:** o cruzamento por campo comum fica cifrado no cofre, como os demais resultados. O parquet é montado e lido só na memória, nunca aberto no disco, e é apagado junto com a análise. A prévia guardada tem só contagens e nomes já normalizados de lugares sem tradução.
 - **Grupos pequenos:** a opção por análise oculta, nas entregas, os números de grupos abaixo do mínimo escolhido. O tamanho do grupo é calculado na própria consulta, sem mudar o resultado nem o hash do dossiê.
+- **Integridade do pacote:** antes de rodar qualquer código, o `SafeAnalytics.exe` confere o hash SHA-256 do programa e do Python e, nas bibliotecas, o tamanho de cada arquivo e que nenhum foi acrescentado (forma comum de injetar código em Python). O hash do manifesto fica gravado no próprio `.exe`. `Verificar integridade.bat` confere o hash de todos os arquivos, e o hash do `.exe` de cada versão fica em `INTEGRIDADE.txt` e em `HASHES.md`.
+- **Cofre que fecha sozinho:** depois de 5 a 120 minutos sem uso da tela (padrão 30), a chave do cofre, as senhas de banco e a base aberta saem da memória. O botão **Bloquear** faz o mesmo na hora.
+- **Senhas erradas:** depois de 5 tentativas, cada nova tentativa espera de 15 segundos a 5 minutos, e a espera vai para a auditoria.
 - **Perguntas aos dados:** colunas protegidas não podem ser usadas. Respostas ficam no cofre, a trilha guarda só tipo e hash, e a base aberta sai da memória após 10 minutos sem uso.
 
 ## Limites conhecidos
@@ -31,6 +34,8 @@
 - **Mascaramento reduz o risco, mas não garante anonimização.** Combinações de colunas ainda podem identificar pessoas, e a detecção automática pode falhar. Revise a lista antes de executar.
 - **Proteção de grupos pequenos não vale para a base exportada nem para o pacote Power BI**, que levam a base linha a linha. Para esses, use máscara, pseudônimo ou remoção das colunas pessoais.
 - **Hash das fontes reaproveitado por 30 minutos:** na mesma sessão, um arquivo com o mesmo tamanho e a mesma data de alteração não é lido de novo para calcular o hash. Uma alteração que preserve tamanho e data exatos só é percebida depois desse prazo.
+- **Integridade sem assinatura digital:** a conferência detecta cópia corrompida e alteração do programa ou das bibliotecas, mas quem trocar também o `.exe` passa por ela. Confira o hash do `.exe` com o registrado em `HASHES.md`. Nas bibliotecas, a abertura confere só tamanho e lista; uma troca do mesmo tamanho aparece em `Verificar integridade.bat`. O atalho alternativo `.bat` não faz a conferência.
+- **Atualização automática com o cofre fechado:** enquanto o cofre está fechado, as análises não são atualizadas, porque não há chave para ler nem gravar.
 - **CSV exportado** preserva os valores. Um texto iniciado por `=` pode ser interpretado como fórmula se aberto em planilha.
 - **A auditoria** detecta alterações pontuais, mas quem controla o drive pode reescrever a cadeia inteira. Para prova contra terceiros, guarde o hash final fora do drive.
 - **O hook de Git** é local e pode ser ignorado com `--no-verify`.
