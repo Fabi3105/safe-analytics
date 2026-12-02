@@ -1,11 +1,12 @@
 /* Regras de compatibilidade dos gráficos. Espelham analysis.py, e tests/test_graficos.py confere as duas. */
+import { mapLevel } from "./mapas.js";
 export const MAX_SLICES = 6;
 const NOT_PART_OF_WHOLE = /\b(avg|mean|median|quantile\w*|approx_quantile|stddev\w*|var_\w+|corr|min|max)\s*\(/i;
 const PERIOD_LABEL = /^\d{4}(-\d{2}(-\d{2})?)?([ T].*)?$/;
 const NAMES = {
   barra: "Barras horizontais", coluna: "Colunas", linha: "Linha", area: "Área", histograma: "Histograma", rosca: "Rosca (partes do total)", tabela: "Tabela",
   mosaico: "Mosaico (partes do total)", dispersao: "Dispersão com tendência", calor: "Mapa de calor", caixa: "Caixa (distribuição por grupo)",
-  pareto: "Pareto (barras e % acumulado)", cascata: "Cascata (o que somou e o que tirou)", degrau: "Curva em degraus", referencia: "Colunas com o esperado",
+  pareto: "Pareto (barras e % acumulado)", mapa: "Mapa do Brasil", cascata: "Cascata (o que somou e o que tirou)", degrau: "Curva em degraus", referencia: "Colunas com o esperado", funil: "Funil de etapas",
 };
 /* Formas especiais: definidas pela analise que gerou o painel. Espelha SHAPES em analysis.py. */
 export const SHAPES = {
@@ -16,6 +17,7 @@ export const SHAPES = {
   cascata: { exige: ["etapa"], outros: [] },
   degrau: { colunas: 2, outros: ["linha"] },
   referencia: { colunas: 3, outros: ["coluna"] },
+  funil: { exige: ["pct_inicio", "pct_anterior"], outros: ["barra"] },
 };
 
 export function shapeOf(panel, result) {
@@ -111,12 +113,16 @@ export function compatibleCharts(panel, result) {
   if (Array.isArray(panel.visual?.series) && panel.visual.series.length >= 2) return ["linha", "tabela"];
   const kind = labelKind(series.rotulos);
   if (kind === "tempo") return ["linha", "area", "coluna", "tabela"];
+  // Estados ou códigos IBGE de município: mapa. Códigos numéricos não são faixa, então nada de histograma.
+  const area = mapLevel(series.rotulos, series.x);
+  if (area && kind === "faixa") return ["barra", "coluna", "mapa", "tabela"];
   if (kind === "faixa") return ["histograma", "coluna", "linha", "tabela"];
   const charts = ["barra", "coluna"];
   const whole = isPartOfWhole(panel, series.valores);
   if (series.valores.length <= MAX_SLICES && whole) charts.push("rosca");
   // Mosaico: partes de um todo com mais fatias do que a rosca comporta.
   if (whole && series.valores.length >= 3) charts.push("mosaico");
+  if (area) charts.push("mapa");
   return [...charts, "tabela"];
 }
 

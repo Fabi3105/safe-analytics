@@ -9,7 +9,8 @@ diz o metodo, a qualidade do ajuste e os limites. Usam so DuckDB, NumPy e SciPy.
 - chance: regressao logistica, com razao de chances e AUC na validacao;
 - perfis: k-means com k escolhido pela silhueta;
 - cesta: pares de itens com suporte, confianca e lift;
-- sobrevivencia: Kaplan-Meier e log-rank.
+- sobrevivencia: Kaplan-Meier e log-rank;
+- funil: etapas acumuladas, por registro ou por entidade (sessao, cliente), com comparacao entre grupos.
 
 Este modulo e carregado por perguntas.py, que registra os HANDLERS.
 """
@@ -27,8 +28,8 @@ from scipy.spatial.distance import cdist
 from .analysis import is_summable
 from .audit_checks import BENFORD_LIMITS, BENFORD_MIN_RANGE
 from .connectors import VIEW_NAME
-from .perguntas import (_dimensions, _features, _follow, _is_numeric, _measure, _month_window, _num, _q, _result, _row_value, _sample, _value, _where,
-                        design_matrix, measure_label)
+from .perguntas import (MODEL_LEVELS, _condition, _dimensions, _features, _follow, _is_numeric, _lit, _measure, _month_window, _num, _q, _result, _row_value, _sample,
+                        _value, _where, design_matrix, measure_label)
 
 HORIZON = 6
 MIN_FORECAST_MONTHS = 12
@@ -38,6 +39,7 @@ BENFORD_FEW = 300
 BENFORD_TWO_LIMITS = ((0.0012, "Conformidade próxima"), (0.0018, "Conformidade aceitável"), (0.0022, "Conformidade marginal"))
 ROBUST_Z = 3.5
 LOGIT_SAMPLE = 50_000
+LEAK_ACCURACY = 0.99
 CLUSTER_SAMPLE = 50_000
 SILHOUETTE_SAMPLE = 2_000
 CLUSTER_FEATURES = 8
@@ -45,6 +47,7 @@ MAX_ITEMS = 300
 MAX_BASKET = 50
 INACTIVE_MONTHS = 3
 SURVIVAL_GROUPS = 6
+FUNNEL_GROUPS = 8
 
 
 def _digest(columns: list[str], rows: list[list]) -> dict:
@@ -354,6 +357,23 @@ def _auc(y: np.ndarray, score: np.ndarray) -> float | None:
     return float((ranks[y == 1].sum() - positives * (positives + 1) / 2) / (positives * negatives))
 
 
+def _separates(y: np.ndarray, values: list, kind: str) -> bool:
+    """A coluna sozinha acerta o evento em pelo menos 99% dos registros (por categoria ou por um corte numerico)."""
+    if kind == "categoria":
+        counts: dict = {}
+        for value, event in zip(values, y):
+            hits = counts.setdefault(value, [0, 0])
+            hits[int(event)] += 1
+        right = sum(max(hits) for hits in counts.values())
+        return len(counts) <= MODEL_LEVELS * 3 and right >= LEAK_ACCURACY * len(y) and right > max(y.sum(), len(y) - y.sum())
+    data = np.array([np.nan if v is None else float(v) for v in values])
+    known = ~np.isnan(data)
+    if known.sum() < 0.9 * len(y):
+        return False
+    score = _auc(y[known], data[known])
+    return score is not None and max(score, 1 - score) >= LEAK_ACCURACY
+
+
 def _chance(con, spec, columns, context, labels, roles) -> dict:
     labels = {**labels, "__atraso": "Atraso na entrega", "__prazo": "Prazo de entrega (dias)"}
     features, excluded = _features(spec, columns, roles)
@@ -369,6 +389,15 @@ def _chance(con, spec, columns, context, labels, roles) -> dict:
     events = int(y.sum())
     if events < 30 or len(y) - events < 30:
         raise ValueError("São necessários ao menos 30 registros com o evento e 30 sem ele.")
+    # Coluna que separa o evento quase perfeitamente costuma ser o proprio evento registrado de outro jeito
+    # (situacao "cancelada" para prever cancelamento). Ela sai do modelo e a resposta avisa.
+    leaks = [item["nome"] for index, item in enumerate(features, 1) if _separates(y, [row[index] for row in rows], item["tipo"])]
+    if leaks:
+        keep = [index for index, item in enumerate(features, 1) if item["nome"] not in leaks]
+        features = [features[index - 1] for index in keep]
+        rows = [(row[0], *[row[index] for index in keep]) for row in rows]
+        if not features:
+            raise ValueError("Todas as colunas disponíveis repetem o próprio evento: não há o que explicar.")
     x, names, groups, references = design_matrix(rows, features, spec)
     test = np.arange(len(y)) % 5 == 0
     train = ~test
@@ -423,6 +452,9 @@ def _chance(con, spec, columns, context, labels, roles) -> dict:
         caveats.append(f"Calculado sobre uma amostra reproduzível de {_num(LOGIT_SAMPLE, 0)} de {_num(total_rows, 0)} registros.")
     if excluded:
         caveats.append("Fora do modelo para evitar explicação circular, excesso de categorias ou limite de colunas: " + ", ".join(readable(name) for name in excluded[:5]) + ".")
+    if leaks:
+        caveats.insert(0, "Fora do modelo por separar o evento quase sem erro, o que indica ser o próprio evento registrado de outra forma: "
+                       + ", ".join(readable(name) for name in leaks) + ".")
     follow = []
     for name, _wald, _p, _positions in weights[:3]:
         if not name.startswith("__") and columns.get(name, {}).get("classe") == "dimensao":
@@ -692,5 +724,82 @@ def _survival(con, spec, columns, context, labels, roles) -> dict:
     return _result(spec, labels, answer, details, evidence, caveats, panel, follow)
 
 
-HANDLERS = {"previsao": _forecast, "benford": _benford, "registros_atipicos": _record_outliers, "chance": _chance,
+# ---------------------------------------------------------------- funil
+
+
+def _funnel(con, spec, columns, context, labels, roles) -> dict:
+    stages, entity, group = spec["etapas"], spec.get("entidade"), spec.get("grupo")
+    same = {}
+    for item in stages:
+        if item["op"] == "=":
+            same.setdefault(item["coluna"], set()).add(str(item["valor"]).strip().lower())
+    if not entity and any(len(values) > 1 for values in same.values()):
+        raise ValueError("Sem \"Contar por\", cada registro teria de ter dois valores na mesma coluna ao mesmo tempo, e ninguém passaria da primeira etapa. "
+                         "Escolha quem acompanhar (sessão, cliente ou pedido).")
+    conditions = [_condition(item, columns) for item in stages]
+    count = len(stages)
+    extra = [f"{_q(entity)} IS NOT NULL"] if entity else []
+    w = _where(spec, context, columns, tuple(extra))
+    def units_sql(grouped: bool) -> str:
+        grp = f"{_q(group)}::VARCHAR AS grp, " if grouped else ""
+        if entity:
+            # Por entidade: chegou a uma etapa quem teve ao menos um registro que a cumpre (no mesmo grupo, ao comparar grupos).
+            flags = ", ".join(f"coalesce(bool_or({c}), false) AS f{i}" for i, c in enumerate(conditions))
+            return f"SELECT {_q(entity)}::VARCHAR AS k, {grp}{flags} FROM {VIEW_NAME} WHERE {w} GROUP BY ALL"
+        flags = ", ".join(f"coalesce({c}, false) AS f{i}" for i, c in enumerate(conditions))
+        return f"SELECT {grp}{flags} FROM {VIEW_NAME} WHERE {w}"
+
+    unit = units_sql(False)
+    reach = [" AND ".join(f"f{j}" for j in range(i + 1)) for i in range(count)]
+    totals = ", ".join(f"count(*) FILTER (WHERE {r}) AS n{i}" for i, r in enumerate(reach))
+    column = "quantidade" if entity else "registros"
+    steps = " UNION ALL ".join(f"SELECT {i + 1} AS ordem, {_lit(item['nome'])} AS etapa, n{i} AS n FROM t" for i, item in enumerate(stages))
+    sql = (f"WITH u AS ({unit}), t AS (SELECT {totals} FROM u), e AS ({steps}) "
+           f"SELECT etapa, n AS {column}, round(100.0 * n / nullif(first_value(n) OVER (ORDER BY ordem), 0), 1) AS pct_inicio, "
+           f"round(100.0 * n / nullif(lag(n, 1, n) OVER (ORDER BY ordem), 0), 1) AS pct_anterior FROM e ORDER BY ordem")
+    alone = ", ".join(f"count(*) FILTER (WHERE f{i})" for i in range(count))
+    row = con.execute(f"WITH u AS ({unit}) SELECT count(*), {totals.replace(' AS n', ' AS m')}, {alone} FROM u").fetchone()
+    units, reached, separate = row[0], list(row[1:1 + count]), list(row[1 + count:])
+    if not reached[0]:
+        raise ValueError(f"Nenhum registro cumpre a primeira etapa ({stages[0]['nome']}).")
+    who = labels.get(entity, entity).replace(" (principal)", "") if entity else "registros"
+    unit_name = f"{who}" if not entity else f"{who} (contagem distinta)"
+    share = lambda value, base: 100 * value / base if base else 0.0
+    drops = [(share(reached[i + 1], reached[i]), i) for i in range(count - 1)]
+    worst_pass, worst = min(drops)
+    answer = (f"De {_num(reached[0], 0)} em \"{stages[0]['nome']}\", {_num(reached[-1], 0)} chegam a \"{stages[-1]['nome']}\": "
+              f"{_num(share(reached[-1], reached[0]), 1)}% do início.")
+    if count > 2:
+        answer += f" A maior perda é de \"{stages[worst]['nome']}\" para \"{stages[worst + 1]['nome']}\": só {_num(worst_pass, 1)}% passam."
+    details = [f"Contagem por {unit_name}: {_num(units, 0)} no total."]
+    details += [f"{stages[i + 1]['nome']}: {_num(reached[i + 1], 0)} ({_num(share(reached[i + 1], reached[i]), 1)}% da etapa anterior)." for i in range(count - 1)]
+    caveats = ["Cada etapa conta só quem também passou por todas as anteriores."]
+    if entity:
+        caveats.append("A ordem no tempo não é conferida: conta quem teve as etapas anteriores em algum momento do período, em qualquer ordem.")
+    skipped = [(stages[i]["nome"], separate[i] - reached[i]) for i in range(1, count) if separate[i] > reached[i]]
+    for name, amount in skipped[:3]:
+        caveats.append(f"{_num(amount, 0)} chegaram a \"{name}\" sem passar por alguma etapa anterior e ficaram fora da contagem dessa etapa.")
+    evidence = {"teste": "Funil acumulado de etapas", "valor_p": None, "efeito": None, "efeito_nome": None, "leitura": None, "n": reached[0]}
+    if group:
+        rows = con.execute(f"WITH u AS ({units_sql(True)}) SELECT grp, count(*) FILTER (WHERE {reach[0]}) AS inicio, count(*) FILTER (WHERE {reach[-1]}) AS fim "
+                           f"FROM u WHERE grp IS NOT NULL GROUP BY 1 HAVING count(*) FILTER (WHERE {reach[0]}) >= {spec['minimo']} "
+                           f"ORDER BY inicio DESC, grp LIMIT {FUNNEL_GROUPS}").fetchall()
+        if len(rows) >= 2:
+            table = [[end, start - end] for _name, start, end in rows]
+            rates = sorted(((share(end, start), name) for name, start, end in rows), reverse=True)
+            details.append(f"Conversão até \"{stages[-1]['nome']}\" por {labels.get(group, group)}: "
+                           + "; ".join(f"{name} {_num(rate, 1)}%" for rate, name in rates) + ".")
+            if all(sum(col) > 0 for col in zip(*table)):
+                chi, p_value, _dof, _expected = scipy_stats.chi2_contingency(table)
+                size = math.sqrt(chi / sum(map(sum, table)) / max(1, min(len(table), 2) - 1))
+                evidence.update(teste="Funil acumulado de etapas; conversão entre grupos pelo qui-quadrado", valor_p=float(p_value), efeito=size,
+                                efeito_nome="V de Cramér", leitura="desprezível" if size < 0.1 else "pequeno" if size < 0.3 else "moderado" if size < 0.5 else "grande")
+            caveats.append(f"A comparação usa os {len(rows)} grupos maiores com ao menos {spec['minimo']} no início do funil.")
+    panel = {"titulo": f"Funil: {' › '.join(item['nome'] for item in stages)}"[:140], "tipo": "funil", "sql": sql,
+             "visual": {"forma": "funil", "y": column,
+                        "legenda": "Cada etapa mostra quantos chegaram até ela e a % da etapa anterior. A largura é proporcional à quantidade."}}
+    return _result(spec, labels, answer, details, evidence, caveats, panel, [])
+
+
+HANDLERS = {"funil": _funnel, "previsao": _forecast, "benford": _benford, "registros_atipicos": _record_outliers, "chance": _chance,
             "perfis": _profiles, "cesta": _basket, "sobrevivencia": _survival}

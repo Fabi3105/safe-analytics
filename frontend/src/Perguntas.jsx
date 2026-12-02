@@ -3,7 +3,7 @@ import { api, fmt, fmtDate } from "./api.js";
 import Chart from "./Chart.jsx";
 import { chartSeries, resolveChart } from "./chartRules.js";
 
-const OPERATOR_LABELS = { "=": "igual a", "!=": "diferente de", ">": "maior que", ">=": "maior ou igual a", "<": "menor que", "<=": "menor ou igual a", contem: "contém" };
+const OPERATOR_LABELS = { "=": "igual a", "!=": "diferente de", ">": "maior que", ">=": "maior ou igual a", "<": "menor que", "<=": "menor ou igual a", contem: "contém", preenchido: "preenchido (não vazio)" };
 const FIELD_LABELS = { grupo: "Comparar por", grupo2: "E também por", x: "Medida a relacionar", data: "Coluna de data", entidade: "Quem acompanhar", valor: "Coluna de valores" };
 const MEASURE_LABELS = { contagem: "Quantidade de registros", soma: "Soma", media: "Média", mediana: "Mediana", taxa: "Taxa (% que atende a uma condição)" };
 const TYPE_MEASURES = {
@@ -30,7 +30,7 @@ function ConditionFields({ item, columns, operators, onChange }) {
     <>
       <ColumnSelect label="Coluna" value={item.coluna} options={columns} onChange={(coluna) => onChange({ ...item, coluna })} />
       <label>Condição<select value={item.op || "="} onChange={(e) => onChange({ ...item, op: e.target.value })}>{operators.map((op) => <option key={op} value={op}>{OPERATOR_LABELS[op]}</option>)}</select></label>
-      <label>Valor<input value={item.valor ?? ""} onChange={(e) => onChange({ ...item, valor: e.target.value })} /></label>
+      {item.op !== "preenchido" && <label>Valor<input value={item.valor ?? ""} onChange={(e) => onChange({ ...item, valor: e.target.value })} /></label>}
     </>
   );
 }
@@ -43,15 +43,19 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
   const groups = columns.filter((c) => !c.data && !c.numerica);
   const options = { grupo: groups, grupo2: groups, x: numeric, data: dates, entidade: groups, valor: numeric };
   const fieldLabel = (field) => type.rotulos?.[field] || FIELD_LABELS[field];
-  const fields = [...type.campos.filter((field) => field !== "medida"), ...(type.opcionais || [])];
+  const fields = [...type.campos.filter((field) => field !== "medida" && field !== "etapas"), ...(type.opcionais || [])];
   const functions = TYPE_MEASURES[spec.tipo] || Object.keys(MEASURE_LABELS);
   const measure = spec.medida || { funcao: "contagem" };
   const setMeasure = (change) => setSpec({ ...spec, medida: { ...measure, ...change } });
   const changeType = (tipo) => {
     const allowed = TYPE_MEASURES[tipo] || Object.keys(MEASURE_LABELS);
     const funcao = allowed.includes(measure.funcao) ? measure.funcao : allowed[0];
-    setSpec({ ...spec, tipo, medida: { ...measure, funcao } });
+    // O funil comeca pelas etapas sugeridas para esta base, quando houver.
+    const suggested = tipo === "funil" && !(spec.etapas || []).length ? (info.sugestoes || []).find((item) => item.tipo === "funil")?.spec : null;
+    setSpec({ ...spec, tipo, medida: { ...measure, funcao }, ...(suggested ? { etapas: suggested.etapas, entidade: suggested.entidade } : {}) });
   };
+  const stages = spec.etapas || [];
+  const setStages = (etapas) => setSpec({ ...spec, etapas });
   const filters = spec.filtros || [];
   const setFilter = (index, value) => setSpec({ ...spec, filtros: filters.map((item, i) => (i === index ? value : item)) });
   return (
@@ -75,6 +79,21 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
       {type.campos.includes("medida") && measure.funcao === "taxa" && (
         <fieldset className="id-group"><legend>{spec.tipo === "chance" ? "O evento acontece quando" : "A taxa conta os registros em que"}</legend>
           <div className="grid-form"><ConditionFields item={measure.condicao || { op: "=" }} columns={columns} operators={info.operadores} onChange={(condicao) => setMeasure({ condicao })} /></div>
+        </fieldset>
+      )}
+      {spec.tipo === "funil" && (
+        <fieldset className="id-group"><legend>Etapas do funil, na ordem (de 2 a 8)</legend>
+          {stages.map((item, index) => (
+            <div key={index} className="stack">
+              <div className="grid-form">
+                <label>Nome da etapa {index + 1}<input value={item.nome || ""} placeholder="Opcional" onChange={(e) => setStages(stages.map((stage, i) => (i === index ? { ...stage, nome: e.target.value } : stage)))} /></label>
+                <ConditionFields item={item} columns={columns} operators={info.operadores} onChange={(value) => setStages(stages.map((stage, i) => (i === index ? value : stage)))} />
+              </div>
+              <button type="button" className="link" onClick={() => setStages(stages.filter((_, i) => i !== index))}>Remover etapa {index + 1}</button>
+            </div>
+          ))}
+          <button type="button" disabled={stages.length >= 8} onClick={() => setStages([...stages, { op: "=" }])}>+ Adicionar etapa</button>
+          <p className="muted small">Cada etapa conta só quem também cumpriu as anteriores. Para contar pessoas ou sessões em vez de registros, escolha "Contar por".</p>
         </fieldset>
       )}
       {filters.map((item, index) => (

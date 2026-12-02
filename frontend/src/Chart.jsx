@@ -1,12 +1,14 @@
-import { BarChart, BoxplotChart, HeatmapChart, LineChart, PieChart, ScatterChart, TreemapChart } from "echarts/charts";
-import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
+import { BarChart, BoxplotChart, HeatmapChart, LineChart, MapChart, PieChart, ScatterChart, TreemapChart } from "echarts/charts";
+import { GraphicComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { fmt, fmtCompact } from "./api.js";
 import { MAX_SLICES, chartSeries, isCountColumn, isPercentColumn, resolveChart } from "./chartRules.js";
+import { loadMesh } from "./malha.js";
+import { UF_CODES, areaCode, mapLevel } from "./mapas.js";
 
-echarts.use([BarChart, BoxplotChart, HeatmapChart, LineChart, PieChart, ScatterChart, TreemapChart, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
+echarts.use([BarChart, BoxplotChart, HeatmapChart, LineChart, MapChart, PieChart, ScatterChart, TreemapChart, GraphicComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
 
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const isNumber = (value) => typeof value === "number";
@@ -40,6 +42,29 @@ function special(kind, panel, result) {
   const categoryAxis = (data, extra = {}) => ({ type: "category", data: data.map(labelText), axisLabel: { color: muted, fontSize: 11, hideOverlap: true, width: 96, overflow: "truncate" }, axisLine: { lineStyle: { color: axis } }, axisTick: { show: false }, ...extra });
   const tilted = (count, extra = {}) => ({ axisLabel: { color: muted, fontSize: 11, rotate: count > 6 ? 30 : 0, width: 96, overflow: "truncate" }, ...extra });
   const base = { animationDuration: 250 };
+  if (kind === "funil") {
+    // Barras centralizadas: a largura e proporcional a quantidade, e o texto diz quanto passou da etapa anterior.
+    const at = (name) => columns.indexOf(name);
+    const y = panel.visual?.y && at(panel.visual.y) >= 0 ? at(panel.visual.y) : 1;
+    const values = rows.map((row) => (isNumber(row[y]) ? row[y] : 0));
+    const top = Math.max(...values, 0);
+    const previous = at("pct_anterior");
+    const start = at("pct_inicio");
+    return {
+      ...base,
+      tooltip: { ...tooltipBase, trigger: "axis", axisPointer: { type: "shadow" },
+        formatter: (items) => { const index = items[0].dataIndex; const row = rows[index]; return `${labelText(row[0])}<br/><b>${fmt(row[y])}</b><br/>${fmt(row[start])}% do início · ${fmt(row[previous])}% da etapa anterior`; } },
+      grid: { left: 8, right: 150, top: 8, bottom: 8, containLabel: true },
+      xAxis: { type: "value", show: false, max: top || 1 },
+      yAxis: { ...categoryAxis(rows.map((row) => row[0])), inverse: true, axisLine: { show: false }, axisLabel: { color: ink, fontSize: 11, width: 170, overflow: "break" } },
+      series: [
+        { type: "bar", stack: "funil", silent: true, itemStyle: { color: "transparent" }, data: values.map((value) => (top - value) / 2) },
+        { type: "bar", stack: "funil", barCategoryGap: "18%", itemStyle: { color, borderRadius: 2 }, data: values,
+          label: { show: true, position: "right", distance: 0, color: ink, fontSize: 11,
+            formatter: (p) => `${fmtCompact(p.value)}${p.dataIndex ? ` · ${fmt(rows[p.dataIndex][previous])}% da anterior` : ""}` } },
+      ],
+    };
+  }
   if (kind === "dispersao") {
     const points = rows.filter((row) => isNumber(row[0]) && isNumber(row[1])).map((row) => [row[0], row[1]]);
     const n = points.length || 1;
@@ -193,6 +218,42 @@ function treemap(panel, result) {
   };
 }
 
+/* Mapa: estados ou municipios pintados pelo valor. Municipios: so os estados que aparecem nos dados. */
+function mapRequest(panel, result) {
+  const series = chartSeries(panel, result, false);
+  const level = mapLevel(series.rotulos, series.x);
+  if (!level) return null;
+  const states = level === "uf" ? Object.values(UF_CODES) : series.rotulos.map((label) => areaCode(label, level)?.slice(0, 2)).filter(Boolean);
+  return { series, level, states, truncated: !!result.truncado };
+}
+
+function mapOption(panel, request, mesh) {
+  const { series, level } = request;
+  const percent = isPercentColumn(series.y);
+  const prefix = percent || isCountColumn(series.y) ? "" : panel.visual?.prefixo ? `${panel.visual.prefixo} ` : "";
+  const valueText = (value) => (percent ? `${fmt(value)}%` : `${prefix}${fmt(value)}`);
+  const data = series.rotulos.map((label, index) => ({ name: areaCode(label, level), value: series.valores[index] })).filter((item) => item.name);
+  const leftOut = series.rotulos.length - data.length;
+  const values = data.map((item) => item.value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const muted = token("--text-muted");
+  return {
+    animationDuration: 250,
+    tooltip: { trigger: "item", backgroundColor: token("--surface"), borderColor: token("--grid"), textStyle: { color: token("--text"), fontSize: 12 },
+      formatter: (p) => `${mesh.nomes[p.name] || p.name}<br/><b>${Number.isFinite(p.value) ? valueText(p.value) : "sem dados"}</b>` },
+    visualMap: { min: low, max: high === low ? low + 1 : high, calculable: false, orient: "horizontal", left: "center", bottom: 0, itemHeight: 140, itemWidth: 10,
+      text: [valueText(high), valueText(low)], textGap: 6, textStyle: { color: muted, fontSize: 10 }, inRange: { color: ["#eef3f9", token("--series-1")] } },
+    graphic: leftOut || request.truncated ? [{ type: "text", left: 0, bottom: 2, style: { fill: muted, fontSize: 10,
+      text: [leftOut ? `${leftOut} ${leftOut === 1 ? "item" : "itens"} fora do mapa` : "", request.truncated ? "resultado cortado: faltam áreas" : ""].filter(Boolean).join(" · ") } }] : [],
+    series: [{
+      type: "map", map: mesh.key, roam: false, data, top: 4, bottom: 34, left: "center", aspectScale: Math.cos((Math.abs(mesh.lat) * Math.PI) / 180),
+      itemStyle: { areaColor: token("--grid"), borderColor: token("--surface"), borderWidth: level === "uf" ? 1 : 0.2 },
+      emphasis: { label: { show: false }, itemStyle: { areaColor: token("--series-2") } }, select: { disabled: true }, label: { show: false },
+    }],
+  };
+}
+
 function option(panel, result) {
   const kind = resolveChart(panel, result);
   const advanced = special(kind, panel, result);
@@ -301,9 +362,29 @@ export default function Chart({ panel, result, theme }) {
     };
   }, []);
 
+  const [failed, setFailed] = useState(false);
+
   useEffect(() => {
-    chart.current?.setOption(option(panel, result), true);
+    let current = true;
+    setFailed(false);
+    const request = resolveChart(panel, result) === "mapa" ? mapRequest(panel, result) : null;
+    if (!request) {
+      chart.current?.setOption(option(panel, result), true);
+      return undefined;
+    }
+    chart.current?.clear();
+    loadMesh(request.level, request.states).then((mesh) => {
+      if (!current || !chart.current) return;
+      if (!echarts.getMap(mesh.key)) echarts.registerMap(mesh.key, mesh.geo);
+      chart.current.setOption(mapOption(panel, request, mesh), true);
+    }).catch(() => current && setFailed(true));
+    return () => { current = false; };
   }, [panel, result, theme]);
 
-  return <div ref={element} className="chart" role="img" aria-label={`Gráfico: ${panel.titulo}`} />;
+  return (
+    <>
+      <div ref={element} className="chart" role="img" aria-label={`Gráfico: ${panel.titulo}`} />
+      {failed && <p className="muted small">O mapa não pôde ser desenhado. Escolha barras ou tabela.</p>}
+    </>
+  );
 }

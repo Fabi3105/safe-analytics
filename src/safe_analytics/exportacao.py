@@ -15,7 +15,9 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import mapas
 from .acompanhamento import value_of
+from .analysis import chart_series, compatible_charts
 
 VIEWER = Path(__file__).parent / "web_painel" / "painel.html"
 CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
@@ -31,6 +33,7 @@ def payload(doc: dict) -> dict:
     results = {panel["id"]: {key: value for key, value in (result["paineis"].get(panel["id"]) or {}).items() if key in ("colunas", "linhas", "erro")}
                for panel in doc["paineis"]}
     return {
+        "malhas": meshes(doc),
         "nome": doc["nome"], "objetivo": doc.get("objetivo") or "",
         "identificacao": {key: identity.get(key) for key in ("empresa", "analista", "cargo", "logo")},
         "linhas": result["perfil"]["linhas"], "atualizado_em": result["atualizado_em"], "versao": result["versao"], "fonte_hash": result["fonte_hash"],
@@ -38,6 +41,19 @@ def payload(doc: dict) -> dict:
         "negocio": {key: business.get(key) for key in ("periodo", "conclusoes", "limites")},
         "paineis": panels, "resultados": results, "metas": doc.get("metas") or {},
     }
+
+
+def meshes(doc: dict) -> dict:
+    """So a parte da malha do IBGE que os paineis em mapa usam, para o arquivo continuar abrindo sem internet."""
+    states: dict[str, set[str]] = {}
+    for panel in doc["paineis"]:
+        result = doc["resultado"]["paineis"].get(panel["id"]) or {}
+        if panel.get("tipo") != "mapa" or result.get("erro") or "mapa" not in compatible_charts(panel, result):
+            continue
+        labels = chart_series(panel, result, apply_limit=False)["rotulos"]
+        level = mapas.map_level(labels, chart_series(panel, result, apply_limit=False)["x"])
+        states.setdefault(level, set()).update(mapas.states_of(level, labels))
+    return {level: mapas.subset(level, codes) for level, codes in states.items()}
 
 
 def _inline(text: str) -> str:

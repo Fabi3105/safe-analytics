@@ -89,11 +89,12 @@ print(json.dumps({"versao": safe_analytics.__version__, "etapas": etapas, "tenta
 
 def sinteticos(pasta: Path) -> None:
     rng = random.Random(11)
-    linhas = ["pedido;cliente;data;regiao;produto;preco;quantidade;nota"]
+    linhas = ["pedido;cliente;data;regiao;produto;preco;quantidade;nota;uf"]
+    ufs = ["SP", "MG", "RJ", "BA", "PR", "RS", "PE", "GO"]  # sem sorteio: nao muda as demais colunas
     for n in range(3000):
         dia = f"2025-{1 + n % 12:02d}-{1 + n % 28:02d}"
         linhas.append(f"p{n};c{rng.randint(1, 900)};{dia};{rng.choice(['Sul', 'Norte', 'Leste'])};prod{rng.randint(1, 30)};"
-                      f"{rng.uniform(10, 500):.2f};{rng.randint(1, 5)};{rng.randint(1, 5)}")
+                      f"{rng.uniform(10, 500):.2f};{rng.randint(1, 5)};{rng.randint(1, 5)};{ufs[n % len(ufs)]}")
     (pasta / "vendas.csv").write_text("\n".join(linhas), encoding="utf-8")
     cidades = [(f"35{n:04d}0", f"Cidade {n}", rng.choice(["SP", "MG"])) for n in range(60)]
     (pasta / "emprego.csv").write_text("municipio;saldomovimentacao;salario\n" + "\n".join(

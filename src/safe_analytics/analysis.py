@@ -11,11 +11,12 @@ from decimal import Decimal
 
 from .connectors import VIEW_NAME, Source
 from .correlacao import matrix_sql
+from .mapas import map_level
 from .sqlguard import UnsafeSQL, validate_select
 
-MAX_ROWS = 2000
-CHART_TYPES = {"barra", "coluna", "linha", "area", "rosca", "histograma", "tabela", "mosaico",
-               "dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia"}
+MAX_ROWS = 6000  # cabe um resultado por municipio do Brasil (5.570), para o mapa nao sair cortado
+CHART_TYPES = {"barra", "coluna", "linha", "area", "rosca", "histograma", "tabela", "mosaico", "mapa",
+               "dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia", "funil"}
 # Formas especiais: definidas pela analise que gerou o painel, porque dependem do formato do resultado.
 SHAPES = {
     "dispersao": {"colunas": 2, "outros": []},
@@ -25,6 +26,7 @@ SHAPES = {
     "cascata": {"exige": ["etapa"], "outros": []},
     "degrau": {"colunas": 2, "outros": ["linha"]},
     "referencia": {"colunas": 3, "outros": ["coluna"]},
+    "funil": {"exige": ["pct_inicio", "pct_anterior"], "outros": ["barra"]},
 }
 TYPES = CHART_TYPES | {"indicador"}
 ORDERS = {"original", "maior", "menor", "rotulo"}
@@ -214,6 +216,10 @@ def compatible_charts(panel: dict, result: dict) -> list[str]:
     kind = label_kind(series["rotulos"])
     if kind == "tempo":
         return ["linha", "area", "coluna", "tabela"]
+    # Estados ou codigos IBGE de municipio: mapa. Codigos numericos nao sao faixa, entao nada de histograma.
+    area = map_level(series["rotulos"], series["x"])
+    if area and kind == "faixa":
+        return ["barra", "coluna", "mapa", "tabela"]
     if kind == "faixa":
         return ["histograma", "coluna", "linha", "tabela"]
     charts = ["barra", "coluna"]
@@ -223,6 +229,8 @@ def compatible_charts(panel: dict, result: dict) -> list[str]:
     # Mosaico: partes de um todo com mais fatias do que a rosca comporta.
     if whole and len(series["valores"]) >= 3:
         charts.append("mosaico")
+    if area:
+        charts.append("mapa")
     return [*charts, "tabela"]
 
 

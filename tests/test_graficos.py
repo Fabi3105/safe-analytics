@@ -46,6 +46,17 @@ CASOS = {
     "referencia": ({"tipo": "referencia", "sql": "SELECT digito FROM t", "visual": {"forma": "referencia"}},
                    {"colunas": ["digito", "observado_pct", "esperado_pct"], "linhas": [[d, 11.1, 10.0] for d in range(1, 10)]}),
     "mosaico": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["c", "t"], "linhas": [[f"G{i}", 10 - i] for i in range(9)]}),
+    "funil": ({"tipo": "funil", "sql": "SELECT etapa FROM t", "visual": {"forma": "funil", "y": "quantidade"}},
+              {"colunas": ["etapa", "quantidade", "pct_inicio", "pct_anterior"], "linhas": [["view", 1000, 100.0, 100.0], ["cart", 80, 8.0, 8.0], ["purchase", 40, 4.0, 50.0]]}),
+    "funil_sem_percentuais": ({"tipo": "funil", "sql": "SELECT etapa FROM t", "visual": {"forma": "funil"}}, {"colunas": ["etapa", "quantidade"], "linhas": [["view", 1000], ["cart", 80]]}),
+    "uf_siglas": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["uf", "t"], "linhas": [[uf, 10 + i] for i, uf in enumerate(["SP", "RJ", "MG", "BA", "RS", "DF"])]}),
+    "uf_nomes": ({"tipo": "barra", "sql": MEDIA}, {"colunas": ["estado", "media"], "linhas": [[uf, 1.5 + i] for i, uf in enumerate(["São Paulo", "Paraná", "Goiás", "Pará", "Ceará"])]}),
+    "uf_codigo": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["uf", "t"], "linhas": [[c, i + 1] for i, c in enumerate([35, 33, 31, 29, 43, 53])]}),
+    "idades_parecem_uf": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["idade", "t"], "linhas": [[c, i + 1] for i, c in enumerate([35, 33, 31, 29, 43, 53])]}),
+    "quatro_ufs": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["uf", "t"], "linhas": [["SP", 1], ["RJ", 2], ["MG", 3], ["BA", 4]]}),
+    "municipios_numero": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["municipio", "t"], "linhas": [[c, i + 1] for i, c in enumerate([3550308, 3509502, 3304557, 3106200, 4106902, 5300108])]}),
+    "municipios_texto": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["municipio", "t"], "linhas": [[c, i + 1] for i, c in enumerate(["355030", "350950", "330455", "310620", "410690"])]}),
+    "codigos_que_nao_sao_municipios": ({"tipo": "barra", "sql": SOMA}, {"colunas": ["c", "t"], "linhas": [[c, 1] for c in [1000001, 1000002, 1000003, 1000004, 1000005]]}),
     "modelo_sem_consulta": ({"tipo": "barra", "sql": None}, {"colunas": ["fator", "explicacao_unica"], "linhas": [["A", 3.0], ["B", 1.0]]}),
 }
 
@@ -86,10 +97,10 @@ def test_formas_especiais_exigem_o_formato_certo():
     assert "rosca" not in compatible_charts(*CASOS["modelo_sem_consulta"]), "resultado de modelo nao e parte de um todo"
 
 
-@pytest.mark.parametrize("nome", ["dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia", "mosaico"])
+@pytest.mark.parametrize("nome", ["dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia", "mosaico", "funil", "uf_siglas", "municipios_numero"])
 def test_relatorio_desenha_as_formas_especiais(nome):
     painel, resultado = CASOS[nome]
-    tipo = compatible_charts(painel, resultado)[0] if nome != "mosaico" else "mosaico"
+    tipo = {"mosaico": "mosaico", "uf_siglas": "mapa", "municipios_numero": "mapa"}.get(nome) or compatible_charts(painel, resultado)[0]
     assert _chart({**painel, "tipo": tipo}, resultado, "#1c5cab")[:4] == b"\x89PNG"
 
 

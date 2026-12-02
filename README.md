@@ -41,8 +41,11 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
    - **Perfis parecidos:** k-means com o número de grupos escolhido pela silhueta, e o que distingue cada perfil.
    - **Comprados juntos:** pares de itens com suporte, confiança e lift, e teste de acaso do par principal.
    - **Tempo de permanência:** curva de Kaplan-Meier, que trata quem ainda está ativo, e teste log-rank para comparar grupos.
+   - **Funil de etapas:** de 2 a 8 etapas, cada uma uma condição (como `event_type = cart` ou "data de entrega preenchida"). Cada etapa conta só quem passou por todas as anteriores, por registro ou por quem acompanhar (sessão, cliente, pedido). Mostra a % da etapa anterior, a maior perda, quantos chegaram a uma etapa pulando as anteriores e, ao comparar grupos, a conversão de cada um com teste qui-quadrado. O programa sugere as etapas quando a base tem uma coluna de evento ou várias datas de andamento. A ordem no tempo não é conferida.
 
-   **Gráficos:** além de barras, colunas, linha, área, histograma, rosca e tabela, há dispersão com linha de tendência, mapa de calor, caixa (distribuição por grupo), Pareto, cascata, curva em degraus, colunas com o valor esperado e mosaico. O programa só oferece os que representam corretamente aquele resultado, e o PDF e o Word desenham o mesmo gráfico da tela.
+   Na chance de um evento, a coluna que separa o evento quase sem erro (como a situação "cancelada" para prever cancelamento) sai do modelo, e a resposta avisa.
+
+   **Gráficos:** além de barras, colunas, linha, área, histograma, rosca e tabela, há dispersão com linha de tendência, mapa de calor, caixa (distribuição por grupo), Pareto, cascata, curva em degraus, colunas com o valor esperado, mosaico, funil e **mapa do Brasil** por estado ou município. O mapa aparece quando o resultado traz siglas ou nomes de UF, código numérico de UF (em coluna com nome de UF) ou código IBGE de município de 6 ou 7 dígitos, com ao menos 5 áreas e 90% dos rótulos reconhecidos; o que não é área (como "ZZ", exterior) fica fora e é contado. A malha do IBGE (estados e 5.570 municípios, cerca de 440 KB) vai dentro do pacote: nada é baixado durante o uso, e o painel em HTML leva só a parte da malha que usa. O programa só oferece os que representam corretamente aquele resultado, e o PDF e o Word desenham o mesmo gráfico da tela.
 9. **Audita** com um dossiê técnico: conciliação com a fonte, linhagem, integridade, testes estatísticos, robustez, reprodução, amostra para teste, checklist e registro do parecer do revisor. Quando um painel não repete o resultado guardado, o dossiê diz qual painel, a causa provável (resultado guardado desatualizado, consulta instável ou resultado cortado no limite de linhas), quantas linhas mudaram e como corrigir. Para o caso mais comum, o botão **Atualizar a análise e gerar de novo** resolve.
 
 ## Para cada nível de experiência
@@ -87,7 +90,7 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.17.0` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.18.0` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

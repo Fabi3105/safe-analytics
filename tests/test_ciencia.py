@@ -151,3 +151,25 @@ def test_graficos_novos_nas_perguntas_antigas(base):
 ])
 def test_texto_livre_reconhece_os_modelos(base, texto, tipo):
     assert interpret(texto, base[1], base[2], base[3])["spec"]["tipo"] == tipo
+
+
+def test_chance_tira_coluna_que_repete_o_evento(tmp_path):
+    """Situacao "cancelada" e o proprio cancelamento: nao pode virar o principal fator da chance de cancelar."""
+    rng = random.Random(11)
+    caminho = tmp_path / "reservas.csv"
+    with caminho.open("w", newline="", encoding="utf-8") as saida:
+        escrita = csv.writer(saida)
+        escrita.writerow(["reserva_id", "canal", "antecedencia", "cancelado", "situacao_reserva"])
+        for reserva in range(2000):
+            canal = "site" if reserva % 2 else "balcao"
+            cancelado = int(rng.random() < (0.4 if canal == "site" else 0.1))
+            escrita.writerow([f"r{reserva}", canal, rng.randrange(0, 300), cancelado, "cancelada" if cancelado else "concluida"])
+    with open_source(caminho, all_text=True) as fonte:
+        clean_source(fonte)
+        perfil = profile_source(fonte)
+        papeis, rotulos = {}, labels_for([c["nome"] for c in perfil["detalhe_colunas"]])
+        spec = {"tipo": "chance", "escopo": False, "medida": {"funcao": "taxa", "condicao": {"coluna": "cancelado", "op": "=", "valor": "1"}}}
+        resposta = answer_question(fonte, perfil, spec, papeis, rotulos)
+    assert "Situação reserva" in resposta["cuidados"][0] or "situacao_reserva" in resposta["cuidados"][0]
+    assert "quase sem erro" in resposta["cuidados"][0]
+    assert "O que mais muda a chance é Canal = " in resposta["resposta"]

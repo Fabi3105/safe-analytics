@@ -222,6 +222,51 @@ try {
     await page.getByRole("button", { name: "‹ Voltar ao painel" }).click();
   });
 
+  await step("funil de etapas e mapa por estado", async () => {
+    await page.getByRole("button", { name: "Perguntar aos dados" }).click();
+    await page.getByRole("heading", { name: "Perguntar aos dados" }).waitFor();
+    const before = await page.locator("article.answer").count();
+    const type = page.getByLabel("Tipo de pergunta");
+    const texts = (await type.locator("option").allTextContents()).map((item) => item.trim());
+    await type.selectOption({ index: texts.findIndex((item) => item.startsWith("Funil de etapas")) });
+    const stages = page.locator("fieldset", { hasText: "Etapas do funil" });
+    for (const [index, value] of ["1", "4"].entries()) {
+      await stages.getByRole("button", { name: "+ Adicionar etapa" }).click();
+      const column = stages.getByLabel("Coluna").nth(index);
+      const options = (await column.locator("option").allTextContents()).map((item) => item.trim());
+      await column.selectOption({ index: options.findIndex((item) => item.startsWith("Nota")) });
+      await stages.getByLabel("Condição").nth(index).selectOption(">=");
+      await stages.getByRole("textbox", { name: "Valor", exact: true }).nth(index).fill(value);
+    }
+    await page.getByRole("button", { name: "Responder" }).click();
+    await page.waitForFunction((n) => document.querySelectorAll("article.answer").length > n || document.querySelector(".notice.critical"), before);
+    if (await page.locator(".notice.critical").count()) throw new Error(`funil: ${await page.locator(".notice.critical").first().innerText()}`);
+    const answer = page.locator("article.answer").first();
+    await answer.locator("canvas").first().waitFor();
+    if (!(await answer.innerText()).includes("chegam a")) throw new Error("funil sem a frase de conversão");
+    if (process.env.E2E_FOTOS) await answer.screenshot({ path: path.join(process.env.E2E_FOTOS, "funil.png") });
+    // Comparacao por UF vai ao painel, e no painel o tipo de grafico muda para o mapa.
+    const count = await page.locator("article.answer").count();
+    await type.selectOption({ index: texts.findIndex((item) => item.startsWith("Comparar grupos")) });
+    const measure = page.getByLabel("O que medir");
+    await measure.selectOption({ index: (await measure.locator("option").allTextContents()).findIndex((item) => item.startsWith("Quantidade")) });
+    const group = page.getByLabel("Comparar por");
+    await group.selectOption({ index: (await group.locator("option").allTextContents()).findIndex((item) => item.trim().toLowerCase() === "uf") });
+    await page.getByRole("button", { name: "Responder" }).click();
+    await page.waitForFunction((n) => document.querySelectorAll("article.answer").length > n || document.querySelector(".notice.critical"), count);
+    if (await page.locator(".notice.critical").count()) throw new Error(`uf: ${await page.locator(".notice.critical").first().innerText()}`);
+    await page.locator("article.answer").first().getByRole("button", { name: "Adicionar ao painel" }).click();
+    await page.getByRole("button", { name: "‹ Voltar ao painel" }).click();
+    const chooser = page.locator("select[aria-label^='Tipo de gráfico']").filter({ has: page.locator("option", { hasText: "Mapa do Brasil" }) }).first();
+    await chooser.waitFor();
+    await chooser.selectOption({ label: "Mapa do Brasil" });
+    const card = page.locator("article.panel").filter({ has: page.locator("select[aria-label^='Tipo de gráfico'] option", { hasText: "Mapa do Brasil" }) }).first();
+    await card.locator("canvas").first().waitFor();
+    await page.waitForTimeout(800);
+    if (await card.getByText("O mapa não pôde ser desenhado").count()) throw new Error("mapa não desenhado");
+    if (process.env.E2E_FOTOS) await card.screenshot({ path: path.join(process.env.E2E_FOTOS, "mapa.png") });
+  });
+
   await step("bloquear o cofre e voltar com a senha", async () => {
     await page.getByRole("button", { name: "Bloquear", exact: true }).click();
     await page.getByRole("heading", { name: "Abrir o cofre" }).waitFor();

@@ -47,7 +47,7 @@ MAX_TABLE_ROWS = 15
 MAX_CONCLUSIONS = 5
 MAX_INVESTIGATIONS = 20
 PERCENT_COLUMN = re.compile(r"(^|_)(percentual|pct)$")
-SPECIAL_CHARTS = {"dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia", "mosaico"}
+SPECIAL_CHARTS = {"dispersao", "calor", "caixa", "pareto", "cascata", "degrau", "referencia", "mosaico", "mapa", "funil"}
 
 
 def _luminance(hex_color: str) -> float:
@@ -432,8 +432,85 @@ def _special(kind: str, panel: dict, result: dict, color: str) -> bytes | None:
         axis.invert_yaxis()
         axis.axis("off")
         return _png(figure)
+    if kind == "mapa":
+        return _map(panel, result, color, figure, axis)
+    if kind == "funil":
+        y = columns.index(clean_visual(panel.get("visual")).get("y")) if clean_visual(panel.get("visual")).get("y") in columns else 1
+        previous = columns.index("pct_anterior")
+        values = [row[y] if is_number(row[y]) else 0 for row in rows]
+        top = max(values) or 1
+        positions = range(len(rows))
+        axis.barh(positions, values, left=[(top - value) / 2 for value in values], color=color, height=0.78)
+        for position, (row, value) in enumerate(zip(rows, values)):
+            note = _compact(value) + (f" · {_fmt(row[previous])}% da anterior" if position else "")
+            axis.text(top * 1.02, position, note, va="center", fontsize=7, color="#1b1b1b")
+        axis.set_yticks(list(positions), [_short(text(row[0]), 28) for row in rows], fontsize=7)
+        axis.set_xlim(0, top * 1.45)
+        axis.invert_yaxis()
+        axis.xaxis.set_visible(False)
+        for side in ("top", "right", "bottom", "left"):
+            axis.spines[side].set_visible(False)
+        axis.tick_params(axis="y", length=0, colors="#52514e")
+        return _png(figure)
     plt.close(figure)
     return None
+
+
+def _map(panel: dict, result: dict, color: str, figure, axis) -> bytes | None:
+    """Mapa coroplético com a malha do IBGE embutida. Areas sem dados ficam cinza claro."""
+    import math
+
+    from matplotlib.collections import PatchCollection
+    from matplotlib.colors import LinearSegmentedColormap, Normalize
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path as Outline
+
+    from . import mapas
+
+    series = chart_series(panel, result, apply_limit=False)
+    level = mapas.map_level(series["rotulos"], series["x"])
+    if not level:
+        plt.close(figure)
+        return None
+    values = {mapas.area_code(label, level): value for label, value in zip(series["rotulos"], series["valores"])}
+    low, high = min(values.values()), max(values.values())
+    norm = Normalize(low, high if high > low else low + 1)
+    cmap = LinearSegmentedColormap.from_list("sa_mapa", ["#eef3f9", color])
+    def oriented(ring: list, outer: bool) -> list:
+        # Contorno no sentido anti-horario e buracos no horario: assim o Distrito Federal nao some debaixo de Goias.
+        area = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]))
+        return ring if (area > 0) == outer else ring[::-1]
+
+    patches, colors, lats = [], [], []
+    for code, area in mapas.shapes(level, mapas.states_of(level, series["rotulos"])).items():
+        vertices, codes = [], []
+        for polygon in area:
+            for position, ring in enumerate(r for r in polygon if len(r) >= 3):
+                ring = oriented(ring, position == 0)
+                vertices += [*ring, ring[0]]
+                codes += [Outline.MOVETO, *[Outline.LINETO] * (len(ring) - 1), Outline.CLOSEPOLY]
+                lats += [lat for _lon, lat in ring]
+        if vertices:
+            patches.append(PathPatch(Outline(vertices, codes)))
+            colors.append(cmap(norm(values[code])) if code in values else "#e4e3df")
+    if not patches:
+        plt.close(figure)
+        return None
+    figure.set_size_inches(7.2, 4.2)
+    axis.add_collection(PatchCollection(patches, facecolors=colors, edgecolors="white", linewidths=0.6 if level == "uf" else 0.08))
+    axis.autoscale_view()
+    axis.set_aspect(1 / math.cos(math.radians(abs(sum(lats) / len(lats)))))
+    axis.axis("off")
+    bar = figure.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=axis, orientation="horizontal", fraction=0.04, pad=0.02, shrink=0.5)
+    percent = bool(PERCENT_COLUMN.search(str(series["y"])))
+    bar.ax.xaxis.set_major_formatter(FuncFormatter(lambda number, _position: _compact(number) + ("%" if percent else "")))
+    bar.ax.tick_params(labelsize=6.5, colors="#52514e", length=0)
+    bar.outline.set_visible(False)
+    left_out = mapas.outside(series["rotulos"], level)
+    notes = ([f"{left_out} {'item' if left_out == 1 else 'itens'} fora do mapa"] if left_out else []) + (["resultado cortado: faltam áreas"] if result.get("truncado") else [])
+    if notes:
+        axis.text(0, 0, " · ".join(notes), transform=axis.transAxes, fontsize=6.5, color="#52514e")
+    return _png(figure)
 
 
 def _chart(panel: dict, result: dict, color: str) -> bytes | None:

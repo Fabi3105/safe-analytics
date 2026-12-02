@@ -11,7 +11,7 @@ from typing import Any, Callable
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
-from . import progresso, seletor
+from . import mapas, progresso, seletor
 from .connectors import SUPPORTED
 from .service import Service
 from .sqlguard import UnsafeSQL
@@ -101,6 +101,14 @@ def create_app(
     @app.post("/api/analises/{analysis_id}/cruzamentos")
     def crossing(analysis_id: str, spec: dict = Body(embed=True)):
         return _guard(service.add_crossing, analysis_id, spec)
+
+    @app.get("/api/malha")
+    def mesh(nivel: str, ufs: str = ""):
+        """Malha do IBGE embutida no pacote. Nada sai do computador."""
+        states = {code for code in ufs.split(",") if code in mapas.UF_SIGLAS}
+        if nivel not in ("uf", "municipio") or (nivel == "municipio" and not states):
+            raise HTTPException(400, "Nível de mapa inválido.")
+        return mapas.subset(nivel, states)
 
     @app.get("/api/estado")
     def status():

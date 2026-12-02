@@ -33,7 +33,9 @@ SCATTER_POINTS = 1500
 HEAT_LEVELS = 15
 BAND_WORDS = {"faixa", "classe", "bucket", "nivel", "categoria"}
 FUNCTIONS = {"contagem", "soma", "media", "mediana", "taxa"}
-OPERATORS = {"=", "!=", ">", ">=", "<", "<=", "contem"}
+OPERATORS = {"=", "!=", ">", ">=", "<", "<=", "contem", "preenchido"}
+MAX_STAGES = 8
+OPERATOR_TEXT = {"=": "igual a", "!=": "diferente de", ">": "acima de", ">=": "de pelo menos", "<": "abaixo de", "<=": "de até", "contem": "contendo", "preenchido": "preenchido"}
 FIELDS = {"grupo", "grupo2", "x", "data", "entidade", "valor"}
 TYPES = {
     "modelo": {"nome": "Peso de cada fator", "pergunta": "Quanto cada coluna pesa, descontando as demais?", "campos": ["medida"]},
@@ -57,9 +59,12 @@ TYPES = {
               "rotulos": {"entidade": "Pedido ou cesta", "grupo": "Item"}},
     "sobrevivencia": {"nome": "Tempo de permanência", "pergunta": "Por quanto tempo quem começa continua ativo?", "campos": ["entidade", "data"],
                       "opcionais": ["grupo"], "rotulos": {"grupo": "Comparar por (opcional)"}},
+    "funil": {"nome": "Funil de etapas", "pergunta": "Quantos passam de uma etapa para a seguinte, e onde se perde mais?", "campos": ["etapas"],
+              "opcionais": ["entidade", "grupo"], "rotulos": {"entidade": "Contar por (opcional: sessão, cliente, pedido)", "grupo": "Comparar por (opcional)"}},
 }
 FUNCTION_NAMES = {"contagem": "quantidade de registros", "soma": "soma", "media": "média", "mediana": "mediana", "taxa": "taxa"}
 INTENTS = [
+    ("funil", r"funil|conversao|convertem|etapas?|abandono de carrinho|jornada de compra|passam de"),
     ("benford", r"benford|manipula|maquiad|fraud|digitos?"),
     ("registros_atipicos", r"(registros?|lancamentos?|valores?|notas?|pagamentos?|gastos?) (atipic|suspeit|fora do comum|estranh)"),
     ("previsao", r"previs|projec|proxim[oa]s? mes|quanto (vai|vamos|devemos)|forecast"),
@@ -134,9 +139,11 @@ def _is_date(column: dict) -> bool:
 
 def _condition(item: dict, columns: dict) -> str:
     name, operator, value = item.get("coluna"), item.get("op", "="), item.get("valor")
-    if name not in columns or operator not in OPERATORS or value in (None, ""):
+    if name not in columns or operator not in OPERATORS or (value in (None, "") and operator != "preenchido"):
         raise ValueError("Condição inválida.")
     col = _q(name)
+    if operator == "preenchido":
+        return f"({col} IS NOT NULL AND trim({col}::VARCHAR) <> '')"
     if operator == "contem":
         return f"contains(lower({col}::VARCHAR), lower({_lit(value)}))"
     if operator in {">", ">=", "<", "<="}:
@@ -196,8 +203,10 @@ def clean_spec(spec: dict, profile: dict) -> dict:
         if value is not None and value not in columns:
             raise ValueError("Coluna inválida na pergunta.")
         clean[field] = value
+    if kind == "funil":
+        clean["etapas"] = _clean_stages(spec.get("etapas"), columns)
     for field in TYPES[kind]["campos"]:
-        if field != "medida" and not clean.get(field):
+        if field not in {"medida", "etapas"} and not clean.get(field):
             raise ValueError("Preencha todos os campos da pergunta.")
     if clean.get("data") and not _is_date(columns[clean["data"]]):
         raise ValueError("Escolha uma coluna de data.")
@@ -231,6 +240,34 @@ def clean_spec(spec: dict, profile: dict) -> dict:
     automatic = max(5, min(MIN_GROUP, int(profile.get("linhas") or 0) // 100))
     clean["minimo"] = max(5, min(int(spec.get("minimo") or automatic), 100_000))
     return clean
+
+
+def _clean_stages(stages, columns: dict) -> list[dict]:
+    """Etapas do funil: de 2 a 8 condicoes, cada uma com um nome curto para o grafico."""
+    if not isinstance(stages, list) or not 2 <= len(stages) <= MAX_STAGES:
+        raise ValueError(f"Defina de 2 a {MAX_STAGES} etapas para o funil.")
+    clean, names = [], set()
+    for item in stages:
+        item = item if isinstance(item, dict) else {}
+        entry = {"coluna": item.get("coluna"), "op": item.get("op") or "=", "valor": item.get("valor")}
+        _condition(entry, columns)
+        if entry["op"] == "preenchido":
+            entry["valor"] = None
+        name = " ".join(str(item.get("nome") or "").split())[:60] or stage_name(entry)
+        if name in names:
+            raise ValueError("Use nomes diferentes para as etapas.")
+        names.add(name)
+        clean.append({**entry, "nome": name})
+    return clean
+
+
+def stage_name(item: dict, labels: dict | None = None) -> str:
+    column = (labels or {}).get(item["coluna"], item["coluna"])
+    if item["op"] == "preenchido":
+        return f"{column} preenchido"[:60]
+    if item["op"] == "=":
+        return str(item["valor"])[:60]
+    return f"{column} {OPERATOR_TEXT[item['op']]} {item['valor']}"[:60]
 
 
 def _measure(spec: dict, columns: dict) -> tuple[str, str]:
@@ -275,8 +312,9 @@ def measure_label(spec: dict, labels: dict) -> str:
         return "quantidade de registros"
     if function == "taxa":
         condition = measure["condicao"]
-        symbol = {"=": "igual a", "!=": "diferente de", ">": "acima de", ">=": "de pelo menos", "<": "abaixo de", "<=": "de até", "contem": "contendo"}[condition["op"]]
-        return f"taxa de {labels.get(condition['coluna'], condition['coluna'])} {symbol} {condition['valor']}"
+        if condition["op"] == "preenchido":
+            return f"taxa de {labels.get(condition['coluna'], condition['coluna'])} preenchido"
+        return f"taxa de {labels.get(condition['coluna'], condition['coluna'])} {OPERATOR_TEXT[condition['op']]} {condition['valor']}"
     name = labels.get(measure["coluna"], measure["coluna"])
     return f"{FUNCTION_NAMES[function]} de {name[0].lower() + name[1:] if not name[:2].isupper() else name}"
 
@@ -304,9 +342,12 @@ def describe(spec: dict, labels: dict) -> str:
         "perfis": lambda: f"Que perfis parecidos existem entre {name('entidade')}?",
         "cesta": lambda: f"Quais {name('grupo')} aparecem juntos no mesmo {name('entidade')}?",
         "sobrevivencia": lambda: f"Por quanto tempo {name('entidade')} continua ativo?" + (f" Comparando por {name('grupo')}." if spec.get("grupo") else ""),
+        "funil": lambda: ("Quantos passam por " + " › ".join(item["nome"] for item in spec.get("etapas") or [])
+                          + (f", contando por {name('entidade')}" if spec.get("entidade") else "") + "?"
+                          + (f" Comparando por {name('grupo')}." if spec.get("grupo") else "")),
     }[kind]()
     if spec.get("filtros"):
-        text += " Recorte: " + "; ".join(f"{labels.get(f['coluna'], f['coluna'])} {f['op']} {f['valor']}" for f in spec["filtros"]) + "."
+        text += " Recorte: " + "; ".join(f"{labels.get(f['coluna'], f['coluna'])} {f['op']}{'' if f['op'] == 'preenchido' else ' ' + str(f['valor'])}" for f in spec["filtros"]) + "."
     return text
 
 
@@ -1175,6 +1216,9 @@ def suggest_questions(profile: dict, roles: dict, labels: dict, con=None) -> lis
         specs.append({"tipo": "perfis", "entidade": customer or entity})
     if customer and date:
         specs.append({"tipo": "sobrevivencia", "entidade": customer, "data": date})
+    funnel = suggest_funnel(columns, roles)
+    if funnel:
+        specs.append(funnel)
     result = []
     for spec in specs:
         try:
@@ -1183,6 +1227,32 @@ def suggest_questions(profile: dict, roles: dict, labels: dict, con=None) -> lis
             continue
         result.append({"titulo": describe(clean, labels), "tipo": clean["tipo"], "spec": clean})
     return result
+
+
+EVENT_COLUMN = re.compile(r"(^|_)(event|events|evento|eventos|acao|action|etapa|etapas|stage|step|fase|funil|funnel)(_|$)", re.IGNORECASE)
+FUNNEL_UNIT = re.compile(r"(^|_)(session|sessao|sessoes|visita|visit|user|usuario|cliente|customer|lead)(_|$)", re.IGNORECASE)
+NOT_A_STEP = re.compile(r"estimad|previs|prazo|limite|nasc|birth|expira|vencimento|dose|vacin|digita|atualiza|cadastr|geracao", re.IGNORECASE)
+MAX_DATE_STAGES = 6
+
+
+def suggest_funnel(columns: dict, roles: dict) -> dict | None:
+    """Funil sugerido pelo que a base tem: uma coluna de evento (etapas pela frequencia) ou varias datas preenchidas em sequencia."""
+    for column in columns.values():
+        top = column.get("mais_frequentes") or []
+        counts = [item["contagem"] for item in top]
+        if (column["classe"] == "dimensao" and EVENT_COLUMN.search(column["nome"]) and 2 <= column["distintos"] <= len(top)
+                and len(set(counts)) == len(counts)):
+            stages = [{"coluna": column["nome"], "op": "=", "valor": item["valor"]} for item in top[:MAX_STAGES]]
+            units = sorted((c["nome"] for c in columns.values() if c["nome"] != column["nome"] and FUNNEL_UNIT.search(c["nome"])
+                            and c["classe"] in {"identificador", "dimensao", "texto"}),
+                           key=lambda name: (not re.search(r"sess|visit", name, re.IGNORECASE), name))
+            return {"tipo": "funil", "etapas": stages, "entidade": units[0] if units else None}
+    dates = [c for c in columns.values() if _is_date(c) and not NOT_A_STEP.search(c["nome"])]
+    dates.sort(key=lambda c: (c["nulos"], c["nome"]))
+    # Muitas datas (como nas fichas de saude) nao formam uma sequencia: melhor nao sugerir do que sugerir errado.
+    if 3 <= len(dates) <= MAX_DATE_STAGES and dates[-1]["nulos"] > dates[0]["nulos"]:
+        return {"tipo": "funil", "etapas": [{"coluna": c["nome"], "op": "preenchido", "valor": None} for c in dates[:MAX_STAGES]], "entidade": None}
+    return None
 
 
 def _match_columns(text: str, columns: dict, labels: dict) -> list[str]:
@@ -1265,9 +1335,15 @@ def interpret(text: str, profile: dict, roles: dict, labels: dict) -> dict:
         spec["grupo"] = next((name for name in [*groups, roles.get("produto"), roles.get("categoria")] if name in columns and name != spec["entidade"]), None)
     if kind == "chance" and measure["funcao"] != "taxa":
         spec["medida"] = {"funcao": "taxa", "coluna": None, "condicao": None}
-    if kind in {"perfis", "sobrevivencia", "benford", "registros_atipicos"} and "grupo" not in TYPES[kind]["campos"]:
+    if kind in {"perfis", "sobrevivencia", "benford", "registros_atipicos", "funil"} and "grupo" not in TYPES[kind]["campos"]:
         spec["grupo"] = None
+    if kind == "funil":
+        suggested = suggest_funnel(columns, roles) or {}
+        spec["etapas"] = suggested.get("etapas") or []
+        spec["entidade"] = suggested.get("entidade")
     missing = [field for field in TYPES[kind]["campos"] if field != "medida" and not spec.get(field)]
+    if kind == "funil" and len(spec.get("etapas") or []) < 2:
+        missing = ["etapas"]
     try:
         readable = describe(clean_spec(spec, profile), labels) if not missing else None
     except ValueError:

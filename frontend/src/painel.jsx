@@ -3,10 +3,19 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { fmt, fmtDate } from "./api.js";
 import Chart from "./Chart.jsx";
+import { setMeshSource } from "./malha.js";
 import { chartSeries, columnValue, recentChange, resolveChart, smallGroups, targetStatus } from "./chartRules.js";
 import "./styles.css";
 
 const data = JSON.parse(document.getElementById("dados").textContent);
+// O painel exportado leva a malha dos mapas dentro do arquivo: nenhuma chamada externa.
+setMeshSource(async (level, states) => {
+  const part = data.malhas?.[level];
+  if (!part) throw new Error("Malha não incluída.");
+  if (level === "uf") return part;
+  const areas = Object.fromEntries(Object.entries(part.areas).filter(([code]) => states.includes(code.slice(0, 2))));
+  return { ...part, areas };
+});
 const signed = (value) => `${value > 0 ? "+" : ""}${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
 
 function UnitValue({ value, visual = {} }) {

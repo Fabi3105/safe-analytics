@@ -1155,7 +1155,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
   const shown = result && !result.erro ? resolveChart(panel, result) : panel.tipo;
   const isChart = !!series && shown !== "tabela";
   // Graficos especiais desenham o resultado inteiro: ordem, limite e eixos nao se aplicam.
-  const fixedShape = !!SHAPES[shown] || shown === "mosaico";
+  const fixedShape = !!SHAPES[shown] || shown === "mosaico" || shown === "mapa";
   const visual = panel.visual || {};
   const choices = result && !result.erro ? chartChoices(panel, result) : [];
   const change = (patch) => {
