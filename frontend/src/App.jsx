@@ -356,6 +356,33 @@ function LevelSetup({ tables, level, setLevel, invalidate, tablePayload }) {
   );
 }
 
+// Nomes que nao acharam o cadastro: o analista decide quais grafias equivalem. Nada e ligado sozinho.
+function NameMatches({ item, onAccept, busy }) {
+  const gaps = item.sem_traducao;
+  const [marked, setMarked] = useState(() => new Set(gaps.sugestoes.filter((s) => s.similaridade >= 0.95).map((s) => s.origem)));
+  if (!gaps.chaves) return null;
+  const toggle = (origem) => setMarked((old) => { const next = new Set(old); if (next.has(origem)) next.delete(origem); else next.add(origem); return next; });
+  return (
+    <div className="notice warning stack">
+      <p><b>● {fmt(gaps.chaves)} {gaps.chaves === 1 ? "nome" : "nomes"} de {item.fonte} sem tradução</b> ({fmt(gaps.linhas)} linhas). {gaps.sugestoes.length ? "Confira as grafias parecidas no cadastro e marque só as que são o mesmo lugar." : "Nenhuma grafia parecida no cadastro."}</p>
+      {!!gaps.sugestoes.length && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Usar</th><th>Em {item.fonte}</th><th>No cadastro</th><th className="num">Semelhança</th><th className="num">Linhas</th></tr></thead>
+            <tbody>{gaps.sugestoes.map((s) => (
+              <tr key={s.origem}>
+                <td><input type="checkbox" aria-label={`Usar ${s.destino} para ${s.origem}`} checked={marked.has(s.origem)} onChange={() => toggle(s.origem)} /></td>
+                <td>{s.origem}</td><td>{s.destino}</td><td className="num">{fmt(Math.round(s.similaridade * 100))}%</td><td className="num">{fmt(s.linhas)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {!!gaps.sugestoes.length && <div className="actions start"><button type="button" disabled={busy || !marked.size} onClick={() => onAccept(Object.fromEntries(gaps.sugestoes.filter((s) => marked.has(s.origem)).map((s) => [s.origem, s.destino])))}>Aceitar marcadas e verificar de novo</button></div>}
+    </div>
+  );
+}
+
 function JoinBuilder({ onNext }) {
   const [mode, setMode] = useState("chave");
   const [level, setLevel] = useState({ nome: "municipio", fontes: {}, denominador: null });
@@ -437,12 +464,19 @@ function JoinBuilder({ onNext }) {
     tabelas: payload().tabelas,
     nivel: { nome: level.nome || "chave", denominador: level.denominador, fontes: tables.map((t) => ({ apelido: t.apelido, ...(level.fontes[t.apelido] || {}) })) },
   });
-  const check = () => run(async () => {
-    if (mode === "nivel") setPreview({ nivel: true, ...(await api.post("/api/cruzamento/nivel/previa", levelPayload())) });
+  const check = (override) => run(async () => {
+    if (mode === "nivel") setPreview({ nivel: true, ...(await api.post("/api/cruzamento/nivel/previa", override || levelPayload())) });
     else setPreview(await api.post("/api/cruzamento/previa", payload()));
     setAccepted(false);
   });
   const ready = preview && !preview.sem_correspondencia && (!preview.multiplica || accepted);
+  const acceptMatches = (fonte, pairs) => {
+    const current = level.fontes[fonte] || {};
+    const traducao = { ...current.traducao, equivalencias: { ...(current.traducao?.equivalencias || {}), ...pairs } };
+    const next = { ...level, fontes: { ...level.fontes, [fonte]: { ...current, traducao } } };
+    setLevel(next);
+    check({ tabelas: payload().tabelas, nivel: { nome: next.nome || "chave", denominador: next.denominador, fontes: tables.map((t) => ({ apelido: t.apelido, ...(next.fontes[t.apelido] || {}) })) } });
+  };
   const tableFields = ({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba }) => ({ apelido, caminho, arquivos, padrao, linhas_ignoradas, aba });
   const applyTemplate = (id) => run(async () => {
     const template = await api.get(`/api/cruzamento/modelos/${id}`);
@@ -565,7 +599,7 @@ function JoinBuilder({ onNext }) {
       })}
       {!!unlinked.length && <p className="notice warning"><b>● Fora do modelo:</b> {unlinked.join(", ")} não tem chave em comum com as demais fontes e não será usada.</p>}
       <Notice error={error} />
-      {tables.length >= 2 && <div className="actions start"><button type="button" disabled={busy} onClick={check}>{busy ? "Verificando..." : "Verificar cruzamento"}</button></div>}
+      {tables.length >= 2 && <div className="actions start"><button type="button" disabled={busy} onClick={() => check()}>{busy ? "Verificando..." : "Verificar cruzamento"}</button></div>}
       {preview?.nivel && (
         <section className="join-result">
           <h3>Resultado da verificação</h3>
@@ -577,6 +611,7 @@ function JoinBuilder({ onNext }) {
             </table>
           </div>
           {preview.avisos.map((item) => <p className={`notice ${item.severidade === "critico" ? "critical" : "warning"}`} key={item.texto}><b>{item.severidade === "critico" ? "▲ Crítico:" : "● Atenção:"}</b> {item.texto}</p>)}
+          {preview.fontes.filter((item) => item.sem_traducao?.chaves).map((item) => <NameMatches key={`${item.fonte}-${item.sem_traducao.chaves}`} item={item} busy={busy} onAccept={(pairs) => acceptMatches(item.fonte, pairs)} />)}
           {!preview.avisos.length && <p className="notice good"><b>✓ Todas as fontes encontraram o campo comum.</b> Cada uma será somada por {preview.nivel}, sem multiplicar linhas.</p>}
         </section>
       )}
@@ -1330,7 +1365,49 @@ function ExportDialog({ id, job, onClose, onDone }) {
   );
 }
 
-function Quality({ profile, labels = {}, custom = {}, busy, onSaveLabels }) {
+// Grupos com poucos registros podem identificar pessoas: nas entregas, os numeros deles sao ocultados.
+function SmallGroups({ value = 0, busy, onChange }) {
+  return (
+    <section className="card small-groups">
+      <label>Proteção de grupos pequenos nas entregas
+        <select value={value} disabled={busy} onChange={(e) => onChange(Number(e.target.value))}>
+          <option value={0}>Desligada</option>
+          {[3, 5, 10, 20].map((n) => <option key={n} value={n}>Ocultar grupos com menos de {n} registros</option>)}
+        </select>
+      </label>
+      <p className="muted small">Vale para PDF, Word, resumo e painel exportado. Um grupo de 1 ou 2 pessoas, como "diretores da filial X", pode revelar quem é. A tela continua completa para o analista.</p>
+    </section>
+  );
+}
+
+// Dicionario oficial da base (INEP, MTE, TSE...): as descricoes viram os nomes das colunas na apresentacao.
+function DictionaryPicker({ onApply, onClear, hasDictionary, busy }) {
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState([]);
+  const [note, setNote] = useState("");
+  const apply = async () => {
+    const result = await onApply(file[0]);
+    if (result) { setNote(`${result.colunas_descritas} de ${result.colunas} colunas ganharam a descrição do dicionário.`); setOpen(false); setFile([]); }
+  };
+  return (
+    <div className="stack">
+      <div className="actions start">
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>Carregar dicionário de dados</button>
+        {hasDictionary && <button type="button" disabled={busy} onClick={async () => { if (await onClear()) setNote("Dicionário retirado: voltaram os nomes automáticos."); }}>Retirar dicionário</button>}
+        <span className="muted small">Use o dicionário oficial que acompanha a base, em Excel ou CSV. Muda só os nomes exibidos.</span>
+      </div>
+      {note && <p className="notice good">{note}</p>}
+      {open && (
+        <div className="stack">
+          <FileBrowser selected={file} onSelect={(items) => setFile(items.slice(-1))} />
+          <div className="actions start"><button type="button" className="primary" disabled={busy || !file.length} onClick={apply}>{busy ? "Lendo..." : "Usar este dicionário"}</button></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Quality({ profile, labels = {}, custom = {}, busy, onSaveLabels, dictionary }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({});
   const start = () => { setDraft(Object.fromEntries(profile.detalhe_colunas.map((c) => [c.nome, labels[c.nome] || c.nome]))); setEditing(true); };
@@ -1346,6 +1423,7 @@ function Quality({ profile, labels = {}, custom = {}, busy, onSaveLabels }) {
           {editing ? <><button onClick={() => setEditing(false)}>Cancelar</button><button className="primary" disabled={busy} onClick={save}>Salvar nomes</button></> : <button onClick={start}>Renomear colunas</button>}
         </div>
       </header>
+      {dictionary && <DictionaryPicker {...dictionary} busy={busy} />}
       <div className="table-wrap tall">
         <table>
           <thead><tr><th>Coluna</th><th>Classe</th><th className="num">Nulos</th><th className="num">Distintos</th><th>Apontamentos</th></tr></thead>
@@ -1758,6 +1836,9 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
   const cleaningLog = doc.higienizacao_registro;
   const saveRoles = (papeis) => run(async () => { setDoc(await api.put(`/api/analises/${id}/papeis`, { papeis })); return true; });
   const saveLabels = (rotulos) => run(async () => { setDoc(await api.put(`/api/analises/${id}/rotulos`, { rotulos })); return true; });
+  const saveSmallGroups = (minimo) => run(async () => { setDoc(await api.put(`/api/analises/${id}/sigilo`, { minimo })); return true; });
+  const applyDictionary = (caminho) => run(async () => { const result = await api.post(`/api/analises/${id}/dicionario`, { caminho }); setDoc(result.analise); return result; });
+  const clearDictionary = () => run(async () => { setDoc(await api.del(`/api/analises/${id}/dicionario`)); return true; });
   const saveTarget = (panelId, next) => run(async () => {
     const metas = { ...(doc.metas || {}) };
     if (next) metas[panelId] = next; else delete metas[panelId];
@@ -1860,7 +1941,8 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
       {!presenting && <ValueNames id={id} doc={doc} onSaved={setDoc} />}
       {atLeast(level, "analista") && <CompareCuts id={id} doc={doc} />}
       {atLeast(level, "analista") && <Changes id={id} doc={doc} />}
-      <div className="no-present"><Quality profile={data.perfil} labels={doc.rotulos} custom={doc.rotulos_personalizados} busy={busy} onSaveLabels={saveLabels} /></div>
+      <div className="no-present"><SmallGroups value={doc.minimo_celula || 0} busy={busy} onChange={saveSmallGroups} /></div>
+      <div className="no-present"><Quality profile={data.perfil} labels={doc.rotulos} custom={doc.rotulos_personalizados} busy={busy} onSaveLabels={saveLabels} dictionary={{ onApply: applyDictionary, onClear: clearDictionary, hasDictionary: !!doc.dicionario && Object.keys(doc.dicionario).length > 0 }} /></div>
       <footer className="signature"><Mark size={18} /><span>Gerado com <b>Safe Analytics</b></span>{identity.empresa && <span>· Preparado para {identity.empresa}</span>}<span className="grow" /><span>Documento confidencial</span></footer>
     </div>
   );

@@ -24,7 +24,7 @@ EVENT_NAMES = {
     "justificativa_registrada": "Justificativa do analista registrada", "objetivo_definido": "Pergunta do negócio definida",
     "periodo_definido": "Período definido", "papeis_confirmados": "Significado das colunas confirmado", "metas_definidas": "Metas definidas",
     "temas_definidos": "Temas dos comentários definidos", "alertas_gerados": "Alertas gerados na atualização",
-    "modelo_cruzamento_salvo": "Modelo de cruzamento salvo", "modelo_cruzamento_excluido": "Modelo de cruzamento excluído",
+    "modelo_cruzamento_salvo": "Modelo de cruzamento salvo", "dicionario_aplicado": "Dicionário de dados aplicado", "sigilo_definido": "Proteção de grupos pequenos definida", "modelo_cruzamento_excluido": "Modelo de cruzamento excluído",
 }
 DESTINATIONS = {"padrao": "pasta padrão", "local": "disco local", "removivel": "drive removível", "rede": "rede", "nuvem": "pasta na nuvem"}
 

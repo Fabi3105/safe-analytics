@@ -89,8 +89,30 @@ def _unique_headers(raw: tuple) -> list[str]:
 ALL_SHEETS = "*"
 
 
-def _read_sheet(worksheet) -> tuple[list[str], list[list]]:
-    rows = worksheet.iter_rows(values_only=True)
+HEADER_SCAN = 20
+
+
+def _header_row(worksheet) -> int:
+    """Linha do cabecalho quando a planilha comeca com titulo ("Relatorio exportado em...").
+
+    O cabecalho e a primeira linha com o maior numero de celulas preenchidas entre as 20 primeiras.
+    So troca a primeira linha quando ela tem menos da metade das celulas do cabecalho encontrado."""
+    filled = []
+    for number, row in enumerate(worksheet.iter_rows(min_row=1, max_row=HEADER_SCAN, values_only=True), start=1):
+        filled.append((number, sum(1 for cell in row if cell not in (None, ""))))
+    if not filled:
+        return 1
+    most = max(count for _n, count in filled)
+    first = filled[0][1]
+    if most < 2 or first * 2 > most:
+        return 1
+    return next(number for number, count in filled if count == most)
+
+
+def _read_sheet(worksheet, skip: int = 0) -> tuple[list[str], list[list]]:
+    """`skip` conta linhas fisicas da planilha, como o usuario as ve no Excel. Sem `skip`, o titulo e reconhecido."""
+    start = skip + 1 if skip else _header_row(worksheet)
+    rows = worksheet.iter_rows(min_row=start, values_only=True)
     headers = _unique_headers(next(rows, ()))
     columns: list[list] = [[] for _ in headers]
     for row in rows:
@@ -99,14 +121,14 @@ def _read_sheet(worksheet) -> tuple[list[str], list[list]]:
     return headers, columns
 
 
-def _excel_to_arrow(path: Path, sheet: str | None) -> pa.Table:
+def _excel_to_arrow(path: Path, sheet: str | None, skip: int = 0) -> pa.Table:
     """Le uma aba, ou todas as abas com as mesmas colunas, empilhadas (como um ano por aba)."""
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         if sheet == ALL_SHEETS:
             headers, columns = None, None
             for worksheet in workbook.worksheets:
-                names, values = _read_sheet(worksheet)
+                names, values = _read_sheet(worksheet, skip)
                 if not names or not any(name for name in names):
                     continue
                 if headers is None:
@@ -123,7 +145,7 @@ def _excel_to_arrow(path: Path, sheet: str | None) -> pa.Table:
         else:
             if sheet and sheet not in workbook.sheetnames:
                 raise ValueError("Aba do Excel não encontrada.")
-            headers, columns = _read_sheet(workbook[sheet] if sheet else workbook.worksheets[0])
+            headers, columns = _read_sheet(workbook[sheet] if sheet else workbook.worksheets[0], skip)
     finally:
         workbook.close()
 
@@ -307,7 +329,7 @@ def create_relation(con, name: str, files: list[Path], sheet: str | None, all_te
     if len(files) > 1 and suffix not in {".xlsx", ".xlsm"}:
         require_same_structure([_file_columns(con, item, skip_lines) for item in files])
     if suffix in {".xlsx", ".xlsm"}:
-        sheets = [_excel_to_arrow(item, sheet) for item in files]
+        sheets = [_excel_to_arrow(item, sheet, int(skip_lines or 0)) for item in files]
         if len(sheets) > 1:
             require_same_structure([table.column_names for table in sheets])
         for index, table in enumerate(sheets):

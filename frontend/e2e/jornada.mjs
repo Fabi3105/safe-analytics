@@ -108,6 +108,17 @@ try {
     if (!(await result.innerText()).includes("Todas as fontes encontraram o campo comum")) throw new Error("verificacao: " + (await result.innerText()).slice(0, 200));
   });
 
+  await step("grafia diferente: sugestao aceita pelo analista", async () => {
+    const box = page.locator(".notice", { hasText: "sem tradução" });
+    await box.waitFor();
+    const pick = box.getByRole("checkbox").first();
+    if (!(await pick.isChecked())) await pick.check();
+    await box.getByRole("button", { name: "Aceitar marcadas e verificar de novo" }).click();
+    await page.waitForFunction(() => !document.body.innerText.includes("sem tradução"));
+    const linha = await page.locator(".join-result tr", { hasText: "eleicao" }).innerText();
+    if (!linha.includes("100%")) throw new Error("cobertura depois de aceitar: " + linha);
+  });
+
   await step("salvar modelo de cruzamento", async () => {
     await page.getByLabel("Salvar esta configuração como modelo").fill("Municipios teste");
     await page.getByRole("button", { name: "Salvar modelo" }).click();
@@ -125,6 +136,16 @@ try {
     await page.getByRole("heading", { name: "Onde focar a análise?" }).waitFor();
     await page.getByRole("button", { name: /Montar painel com|Usar painel padrão/ }).first().click();
     await page.locator(".panel").first().waitFor();
+  });
+
+  await step("dicionario de dados", async () => {
+    await page.getByRole("button", { name: "Carregar dicionário de dados" }).click();
+    await goTo(dados);
+    await page.locator(".browser li", { hasText: "dicionario.csv" }).locator("input[type=checkbox]").check();
+    await page.getByRole("button", { name: "Usar este dicionário" }).click();
+    await page.locator(".notice", { hasText: "ganharam a descrição do dicionário" }).waitFor();
+    const texto = await page.locator("body").innerText();
+    if (!texto.includes("Salario mensal do vinculo")) throw new Error("descricao nao apareceu nos nomes");
   });
 
   await step("usar o modelo e trocar um arquivo", async () => {
@@ -160,6 +181,16 @@ try {
     await page.getByRole("button", { name: "Ver removidos" }).click();
     await page.getByRole("button", { name: "Restaurar", exact: true }).first().click();
     await page.waitForFunction((n) => document.querySelectorAll(".panel").length === n, before);
+  });
+
+  await step("protecao de grupos pequenos", async () => {
+    await page.getByLabel("Proteção de grupos pequenos nas entregas").selectOption("5");
+    await page.waitForFunction(() => document.querySelector(".small-groups select")?.value === "5" && !document.querySelector(".small-groups select").disabled);
+    // Sai e volta para a analise: a escolha fica guardada no cofre.
+    await page.getByRole("link", { name: "Análises" }).or(page.getByRole("button", { name: "Análises", exact: true })).first().click();
+    await page.getByRole("button", { name: /^Vendas/ }).first().click();
+    await page.getByLabel("Proteção de grupos pequenos nas entregas").waitFor();
+    if ((await page.getByLabel("Proteção de grupos pequenos nas entregas").inputValue()) !== "5") throw new Error("a escolha nao ficou salva");
   });
 } catch (error) {
   await page.screenshot({ path: path.join(work, "e2e-falha.png"), fullPage: true }).catch(() => {});

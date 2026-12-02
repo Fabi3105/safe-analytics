@@ -98,13 +98,16 @@ def sinteticos(pasta: Path) -> None:
     cidades = [(f"35{n:04d}0", f"Cidade {n}", rng.choice(["SP", "MG"])) for n in range(60)]
     (pasta / "emprego.csv").write_text("municipio;saldomovimentacao;salario\n" + "\n".join(
         f"{c[:6]};{rng.choice([1, -1])};{rng.uniform(1400, 6000):.2f}" for c, _n, _u in cidades for _ in range(rng.randint(5, 40))), encoding="utf-8")
+    # Dicionario de dados no formato livre dos orgaos publicos: titulo, tipo e descricao.
+    (pasta / "dicionario.csv").write_text("Dicionario de variaveis;;\nVARIAVEL;TIPO;DESCRICAO\nsaldomovimentacao;Num;Saldo de admissoes menos desligamentos\n"
+                                          "salario;Num;Salario mensal do vinculo\nMdaPotenciaInstaladaKW;Num;Potencia instalada em kW\n", encoding="utf-8")
     # Segundo mes do emprego, com as mesmas colunas: serve para testar a troca de arquivo num modelo salvo.
     (pasta / "emprego_mes2.csv").write_text("municipio;saldomovimentacao;salario\n" + "\n".join(
         f"{c[:6]};{rng.choice([1, -1])};{rng.uniform(1400, 6000):.2f}" for c, _n, _u in cidades for _ in range(rng.randint(5, 40))), encoding="utf-8")
     (pasta / "energia.csv").write_text("CodMunicipioIbge;NomMunicipio;SigUF;MdaPotenciaInstaladaKW\n" + "\n".join(
         f"{c};{n};{u};{rng.uniform(1, 20):.2f}".replace(".", ",") for c, n, u in cidades for _ in range(3)), encoding="utf-8")
     (pasta / "eleicao.csv").write_text("NM_MUNICIPIO;SG_UF;NM_VOTAVEL;QT_VOTOS\n" + "\n".join(
-        f"{n.upper()};{u};{v};{rng.randint(50, 900)}" for _c, n, u in cidades for v in ("ANA", "BRUNO")), encoding="utf-8")
+        f"{(n.upper() if n != 'Cidade 7' else 'CIDADDE 7')};{u};{v};{rng.randint(50, 900)}" for _c, n, u in cidades for v in ("ANA", "BRUNO")), encoding="utf-8")  # um nome com grafia errada
 
 
 def ambiente_limpo(base: Path) -> dict:

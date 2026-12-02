@@ -86,8 +86,13 @@ def _clean_config(nivel: dict, tables: list[dict]) -> dict:
             bridge = snake_case(translation.get("fonte") or "")[:30]
             if bridge not in by_name or bridge == alias or not translation.get("colunas") or not translation.get("para"):
                 raise ValueError("Tradução inválida.")
+            pairs = translation.get("equivalencias") or {}
+            if not isinstance(pairs, dict) or len(pairs) > MAX_EQUIVALENCES:
+                raise ValueError("Equivalências inválidas.")
             translation = {"fonte": bridge, "colunas": [str(c) for c in translation["colunas"]], "para": [str(c) for c in (translation["para"] if isinstance(translation["para"], list) else [translation["para"]])],
-                           "normalizacao_para": translation.get("normalizacao_para") or "texto"}
+                           "normalizacao_para": translation.get("normalizacao_para") or "texto",
+                           # Grafias diferentes aceitas pelo analista: "paraizo|rj" equivale a "paraiso|rj" do cadastro.
+                           "equivalencias": {str(k)[:200]: str(v)[:200] for k, v in pairs.items() if str(k).strip() and str(v).strip()}}
             if translation["normalizacao_para"] not in NORMALIZERS:
                 raise ValueError("Tradução inválida.")
         filtro = item.get("filtro") or None
@@ -128,10 +133,43 @@ def _keyed(con, source: dict, tables: list[dict]) -> str:
         con.execute(f"""CREATE TEMP TABLE _map{index} AS SELECT de, any_value(para) AS para FROM
                         (SELECT DISTINCT {de} AS de, {para} AS para FROM t{bridge} b WHERE ({de}) IS NOT NULL AND ({para}) IS NOT NULL)
                         GROUP BY de HAVING count(*) = 1""")
-        con.execute(f"CREATE TEMP VIEW {name} AS SELECT m.para AS _k, x.* FROM t{index} x LEFT JOIN _map{index} m ON ({own}) = m.de {where}")
+        if translation.get("equivalencias"):
+            values = ", ".join(f"({_lit(k)}, {_lit(v)})" for k, v in translation["equivalencias"].items())
+            con.execute(f"CREATE TEMP TABLE _eq{index} AS SELECT * FROM (VALUES {values}) AS e(origem, destino)")
+            con.execute(f"""CREATE TEMP VIEW {name} AS SELECT m.para AS _k, x.* FROM t{index} x LEFT JOIN _eq{index} e ON ({own}) = e.origem
+                            LEFT JOIN _map{index} m ON coalesce(e.destino, ({own})) = m.de {where}""")
+        else:
+            con.execute(f"CREATE TEMP VIEW {name} AS SELECT m.para AS _k, x.* FROM t{index} x LEFT JOIN _map{index} m ON ({own}) = m.de {where}")
     else:
         con.execute(f"CREATE TEMP VIEW {name} AS SELECT {own} AS _k, x.* FROM t{index} x {where}")
     return name
+
+
+MAX_EQUIVALENCES = 2000
+SIMILAR_MIN = 0.88
+MAX_SUGGESTIONS = 60
+
+
+def translation_gaps(con, source: dict, relation: str) -> dict:
+    """Nomes que nao acharam o cadastro e o mais parecido dele, na mesma UF. So para o analista decidir.
+
+    A comparacao e pela semelhanca de Jaro-Winkler entre nomes ja sem acento e em minusculas. Nada e
+    ligado sozinho: so as equivalencias aceitas entram na traducao."""
+    index = source["indice"]
+    own = key_sql("x", source["colunas"], source["normalizacao"])
+    where = f"AND x.{_q(source['filtro']['coluna'])}::VARCHAR = {_lit(source['filtro']['valor'])}" if source["filtro"] else ""
+    con.execute(f"""CREATE OR REPLACE TEMP TABLE _faltam{index} AS SELECT ({own}) AS origem, count(*) AS linhas
+                              FROM t{index} x WHERE ({own}) IS NOT NULL {where} AND ({own}) NOT IN (SELECT de FROM _map{index})
+                              AND ({own}) NOT IN (SELECT origem FROM {'_eq' + str(index) if source['traducao'].get('equivalencias') else '(SELECT NULL::VARCHAR AS origem WHERE FALSE)'})
+                              GROUP BY 1""")
+    keys, rows = con.execute(f"SELECT count(*), coalesce(sum(linhas), 0) FROM _faltam{index}").fetchone()
+    group = "split_part(f.origem, '|', 2) = split_part(m.de, '|', 2) AND" if len(source["colunas"]) > 1 else ""
+    found = con.execute(f"""SELECT origem, destino, similaridade, linhas FROM (
+            SELECT f.origem, m.de AS destino, round(jaro_winkler_similarity(split_part(f.origem, '|', 1), split_part(m.de, '|', 1)), 3) AS similaridade, f.linhas,
+                   row_number() OVER (PARTITION BY f.origem ORDER BY jaro_winkler_similarity(split_part(f.origem, '|', 1), split_part(m.de, '|', 1)) DESC, m.de) AS ordem
+            FROM (SELECT * FROM _faltam{index} ORDER BY linhas DESC, origem LIMIT 400) f JOIN _map{index} m ON {group} TRUE)
+        WHERE ordem = 1 AND similaridade >= {SIMILAR_MIN} ORDER BY linhas DESC, origem LIMIT {MAX_SUGGESTIONS}""").fetchall()
+    return {"chaves": keys, "linhas": int(rows), "sugestoes": [{"origem": o, "destino": d, "similaridade": float(sim), "linhas": int(n)} for o, d, sim, n in found]}
 
 
 def _coverage(con, relation: str) -> dict:
@@ -222,7 +260,10 @@ def preview_level(tabelas: list[dict], nivel: dict, cache=None) -> dict:
             progresso.part(10, 80, number, len(config["fontes"]), f"Conferindo {source['apelido']} ({number + 1} de {len(config['fontes'])})")
             relation = _keyed(con, source, tables)
             keyed.append(relation)
-            report.append({"fonte": source["apelido"], **_coverage(con, relation), "traduzida": bool(source["traducao"])})
+            item = {"fonte": source["apelido"], **_coverage(con, relation), "traduzida": bool(source["traducao"])}
+            if source["traducao"]:
+                item["sem_traducao"] = translation_gaps(con, source, relation)
+            report.append(item)
         union = " UNION ".join(f"SELECT _k FROM {relation} WHERE _k IS NOT NULL" for relation in keyed)
         total = con.execute(f"SELECT count(*) FROM ({union})").fetchone()[0]
         everywhere = con.execute(" INTERSECT ".join(f"SELECT DISTINCT _k FROM {relation} WHERE _k IS NOT NULL" for relation in keyed)).fetchall()
@@ -349,7 +390,7 @@ def suggest_level(tabelas: list[dict]) -> dict:
 
 
 # Muda quando a forma de resumir as fontes muda: a base guardada de uma versao antiga e refeita.
-LEVEL_FORMAT = 1
+LEVEL_FORMAT = 2
 
 
 def level_cache_key(digest: str, config: dict) -> str:
@@ -561,6 +602,42 @@ def _cross_sql(measures: list[tuple[str, str]], names: dict[str, str] | None = N
     return _finish(parts, base)
 
 
+MIN_PER_GROUP = 5
+WITHIN_PAIRS = 10
+
+
+def _within_pair(left: str, right: str, uf: str, label: str) -> str:
+    """Correlacao geral e dentro da mesma UF: cada lugar e ordenado so contra os do proprio estado.
+
+    Se a relacao some dentro da UF, ela vinha da diferenca entre estados (regiao, renda media do estado).
+    Se continua, nao e so regiao."""
+    x, y = f"{_q(left)}::DOUBLE", f"{_q(right)}::DOUBLE"
+    return (f"SELECT {_lit(label)} AS par, round(corr(r1, r2), 2) AS geral, round(corr(w1, w2) FILTER (WHERE n >= {MIN_PER_GROUP}), 2) AS dentro_da_uf, count(*) AS lugares FROM "
+            f"(SELECT rank() OVER (ORDER BY {x}) AS r1, rank() OVER (ORDER BY {y}) AS r2, "
+            f"percent_rank() OVER (PARTITION BY {_q(uf)} ORDER BY {x}) AS w1, percent_rank() OVER (PARTITION BY {_q(uf)} ORDER BY {y}) AS w2, "
+            f"count(*) OVER (PARTITION BY {_q(uf)}) AS n FROM {VIEW_NAME} WHERE {_q(left)} IS NOT NULL AND {_q(right)} IS NOT NULL AND {_q(uf)} IS NOT NULL)")
+
+
+def _within_sql(measures: list[tuple[str, str]], uf: str, names: dict[str, str]) -> str | None:
+    pairs = [(measures[i][0], measures[j][0]) for i in range(len(measures)) for j in range(i + 1, len(measures)) if measures[i][1] != measures[j][1]]
+    if not pairs:
+        return None
+    parts = " UNION ALL ".join(_within_pair(a, b, uf, f"{names.get(a, a)} × {names.get(b, b)}") for a, b in pairs)
+    return f"SELECT * FROM ({parts}) WHERE geral IS NOT NULL AND isfinite(geral) ORDER BY abs(geral) DESC, par LIMIT {WITHIN_PAIRS}"
+
+
+def within_reading(rho: float, within: float | None) -> str:
+    """Frase curta comparando a relacao geral com a de dentro da UF."""
+    if within is None:
+        return "Não há lugares suficientes por UF para comparar dentro do mesmo estado."
+    number = str(round(within, 2)).replace(".", ",")
+    if abs(within) < 0.15 or (within * rho < 0 and abs(within) < 0.3):
+        return f"Dentro da mesma UF a relação praticamente some ({number}): ela vem sobretudo da diferença entre estados."
+    if abs(within) < abs(rho) * 0.6:
+        return f"Dentro da mesma UF a relação enfraquece ({number}): parte dela é diferença entre estados."
+    return f"Dentro da mesma UF a relação continua ({number}): não é só diferença entre estados."
+
+
 def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = None) -> list[dict]:
     """Painel inicial da base por campo comum: cobertura, relacoes entre fontes, ranking e UF."""
     name = snake_case(str(nivel.get("nome") or "chave"))
@@ -583,6 +660,11 @@ def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = Non
                        "visual": {"y": "correlacao", "rotulos": True, "legenda": LEVEL_CAVEAT}})
     label = f"{name}_nome" if f"{name}_nome" in columns else name
     uf = f"{name}_uf" if f"{name}_uf" in columns else None
+    within = _within_sql(measures, uf, level_labels([c["nome"] for c in profile["detalhe_colunas"]], nivel, labels or {})) if uf and cross else None
+    if within:
+        panels.append({"id": "v_controle_uf", "titulo": "A relação continua dentro da mesma UF? Correlação geral e dentro do estado", "tipo": "tabela", "sql": within,
+                       "visual": {"legenda": "Dentro da UF, cada lugar é comparado só com os do próprio estado. Se a correlação cai perto de zero, "
+                                             "a relação vinha da diferença entre estados, e não de algo que acontece em cada lugar."}})
     if measures:
         first, origin = measures[0]
         shown = [label, *([uf] if uf else []), *[c for c, _s in measures[:4]]]
@@ -610,6 +692,8 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
     rows = con.execute(cross).fetchall() if cross else []
     words = snake_case(str(nivel.get("nome") or "chave")).replace("_", " ")
     origin = dict(measures)
+    uf_column = f"{snake_case(str(nivel.get('nome') or 'chave'))}_uf"
+    uf_column = uf_column if any(c["nome"] == uf_column for c in profile["detalhe_colunas"]) else None
     focus, conclusions, per_pair = [], [], {}
     for pair, rho, _word, count in rows:
         left, right = pair.split(" × ")
@@ -628,9 +712,16 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
         focus.append(_item("correlacao", [left, right], f"{left} e {right} {sense}", why, min(100, abs(rho) * 110),
                            [{"titulo": f"Média de {right} por faixa de {left}", "tipo": "linha", "sql": sql}]))
         if len(conclusions) < 3 and abs(rho) >= 0.3 and per_pair[sources] == 1:
+            control = ""
+            if uf_column:
+                try:
+                    within = con.execute(_within_pair(left, right, uf_column, "")).fetchone()[2]
+                except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+                    within = None
+                control = " " + within_reading(rho, within)
             conclusions.append({
                 "id": f"nivel_{len(conclusions)}", "titulo": f"{left} e {right} {sense}",
-                "o_que": f"Nos {count} lugares que as duas fontes cobrem, a correlação de Spearman é {strength(rho)} ({number}).",
+                "o_que": f"Nos {count} lugares que as duas fontes cobrem, a correlação de Spearman é {strength(rho)} ({number}).{control}",
                 "por_que": f"As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por {words}. Mostra onde vale investigar primeiro.",
                 "acao": "Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.",
                 "impacto": round(min(100, abs(rho) * 100)), "painel": "v_correlacao", "limite": LEVEL_CAVEAT})

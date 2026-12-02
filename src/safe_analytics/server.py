@@ -165,6 +165,18 @@ def create_app(
     def level_preview(tabelas: list[dict] = Body(), nivel: dict = Body()):
         return _guard(service.level_preview, tabelas, nivel)
 
+    @app.put("/api/analises/{analysis_id}/sigilo")
+    def small_groups(analysis_id: str, minimo: int = Body(embed=True)):
+        return _guard(service.set_small_groups, analysis_id, minimo)
+
+    @app.post("/api/analises/{analysis_id}/dicionario")
+    def apply_dictionary(analysis_id: str, caminho: str = Body(embed=True)):
+        return _guard(service.apply_dictionary, analysis_id, caminho)
+
+    @app.delete("/api/analises/{analysis_id}/dicionario")
+    def clear_dictionary(analysis_id: str):
+        return _guard(service.clear_dictionary, analysis_id)
+
     @app.post("/api/cruzamento/nivel/sugerir")
     def level_suggestion(tabelas: list[dict] = Body(embed=True)):
         return _guard(service.level_suggestion, tabelas)

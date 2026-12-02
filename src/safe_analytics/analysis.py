@@ -234,11 +234,18 @@ def _json_value(value):
 
 def run_panel(source: Source, panel: dict) -> dict:
     """Executa um painel. Falhas retornam so a categoria, pois o erro pode citar valores."""
+    from .sigilo import split_sizes, with_group_size
     try:
         sql = validate_select(panel["sql"], "duckdb", {VIEW_NAME})
-        cursor = source.con.execute(sql)
+        # O tamanho de cada grupo vem junto, para a protecao de grupos pequenos na entrega.
+        sized = with_group_size(sql)
+        try:
+            cursor = source.con.execute(sized or sql)
+        except Exception:
+            sized, cursor = None, source.con.execute(sql)
         columns = [item[0] for item in cursor.description]
         rows = cursor.fetchmany(MAX_ROWS + 1)
+        columns, rows, sizes = split_sizes(columns, rows) if sized else (columns, rows, None)
     except UnsafeSQL as error:
         return {"erro": str(error), "colunas": [], "linhas": [], "sha256": None}
     except Exception as error:
@@ -246,4 +253,7 @@ def run_panel(source: Source, panel: dict) -> dict:
     truncated = len(rows) > MAX_ROWS
     clean = [[_json_value(v) for v in row] for row in rows[:MAX_ROWS]]
     digest = hashlib.sha256(json.dumps([columns, clean], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-    return {"erro": None, "colunas": columns, "linhas": clean, "truncado": truncated, "sha256": digest}
+    result = {"erro": None, "colunas": columns, "linhas": clean, "truncado": truncated, "sha256": digest}
+    if sizes is not None:
+        result["tamanhos"] = [int(size) if size is not None else None for size in sizes[:MAX_ROWS]]
+    return result

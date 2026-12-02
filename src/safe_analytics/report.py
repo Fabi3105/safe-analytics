@@ -332,7 +332,7 @@ def _summary_lines(doc: dict) -> list[str]:
         "Proteção aplicada: " + (", ".join(f"{k} em {v} coluna(s)" for k, v in decisions.items() if v) or "nenhuma coluna alterada"),
         f"Última atualização da análise: {result['atualizado_em'][:19].replace('T', ' ')} UTC",
     ] + ([f"Fontes cruzadas por {doc['fonte']['nivel'].get('nome', 'campo comum')}: {', '.join(f['apelido'] for f in doc['fonte']['nivel'].get('fontes', []))}. {doc['aviso_nivel']}"]
-         if doc.get("aviso_nivel") else [])
+         if doc.get("aviso_nivel") else []) + ([doc["sigilo"]["nota"]] if doc.get("sigilo") else [])
 
 
 def _executive(doc: dict) -> dict | None:

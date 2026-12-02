@@ -32,6 +32,8 @@ from .evidence import _canonical, build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
 from .nivel import suggest_level
+from . import dicionario
+from . import sigilo
 from .nivel import LEVEL_CAVEAT, is_level, level_labels, level_panels, level_reading, open_level, preview_level, size_note
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
 from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
@@ -396,6 +398,8 @@ class Service:
         labels = labels_for(columns, sources, None)
         if is_level(doc["fonte"]):
             labels = level_labels(columns, doc["fonte"]["nivel"], labels)
+        # Descricoes do dicionario de dados da base, depois os nomes do analista.
+        labels = dicionario.apply(labels, doc.get("dicionario") or {}, [snake_case(s) for s in sources])
         # Nomes escolhidos pelo analista valem por ultimo.
         return {**labels, **{key: str(value).strip()[:80] for key, value in (doc.get("rotulos_personalizados") or {}).items() if key in labels and str(value or "").strip()}}
 
@@ -522,6 +526,30 @@ class Service:
             doc["rotulos_personalizados"] = {key: str(value).strip()[:80] for key, value in rotulos.items() if str(value or "").strip()}
             self._save(doc)
             self.audit.append("rotulos_alterados", analise=analysis_id, quantidade=len(doc["rotulos_personalizados"]))
+        return self.get(analysis_id)
+
+    def apply_dictionary(self, analysis_id: str, caminho: str) -> dict:
+        """Le o dicionario oficial da base e usa as descricoes como nomes das colunas na apresentacao."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            columns = [c["nome"] for c in ((doc.get("resultado") or {}).get("perfil") or {}).get("detalhe_colunas", [])]
+            sources = [snake_case(t["apelido"]) for t in doc["fonte"].get("tabelas") or []]
+            cores = dicionario.source_columns(columns, sources)
+            found = dicionario.read_dictionary(caminho, [*cores.values(), *columns])
+            if not found:
+                raise ValueError("Nenhuma coluna desta análise foi encontrada no dicionário.")
+            doc["dicionario"] = {**(doc.get("dicionario") or {}), **found}
+            described = sum(1 for column, core in cores.items() if core in doc["dicionario"] or column in doc["dicionario"])
+            self._save(doc)
+            self.audit.append("dicionario_aplicado", analise=analysis_id, descricoes=len(found))
+        return {"descricoes": len(found), "colunas_descritas": described, "colunas": len(columns), "analise": self.get(analysis_id)}
+
+    def clear_dictionary(self, analysis_id: str) -> dict:
+        with self.lock:
+            doc = self._load(analysis_id)
+            doc.pop("dicionario", None)
+            self._save(doc)
+            self.audit.append("dicionario_aplicado", analise=analysis_id, descricoes=0)
         return self.get(analysis_id)
 
     def _value_columns(self, doc: dict) -> dict[str, dict]:
@@ -826,7 +854,15 @@ class Service:
         target = Path(info["pasta"]) / name
         exists = target.exists() or (tipo == "base" and target.with_name(f"{target.stem}_dicionario.csv").exists())
         columns = (doc.get("resultado") or {}).get("perfil", {}).get("detalhe_colunas", [])
-        kept = personal_columns([col["nome"] for col in columns if col["classe"] != "protegida" and not col.get("pseudonimizada")])
+        open_columns = [col["nome"] for col in columns if col["classe"] != "protegida" and not col.get("pseudonimizada")]
+        # Pelo nome da coluna e pelo que a deteccao viu no conteudo e o analista decidiu manter sem mascara.
+        chosen = {name for name, action in (doc.get("decisoes") or {}).items() if action == "manter"}
+        kept = list(dict.fromkeys([*personal_columns(open_columns), *[name for name in open_columns if name in chosen or snake_case(name) in {snake_case(c) for c in chosen}]]))
+        results = (doc.get("resultado") or {}).get("paineis") or {}
+        tiny = sum(1 for result in results.values() for size in (result or {}).get("tamanhos") or [] if size is not None and 0 < size < 3)
+        if tiny and not doc.get("minimo_celula") and tipo in {"relatorio", "resumo", "painel"}:
+            info["avisos"].append({"severidade": "atencao", "texto": f"{tiny} {'grupo tem' if tiny == 1 else 'grupos têm'} menos de 3 registros e pode identificar pessoas. "
+                                   "Considere ativar a proteção de grupos pequenos antes de entregar."})
         if kept:
             shown = ", ".join(kept[:4]) + (f" e mais {len(kept) - 4}" if len(kept) > 4 else "")
             if tipo in {"base", "powerbi"}:
@@ -884,7 +920,7 @@ class Service:
             kind_name = "painel" if formato == "html" else "powerbi"
             extension = "html" if formato == "html" else "zip"
             target, kind = self._export_target(analysis_id, doc, kind_name, extension, destino, nome, confirmado, sobrescrever)
-            view = self._readable(doc)
+            view = sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0))
             work = Path(tempfile.mkdtemp(prefix="safe-analytics-saida-"))
             try:
                 progresso.step(20, "Montando o painel")
@@ -1034,6 +1070,12 @@ class Service:
                 privacidade=summary, paineis={k: v["sha256"] for k, v in panels.items()}, versao=__version__,
             )
         doc["resultado"]["preparo"] = prep_key
+        if not changed:
+            # Mesmo resultado: so completa o tamanho dos grupos, que versoes antigas nao guardavam.
+            for key, result in panels.items():
+                stored = doc["resultado"]["paineis"].get(key)
+                if stored is not None and "tamanhos" in result:
+                    stored["tamanhos"] = result["tamanhos"]
         if changed:
             jornada.remember(doc)
         # Meta de um indicador que nao existe mais (outra fonte ou modelo) e descartada.
@@ -1348,6 +1390,24 @@ class Service:
             raise ValueError("Mantenha ao menos um painel.")
         return clean
 
+    def set_small_groups(self, analysis_id: str, minimo: int) -> dict:
+        """Minimo de registros por grupo nas entregas (0 desliga). A tela do analista continua completa."""
+        minimo = int(minimo)
+        if minimo not in sigilo.OPTIONS:
+            raise ValueError("Mínimo inválido.")
+        with self.lock:
+            doc = self._load(analysis_id)
+            doc["minimo_celula"] = minimo
+            results = (doc.get("resultado") or {}).get("paineis") or {}
+            # Resultado de versao antiga nao tem o tamanho dos grupos: executa de novo para poder proteger.
+            if minimo and any(r and not r.get("erro") and "tamanhos" not in r and sigilo.with_group_size(p["sql"]) for p in doc["paineis"] for r in [results.get(p["id"])]):
+                if self._needs_secret(doc):
+                    raise PermissionError("Informe a senha do banco.")
+                self._execute(doc, self._db_passwords.get(analysis_id), force=True)
+            self._save(doc)
+            self.audit.append("sigilo_definido", analise=analysis_id, minimo=minimo)
+        return self.get(analysis_id)
+
     def update_panels(self, analysis_id: str, paineis: list[dict], justificativa: str | None = None) -> dict:
         clean = self._validated_panels(paineis)
         with self.lock:
@@ -1601,7 +1661,7 @@ class Service:
         try:
             draft = work / f"relatorio.{formato}"
             progresso.step(15, "Montando gráficos e textos")
-            (build_pdf if formato == "pdf" else build_docx)(self._readable(doc), theme, draft, resumo=resumo)
+            (build_pdf if formato == "pdf" else build_docx)(sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0)), theme, draft, resumo=resumo)
             progresso.step(92, "Salvando o arquivo")
             digest = deliver(draft, target, sobrescrever)
         finally:

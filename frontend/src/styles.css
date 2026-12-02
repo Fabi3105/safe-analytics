@@ -502,3 +502,5 @@ details.tool > summary { cursor: pointer; list-style-position: outside; }
 .template-save { align-items: flex-end; flex-wrap: wrap; }
 .template-save label { display: grid; gap: 4px; flex: 1 1 260px; }
 ul.notice { margin: 0; padding-left: 28px; }
+.small-groups label { display: grid; gap: 6px; max-width: 520px; font-weight: 600; }
+.small-groups select { font-weight: 400; }

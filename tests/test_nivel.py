@@ -139,7 +139,9 @@ def test_leitura_compara_fontes_e_nao_trata_cobertura_como_defeito(tmp_path):
     try:
         doc = servico.create("Municipios", {"tipo": "cruzamento", "tabelas": tabelas, "nivel": nivel}, {})
         ids = [p["id"] for p in doc["paineis"]]
-        assert {"v_total", "v_cobertura", "v_correlacao", "v_ranking"} <= set(ids) and not any(i.startswith("p_") for i in ids)
+        assert {"v_total", "v_cobertura", "v_correlacao", "v_ranking", "v_controle_uf"} <= set(ids) and not any(i.startswith("p_") for i in ids)
+        controle = doc["resultado"]["paineis"]["v_controle_uf"]
+        assert not controle["erro"] and controle["colunas"] == ["par", "geral", "dentro_da_uf", "lugares"]
         corr = doc["resultado"]["paineis"]["v_correlacao"]["linhas"]
         assert corr and all(" × " in linha[0] for linha in corr)
         primeiro = corr[0][0]
@@ -148,6 +150,7 @@ def test_leitura_compara_fontes_e_nao_trata_cobertura_como_defeito(tmp_path):
         assert all(fonte(linha[0].split(" × ")[0]) != fonte(linha[0].split(" × ")[1]) for linha in corr), "so pares de fontes diferentes"
         conclusoes = doc["negocio"]["conclusoes"]
         assert conclusoes and conclusoes[0]["painel"] == "v_correlacao" and "não descreve pessoas" in conclusoes[0]["limite"]
+        assert "Dentro da mesma UF" in conclusoes[0]["o_que"], "a conclusao diz se a relacao vale dentro do estado"
         assert any(f["tipo"] == "correlacao" for f in doc["focos"])
         ranking = next(p for p in doc["paineis"] if p["id"] == "v_ranking")
         assert "DESC, " in ranking["sql"], "desempate fixo: o dossie reproduz o mesmo ranking"
@@ -247,3 +250,42 @@ def test_modelo_de_cruzamento_salvo_e_conferido(tmp_path, fontes):
         assert "modelo_cruzamento_salvo" in eventos and "modelo_cruzamento_excluido" in eventos
     finally:
         servico.shutdown()
+
+
+def test_nomes_parecidos_viram_sugestao_e_so_ligam_se_aceitos(tmp_path, fontes):
+    tabelas, nivel = _modelo(fontes)
+    # A eleicao escreve "PARAIZO" (com Z): a traducao pelo nome nao encontra Paraiso do cadastro.
+    caminho = tmp_path / "eleicao_grafia.csv"
+    caminho.write_text(open(fontes["eleicao"], encoding="utf-8").read().replace("PARAISO", "PARAIZO"), encoding="utf-8")
+    tabelas = [t if t["apelido"] != "eleicao" else {**t, "caminho": str(caminho)} for t in tabelas]
+    previa = preview_level(tabelas, nivel)
+    eleicao = next(f for f in previa["fontes"] if f["fonte"] == "eleicao")
+    assert eleicao["taxa"] < 1 and eleicao["sem_traducao"]["chaves"] == 1
+    assert eleicao["sem_traducao"]["sugestoes"] == [{"origem": "paraizo|rj", "destino": "paraiso|rj", "similaridade": pytest.approx(0.92, abs=0.05), "linhas": 2}]
+    # O analista aceita: a traducao passa a cobrir tudo.
+    fontes_nivel = [f if f["apelido"] != "eleicao" else {**f, "traducao": {**f["traducao"], "equivalencias": {"paraizo|rj": "paraiso|rj"}}} for f in nivel["fontes"]]
+    previa = preview_level(tabelas, {**nivel, "fontes": fontes_nivel})
+    eleicao = next(f for f in previa["fontes"] if f["fonte"] == "eleicao")
+    assert eleicao["taxa"] == 1.0 and eleicao["sem_traducao"]["chaves"] == 0
+
+
+def test_controle_por_uf_separa_regiao_de_relacao_local():
+    import duckdb
+    from safe_analytics.nivel import _within_pair, within_reading
+    rng = random.Random(3)
+    linhas = []
+    for uf, nivel_uf in (("AA", 0), ("BB", 50), ("CC", 100), ("DD", 150)):
+        for _ in range(40):
+            local = rng.gauss(0, 10)
+            # x e y so dependem do estado (regiao); z acompanha x dentro de cada estado.
+            x = nivel_uf + rng.gauss(0, 5)
+            linhas.append((uf, x, nivel_uf + rng.gauss(0, 5), x + local * 0.2 + rng.gauss(0, 1)))
+    con = duckdb.connect()
+    con.execute("CREATE TABLE dados (municipio_uf VARCHAR, x DOUBLE, y DOUBLE, z DOUBLE)")
+    con.executemany("INSERT INTO dados VALUES (?, ?, ?, ?)", linhas)
+    _par, geral, dentro, lugares = con.execute(_within_pair("x", "y", "municipio_uf", "x × y")).fetchone()
+    assert geral > 0.8 and abs(dentro) < 0.25 and lugares == 160
+    assert "some" in within_reading(geral, dentro)
+    _par, geral, dentro, _n = con.execute(_within_pair("x", "z", "municipio_uf", "x × z")).fetchone()
+    assert geral > 0.8 and dentro > 0.5
+    assert "continua" in within_reading(geral, dentro)
