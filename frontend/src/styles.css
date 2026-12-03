@@ -192,6 +192,8 @@ th { position: sticky; top: 0; z-index: 1; background: var(--raised); text-align
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--grid); }
 td select { min-height: 28px; padding: 2px 6px; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+td.clickable { cursor: pointer; }
+td.clickable:hover { background: var(--raised); }
 
 .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 7px; }
 .options legend { padding: 0 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }

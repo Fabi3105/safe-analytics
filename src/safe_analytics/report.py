@@ -628,6 +628,9 @@ def _summary_lines(doc: dict) -> list[str]:
                                                                         ("datas_sentinela", "datas-sentinela tratadas como ausentes"),
                                                                         ("linhas_vazias_removidas", "linhas vazias removidas"),
                                                                         ("cabecalhos_repetidos_removidos", "cabeçalhos repetidos removidos")) if cleaning.get(key))),
+    ] + ([f"Correções do analista: {len([r for r in cleaning['correcoes']['regras'] if r['ativa']])} regra(s) ativa(s), "
+           f"{_fmt(cleaning['correcoes']['valores_alterados'])} valores alterados e {_fmt(cleaning['correcoes']['linhas_excluidas'])} registros excluídos"]
+         if (cleaning.get("correcoes") or {}).get("regras") else []) + [
         f"Colunas: {profile['colunas']}",
         "Linhas duplicadas: " + ("não calculado (base grande)" if profile["linhas_duplicadas"] is None else _fmt(profile["linhas_duplicadas"])),
         f"Apontamentos de qualidade: {profile['total_problemas']}",
@@ -651,7 +654,7 @@ def _executive(doc: dict) -> dict | None:
 
 
 NOTES_HEAD = ["Quando", "Decisão", "Sobre", "Justificativa"]
-NOTE_NAMES = {"colunas": "Significado das colunas", "periodo": "Período", "preparo": "Preparação dos dados", "painel_removido": "Painel removido", "painel_alterado": "Painel alterado", "conclusao_retirada": "Conclusão retirada do resumo"}
+NOTE_NAMES = {"colunas": "Significado das colunas", "periodo": "Período", "preparo": "Preparação dos dados", "correcoes": "Correções dos dados", "painel_removido": "Painel removido", "painel_alterado": "Painel alterado", "conclusao_retirada": "Conclusão retirada do resumo"}
 
 
 def _support(doc: dict, item: dict) -> tuple[dict, dict] | None:

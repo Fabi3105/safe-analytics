@@ -33,7 +33,7 @@ from .evidence import _canonical, build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
 from .nivel import suggest_level
-from . import backup, dicionario, preparo
+from . import backup, correcoes, dicionario, preparo
 from . import ficha
 from . import sigilo
 from .nivel import LEVEL_CAVEAT, is_level, level_labels, level_panels, level_reading, open_level, preview_level, size_note
@@ -705,6 +705,8 @@ class Service:
         parts = [doc["id"], doc["fonte"], doc["decisoes"], doc.get("higienizacao"), doc["chave_pseudonimo"], __version__]
         if not preparo.is_empty(doc.get("preparo")):
             parts.append(doc["preparo"])
+        if not correcoes.is_empty(doc.get("correcoes")):
+            parts.append({"correcoes": doc["correcoes"]})
         return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
     @contextmanager
@@ -871,7 +873,17 @@ class Service:
             # Depois da protecao e da higienizacao: tipos corrigidos, duplicatas por regra e colunas calculadas.
             progresso.step(34, "Aplicando a preparação do analista")
             cleaning["preparo"] = preparo.apply(source.con, doc["preparo"])
+        if not correcoes.is_empty(doc.get("correcoes")):
+            # Por ultimo: as correcoes do analista valem sobre a base ja limpa e preparada.
+            progresso.step(35, "Aplicando as correções do analista")
+            cleaning["correcoes"] = correcoes.apply(source.con, doc["correcoes"], Service._protected_columns(doc, cleaning))
         return summary, cleaning
+
+    @staticmethod
+    def _protected_columns(doc: dict, cleaning: dict) -> set[str]:
+        """Colunas com dado pessoal tratado, pelo nome que tem depois da limpeza. Nao podem ser corrigidas."""
+        decisions = doc.get("decisoes") or {}
+        return {item["final"] for item in cleaning.get("colunas", []) if item.get("final") and decisions.get(item["original"], "manter") != "manter"}
 
     # Dossie de auditoria
     def audit_overview(self) -> dict:
@@ -1398,6 +1410,7 @@ class Service:
                 "quando": _now().isoformat(), "versao_antes": before_version, "versao_depois": doc["resultado"]["versao"],
                 "linhas_antes": before_rows, "linhas_depois": doc["resultado"]["perfil"]["linhas"], "trocou_arquivo": bool(fonte),
                 "perguntas": compared, "resumo": {key: sum(1 for entry in compared if entry["situacao"] == key) for key in order},
+                "correcoes": self._corrections_warning(doc),
                 "alertas": len([item for item in doc.get("alertas") or [] if not item.get("lido")]),
             }
             self._save(doc)
@@ -1429,6 +1442,88 @@ class Service:
             self.audit.append("preparo_alterado", analise=analysis_id, tipos=len(log.get("tipos") or []), calculadas=len(log.get("calculadas") or []),
                               duplicatas_removidas=(log.get("duplicatas") or {}).get("removidas", 0))
         return self.get(analysis_id)
+
+    # Correcoes do analista
+    @staticmethod
+    def _corrections_warning(doc: dict) -> dict | None:
+        log = (doc.get("higienizacao_registro") or {}).get("correcoes")
+        if not log:
+            return None
+        return {"regras": len([r for r in log["regras"] if r["ativa"]]), "sem_efeito": [r["descricao"] for r in log["regras"] if r["ativa"] and not r["afetados"] and not r.get("erro")],
+                "com_erro": [f"{r['descricao']}: {r['erro']}" for r in log["regras"] if r.get("erro")]}
+
+    def update_corrections(self, analysis_id: str, regras: list | None, justificativa: str | None = None) -> dict:
+        """Regras de correcao. Uma regra que nao pode ser aplicada desfaz a mudanca e volta com o motivo."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            if not doc.get("resultado"):
+                raise ValueError("A análise ainda não tem resultado.")
+            rules = correcoes.clean(regras)
+            previous = copy.deepcopy(doc)
+            doc["correcoes"] = rules
+            try:
+                with progresso.scope(0, 100):
+                    self._execute(doc, self._db_passwords.get(analysis_id), fresh=True)
+                log = (doc.get("higienizacao_registro") or {}).get("correcoes") or {}
+                failed = next((r for r in log.get("regras", []) if r.get("erro")), None)
+                if failed:
+                    raise correcoes.RuleError(f"{failed['descricao']}: {failed['erro']}")
+            except Exception:
+                self._close_ready(analysis_id)
+                doc = previous
+                raise
+            self._note(doc, "correcoes", "correções", justificativa)
+            self._save(doc)
+            self.audit.append("correcoes_alteradas", analise=analysis_id, regras=len(rules), ativas=sum(1 for r in rules if r["ativa"]),
+                              valores_alterados=log.get("valores_alterados", 0), linhas_excluidas=log.get("linhas_excluidas", 0), sem_efeito=log.get("sem_efeito", 0))
+        return self.get(analysis_id)
+
+    def _browse_doc(self, analysis_id: str) -> dict:
+        doc = self._load(analysis_id)
+        if not doc.get("resultado"):
+            raise ValueError("A análise ainda não tem resultado.")
+        if self._needs_secret(doc):
+            raise PermissionError("Informe a senha do banco.")
+        return doc
+
+    def browse(self, analysis_id: str, filtros: list | None = None, ordem: dict | None = None, pagina: int = 0) -> dict:
+        """Registros da base ja tratada, 100 por pagina, para o analista achar o que corrigir. Nada sai do programa."""
+        with self.lock:
+            doc = self._browse_doc(analysis_id)
+            conditions = correcoes.conditions(filtros)
+            with self._base(doc, self._db_passwords.get(analysis_id)) as base:
+                con = base["fonte"].con
+                types = correcoes.column_types(con)
+                where, params = correcoes.where_sql(con, conditions, types) if conditions else ("TRUE", [])
+                order = ""
+                if ordem and ordem.get("coluna") in types:
+                    order = f"ORDER BY {correcoes.quote(ordem['coluna'])} {'DESC' if ordem.get('desc') else 'ASC'} NULLS LAST"
+                page = max(0, min(int(pagina or 0), 100_000))
+                total = con.execute(f"SELECT count(*) FROM dados WHERE {where}", params).fetchone()[0]
+                listed = ", ".join(f"{correcoes.quote(name)}::VARCHAR" for name in types)
+                rows = con.execute(f"SELECT {listed} FROM dados WHERE {where} {order} LIMIT {correcoes.PAGE} OFFSET {page * correcoes.PAGE}", params).fetchall()
+                protected = self._protected_columns(doc, base["registro"])
+            profile = doc["resultado"]["perfil"]
+            keys = [c["nome"] for c in profile["detalhe_colunas"] if c["nome"] in types and c["nome"] not in protected
+                    and c.get("distintos") == profile["linhas"] and not c.get("nulos")]
+            return {"colunas": [{"nome": name, "tipo": correcoes.kind_name(dtype), "protegida": name in protected} for name, dtype in types.items()],
+                    "linhas": [list(row) for row in rows], "total": total, "pagina": page, "por_pagina": correcoes.PAGE, "chaves": keys}
+
+    def column_values(self, analysis_id: str, coluna: str, busca: str | None = None) -> dict:
+        """Valores distintos de uma coluna com a contagem, para montar uma troca de valores."""
+        with self.lock:
+            doc = self._browse_doc(analysis_id)
+            with self._base(doc, self._db_passwords.get(analysis_id)) as base:
+                con = base["fonte"].con
+                if coluna not in correcoes.column_types(con):
+                    raise ValueError("Coluna inválida.")
+                col = correcoes.quote(coluna)
+                where, params = (f"WHERE contains(lower({col}::VARCHAR), lower(?))", [str(busca)[:100]]) if busca else ("", [])
+                rows = con.execute(f"SELECT {col}::VARCHAR, count(*) FROM dados {where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {correcoes.MAX_VALUES}", params).fetchall()
+                distinct = con.execute(f"SELECT count(DISTINCT {col}) FROM dados {where}", params).fetchone()[0]
+            return {"coluna": coluna, "valores": [{"valor": value, "registros": count} for value, count in rows], "distintos": distinct}
 
     def set_objective(self, analysis_id: str, objetivo: str) -> dict:
         with self.lock:

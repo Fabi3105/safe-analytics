@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 
 from . import mapas, progresso, seletor
 from .connectors import SUPPORTED
+from .correcoes import RuleError
 from .service import Service
 from .sqlguard import UnsafeSQL
 from .vault import WrongPassword
@@ -39,6 +40,9 @@ def _guard(call: Callable, *args, **kwargs):
         raise HTTPException(400, str(error)) from error
     except FileNotFoundError as error:
         raise HTTPException(400, "Arquivo não encontrado.") from error
+    except RuleError as error:
+        # Mensagens das regras de correcao: citam colunas e contagens, nunca valores.
+        raise HTTPException(400, str(error)[:300]) from error
     except ValueError as error:
         message = str(error) if len(str(error)) < 90 and type(error) is ValueError else "Dados inválidos."
         raise HTTPException(400, message) from error
@@ -400,6 +404,18 @@ def create_app(
     @app.put("/api/analises/{analysis_id}/paineis/ordem")
     def panel_order(analysis_id: str, ids: list[str] = Body(embed=True)):
         return _guard(service.reorder_panels, analysis_id, ids)
+
+    @app.put("/api/analises/{analysis_id}/correcoes")
+    def corrections(analysis_id: str, regras: list[dict] = Body(), justificativa: str | None = Body(default=None)):
+        return _guard(service.update_corrections, analysis_id, regras, justificativa)
+
+    @app.post("/api/analises/{analysis_id}/registros")
+    def browse(analysis_id: str, filtros: list[dict] | None = Body(default=None), ordem: dict | None = Body(default=None), pagina: int = Body(default=0)):
+        return _guard(service.browse, analysis_id, filtros, ordem, pagina)
+
+    @app.post("/api/analises/{analysis_id}/valores-coluna")
+    def column_values(analysis_id: str, coluna: str = Body(), busca: str | None = Body(default=None)):
+        return _guard(service.column_values, analysis_id, coluna, busca)
 
     @app.get("/api/analises/{analysis_id}/valores")
     def list_values(analysis_id: str, coluna: str):

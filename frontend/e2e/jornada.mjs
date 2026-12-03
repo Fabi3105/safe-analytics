@@ -295,6 +295,21 @@ try {
     if (await page.locator(".notice.critical").count()) throw new Error(`preparo: ${await page.locator(".notice.critical").first().innerText()}`);
   });
 
+  await step("corrigir dados por regra a partir da navegacao", async () => {
+    await page.getByRole("button", { name: "Corrigir dados" }).click();
+    const card = page.locator("section", { has: page.getByRole("heading", { name: "Corrigir dados" }) });
+    const cell = card.locator("td.clickable").first();
+    await cell.waitFor({ timeout: 120000 });
+    await cell.click();
+    await card.getByRole("button", { name: "Em todos os registros com este valor" }).click();
+    await card.getByRole("button", { name: /^Regras \(1\)/ }).click();
+    await card.getByLabel("Justificativa (vai para o relatório)").fill("Teste de tela");
+    await card.getByRole("button", { name: "Aplicar e refazer a análise" }).click();
+    await card.getByText(/Última aplicação/).waitFor({ timeout: 240000 });
+    if (await page.locator(".notice.critical").count()) throw new Error(`correcoes: ${await page.locator(".notice.critical").first().innerText()}`);
+    await card.getByRole("button", { name: "Fechar" }).click();
+  });
+
   await step("atualizacao guiada compara as perguntas", async () => {
     await page.getByRole("button", { name: "Atualizar com dados novos" }).click();
     const card = page.locator("section", { has: page.getByRole("heading", { name: "Atualizar com dados novos" }) });

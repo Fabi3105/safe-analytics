@@ -116,6 +116,7 @@ def blocks(dossier: dict) -> list[tuple]:
     out.append(("p", f"Origem: {num(rec['linhas_origem'])} linhas. Duplicatas removidas: {num(rec['duplicatas_removidas'])}."
                      + (f" Linhas totalmente vazias removidas: {num(rec['linhas_vazias_removidas'])}." if rec.get("linhas_vazias_removidas") else "")
                      + (f" Cabeçalhos repetidos no meio dos dados removidos: {num(rec['cabecalhos_repetidos_removidos'])}." if rec.get("cabecalhos_repetidos_removidos") else "")
+                     + (f" Registros excluídos por regra de correção do analista: {num(rec['linhas_excluidas_correcao'])}." if rec.get("linhas_excluidas_correcao") else "")
                      + f" Base analisada: {num(rec['linhas_final'])} linhas. Diferença não explicada: {num(rec['linhas_diferenca'])}."
                      + (f" Linhas malformadas do arquivo, fora da leitura: {num(rec['linhas_defeituosas'])}." if rec.get("linhas_defeituosas") else "")))
     if rec["materialidade"] is not None:
@@ -167,6 +168,17 @@ def blocks(dossier: dict) -> list[tuple]:
         rows += [["Coluna calculada", f"{c['nome']} = {c['formula']}", f"{num(c['vazios'])} vazios em {num(c['linhas'])}"] for c in prepared.get("calculadas") or []]
         out.append(("table", rows, [3.4, 8, 5.6]))
         out.append(("p", "Aplicada depois da proteção de dados pessoais e da higienização, nesta ordem: tipos, duplicatas e colunas calculadas. As justificativas estão em \"Decisões do analista\"."))
+    corrections = (cleaning or {}).get("correcoes") or {}
+    if corrections.get("regras"):
+        out.append(("h2", "Correções do analista"))
+        rows = [["Regra", "Situação", "Registros afetados"]]
+        for rule in corrections["regras"]:
+            state = "Inativa" if not rule["ativa"] else "Não aplicada" if rule.get("erro") else "Sem efeito" if not rule["afetados"] else "Aplicada"
+            rows.append([rule["descricao"], state, num(rule["afetados"])])
+        out.append(("table", rows, [10, 3, 4]))
+        out.append(("p", f"Aplicadas por último, sobre a base já protegida, limpa e preparada, na ordem da lista: {num(corrections.get('valores_alterados', 0))} valores alterados e "
+                         f"{num(corrections.get('linhas_excluidas', 0))} registros excluídos. As regras ficam no cofre com os valores; este dossiê mostra só o que cada uma faz e quantos registros alcançou. "
+                         "Colunas corrigidas aparecem na conciliação como \"Explicado por correção\"."))
     joins = dossier["tratamento"]["cruzamento"]
     if joins:
         out.append(("h2", "Cruzamento de fontes"))

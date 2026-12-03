@@ -1865,6 +1865,7 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
     return () => document.body.classList.remove("presenting");
   }, [presenting]);
   const [preparing, setPreparing] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [updating, setUpdating] = useState(false);
   if (asking) return <Perguntas id={id} name={doc?.nome || ""} theme={theme} level={level} initial={asking === true ? null : asking} onBack={() => setAsking(false)} />;
   if (!doc) return <div className="page"><Notice error={error} /><p className="muted">Carregando...</p></div>;
@@ -1993,14 +1994,16 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
           {atLeast(level, "analista") && <button onClick={() => setAdding(!adding)}>Novo painel</button>}
           {atLeast(level, "analista") && <button onClick={() => onModel(id)}>Usar como modelo</button>}
           {atLeast(level, "analista") && <button onClick={() => setPreparing(!preparing)}>Preparar dados</button>}
+          {atLeast(level, "analista") && <button onClick={() => setCorrecting(!correcting)}>Corrigir dados</button>}
           {atLeast(level, "analista") && <button onClick={() => setUpdating(!updating)}>Atualizar com dados novos</button>}
           {atLeast(level, "avancado") && <button disabled={busy} onClick={downloadSql}>Baixar SQL</button>}
         </div>
       </header>
-      {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas{cleaningLog.grafias_unificadas ? ` · ${fmt(cleaningLog.grafias_unificadas)} grafias unificadas` : ""}{cleaningLog.acentos_corrigidos ? ` · ${fmt(cleaningLog.acentos_corrigidos)} acentos corrigidos` : ""}{cleaningLog.datas_sentinela ? ` · ${fmt(cleaningLog.datas_sentinela)} datas-sentinela` : ""}{cleaningLog.linhas_vazias_removidas ? ` · ${fmt(cleaningLog.linhas_vazias_removidas)} linhas vazias removidas` : ""}{cleaningLog.cabecalhos_repetidos_removidos ? ` · ${fmt(cleaningLog.cabecalhos_repetidos_removidos)} cabeçalhos repetidos removidos` : ""}</p>}
+      {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas{cleaningLog.grafias_unificadas ? ` · ${fmt(cleaningLog.grafias_unificadas)} grafias unificadas` : ""}{cleaningLog.acentos_corrigidos ? ` · ${fmt(cleaningLog.acentos_corrigidos)} acentos corrigidos` : ""}{cleaningLog.datas_sentinela ? ` · ${fmt(cleaningLog.datas_sentinela)} datas-sentinela` : ""}{cleaningLog.linhas_vazias_removidas ? ` · ${fmt(cleaningLog.linhas_vazias_removidas)} linhas vazias removidas` : ""}{cleaningLog.cabecalhos_repetidos_removidos ? ` · ${fmt(cleaningLog.cabecalhos_repetidos_removidos)} cabeçalhos repetidos removidos` : ""}{cleaningLog.correcoes ? ` · correções do analista: ${fmt(cleaningLog.correcoes.valores_alterados)} valores alterados e ${fmt(cleaningLog.correcoes.linhas_excluidas)} registros excluídos` : ""}</p>}
       {doc.aviso_nivel && <p className="notice warning no-present"><b>● Uma linha por {doc.fonte?.nivel?.nome || "valor do campo comum"}, com {doc.fonte?.nivel?.fontes?.length || 0} fontes.</b> {doc.aviso_nivel}</p>}
       {!!cleaningLog?.linhas_defeituosas && <p className="notice warning"><b>{fmt(cleaningLog.linhas_defeituosas)} linha(s) malformada(s) do arquivo ficaram fora da análise.</b> Elas têm aspas sem fechar ou colunas a mais, e o programa não consegue separar os campos com segurança. As demais linhas foram lidas normalmente. Se o total precisar fechar com a fonte, corrija essas linhas no sistema de origem e atualize a análise.</p>}
       {preparing && <Preparation doc={doc} busy={busy} onClose={() => setPreparing(false)} onSave={(preparo, justificativa) => run(async () => { setDoc(await api.put(`/api/analises/${id}/preparo`, { preparo, justificativa: justificativa || null })); return true; })} />}
+      {correcting && <Corrections id={id} doc={doc} busy={busy} onClose={() => setCorrecting(false)} onSave={(regras, justificativa) => run(async () => { setDoc(await api.put(`/api/analises/${id}/correcoes`, { regras, justificativa: justificativa || null })); return true; })} />}
       {updating && <GuidedUpdate id={id} doc={doc} onClose={() => setUpdating(false)} onDone={setDoc} />}
       {!!cleaningLog?.preparo && <PreparationLog log={cleaningLog.preparo} />}
       {exportJob && <ExportDialog id={id} job={exportJob} onClose={() => setExportJob(null)} onDone={finishExport} />}
@@ -2328,6 +2331,12 @@ function GuidedUpdate({ id, doc, onClose, onDone }) {
         <div className="stack">
           <h3>Última atualização: {fmtDate(result.quando)}</h3>
           <p className="muted small">Dados da versão {result.versao_antes} para a {result.versao_depois}: {fmt(result.linhas_antes)} → {fmt(result.linhas_depois)} registros{result.trocou_arquivo ? ", com arquivo novo" : ""}. {result.resumo.virou} mudaram a conclusão, {result.resumo.mudou} mudaram os números, {result.resumo.igual} ficaram iguais{result.resumo.falhou ? `, ${result.resumo.falhou} não puderam ser refeitas` : ""}.{result.alertas ? ` ${result.alertas} alerta(s) nos painéis.` : ""}</p>
+          {!!(result.correcoes?.sem_efeito?.length || result.correcoes?.com_erro?.length) && (
+            <div className="notice warning"><b>Correções que precisam de atenção nos dados novos:</b><ul>
+              {result.correcoes.com_erro.map((line) => <li key={line}>Não aplicada: {line}</li>)}
+              {result.correcoes.sem_efeito.map((line) => <li key={line}>Sem efeito (o problema pode ter sido corrigido na origem): {line}</li>)}
+            </ul>Revise em Corrigir dados.</div>
+          )}
           <div className="table-wrap"><table>
             <thead><tr><th>Pergunta</th><th>Situação</th><th>Antes</th><th>Agora</th></tr></thead>
             <tbody>{result.perguntas.map((item) => (
@@ -2339,6 +2348,241 @@ function GuidedUpdate({ id, doc, onClose, onDone }) {
           </table></div>
         </div>
       )}
+    </section>
+  );
+}
+
+const RULE_KINDS = { trocar: "Trocar valores de uma coluna", definir: "Definir um valor quando uma condição vale", registro: "Corrigir um registro pela chave", excluir: "Excluir registros" };
+const RULE_OPS = { "=": "igual a", "<>": "diferente de", ">": "maior que", "<": "menor que", ">=": "maior ou igual a", "<=": "menor ou igual a", contem: "contém", vazio: "está vazio", preenchido: "está preenchido" };
+const newRuleId = () => Math.random().toString(36).slice(2, 12);
+
+const blankRule = (tipo) => ({
+  id: newRuleId(), tipo, ativa: true, nota: "",
+  ...(tipo === "trocar" ? { coluna: "", pares: [{ de: "", para: "" }] } : {}),
+  ...(tipo === "definir" ? { coluna: "", valor: "", condicoes: [{ coluna: "", op: "=", valor: "" }] } : {}),
+  ...(tipo === "registro" ? { coluna: "", valor: "", chave: [{ coluna: "", valor: "" }] } : {}),
+  ...(tipo === "excluir" ? { condicoes: [{ coluna: "", op: "=", valor: "" }] } : {}),
+});
+
+// Linhas coladas do Excel: valor atual e valor novo separados por tabulacao (ou ponto e virgula).
+const parsePairs = (text) => text.split(/\r?\n/).map((line) => line.split(line.includes("\t") ? "\t" : ";")).filter((cells) => cells[0]?.trim()).map((cells) => ({ de: cells[0].trim(), para: (cells[1] || "").trim() }));
+
+function ColumnSelect({ columns, value, onChange, label = "Coluna", name }) {
+  return <label>{label}<select value={value || ""} onChange={(e) => onChange(e.target.value)}><option value="">Selecione</option>{columns.map((c) => <option key={c.nome} value={c.nome}>{name(c)}</option>)}</select></label>;
+}
+
+function ConditionsEditor({ items, columns, name, onChange }) {
+  const set = (index, changes) => onChange(items.map((item, i) => (i === index ? { ...item, ...changes } : item)));
+  return (
+    <div className="stack">
+      {items.map((item, index) => (
+        <div className="grid-form" key={index}>
+          <ColumnSelect columns={columns} name={name} value={item.coluna} onChange={(coluna) => set(index, { coluna })} label={index ? "E também a coluna" : "Quando a coluna"} />
+          <label>Condição<select value={item.op} onChange={(e) => set(index, { op: e.target.value })}>{Object.entries(RULE_OPS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          {!["vazio", "preenchido"].includes(item.op) && <label>Valor<input value={item.valor ?? ""} maxLength={500} onChange={(e) => set(index, { valor: e.target.value })} /></label>}
+          {items.length > 1 && <button type="button" className="link" onClick={() => onChange(items.filter((_, i) => i !== index))}>Remover condição</button>}
+        </div>
+      ))}
+      {items.length < 6 && <button type="button" onClick={() => onChange([...items, { coluna: "", op: "=", valor: "" }])}>+ Condição</button>}
+    </div>
+  );
+}
+
+function PairsEditor({ id, rule, onChange }) {
+  const [paste, setPaste] = useState("");
+  const [search, setSearch] = useState("");
+  const [values, setValues] = useState(null);
+  const { busy, error, run } = useAction();
+  const pairs = rule.pares || [];
+  const set = (index, changes) => onChange(pairs.map((item, i) => (i === index ? { ...item, ...changes } : item)));
+  const load = () => run(async () => setValues(await api.post(`/api/analises/${id}/valores-coluna`, { coluna: rule.coluna, busca: search || null })));
+  const used = new Set(pairs.map((pair) => pair.de));
+  return (
+    <div className="stack">
+      <div className="table-wrap"><table>
+        <thead><tr><th>Valor atual</th><th>Trocar por (vazio = deixar em branco)</th><th /></tr></thead>
+        <tbody>{pairs.map((pair, index) => (
+          <tr key={index}>
+            <td><input value={pair.de} maxLength={500} onChange={(e) => set(index, { de: e.target.value })} /></td>
+            <td><input value={pair.para ?? ""} maxLength={500} onChange={(e) => set(index, { para: e.target.value })} /></td>
+            <td><button type="button" className="link" onClick={() => onChange(pairs.filter((_, i) => i !== index))}>Remover</button></td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <div className="actions start">
+        <button type="button" onClick={() => onChange([...pairs, { de: "", para: "" }])}>+ Par de valores</button>
+        <input placeholder="Buscar valores da coluna" value={search} maxLength={100} onChange={(e) => setSearch(e.target.value)} />
+        <button type="button" disabled={busy || !rule.coluna} onClick={load}>{busy ? "Buscando..." : "Ver valores da coluna"}</button>
+      </div>
+      <Notice error={error} />
+      {values && (
+        <div className="table-wrap">
+          <p className="muted small">{fmt(values.distintos)} valores diferentes{values.distintos > values.valores.length ? `; mostrando os ${values.valores.length} mais frequentes` : ""}. Clique para trocar.</p>
+          <table><tbody>{values.valores.map((item) => (
+            <tr key={String(item.valor)}><td>{item.valor === null ? <i>vazio</i> : item.valor}</td><td className="num">{fmt(item.registros)}</td>
+              <td>{item.valor !== null && !used.has(item.valor) && <button type="button" className="link" onClick={() => onChange([...pairs.filter((p) => p.de), { de: item.valor, para: "" }])}>Trocar este</button>}</td></tr>
+          ))}</tbody></table>
+        </div>
+      )}
+      <label>Colar do Excel (duas colunas: valor atual e valor novo)<textarea rows={3} value={paste} onChange={(e) => setPaste(e.target.value)} /></label>
+      <div className="actions start"><button type="button" disabled={!paste.trim()} onClick={() => { onChange([...pairs.filter((p) => p.de), ...parsePairs(paste)].slice(0, 5000)); setPaste(""); }}>Acrescentar os pares colados</button></div>
+    </div>
+  );
+}
+
+function RuleEditor({ id, rule, index, total, columns, editable, name, result, onChange, onMove, onRemove }) {
+  const set = (changes) => onChange({ ...rule, ...changes });
+  return (
+    <fieldset className="id-group">
+      <legend>{index + 1}. {RULE_KINDS[rule.tipo]}</legend>
+      <div className="actions start">
+        <label className="check"><input type="checkbox" checked={rule.ativa !== false} onChange={(e) => set({ ativa: e.target.checked })} />Ativa</label>
+        <button type="button" className="link" disabled={!index} onClick={() => onMove(-1)}>Subir</button>
+        <button type="button" className="link" disabled={index === total - 1} onClick={() => onMove(1)}>Descer</button>
+        <button type="button" className="link" onClick={onRemove}>Remover regra</button>
+        {result && <span className={`tag ${result.erro ? "critical" : result.afetados ? "good" : "warning"}`}>{!result.ativa ? "Inativa" : result.erro ? `Não aplicada: ${result.erro}` : result.afetados ? `${fmt(result.afetados)} registro(s) na última aplicação` : "Sem efeito na última aplicação"}</span>}
+      </div>
+      {rule.tipo === "trocar" && (
+        <>
+          <div className="grid-form"><ColumnSelect columns={editable} name={name} value={rule.coluna} onChange={(coluna) => set({ coluna })} /></div>
+          <PairsEditor id={id} rule={rule} onChange={(pares) => set({ pares })} />
+        </>
+      )}
+      {["definir", "registro"].includes(rule.tipo) && (
+        <div className="grid-form">
+          <ColumnSelect columns={editable} name={name} value={rule.coluna} onChange={(coluna) => set({ coluna })} label="Coluna a corrigir" />
+          <label>Novo valor (vazio = deixar em branco)<input value={rule.valor ?? ""} maxLength={500} onChange={(e) => set({ valor: e.target.value })} /></label>
+        </div>
+      )}
+      {["definir", "excluir"].includes(rule.tipo) && <ConditionsEditor items={rule.condicoes} columns={columns} name={name} onChange={(condicoes) => set({ condicoes })} />}
+      {rule.tipo === "registro" && (
+        <div className="stack">
+          {rule.chave.map((key, keyIndex) => (
+            <div className="grid-form" key={keyIndex}>
+              <ColumnSelect columns={columns} name={name} value={key.coluna} label={keyIndex ? "E a coluna" : "Registro em que a coluna"} onChange={(coluna) => set({ chave: rule.chave.map((k, i) => (i === keyIndex ? { ...k, coluna } : k)) })} />
+              <label>É igual a<input value={key.valor ?? ""} maxLength={500} onChange={(e) => set({ chave: rule.chave.map((k, i) => (i === keyIndex ? { ...k, valor: e.target.value } : k)) })} /></label>
+            </div>
+          ))}
+          {rule.chave.length < 6 && <button type="button" onClick={() => set({ chave: [...rule.chave, { coluna: "", valor: "" }] })}>+ Coluna na chave</button>}
+          <p className="muted small">A chave acha o registro pelo conteúdo (número do pedido, por exemplo), e não pela posição da linha. Se a chave achar mais de um registro, a regra não é aplicada.</p>
+        </div>
+      )}
+      <label>Nota (opcional, fica só no cofre)<input value={rule.nota || ""} maxLength={200} onChange={(e) => set({ nota: e.target.value })} /></label>
+    </fieldset>
+  );
+}
+
+// Correcoes do analista: regras guardadas no cofre e uma tela para navegar pelos registros. A base nao sai do programa.
+function Corrections({ id, doc, busy, onClose, onSave }) {
+  const labels = doc.rotulos || {};
+  const name = (c) => labels[c.nome] || c.nome;
+  const columns = doc.resultado.perfil.detalhe_colunas;
+  const editable = columns.filter((c) => c.classe !== "protegida");
+  const [tab, setTab] = useState("navegar");
+  const [rules, setRules] = useState(doc.correcoes || []);
+  const [reason, setReason] = useState("");
+  const [filters, setFilters] = useState([]);
+  const [order, setOrder] = useState(null);
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState(null);
+  const [cell, setCell] = useState(null);
+  const [notice, setNotice] = useState("");
+  const { busy: loading, error, run } = useAction();
+  const results = Object.fromEntries((doc.higienizacao_registro?.correcoes?.regras || []).map((item) => [item.id, item]));
+  const changed = JSON.stringify(rules) !== JSON.stringify(doc.correcoes || []);
+  const load = (nextPage = page, nextOrder = order, list = filters) => run(async () => {
+    const valid = list.filter((f) => f.coluna && (["vazio", "preenchido"].includes(f.op) || f.valor !== ""));
+    setData(await api.post(`/api/analises/${id}/registros`, { filtros: valid, ordem: nextOrder, pagina: nextPage }));
+    setPage(nextPage);
+  });
+  useEffect(() => { load(0); }, [doc.resultado?.fonte_hash]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sortBy = (coluna) => {
+    const next = order?.coluna === coluna ? (order.desc ? null : { coluna, desc: true }) : { coluna, desc: false };
+    setOrder(next);
+    load(0, next);
+  };
+  const addRule = (rule) => { setRules([...rules, rule]); setNotice("Regra acrescentada. Confira na aba Regras e clique em Aplicar."); setCell(null); };
+  const fixCell = (scope) => {
+    const row = data.linhas[cell.linha];
+    const names = data.colunas.map((c) => c.nome);
+    if (scope === "registro") {
+      addRule({ ...blankRule("registro"), coluna: cell.coluna, valor: cell.novo, chave: [{ coluna: data.chaves[0], valor: row[names.indexOf(data.chaves[0])] }] });
+    } else {
+      addRule({ ...blankRule("trocar"), coluna: cell.coluna, pares: [{ de: cell.atual, para: cell.novo }] });
+    }
+  };
+  const move = (index, step) => {
+    const next = [...rules];
+    [next[index], next[index + step]] = [next[index + step], next[index]];
+    setRules(next);
+  };
+  const apply = async () => { if (await onSave(rules, reason)) { setReason(""); setNotice(""); } };
+  const last = doc.higienizacao_registro?.correcoes;
+  const columnInfo = data ? Object.fromEntries(data.colunas.map((c) => [c.nome, c])) : {};
+  return (
+    <section className="card stack">
+      <div className="actions"><h2 className="grow">Corrigir dados</h2><button type="button" onClick={onClose}>Fechar</button></div>
+      <p className="muted small">Para problemas que só quem conhece o negócio enxerga. Cada correção vira uma regra guardada no cofre e é refeita sozinha a cada atualização, sobre a base já protegida, limpa e preparada. O arquivo original não muda e a base não sai do programa. O dossiê mostra o que cada regra faz e quantos registros alcançou.</p>
+      <div className="tabs" role="tablist">
+        <button type="button" aria-current={tab === "navegar" ? "page" : undefined} onClick={() => setTab("navegar")}>Navegar pelos registros</button>
+        <button type="button" aria-current={tab === "regras" ? "page" : undefined} onClick={() => setTab("regras")}>Regras ({rules.length}){changed ? " · não aplicadas" : ""}</button>
+      </div>
+      {notice && <p className="notice good">{notice}</p>}
+      {last && !changed && <p className="muted small">Última aplicação: {fmt(last.valores_alterados)} valores alterados · {fmt(last.linhas_excluidas)} registros excluídos{last.sem_efeito ? ` · ${fmt(last.sem_efeito)} regra(s) sem efeito` : ""}{last.com_erro ? ` · ${fmt(last.com_erro)} não aplicada(s)` : ""}.</p>}
+      {tab === "navegar" && (
+        <div className="stack">
+          <ConditionsEditor items={filters.length ? filters : [{ coluna: "", op: "=", valor: "" }]} columns={columns} name={name} onChange={setFilters} />
+          <div className="actions start">
+            <button type="button" className="primary" disabled={loading} onClick={() => load(0)}>{loading ? "Buscando..." : "Filtrar"}</button>
+            <button type="button" disabled={loading} onClick={() => { setFilters([]); load(0, order, []); }}>Limpar filtros</button>
+          </div>
+          <Notice error={error} />
+          {data && (
+            <>
+              <p className="muted small">{fmt(data.total)} registro(s){data.total ? `; mostrando ${fmt(data.pagina * data.por_pagina + 1)} a ${fmt(Math.min(data.total, (data.pagina + 1) * data.por_pagina))}` : ""}. Clique no título para ordenar e numa célula para corrigir.{data.chaves.length ? ` Chave de registro: ${data.chaves.map((key) => labels[key] || key).join(", ")}.` : " A base não tem uma coluna que identifique cada registro sozinha; a correção vale para todos os registros com o mesmo valor."}</p>
+              <div className="table-wrap tall"><table>
+                <thead><tr>{data.colunas.map((c) => <th key={c.nome}><button type="button" className="link" onClick={() => sortBy(c.nome)}>{labels[c.nome] || c.nome}{order?.coluna === c.nome ? (order.desc ? " ↓" : " ↑") : ""}</button></th>)}</tr></thead>
+                <tbody>{data.linhas.map((row, rowIndex) => (
+                  <tr key={rowIndex}>{row.map((value, colIndex) => {
+                    const column = data.colunas[colIndex];
+                    return <td key={colIndex} className={column.protegida ? "muted" : "clickable"} title={column.protegida ? "Coluna protegida: não pode ser corrigida" : "Corrigir este valor"}
+                      onClick={() => !column.protegida && setCell({ linha: rowIndex, coluna: column.nome, atual: value, novo: value ?? "" })}>{value === null ? <i className="muted">vazio</i> : value}</td>;
+                  })}</tr>
+                ))}</tbody>
+              </table></div>
+              <div className="actions start">
+                <button type="button" disabled={loading || !data.pagina} onClick={() => load(data.pagina - 1)}>Anterior</button>
+                <button type="button" disabled={loading || (data.pagina + 1) * data.por_pagina >= data.total} onClick={() => load(data.pagina + 1)}>Próxima</button>
+              </div>
+            </>
+          )}
+          {cell && (
+            <div className="notice stack">
+              <b>Corrigir {labels[cell.coluna] || cell.coluna} ({columnInfo[cell.coluna]?.tipo})</b>
+              <p className="small">Valor atual: {cell.atual === null ? <i>vazio</i> : <code>{cell.atual}</code>}</p>
+              <label>Novo valor (vazio = deixar em branco; números como 1234.56 e datas como aaaa-mm-dd)<input autoFocus value={cell.novo} maxLength={500} onChange={(e) => setCell({ ...cell, novo: e.target.value })} /></label>
+              <div className="actions start">
+                {!!data.chaves.length && data.chaves[0] !== cell.coluna && <button type="button" className="primary" onClick={() => fixCell("registro")}>Só neste registro</button>}
+                {cell.atual !== null && <button type="button" onClick={() => fixCell("trocar")}>Em todos os registros com este valor</button>}
+                <button type="button" className="link" onClick={() => setCell(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {tab === "regras" && (
+        <div className="stack">
+          {!rules.length && <p className="muted">Nenhuma regra. Crie uma abaixo ou clique numa célula na aba Navegar.</p>}
+          {rules.map((rule, index) => (
+            <RuleEditor key={rule.id} id={id} rule={rule} index={index} total={rules.length} columns={columns} editable={editable} name={name} result={changed ? null : results[rule.id]}
+              onChange={(next) => setRules(rules.map((r, i) => (i === index ? next : r)))} onMove={(step) => move(index, step)} onRemove={() => setRules(rules.filter((_, i) => i !== index))} />
+          ))}
+          <div className="actions start">{Object.entries(RULE_KINDS).map(([kind, label]) => <button type="button" key={kind} disabled={rules.length >= 200} onClick={() => setRules([...rules, blankRule(kind)])}>+ {label}</button>)}</div>
+          <p className="muted small">As regras valem na ordem da lista. Use os valores como aparecem na aba Navegar. Números como 1234.56 e datas como aaaa-mm-dd. Colunas com dados pessoais protegidos não podem ser corrigidas.</p>
+        </div>
+      )}
+      <label>Justificativa (vai para o relatório)<input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
+      <div className="actions"><button type="button" className="primary" disabled={busy || !changed} onClick={apply}>{busy ? "Aplicando..." : "Aplicar e refazer a análise"}</button></div>
     </section>
   );
 }
