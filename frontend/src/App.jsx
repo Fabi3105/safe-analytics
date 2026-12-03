@@ -926,10 +926,16 @@ function PrivacyStep({ source, initial, onBack, onNext }) {
 
 const CLEANING = [
   ["padronizar_nomes", "Padronizar nomes de colunas", true, "Data de Venda vira data_de_venda. Facilita as consultas e não muda os valores."],
-  ["aparar_espacos", "Remover espaços nas bordas", true, "\" SP\" e \"SP\" passam a ser o mesmo valor nos agrupamentos."],
+  ["aparar_espacos", "Remover espaços sobrando", true, "\" SP\" e \"SP\" passam a ser o mesmo valor nos agrupamentos. Inclui espaços invisíveis e espaços repetidos no meio do texto."],
   ["vazios_para_nulo", "Tratar textos vazios como nulos", true, "Células vazias deixam de contar como uma categoria própria."],
-  ["placeholders_para_nulo", "Tratar N/A, null, TBD e similares como nulos", true, "Evita que \"N/A\" apareça como um valor real nos gráficos."],
-  ["converter_tipos", "Converter números e datas gravados como texto", true, "Sem isso, \"1.234,50\" não soma e datas não ordenam. Só converte quando todos os valores convertem sem perda."],
+  ["placeholders_para_nulo", "Tratar N/A, null, #N/D e similares como nulos", true, "Evita que \"N/A\" ou erros do Excel (#VALOR!, #DIV/0!) apareçam como um valor real nos gráficos."],
+  ["corrigir_acentos", "Corrigir acentos quebrados", true, "\"SÃ£o Paulo\" volta a ser \"São Paulo\". Acontece quando o arquivo foi salvo numa codificação e lido em outra."],
+  ["converter_tipos", "Converter números e datas gravados como texto", true, "Sem isso, \"1.234,50\" não soma e datas não ordenam. Aceita R$, % e negativos entre parênteses. Só converte quando os valores convertem sem perda."],
+  ["tolerar_valores_invalidos", "Aceitar poucos valores inválidos na conversão", true, "Até 0,5% de valores sem número (como \"erro\") ou datas que não existem (31/02) viram vazios e são contados, em vez de a coluna inteira ficar como texto."],
+  ["datas_sentinela_para_nulo", "Tratar 01/01/1900 e 31/12/9999 como datas ausentes", true, "Sistemas gravam essas datas no lugar de \"sem data\". Sem isso, períodos e prazos ficam distorcidos."],
+  ["unificar_grafias", "Unificar grafias da mesma categoria", true, "\"SAO PAULO\", \"Sao Paulo\" e \"São Paulo\" viram a grafia mais comum, para não dividir o mesmo grupo em três."],
+  ["remover_linhas_vazias", "Remover linhas totalmente vazias", true, "Comuns no fim de planilhas. Não têm nenhum valor e só aumentam a contagem de registros."],
+  ["remover_cabecalhos_repetidos", "Remover cabeçalhos repetidos no meio dos dados", true, "Acontece quando vários arquivos exportados foram colados um depois do outro."],
   ["remover_duplicatas", "Remover linhas totalmente duplicadas", false, "Ligue quando a mesma linha foi exportada duas vezes por engano. Desligue se repetições são legítimas, como duas compras iguais no mesmo dia."],
   ["remover_colunas_vazias", "Remover colunas totalmente vazias", false, "Deixa a base mais limpa. Não afeta nenhum cálculo."],
   ["calcular_valor_total", "Calcular o valor da linha (preço × quantidade)", true, "Quando a base tem preço unitário e quantidade, cria a coluna valor_total_calculado. Sem ela, o faturamento somaria só os preços e ficaria subestimado."],
@@ -1991,7 +1997,7 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
           {atLeast(level, "avancado") && <button disabled={busy} onClick={downloadSql}>Baixar SQL</button>}
         </div>
       </header>
-      {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
+      {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas{cleaningLog.grafias_unificadas ? ` · ${fmt(cleaningLog.grafias_unificadas)} grafias unificadas` : ""}{cleaningLog.acentos_corrigidos ? ` · ${fmt(cleaningLog.acentos_corrigidos)} acentos corrigidos` : ""}{cleaningLog.datas_sentinela ? ` · ${fmt(cleaningLog.datas_sentinela)} datas-sentinela` : ""}{cleaningLog.linhas_vazias_removidas ? ` · ${fmt(cleaningLog.linhas_vazias_removidas)} linhas vazias removidas` : ""}{cleaningLog.cabecalhos_repetidos_removidos ? ` · ${fmt(cleaningLog.cabecalhos_repetidos_removidos)} cabeçalhos repetidos removidos` : ""}</p>}
       {doc.aviso_nivel && <p className="notice warning no-present"><b>● Uma linha por {doc.fonte?.nivel?.nome || "valor do campo comum"}, com {doc.fonte?.nivel?.fontes?.length || 0} fontes.</b> {doc.aviso_nivel}</p>}
       {!!cleaningLog?.linhas_defeituosas && <p className="notice warning"><b>{fmt(cleaningLog.linhas_defeituosas)} linha(s) malformada(s) do arquivo ficaram fora da análise.</b> Elas têm aspas sem fechar ou colunas a mais, e o programa não consegue separar os campos com segurança. As demais linhas foram lidas normalmente. Se o total precisar fechar com a fonte, corrija essas linhas no sistema de origem e atualize a análise.</p>}
       {preparing && <Preparation doc={doc} busy={busy} onClose={() => setPreparing(false)} onSave={(preparo, justificativa) => run(async () => { setDoc(await api.put(`/api/analises/${id}/preparo`, { preparo, justificativa: justificativa || null })); return true; })} />}

@@ -16,6 +16,7 @@ import numpy as np
 from scipy import stats
 
 from .analysis import default_panels, is_additive
+from .cleaning import numeric_text_sql
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
 from .negocio import STRAY_SHARE, complete_period
 
@@ -82,10 +83,13 @@ def source_controls(raw: Source, log: dict) -> dict:
         if _is_numeric(item.get("tipo_final")):
             if _is_numeric(item.get("tipo_original")):
                 expression = f"sum({col}::DOUBLE)"
-            elif "brasileiro" in (item.get("observacao") or ""):
-                expression = f"sum(try_cast(replace(replace(trim({col}), '.', ''), ',', '.') AS DOUBLE))"
             else:
-                expression = f"sum(try_cast(trim({col}) AS DOUBLE))"
+                # Moeda e percentual (R$ 1.234,56, 12,5%) saem antes da conversao, como na higienizacao.
+                text = numeric_text_sql(col) if item.get("simbolos") else f"trim({col})"
+                if "brasileiro" in (item.get("observacao") or ""):
+                    expression = f"sum(try_cast(replace(replace({text}, '.', ''), ',', '.') AS DOUBLE))"
+                else:
+                    expression = f"sum(try_cast({text} AS DOUBLE))"
         names.append(name)
         parts += [f"count({col})", expression or "NULL"]
     # Uma unica leitura da fonte bruta para todas as colunas: consultar coluna por coluna relia o arquivo a cada vez.
@@ -102,7 +106,10 @@ def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metric
     final_rows = con.execute(f"SELECT count(*) FROM {VIEW_NAME}").fetchone()[0]
     # A preparacao do analista tambem tira linhas (duplicatas por regra) e anula textos que nao viram o tipo escolhido.
     prepared = log.get("preparo") or {}
-    removed = log.get("duplicatas_removidas", 0) + ((prepared.get("duplicatas") or {}).get("removidas") or 0)
+    # Linhas retiradas pela limpeza: duplicatas, linhas totalmente vazias e cabecalhos repetidos no meio dos dados.
+    duplicates = log.get("duplicatas_removidas", 0) + ((prepared.get("duplicatas") or {}).get("removidas") or 0)
+    empty, headers = log.get("linhas_vazias_removidas", 0), log.get("cabecalhos_repetidos_removidos", 0)
+    removed = duplicates + empty + headers
     failed = {item["coluna"]: item["falhas"] for item in prepared.get("tipos") or []}
     rows = []
     for item in log.get("colunas", []):
@@ -136,7 +143,8 @@ def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metric
             row["status"] = "Explicado por duplicatas"
         else:
             row["status"] = "Divergente"
-    return {"linhas_origem": controls["linhas"], "linhas_final": final_rows, "duplicatas_removidas": removed, "linhas_diferenca": controls["linhas"] - removed - final_rows,
+    return {"linhas_origem": controls["linhas"], "linhas_final": final_rows, "duplicatas_removidas": duplicates, "linhas_vazias_removidas": empty,
+            "cabecalhos_repetidos_removidos": headers, "linhas_retiradas": removed, "linhas_diferenca": controls["linhas"] - removed - final_rows,
             "colunas": rows, "materialidade": materiality, "materialidade_pct": MATERIALITY, "base_materialidade": principal["coluna"] if principal else None,
             "divergentes": sum(1 for r in rows if r["status"] == "Divergente"), "linhas_defeituosas": log.get("linhas_defeituosas", 0)}
 
@@ -395,7 +403,7 @@ def build_checklist(dossier: dict) -> list[dict]:
                       f"{len(linhagem)} fonte(s), {len(files)} arquivo(s), {len(files) - unhashed} com SHA-256.", "4", risk="Sem hash, não se prova qual arquivo foi analisado.", action="Guardar os arquivos de origem e seus hashes."))
     rows.append(_item("Origem", "Os dados foram lidos sem alterar a fonte?", "Conforme", "Leitura em motor isolado, somente leitura, sem acesso à rede.", "4"))
     rows.append(_item("Conciliação", "As linhas fecham entre a origem e a base analisada?", "Conforme" if rec["linhas_diferenca"] == 0 else "Não conforme",
-                      f"Origem {rec['linhas_origem']}, duplicatas removidas {rec['duplicatas_removidas']}, final {rec['linhas_final']}.", "4", True, "Perda ou criação de registros invalida os totais.", "Investigar a diferença antes de usar os resultados."))
+                      f"Origem {rec['linhas_origem']}, retiradas pela limpeza {rec.get('linhas_retiradas', rec['duplicatas_removidas'])}, final {rec['linhas_final']}.", "4", True, "Perda ou criação de registros invalida os totais.", "Investigar a diferença antes de usar os resultados."))
     rows.append(_item("Conciliação", "Os totais de controle fecham?", "Conforme" if not rec["divergentes"] else "Não conforme",
                       f"{len(rec['colunas']) - rec['divergentes']} de {len(rec['colunas'])} colunas conciliadas.", "4", True, "Totais divergentes indicam erro de conversão ou carga.", "Rever a conversão das colunas divergentes."))
     rows.append(_item("Integridade", "Há chave identificadora confiável?", "Conforme" if any(k["repetidos"] == 0 and not k["vazios"] for k in integ["chaves"]) else "Atenção",

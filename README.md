@@ -9,6 +9,14 @@ Software portátil para analisar dados sigilosos de empresas. Roda a partir de u
    - **Por um campo comum:** fontes de órgãos ou sistemas diferentes, como emprego (MTE), energia (ANEEL), saúde, educação (INEP) e eleição (TSE), ligadas por município, CNPJ ou mês. Cada fonte é levada a esse nível antes de juntar (soma e média das medidas, percentual dos indicadores 0/1, contagem de registros), então nenhuma linha é multiplicada mesmo quando nenhuma fonte tem uma linha por município. As chaves podem ter formatos diferentes: código IBGE de 6 ou 7 dígitos, só números, ou nome sem acento com a UF. Uma fonte sem o mesmo código é ligada pela tradução de outra (o TSE pelo nome e UF, usando a ANEEL, que traz código e nome). Também filtra linhas (só o 2º turno), abre uma medida em % por categoria (votos por candidato) e divide os totais por um denominador (por mil eleitores). A verificação mostra a cobertura de cada fonte antes de executar. A análise compara as fontes entre si: correlação só entre medidas de fontes diferentes, ranking, mediana por UF, e o aviso de que correlação entre lugares não descreve pessoas. **Sugerir automaticamente** reconhece o campo comum pelo formato dos valores (código IBGE, nome do município com UF, CNPJ) e já monta a tradução. Nomes que não acharam o cadastro aparecem com a grafia mais parecida na mesma UF, e só as equivalências aceitas pelo analista entram. Cada relação é comparada também **dentro da mesma UF**, para separar o que é diferença entre estados do que acontece em cada lugar. A configuração pode ser salva como **modelo de cruzamento** e reaproveitada no mês seguinte com **Trocar arquivo**, e a base resumida fica guardada cifrada no cofre: reabrir a análise e gerar o dossiê não refazem o cruzamento.
 2. **Protege** dados pessoais, com uma pergunta antes de cada análise: manter, mascarar, pseudonimizar ou remover.
 3. **Higieniza** a base com regras escolhidas pelo usuário e registra cada ajuste. Quando a base tem preço unitário e quantidade, cria `valor_total_calculado` (preço × quantidade) para o faturamento não ficar subestimado. Linhas malformadas do CSV, como aspas sem fechar, ficam fora da leitura e são contadas na tela e na auditoria.
+   Os problemas mais comuns de dados brutos são tratados, cada um com opção para desligar e só contagens no registro:
+   - **Espaços e acentos:** espaços invisíveis (sem quebra, de largura zero) e repetidos no meio do texto; acentos quebrados por codificação errada ("SÃ£o" volta a ser "São").
+   - **Valores vazios disfarçados:** N/A, null, erros do Excel (#N/D, #VALOR!, #DIV/0!), "(em branco)".
+   - **Números com símbolos:** R$ 1.234,56, 12,5% e negativos contábeis como (1.234,56) e 1.234,56-.
+   - **Conversão tolerante:** até 0,5% de valores sem número (como "erro") ou de datas que não existem (31/02) viram vazios e são contados, em vez de a coluna inteira ficar como texto. Códigos com letras e números continuam texto.
+   - **Datas:** também aaaa/mm/dd, dd.mm.aaaa, aaaammdd (quando o nome da coluna diz que é data) e formatos misturados na mesma coluna. Datas-sentinela como 01/01/1900 e 31/12/9999 viram ausentes.
+   - **Grafias da mesma categoria:** "SAO PAULO" e "Sao Paulo" viram a grafia mais comum ("São Paulo"). Só a grafia minoritária muda: duas grafias com frequência parecida podem ser coisas diferentes e ficam como estão.
+   - **Linhas:** linhas totalmente vazias e cabeçalhos repetidos no meio dos dados (arquivos colados) saem da base. O dossiê concilia essas retiradas com a fonte.
 4. **Apresenta** a base higienizada, com colunas, preenchimento, resumo e possibilidades, e **ressalta** os pontos mais relevantes por regras estatísticas. O analista escolhe o foco e pode montar cruzamentos próprios.
 5. **Analisa** com painéis em SQL visível, editável e com hash de cada resultado. Cada indicador mostra a grandeza (R$, pedidos, dias, %) e o que mede, e um painel de correlação de Spearman mostra quais medidas andam juntas. Também mostra:
    - **comparação** dos 3 meses mais recentes com os mesmos meses do ano anterior, ou com os 3 meses anteriores quando a base tem menos de 15 meses;
@@ -124,7 +132,7 @@ Com 50 milhões, a base precisa de cerca de 7 vezes a memória que o motor tem n
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.20.0` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.21.0` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.

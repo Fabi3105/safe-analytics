@@ -623,7 +623,11 @@ def _summary_lines(doc: dict) -> list[str]:
         f"Registros analisados: {_fmt(profile['linhas'])}",
         (f"Higienização: {_fmt(cleaning.get('valores_ajustados', 0))} valores ajustados, "
          f"{_fmt(cleaning.get('colunas_convertidas', 0))} colunas convertidas, "
-         f"{_fmt(cleaning.get('duplicatas_removidas', 0))} duplicatas removidas"),
+         f"{_fmt(cleaning.get('duplicatas_removidas', 0))} duplicatas removidas"
+         + "".join(f", {_fmt(cleaning[key])} {label}" for key, label in (("grafias_unificadas", "grafias unificadas"), ("acentos_corrigidos", "acentos corrigidos"),
+                                                                        ("datas_sentinela", "datas-sentinela tratadas como ausentes"),
+                                                                        ("linhas_vazias_removidas", "linhas vazias removidas"),
+                                                                        ("cabecalhos_repetidos_removidos", "cabeçalhos repetidos removidos")) if cleaning.get(key))),
         f"Colunas: {profile['colunas']}",
         "Linhas duplicadas: " + ("não calculado (base grande)" if profile["linhas_duplicadas"] is None else _fmt(profile["linhas_duplicadas"])),
         f"Apontamentos de qualidade: {profile['total_problemas']}",

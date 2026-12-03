@@ -57,6 +57,22 @@ def _statistic(item: dict) -> str:
     return f"{stat['nome']} = {num(stat['valor'], 3)}{extra}"
 
 
+def _cleaning_extras(cleaning: dict) -> str:
+    """Correcoes da limpeza alem das basicas, so quando aconteceram."""
+    parts = []
+    if cleaning.get("acentos_corrigidos"):
+        parts.append(f"{num(cleaning['acentos_corrigidos'])} valores com acentos quebrados corrigidos")
+    if cleaning.get("grafias_unificadas"):
+        parts.append(f"{num(cleaning['grafias_unificadas'])} valores com grafias diferentes unificados em {num(cleaning.get('grupos_de_grafias'))} grupos")
+    if cleaning.get("datas_sentinela"):
+        parts.append(f"{num(cleaning['datas_sentinela'])} datas-sentinela (como 01/01/1900) tratadas como ausentes")
+    if cleaning.get("linhas_vazias_removidas"):
+        parts.append(f"{num(cleaning['linhas_vazias_removidas'])} linhas totalmente vazias removidas")
+    if cleaning.get("cabecalhos_repetidos_removidos"):
+        parts.append(f"{num(cleaning['cabecalhos_repetidos_removidos'])} cabeçalhos repetidos no meio dos dados removidos")
+    return (" Também: " + "; ".join(parts) + ".") if parts else ""
+
+
 def blocks(dossier: dict) -> list[tuple]:
     """Conteudo em ordem de leitura do auditor: conclusao, base, resultados e como reproduzir."""
     opinion, scope, fit = dossier["parecer"], dossier["escopo"], dossier["aptidao"]
@@ -97,7 +113,10 @@ def blocks(dossier: dict) -> list[tuple]:
             out.append(("code", f"{s['tipo']}: {s['fonte']}", s["consulta"]))
     rec = dossier["conciliacao"]
     out.append(("h2", "Conciliação entre a fonte e a base analisada"))
-    out.append(("p", f"Origem: {num(rec['linhas_origem'])} linhas. Duplicatas removidas: {num(rec['duplicatas_removidas'])}. Base analisada: {num(rec['linhas_final'])} linhas. Diferença não explicada: {num(rec['linhas_diferenca'])}."
+    out.append(("p", f"Origem: {num(rec['linhas_origem'])} linhas. Duplicatas removidas: {num(rec['duplicatas_removidas'])}."
+                     + (f" Linhas totalmente vazias removidas: {num(rec['linhas_vazias_removidas'])}." if rec.get("linhas_vazias_removidas") else "")
+                     + (f" Cabeçalhos repetidos no meio dos dados removidos: {num(rec['cabecalhos_repetidos_removidos'])}." if rec.get("cabecalhos_repetidos_removidos") else "")
+                     + f" Base analisada: {num(rec['linhas_final'])} linhas. Diferença não explicada: {num(rec['linhas_diferenca'])}."
                      + (f" Linhas malformadas do arquivo, fora da leitura: {num(rec['linhas_defeituosas'])}." if rec.get("linhas_defeituosas") else "")))
     if rec["materialidade"] is not None:
         out.append(("p", f"Materialidade de referência: {num(rec['materialidade'])}, equivalente a {num(rec['materialidade_pct'] * 100, 1)}% do total de {rec['base_materialidade']}. O auditor deve substituí-la pelo critério do trabalho."))
@@ -135,7 +154,8 @@ def blocks(dossier: dict) -> list[tuple]:
     cleaning = dossier["tratamento"]["higienizacao"]
     if cleaning:
         out.append(("p", f"Entraram {num(cleaning.get('linhas_entrada'))} linhas e saíram {num(cleaning.get('linhas_saida'))}. Foram ajustados {num(cleaning.get('valores_ajustados'))} valores, "
-                         f"{num(cleaning.get('valores_anulados'))} foram tratados como ausentes, {num(cleaning.get('colunas_convertidas'))} colunas mudaram de tipo e {num(cleaning.get('duplicatas_removidas'))} duplicatas foram removidas."))
+                         f"{num(cleaning.get('valores_anulados'))} foram tratados como ausentes, {num(cleaning.get('colunas_convertidas'))} colunas mudaram de tipo e {num(cleaning.get('duplicatas_removidas'))} duplicatas foram removidas."
+                         + _cleaning_extras(cleaning)))
     prepared = (cleaning or {}).get("preparo") or {}
     if prepared.get("tipos") or prepared.get("duplicatas") or prepared.get("calculadas"):
         out.append(("h2", "Preparação do analista"))
