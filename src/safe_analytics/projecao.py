@@ -35,3 +35,68 @@ def projection_sql(date_column: str, measure: str, where: str, months: int) -> s
             "SELECT strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS realizado, "
             "CASE WHEN t = (SELECT tn FROM f) THEN round(total, 2) END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL AS DOUBLE) AS maximo FROM x "
             "UNION ALL SELECT periodo, NULL, round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), round(greatest(y + e, 0), 2) FROM p ORDER BY 1")
+
+
+SEASONAL_CAPTION = ("Mesmo mês do ano anterior, corrigido pelo crescimento dos últimos 12 meses. Foi escolhido porque errou menos que a tendência "
+                    "linear em previsões feitas a partir dos últimos meses, sem vê-los. A faixa vem do erro real dessas previsões.")
+BACKTEST = 6
+
+
+def monthly_sql(date_column: str, measure: str, where: str) -> str:
+    return f"SELECT date_trunc('month', {date_column})::DATE AS mes, ({measure})::DOUBLE AS total FROM {VIEW_NAME} WHERE {where} GROUP BY 1 ORDER BY 1"
+
+
+def _linear(history: list[float], step: int) -> float:
+    window = history[-WINDOW:]
+    t = list(range(1, len(window) + 1))
+    fit = stats.linregress(t, window)
+    return fit.intercept + fit.slope * (len(window) + step)
+
+
+def _seasonal(history: list[float], step: int) -> float | None:
+    before = sum(history[-24:-12])
+    return history[-12 + step - 1] * sum(history[-12:]) / before if before else None
+
+
+def choose(values: list[float]) -> dict | None:
+    """Com 30 meses ou mais, testa as duas regras em previsoes feitas a partir dos ultimos 6 meses, sem ve-los.
+
+    A regra sazonal so substitui a reta se errar pelo menos 10% menos. A faixa de 95% vem do erro real em cada horizonte."""
+    n = len(values)
+    if n < 24 + BACKTEST:
+        return None
+    errors: dict[str, dict[int, list[float]]] = {"linear": {}, "sazonal": {}}
+    for origin in range(n - BACKTEST, n):
+        history = values[:origin]
+        for step in range(1, HORIZON + 1):
+            if origin + step - 1 >= n:
+                break
+            seasonal = _seasonal(history, step)
+            if seasonal is None:
+                return None
+            actual = values[origin + step - 1]
+            errors["linear"].setdefault(step, []).append(actual - _linear(history, step))
+            errors["sazonal"].setdefault(step, []).append(actual - seasonal)
+    mae = {name: sum(abs(e) for items in found.values() for e in items) / sum(len(items) for items in found.values()) for name, found in errors.items()}
+    if mae["sazonal"] >= 0.9 * mae["linear"]:
+        return None
+    half = []
+    for step in range(1, HORIZON + 1):
+        items = errors["sazonal"].get(step, [])
+        rmse = (sum(e * e for e in items) / len(items)) ** 0.5 if len(items) >= 3 else half[-1] * ((step / (step - 1)) ** 0.5)
+        half.append(1.96 * rmse)
+    return {"faixa": half, "erro_linear": mae["linear"], "erro_sazonal": mae["sazonal"]}
+
+
+def seasonal_sql(date_column: str, measure: str, where: str, half: list[float]) -> str:
+    """Mesmo mes do ano anterior vezes o crescimento dos ultimos 12 meses sobre os 12 anteriores. A faixa medida no teste entra como numero fixo."""
+    bands = ", ".join(f"({k}, {value:.4f})" for k, value in enumerate(half, 1))
+    return (f"WITH m AS (SELECT date_trunc('month', {date_column})::DATE AS mes, ({measure})::DOUBLE AS total FROM {VIEW_NAME} WHERE {where} GROUP BY 1), "
+            "l AS (SELECT max(mes) AS u FROM m), "
+            "g AS (SELECT sum(total) FILTER (WHERE mes > u - INTERVAL 12 MONTH) / nullif(sum(total) FILTER (WHERE mes <= u - INTERVAL 12 MONTH AND mes > u - INTERVAL 24 MONTH), 0) AS r FROM m, l), "
+            "x AS (SELECT mes, total FROM m, l WHERE mes > u - INTERVAL 12 MONTH), "
+            f"p AS (SELECT strftime(l.u + to_months(h.k), '%Y-%m') AS periodo, m.total * g.r AS y, h.e FROM l, g, (VALUES {bands}) h(k, e), m "
+            "WHERE m.mes = CAST(l.u + to_months(h.k - 12) AS DATE)) "
+            "SELECT strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS realizado, "
+            "CASE WHEN mes = (SELECT u FROM l) THEN round(total, 2) END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL AS DOUBLE) AS maximo FROM x "
+            "UNION ALL SELECT periodo, NULL, round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), round(greatest(y + e, 0), 2) FROM p ORDER BY 1")

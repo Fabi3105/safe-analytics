@@ -15,6 +15,7 @@ import json
 import re
 import shutil
 
+from . import estatistica as est
 from . import progresso
 from .analysis import is_additive
 from .cleaning import snake_case
@@ -506,6 +507,10 @@ LEVEL_CAVEAT = ("Correlação entre lugares não descreve pessoas: um município
                 "as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.")
 
 
+def _comma(value: float) -> str:
+    return str(round(value, 2)).replace(".", ",")
+
+
 def _lit(text: str) -> str:
     return "'" + str(text).replace("'", "''") + "'"
 
@@ -736,6 +741,24 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
                 except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
                     within = None
                 control = " " + within_reading(rho, within)
+            interval = est.spearman_ci(rho, count)
+            if interval:
+                control = f" Intervalo de 95%: de {_comma(interval[0])} a {_comma(interval[1])}." + control
+            # Robustez: lugares com poucos registros tem medias e taxas instaveis, que podem criar ou esconder a relacao.
+            names = {c["nome"] for c in profile["detalhe_colunas"]}
+            counts = [f"{origin.get(side, '')}_registros" for side in (left, right)]
+            counts = [c for c in counts if c in names]
+            if counts:
+                keep = " AND ".join(f"{_q(c)} >= {MIN_RANK_RECORDS}" for c in dict.fromkeys(counts))
+                ranks = lambda column: f"rank() OVER (ORDER BY {column}) + (count(*) OVER (PARTITION BY {column}) - 1) / 2.0"
+                try:
+                    solid, places = con.execute(f"SELECT corr(r1, r2), count(*) FROM (SELECT {ranks('x')} AS r1, {ranks('y')} AS r2 FROM "
+                                                f"(SELECT {_q(left)}::DOUBLE x, {_q(right)}::DOUBLE y FROM {VIEW_NAME} WHERE {_q(left)} IS NOT NULL AND {_q(right)} IS NOT NULL AND {keep}))").fetchone()
+                except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+                    solid, places = None, 0
+                if solid is not None and places >= 30 and places < count:
+                    verdict = "a relação se mantém" if abs(solid) >= abs(rho) * 0.6 and solid * rho > 0 else "a relação enfraquece: parte dela vem de lugares pequenos, de médias instáveis"
+                    control += f" Só com os {places} lugares com {MIN_RANK_RECORDS} registros ou mais em cada fonte, a correlação é {_comma(solid)}: {verdict}."
             conclusions.append({
                 "id": f"nivel_{len(conclusions)}", "titulo": f"{left} e {right} {sense}",
                 "o_que": f"Nos {count} lugares que as duas fontes cobrem, a correlação de Spearman é {strength(rho)} ({number}).{control}",

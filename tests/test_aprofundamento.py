@@ -186,7 +186,8 @@ def test_rfm_separa_clientes_pelas_regras(tmp_path):
     assert sum(linha[1] for linha in grupos.values()) == clientes
     assert grupos["1. Fiéis ativos"][1] == 40 and grupos["5. Alto valor sem retorno"][1] >= 40
     assert sum(linha[4] for linha in grupos.values()) == pytest.approx(100, abs=0.2)
-    assert any(item["id"] == "rfm" for item in negocio["conclusoes"])
+    rfm = next(item for item in negocio["conclusoes"] if item["id"] == "rfm")
+    assert "costuma voltar em" in rfm["o_que"], "a ausencia e medida contra o intervalo tipico de recompra"
 
 
 def test_projecao_segue_a_tendencia(tmp_path):

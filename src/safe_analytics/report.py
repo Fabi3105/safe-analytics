@@ -181,7 +181,7 @@ def _compact(value: float) -> str:
     return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-SERIES_NAMES = {"realizado": "Realizado", "projecao": "Projeção", "minimo": "Mínimo provável", "maximo": "Máximo provável"}
+SERIES_NAMES = {"realizado": "Realizado", "projecao": "Projeção", "minimo": "Mínimo provável", "maximo": "Máximo provável", "valor": "Valor", "tendencia": "Tendência", "esperado": "Esperado"}
 
 
 def _lines(panel: dict, result: dict, color: str) -> bytes:

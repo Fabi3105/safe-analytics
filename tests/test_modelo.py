@@ -50,7 +50,7 @@ def test_modelo_separa_o_efeito_de_cada_coluna(base):
     resposta = answer_question(fonte, perfil, {"tipo": "modelo", "medida": {"funcao": "media", "coluna": "nota"}}, papeis, rotulos)
     pesos = {linha[0]: linha[1] for linha in resposta["resultado"]["linhas"]}
     assert pesos["Região"] > pesos["Canal"] > pesos.get("Tamanho", 0)
-    assert resposta["evidencia"]["efeito"] > 0.4 and "validada" in resposta["evidencia"]["teste"]
+    assert resposta["evidencia"]["efeito"] > 0.4 and "validação cruzada" in resposta["evidencia"]["teste"]
     canal = next(linha for linha in resposta["detalhes"] if linha.startswith("Canal"))
     # O efeito isolado do canal fica perto de -0,6, e nao do valor inflado pela regiao.
     assert "Maior efeito: site, -0,5" in canal or "Maior efeito: site, -0,6" in canal, canal

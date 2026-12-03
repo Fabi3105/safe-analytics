@@ -71,7 +71,7 @@ def test_nomes_legiveis():
 def test_comparar_detecta_grupo_com_nota_menor(base):
     resposta = responder(base, {"tipo": "comparar", "medida": {"funcao": "media", "coluna": "nota"}, "grupo": "regiao"})
     assert resposta["resposta"].endswith("efeito grande.") is False
-    assert "Norte o menor" in resposta["resposta"] and resposta["evidencia"]["teste"] == "Kruskal-Wallis"
+    assert "Norte o menor" in resposta["resposta"] and resposta["evidencia"]["teste"].startswith("Alexander-Govern")
     assert resposta["evidencia"]["valor_p"] < 0.001 and resposta["evidencia"]["leitura"] == "grande"
     assert resposta["resultado"]["sha256"] and resposta["proximas"]
 

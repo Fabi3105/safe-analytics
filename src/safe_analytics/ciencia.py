@@ -28,8 +28,9 @@ from scipy.spatial.distance import cdist
 from .analysis import is_summable
 from .audit_checks import BENFORD_LIMITS, BENFORD_MIN_RANGE
 from .connectors import VIEW_NAME
-from .perguntas import (MODEL_LEVELS, _condition, _dimensions, _features, _follow, _is_numeric, _lit, _measure, _month_window, _num, _q, _result, _row_value, _sample,
-                        _value, _where, design_matrix, measure_label)
+from . import estatistica as est
+from .perguntas import (MODEL_LEVELS, _condition, _dimensions, _drop_duplicates, _features, _follow, _is_numeric, _lit, _measure, _month_window, _num, _q, _result,
+                        _row_value, _sample, _value, _where, design_matrix, measure_label, strongest_features)
 
 HORIZON = 6
 MIN_FORECAST_MONTHS = 12
@@ -101,8 +102,8 @@ GAMMAS = (0.05, 0.1, 0.2, 0.3, 0.5)
 
 def _fit(name: str, y: np.ndarray, horizon: int) -> tuple[np.ndarray, np.ndarray]:
     """Ajusta o modelo pelo menor erro quadratico de um passo. Devolve os erros no ajuste e a previsao."""
-    if name == "ingenuo":
-        lag = SEASON if len(y) >= 2 * SEASON else 1
+    if name in {"ingenuo", "ultimo"}:
+        lag = SEASON if name == "ingenuo" else 1
         errors = y[lag:] - y[:-lag]
         forecast = np.array([y[len(y) - lag + (k % lag)] for k in range(horizon)])
         return errors, forecast
@@ -125,7 +126,8 @@ def _fit(name: str, y: np.ndarray, horizon: int) -> tuple[np.ndarray, np.ndarray
 
 
 MODEL_NAMES = {"holt_winters": "Holt-Winters (tendência e sazonalidade)", "holt": "Holt (tendência, sem sazonalidade)",
-               "linear": "tendência linear dos últimos 12 meses", "ingenuo": "repetição do mesmo mês do ano anterior"}
+               "linear": "tendência linear dos últimos 12 meses", "ingenuo": "repetição do mesmo mês do ano anterior",
+               "ultimo": "repetição do último mês"}
 
 
 def _forecast(con, spec, columns, context, labels, roles) -> dict:
@@ -153,7 +155,9 @@ def _forecast(con, spec, columns, context, labels, roles) -> dict:
     if n < MIN_FORECAST_MONTHS:
         raise ValueError(f"São necessários ao menos {MIN_FORECAST_MONTHS} meses para prever.")
     test = min(6, n // 4)
-    candidates = ["ingenuo", "linear", "holt"] + (["holt_winters"] if n - test >= 2 * SEASON else [])
+    # A repeticao do ano anterior so existe com dois anos de treino; antes disso, a regra ingenua e repetir o ultimo mes.
+    naive = "ingenuo" if n - test >= 2 * SEASON else "ultimo"
+    candidates = [naive, "linear", "holt"] + (["holt_winters"] if n - test >= 2 * SEASON else [])
     scores = {}
     for name in candidates:
         _errors, predicted = _fit(name, y[:-test], test)
@@ -163,6 +167,29 @@ def _forecast(con, spec, columns, context, labels, roles) -> dict:
     errors, forecast = _fit(chosen, y, HORIZON)
     spread = float(np.std(errors, ddof=1)) if len(errors) > 2 else 0.0
     band = 1.96 * spread * np.sqrt(np.arange(1, HORIZON + 1))
+    # Faixa medida fora da amostra: o modelo escolhido refaz a previsao a partir de varios pontos do passado
+    # (origem movel) e a faixa de cada horizonte usa o erro real dessas previsoes, quando ha pontos suficientes.
+    origins = [t for t in range(max(MIN_FORECAST_MONTHS, n - 12), n) if t >= 2 * SEASON or chosen != "holt_winters"]
+    outside: dict[int, list[float]] = {}
+    for t in origins:
+        _e, path = _fit(chosen, y[:t], HORIZON)
+        for k in range(min(HORIZON, n - t)):
+            outside.setdefault(k, []).append(float(y[t + k] - path[k]))
+    if all(len(outside.get(k, [])) >= 3 for k in range(min(3, HORIZON))):
+        measured = np.array([math.sqrt(np.mean(np.square(outside[k]))) if len(outside.get(k, [])) >= 3 else np.nan for k in range(HORIZON)])
+        # Horizontes sem erros suficientes herdam o ultimo medido, crescendo com a raiz do horizonte.
+        last = max(k for k in range(HORIZON) if not np.isnan(measured[k]))
+        for k in range(last + 1, HORIZON):
+            measured[k] = measured[last] * math.sqrt((k + 1) / (last + 1))
+        band = np.maximum(band, 1.96 * measured)
+        inside = [abs(error) <= band[k] for k, items in outside.items() for error in items]
+        coverage = float(100 * sum(inside) / len(inside))
+    else:
+        coverage = None
+    # MASE: erro medio dividido pelo erro da repeticao ingenua dentro do proprio historico. Abaixo de 1, o modelo ganha do ingenuo.
+    lag = SEASON if naive == "ingenuo" else 1
+    naive_scale = float(np.mean(np.abs(y[lag:-test] - y[:-test - lag]))) if n - test > lag + 1 else 0.0
+    mase = float(scores[chosen] / naive_scale) if naive_scale else None
     floor = 0.0 if y.min() >= 0 else -math.inf
     if spec["medida"]["funcao"] == "taxa":
         forecast = np.clip(forecast, 0, 100)
@@ -172,7 +199,7 @@ def _forecast(con, spec, columns, context, labels, roles) -> dict:
         high = np.minimum(high, 100)
     typical = float(np.abs(y[-test:]).mean()) or 1.0
     error_pct = 100 * scores[chosen] / typical
-    naive_pct = 100 * scores["ingenuo"] / typical
+    naive_pct = 100 * scores[naive] / typical
     future = [_next_month(months[-1], k) for k in range(1, HORIZON + 1)]
     shown = max(0, n - 36)
     table = [[months[i], _round(y[i]), _round(y[i]) if i == n - 1 else None, None, None] for i in range(shown, n)]
@@ -187,6 +214,12 @@ def _forecast(con, spec, columns, context, labels, roles) -> dict:
     details = [f"{future[k]}: {_value(forecast[k], spec)} (faixa provável de {_value(low[k], spec)} a {_value(high[k], spec)})." for k in range(min(3, HORIZON))]
     ranking = ", ".join(f"{MODEL_NAMES[name]} {_num(100 * scores[name] / typical, 1)}%" for name in sorted(candidates, key=lambda name: scores[name]))
     details.append(f"Erro médio de cada modelo no teste: {ranking}.")
+    if mase is not None:
+        rule = "o mesmo mês do ano anterior" if lag == SEASON else "o mês anterior"
+        details.append(f"Erro escalado (MASE) {_num(mase, 2)}: o erro no teste dividido pelo erro típico de repetir {rule} ao longo do histórico. "
+                       f"Abaixo de 1, a previsão erra menos do que essa regra costuma errar.")
+    if coverage is not None:
+        details.append(f"A faixa provável foi conferida em {len(origins)} previsões feitas a partir do passado: o valor real caiu dentro dela em {_num(coverage, 0)}% dos casos.")
     if chosen == "holt_winters":
         index = np.arange(n) % SEASON
         profile = [float(np.mean(y[index == m] - np.convolve(y, np.ones(SEASON) / SEASON, mode="same")[index == m])) for m in range(SEASON)]
@@ -195,16 +228,22 @@ def _forecast(con, spec, columns, context, labels, roles) -> dict:
         names = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
         details.append(f"Sazonalidade: {names[month_of(strong) - 1]} costuma ser o mês mais forte e {names[month_of(weak) - 1]} o mais fraco.")
     caveats = ["Previsão supõe que o padrão do passado continua. Eventos novos, como mudança de preço ou de regra, não entram.",
-               "A faixa provável é aproximada: cresce com o horizonte e vem dos erros do próprio ajuste."]
-    if chosen != "ingenuo" and error_pct > naive_pct * 0.95:
-        caveats.append("O modelo escolhido quase não superou a simples repetição do ano anterior: use a previsão com cautela.")
+               "A faixa provável usa o maior entre o erro do ajuste e o erro real de previsões feitas a partir do passado, e cresce com o horizonte."]
+    if chosen != naive and error_pct > naive_pct * 0.95:
+        caveats.append(f"O modelo escolhido quase não superou a simples {MODEL_NAMES[naive]}: use a previsão com cautela.")
+    if mase is not None and mase > 1:
+        caveats.append("O erro no teste ficou acima do erro típico da regra ingênua no histórico (MASE acima de 1): os últimos meses foram mais difíceis "
+                       "de prever do que o normal. Trate a previsão como ordem de grandeza.")
+    if n < 2 * SEASON:
+        caveats.append("Com menos de 24 meses, a sazonalidade não entra no modelo: picos de época do ano não aparecem na previsão.")
     if filled:
         caveats.append(f"{filled} {'mês sem registros entrou' if filled == 1 else 'meses sem registros entraram'} como {'zero' if additive else 'igual ao mês anterior'}.")
     if period and period.get("meses_excluidos") and window:
-        caveats.append(f"{len(period['meses_excluidos'])} meses incompletos ficaram fora.")
+        caveats.append(f"{len(period['meses_excluidos'])} {'mês incompleto ficou' if len(period['meses_excluidos']) == 1 else 'meses incompletos ficaram'} fora.")
     follow = [_follow("Quais meses fogem do padrão?", spec, tipo="atipicos"), _follow("Como evoluiu até aqui?", spec, tipo="evolucao")]
-    evidence = {"teste": f"{MODEL_NAMES[chosen].capitalize()}, escolhido entre {len(candidates)} modelos pelo menor erro nos últimos {test} meses",
-                "valor_p": None, "efeito": error_pct, "efeito_nome": "erro médio no teste (%)", "leitura": None, "n": n, "consulta_dados": sql}
+    evidence = {"teste": f"{MODEL_NAMES[chosen].capitalize()}, escolhido entre {len(candidates)} modelos pelo menor erro nos últimos {test} meses; faixa por origem móvel",
+                "valor_p": None, "efeito": error_pct, "efeito_nome": "erro médio no teste (%)", "leitura": None, "n": n, "consulta_dados": sql,
+                "mase": mase, "cobertura_faixa": coverage}
     panel = {"titulo": f"{label.capitalize()}: realizado e previsão dos próximos {HORIZON} meses", "tipo": "linha", "sql": None,
              "visual": {"series": SERIES, "legenda": "Linha cheia: realizado. Tracejada: previsão. Pontilhadas: faixa provável (95%)."}}
     output = _result(spec, labels, answer, details, evidence, caveats, panel, follow)
@@ -288,8 +327,10 @@ def _record_outliers(con, spec, columns, context, labels, roles) -> dict:
     core = (f"a AS (SELECT {g}::VARCHAR AS categoria, {expression} AS v FROM {VIEW_NAME} WHERE {w}), "
             f"s AS (SELECT categoria, median(v) AS med FROM a GROUP BY 1 HAVING count(*) >= {spec['minimo']}), "
             "d AS (SELECT a.categoria, a.v, s.med, abs(a.v - s.med) AS dev FROM a JOIN s USING (categoria)), "
-            "m AS (SELECT categoria, median(dev) AS mad FROM d GROUP BY 1), "
-            f"z AS (SELECT d.categoria, d.v - d.med AS dif, CASE WHEN m.mad > 0 THEN 0.6745 * (d.v - d.med) / m.mad END AS z FROM d JOIN m USING (categoria))")
+            "m AS (SELECT categoria, median(dev) AS mad, avg(dev) AS mean_dev FROM d GROUP BY 1), "
+            # Com MAD zero (mais da metade igual), usa o desvio absoluto medio, como recomendam Iglewicz e Hoaglin.
+            f"z AS (SELECT d.categoria, d.v - d.med AS dif, CASE WHEN m.mad > 0 THEN 0.6745 * (d.v - d.med) / m.mad "
+            "WHEN m.mean_dev > 0 THEN (d.v - d.med) / (1.253314 * m.mean_dev) END AS z FROM d JOIN m USING (categoria))")
     sql = (f"WITH {core} SELECT categoria, count(*) AS registros, count(*) FILTER (z > {ROBUST_Z}) AS acima, count(*) FILTER (z < -{ROBUST_Z}) AS abaixo, "
            f"round(100.0 * count(*) FILTER (abs(z) > {ROBUST_Z}) / count(*), 2) AS atipicos_pct FROM z GROUP BY 1 ORDER BY atipicos_pct DESC, registros DESC, 1 LIMIT 25")
     total, flagged, above, groups, flat = con.execute(
@@ -314,7 +355,7 @@ def _record_outliers(con, spec, columns, context, labels, roles) -> dict:
         else:
             details.append(f"O registro mais extremo está em {extreme[0]}, {_num(abs(extreme[1]), 2)} {'acima' if extreme[1] > 0 else 'abaixo'} da mediana do grupo.")
     if flat:
-        details.append(f"Em {_num(flat, 0)} de {_num(groups, 0)} grupos quase todos os valores são iguais; nesses, nenhum registro foi marcado.")
+        details.append(f"Em {_num(flat, 0)} de {_num(groups, 0)} grupos todos os valores são iguais; nesses, nenhum registro foi marcado.")
     caveats = ["Atípico não quer dizer erro ou fraude: pode ser uma compra grande legítima. Confira os registros antes de concluir.",
                f"Cada registro é comparado com o seu próprio grupo; grupos com menos de {spec['minimo']} registros ficaram fora."]
     if log:
@@ -357,6 +398,25 @@ def _auc(y: np.ndarray, score: np.ndarray) -> float | None:
     return float((ranks[y == 1].sum() - positives * (positives + 1) / 2) / (positives * negatives))
 
 
+def _calibration(y: np.ndarray, predicted: np.ndarray) -> dict | None:
+    """Brier, Hosmer-Lemeshow em dez faixas de chance prevista e captura dos 10% de maior chance."""
+    if len(y) < 100 or not y.sum():
+        return None
+    order = np.argsort(-predicted, kind="stable")
+    bins = np.array_split(order, 10)
+    statistic, gaps = 0.0, []
+    for part in bins:
+        observed, expected, n = y[part].sum(), predicted[part].sum(), len(part)
+        mean = expected / n
+        if 0 < mean < 1:
+            statistic += (observed - expected) ** 2 / (n * mean * (1 - mean))
+        gaps.append(abs(observed - expected) / n * 100)
+    top = bins[0]
+    rate = y.mean()
+    return {"brier": float(np.mean((predicted - y) ** 2)), "brier_base": float(rate * (1 - rate)), "p": float(scipy_stats.chi2.sf(statistic, 8)),
+            "desvio": float(np.mean(gaps)), "captura": float(100 * y[top].sum() / y.sum()), "lift": float(y[top].mean() / rate)}
+
+
 def _separates(y: np.ndarray, values: list, kind: str) -> bool:
     """A coluna sozinha acerta o evento em pelo menos 99% dos registros (por categoria ou por um corte numerico)."""
     if kind == "categoria":
@@ -381,6 +441,8 @@ def _chance(con, spec, columns, context, labels, roles) -> dict:
         raise ValueError("Não há colunas suficientes para montar o modelo.")
     value = _row_value(spec, columns)
     w = _where(spec, context, columns)
+    features, left_out = strongest_features(con, features, value, w)
+    excluded += left_out
     query = f"SELECT {value} AS y, " + ", ".join(f"{item['expressao']} AS f{index}" for index, item in enumerate(features)) + f" FROM {VIEW_NAME} WHERE {w}"
     total_rows = con.execute(f"SELECT count(*) FROM ({query})").fetchone()[0]
     rows = con.execute(_sample(query, LOGIT_SAMPLE)).fetchall()
@@ -399,11 +461,18 @@ def _chance(con, spec, columns, context, labels, roles) -> dict:
         if not features:
             raise ValueError("Todas as colunas disponíveis repetem o próprio evento: não há o que explicar.")
     x, names, groups, references = design_matrix(rows, features, spec)
-    test = np.arange(len(y)) % 5 == 0
-    train = ~test
-    beta, covariance = _logistic(x[train], y[train])
-    auc_test = _auc(y[test], x[test] @ beta)
-    auc_train = _auc(y[train], x[train] @ beta)
+    x, names, groups, duplicates = _drop_duplicates(x, names, groups)
+    # Validacao cruzada em 5 partes: cada registro recebe uma chance prevista por um modelo que nao o viu.
+    fold = np.arange(len(y)) % 5
+    predicted = np.zeros(len(y))
+    for k in range(5):
+        held = fold == k
+        coefficients, _cov = _logistic(x[~held], y[~held])
+        predicted[held] = 1 / (1 + np.exp(-np.clip(x[held] @ coefficients, -30, 30)))
+    auc_test = _auc(y, predicted)
+    beta, covariance = _logistic(x, y)
+    auc_train = _auc(y, x @ beta)
+    calibration = _calibration(y, predicted)
     # Peso de cada coluna: teste de Wald do bloco inteiro, que dispensa reajustar o modelo sem ela.
     weights = []
     for name, positions in groups:
@@ -413,6 +482,8 @@ def _chance(con, spec, columns, context, labels, roles) -> dict:
         except np.linalg.LinAlgError:
             wald = 0.0
         weights.append((name, wald, float(scipy_stats.chi2.sf(wald, len(positions))), positions))
+    # Varias colunas testadas de uma vez: Benjamini-Hochberg nos valores-p do teste de Wald.
+    weights = [(name, wald, adjusted, positions) for (name, wald, _p, positions), adjusted in zip(weights, est.bh([item[2] for item in weights]))]
     weights.sort(key=lambda item: item[1], reverse=True)
     readable = lambda name: labels.get(name, name)
     event = measure_label(spec, labels).replace("taxa de ", "", 1)
@@ -429,29 +500,44 @@ def _chance(con, spec, columns, context, labels, roles) -> dict:
     if strongest:
         name, level, base, size, _p = strongest[0]
         ratio = math.exp(size)
-        sense = f"{_num(ratio, 1)} vezes maior" if ratio >= 1 else f"{_num(1 / ratio, 1)} vezes menor"
+        sense = ("praticamente nula" if ratio < 0.01 else "mais de 100 vezes maior" if ratio > 100
+                 else f"{_num(ratio, 1)} vezes maior" if ratio >= 1 else f"{_num(1 / ratio, 1)} vezes menor")
         subject = f"{readable(name)} = {level}" if name in references else f"{readable(name)} ({level})"
         answer += f" O que mais muda a chance é {subject}: chance {sense}{base}, mantidas as demais colunas."
     if auc_test is not None:
-        answer += f" O modelo separa quem tem e quem não tem o evento com AUC {_num(auc_test, 2)} na validação (0,5 é acaso e 1 é perfeito)."
+        answer += f" O modelo separa quem tem e quem não tem o evento com AUC {_num(auc_test, 2)} em validação cruzada (0,5 é acaso e 1 é perfeito)."
     details = []
+    if calibration:
+        ceiling = min(100.0, 1000 / rate)
+        details.append(f"Os 10% com maior chance prevista concentram {_num(calibration['captura'], 1)}% dos eventos ({_num(calibration['lift'], 1)} vezes a média)"
+                       + (f"; o máximo possível, com o evento em {_num(rate, 1)}% dos registros, seria {_num(ceiling, 1)}%." if ceiling < 100 else "."))
+        details.append(f"Calibração: nos dez grupos de chance prevista, a taxa real fica a {_num(calibration['desvio'], 1)} pontos percentuais da prevista, em média "
+                       f"({'bem calibrado' if calibration['p'] >= 0.05 else 'bem calibrado na prática: com muitos registros, o teste acusa até desvios pequenos' if calibration['desvio'] <= 2 else 'a chance prevista se afasta da real em parte das faixas'}; "
+                       f"Hosmer-Lemeshow valor-p {_num(calibration['p'], 3) if calibration['p'] >= 0.001 else 'menor que 0,001'}). "
+                       f"Brier {_num(calibration['brier'], 3)}, contra {_num(calibration['brier_base'], 3)} chutando a taxa média.")
     for name, wald, p_value, positions in weights[:6]:
-        options = sorted((item for item in effects if item[0] == name), key=lambda item: abs(item[3]), reverse=True)
-        _name, level, base, size, _p = options[0]
-        ratio = math.exp(size)
-        details.append(f"{readable(name)}: {'relevante' if p_value < 0.05 else 'sem efeito confirmado'} (valor-p {_num(p_value, 3) if p_value >= 0.001 else 'menor que 0,001'}). "
-                       f"Maior efeito: {level}, chance {_num(ratio, 2)} vezes{base}.")
+        options = sorted(((item, index) for item, index in zip((item for item in effects if item[0] == name), positions)), key=lambda pair: abs(pair[0][3]), reverse=True)
+        (_name, level, base, size, _p), index = options[0]
+        error = math.sqrt(max(covariance[index, index], 0.0))
+        ratio, low, high = math.exp(size), math.exp(size - 1.96 * error), math.exp(size + 1.96 * error)
+        times = lambda value: "menos de 0,01" if value < 0.01 else _num(value, 2)  # noqa: E731
+        details.append(f"{readable(name)}: {'confirmado' if p_value < 0.05 else 'sem efeito confirmado'} (valor-p ajustado {_num(p_value, 3) if p_value >= 0.001 else 'menor que 0,001'}). "
+                       f"Maior efeito: {level}, chance {times(ratio)} vezes{base}" + (" (praticamente zero)." if high < 0.01 else f" (de {times(low)} a {times(high)})."))
     table = sorted(effects, key=lambda item: abs(item[3]), reverse=True)[:12]
     rows_out = [[f"{readable(item[0])}: {item[1]}", _round(100 * (math.exp(item[3]) - 1), 1)] for item in table]
     caveats = ["Chance aqui é a razão entre acontecer e não acontecer (razão de chances). Para eventos raros, ela fica perto da razão entre probabilidades.",
                "O modelo mede associação, descontando as outras colunas da base. Fatores que não estão na base podem explicar parte do resultado.",
                "Categorias raras foram agrupadas em outros."]
     if auc_test is not None and auc_train is not None and auc_train - auc_test > 0.05:
-        caveats.append("O modelo acerta bem menos nos dados de validação: parte do ajuste pode ser acaso.")
+        caveats.append("O modelo acerta bem menos em validação cruzada do que no ajuste: parte do ajuste pode ser acaso.")
+    if rate < 10:
+        caveats.append(f"Evento raro ({_num(rate, 1)}%): a captura nos 10% de maior chance diz mais sobre o uso prático do que a AUC.")
     if total_rows > LOGIT_SAMPLE:
         caveats.append(f"Calculado sobre uma amostra reproduzível de {_num(LOGIT_SAMPLE, 0)} de {_num(total_rows, 0)} registros.")
     if excluded:
         caveats.append("Fora do modelo para evitar explicação circular, excesso de categorias ou limite de colunas: " + ", ".join(readable(name) for name in excluded[:5]) + ".")
+    if duplicates:
+        caveats.append("Fora do modelo por repetirem quase exatamente outra coluna: " + "; ".join(f"{readable(name)} (igual a {readable(twin)})" for name, twin in duplicates[:4]) + ".")
     if leaks:
         caveats.insert(0, "Fora do modelo por separar o evento quase sem erro, o que indica ser o próprio evento registrado de outra forma: "
                        + ", ".join(readable(name) for name in leaks) + ".")
@@ -459,7 +545,7 @@ def _chance(con, spec, columns, context, labels, roles) -> dict:
     for name, _wald, _p, _positions in weights[:3]:
         if not name.startswith("__") and columns.get(name, {}).get("classe") == "dimensao":
             follow.append(_follow(f"Comparar a taxa por {readable(name)}", spec, tipo="comparar", grupo=name))
-    evidence = {"teste": "Regressão logística, validada em 20% dos dados separados", "valor_p": None, "efeito": auc_test, "efeito_nome": "AUC na validação",
+    evidence = {"teste": "Regressão logística, validação cruzada em 5 partes, calibração de Hosmer-Lemeshow", "valor_p": None, "efeito": auc_test, "efeito_nome": "AUC em validação cruzada",
                 "leitura": None if auc_test is None else "fraco" if auc_test < 0.6 else "razoável" if auc_test < 0.7 else "bom" if auc_test < 0.8 else "forte",
                 "n": len(y), "consulta_dados": query}
     panel = {"titulo": f"Quanto cada característica muda a chance de {event} (%)", "tipo": "barra", "sql": None,
@@ -491,6 +577,20 @@ def _kmeans(x: np.ndarray, k: int, seed: int) -> tuple[np.ndarray, np.ndarray, f
     return labels, centers, float(((x - centers[labels]) ** 2).sum())
 
 
+def _adjusted_rand(first: np.ndarray, second: np.ndarray) -> float:
+    """Indice de Rand ajustado: 1 e a mesma classificacao, 0 e o que o acaso daria."""
+    comb = lambda value: value * (value - 1) / 2
+    a_levels, a = np.unique(first, return_inverse=True)
+    b_levels, b = np.unique(second, return_inverse=True)
+    table = np.zeros((len(a_levels), len(b_levels)))
+    np.add.at(table, (a, b), 1)
+    index = comb(table).sum()
+    rows, cols = comb(table.sum(axis=1)).sum(), comb(table.sum(axis=0)).sum()
+    expected = rows * cols / comb(len(first))
+    top = (rows + cols) / 2
+    return float((index - expected) / (top - expected)) if top != expected else 1.0
+
+
 def _silhouette(x: np.ndarray, labels: np.ndarray) -> float:
     distance = cdist(x, x)
     groups = np.unique(labels)
@@ -515,13 +615,17 @@ def _profiles(con, spec, columns, context, labels, roles) -> dict:
         else:
             parts.append((name, f"avg({_q(name)}::DOUBLE)", f"Média de {labels.get(name, name)}"))
     w = _where(spec, context, columns, (f"{e} IS NOT NULL",))
-    query = f"SELECT {e}::VARCHAR AS k, " + ", ".join(f"{sql} AS f{i}" for i, (_name, sql, _label) in enumerate(parts)) + f" FROM {VIEW_NAME} WHERE {w} GROUP BY 1"
+    # Uma categoria descreve os perfis depois de formados (nao entra na distancia): o valor mais comum de cada entidade.
+    describe_by = next((name for name in _dimensions(columns, {spec["entidade"]}) if columns[name]["distintos"] <= 30), None)
+    extra = f", mode({_q(describe_by)}::VARCHAR) AS cat" if describe_by else ""
+    query = f"SELECT {e}::VARCHAR AS k, " + ", ".join(f"{sql} AS f{i}" for i, (_name, sql, _label) in enumerate(parts)) + f"{extra} FROM {VIEW_NAME} WHERE {w} GROUP BY 1"
     total = con.execute(f"SELECT count(*) FROM ({query})").fetchone()[0]
     rows = con.execute(f"SELECT * FROM ({query}) ORDER BY hash(k), k LIMIT {CLUSTER_SAMPLE}").fetchall()
     who = labels.get(spec["entidade"], spec["entidade"])
     if len(rows) < 50:
         raise ValueError("São necessários ao menos 50 para formar perfis.")
-    raw = np.array([[np.nan if value is None else float(value) for value in row[1:]] for row in rows])
+    categories = [row[-1] for row in rows] if describe_by else None
+    raw = np.array([[np.nan if value is None else float(value) for value in (row[1:-1] if describe_by else row[1:])] for row in rows])
     matrix, kept = [], []
     for j in range(raw.shape[1]):
         column = raw[:, j].copy()
@@ -550,6 +654,20 @@ def _profiles(con, spec, columns, context, labels, roles) -> dict:
         if best is None or score > best[0] + 1e-9:
             best = (score, k, labels_k)
     score, k, assigned = best
+    # Estabilidade: refaz os perfis em duas metades da base e compara as classificacoes (indice de Rand ajustado).
+    halves = []
+    for half in (0, 1):
+        part = x[np.arange(len(x)) % 2 == half]
+        _labels, centers, _inertia = min((_kmeans(part, k, seed) for seed in range(4)), key=lambda item: item[2])
+        halves.append(cdist(x, centers, "sqeuclidean").argmin(axis=1))
+    stability = _adjusted_rand(halves[0], halves[1])
+    # O que mais separa os perfis: parte da variacao de cada caracteristica explicada pelo perfil.
+    separation = []
+    for position in range(x.shape[1]):
+        column = x[:, position]
+        between = sum((assigned == j).sum() * (column[assigned == j].mean() - column.mean()) ** 2 for j in range(k))
+        total_var = ((column - column.mean()) ** 2).sum()
+        separation.append(float(between / total_var) if total_var else 0.0)
     order = sorted(range(k), key=lambda j: (-(assigned == j).sum(), j))
     names = {cluster: f"Perfil {position + 1}" for position, cluster in enumerate(order)}
     feature_names = [parts[j][2] for j in kept]
@@ -563,18 +681,34 @@ def _profiles(con, spec, columns, context, labels, roles) -> dict:
         marks = sorted(range(len(kept)), key=lambda position: -abs(means[position]))[:3]
         text = ", ".join(f"{feature_names[p].lower() if not feature_names[p][:2].isupper() else feature_names[p]} {'alto' if means[p] > 0 else 'baixo'} (mediana {_num(medians[p], 2)})"
                          for p in marks if abs(means[p]) >= 0.3) or "perto da média em tudo"
-        details.append(f"{names[cluster]}: {_num(100 * members.mean(), 1)}% ({_num(members.sum(), 0)}). {text[0].upper() + text[1:]}.")
+        line = f"{names[cluster]}: {_num(100 * members.mean(), 1)}% ({_num(members.sum(), 0)}). {text[0].upper() + text[1:]}."
+        if categories:
+            inside = [categories[i] for i in np.flatnonzero(members) if categories[i] is not None]
+            if inside:
+                common = max(set(inside), key=lambda level: (inside.count(level), level))
+                share_in = inside.count(common) / len(inside)
+                share_all = sum(1 for item in categories if item == common) / max(1, sum(1 for item in categories if item is not None))
+                if share_all and share_in / share_all >= 1.3:
+                    line += f" {labels.get(describe_by, describe_by)} mais comum: {common} ({_num(100 * share_in, 0)}%, contra {_num(100 * share_all, 0)}% no geral)."
+        details.append(line)
     quality = "forte" if score >= 0.5 else "razoável" if score >= 0.25 else "fraca"
     answer = f"Agrupando {who} ({_num(len(rows), 0)}), surgem {k} perfis, com separação {quality} (silhueta {_num(score, 2)}). {details[0]}"
     if score < 0.2:
         answer = (f"Não há grupos bem separados em {who} (silhueta {_num(score, 2)}): os {k} perfis abaixo são faixas de um contínuo, úteis para descrever, "
                   "mas não grupos naturais.")
+    stable = "estáveis" if stability >= 0.8 else "razoavelmente estáveis" if stability >= 0.6 else "instáveis"
+    answer += f" Os perfis são {stable}: refeitos em duas metades da base, classificam igual com índice de Rand ajustado {_num(stability, 2)}."
+    ranked = sorted(range(len(kept)), key=lambda position: -separation[position])
+    details.insert(0, "O que mais separa os perfis: " + ", ".join(f"{feature_names[p].lower() if not feature_names[p][:2].isupper() else feature_names[p]} ({_num(100 * separation[p], 0)}% da variação)"
+                                                          for p in ranked[:3]) + ".")
     caveats = ["Perfis descrevem semelhança, não causa.",
                "As características foram padronizadas. Valores muito assimétricos entraram em escala logarítmica, e os extremos foram limitados ao percentil 1 e 99."]
+    if stability < 0.6:
+        caveats.insert(0, "Perfis instáveis: com outra amostra eles mudariam bastante. Use como descrição, não como segmentação fixa.")
     if total > CLUSTER_SAMPLE:
         caveats.append(f"Calculado sobre uma amostra reproduzível de {_num(CLUSTER_SAMPLE, 0)} de {_num(total, 0)}.")
-    evidence = {"teste": f"k-means com k de 2 a 6 escolhido pela silhueta; {len(kept)} características", "valor_p": None, "efeito": score, "efeito_nome": "silhueta",
-                "leitura": quality, "n": len(rows), "consulta_dados": query}
+    evidence = {"teste": f"k-means com k de 2 a 6 escolhido pela silhueta; {len(kept)} características; estabilidade em duas metades", "valor_p": None, "efeito": score,
+                "efeito_nome": "silhueta", "leitura": quality, "n": len(rows), "consulta_dados": query, "estabilidade": stability}
     panel = {"titulo": f"Perfis de {who}: quanto cada característica fica acima ou abaixo da média (desvios)", "tipo": "calor", "sql": None,
              "visual": {"forma": "calor", "legenda": "Cores quentes: acima da média. Frias: abaixo. A dica mostra a mediana de cada perfil."}}
     output = _result(spec, labels, answer, details[1:], evidence, caveats, panel, [])
@@ -612,13 +746,22 @@ def _basket(con, spec, columns, context, labels, roles) -> dict:
     details = [f"{_num(baskets, 0)} no total, {_num(100 * multi / baskets, 1)}% com mais de um {item_name}; {_num(items, 0)} itens diferentes."]
     for row in pairs[1:4]:
         details.append(f"{row[0]} + {row[1]}: {_num(row[6], 1)} vezes o acaso, em {_num(row[2], 0)} vezes.")
-    tested = len(pairs)
+    tested = con.execute(f"WITH {core} SELECT count(*) FROM r").fetchone()[0] or len(pairs)
+    # Todos os pares com o suporte minimo foram olhados: Benjamini-Hochberg sobre os mostrados, contando os testados.
+    p_values = [float(scipy_stats.hypergeom.sf(row[2] - 1, row[5], row[3], row[4])) for row in pairs]
+    adjusted = [min(1.0, p * tested / (rank + 1)) for rank, p in enumerate(sorted(p_values))]
+    for i in range(len(adjusted) - 2, -1, -1):
+        adjusted[i] = min(adjusted[i], adjusted[i + 1])
+    lookup = dict(zip(sorted(range(len(p_values)), key=lambda i: p_values[i]), adjusted))
+    confirmed = sum(1 for i in range(len(pairs)) if lookup[i] < 0.05 and pairs[i][6] > 1)
+    details.append(f"{confirmed} dos {len(pairs)} pares de maior lift passam no teste de acaso, considerando os {_num(tested, 0)} pares comparados (Benjamini-Hochberg).")
+    p_value = lookup[0]
     caveats = [f"Só pares que aparecem juntos ao menos {support} vezes, entre os {MAX_ITEMS} itens mais frequentes e cestas de até {MAX_BASKET} itens.",
                "Lift alto em pares raros pode ser acaso: confira a quantidade de vezes antes de agir.",
                "Comprar junto não prova que um item leva ao outro."]
-    if p_value >= 0.01 / max(tested, 1):
+    if p_value >= 0.05:
         caveats.insert(0, "O par principal não passa no teste de acaso quando se considera quantos pares foram comparados.")
-    evidence = {"teste": "Suporte, confiança e lift entre pares de itens; teste hipergeométrico do par principal", "valor_p": p_value, "efeito": lift,
+    evidence = {"teste": "Suporte, confiança e lift entre pares de itens; teste hipergeométrico com correção de Benjamini-Hochberg", "valor_p": p_value, "efeito": lift,
                 "efeito_nome": "lift", "leitura": None, "n": baskets}
     follow = [_follow(f"Quanto se concentra em poucos {item_name}?", {**spec, "medida": {"funcao": "contagem", "coluna": None, "condicao": None}}, tipo="concentracao")]
     panel = {"titulo": f"{item_name} que aparecem juntos: vezes acima do acaso (lift)", "tipo": "barra", "sql": sql,
@@ -689,7 +832,21 @@ def _survival(con, spec, columns, context, labels, roles) -> dict:
     if marks:
         answer += " " + "; ".join(f"{_num(points[m], 1)}% seguem ativos depois de {m} meses" for m in marks[:3]) + "."
     details = [f"{_num(entities, 0)} no total; {_num(left, 0)} saíram (sem atividade nos últimos {INACTIVE_MONTHS} meses) e {_num(entities - left, 0)} seguem ativos."]
-    evidence = {"teste": "Curva de Kaplan-Meier", "valor_p": None, "efeito": None, "efeito_nome": None, "leitura": None, "n": entities}
+    # Intervalo de 95% de Greenwood (escala log-log, que respeita os limites de 0% e 100%) nos pontos citados.
+    steps = con.execute(f"WITH {core} SELECT meses, sum(saiu), count(*) FROM t GROUP BY 1 ORDER BY 1").fetchall()
+    at_risk, survival, variance, bands = entities, 1.0, 0.0, {}
+    for month, gone, total in steps:
+        if at_risk and gone:
+            survival *= 1 - gone / at_risk
+            variance += gone / (at_risk * (at_risk - gone)) if at_risk > gone else 0.0
+        if 0 < survival < 1 and variance:
+            spread = math.sqrt(variance) / abs(math.log(survival))
+            bands[int(month)] = (100 * survival ** math.exp(1.96 * spread), 100 * survival ** math.exp(-1.96 * spread))
+        at_risk -= total
+    cited = [m for m in marks[:3] if m in bands]
+    if cited:
+        details.append("Intervalos de 95%: " + "; ".join(f"{m} meses de {_num(bands[m][0], 1)}% a {_num(bands[m][1], 1)}%" for m in cited) + ".")
+    evidence = {"teste": "Curva de Kaplan-Meier com intervalo de Greenwood", "valor_p": None, "efeito": median, "efeito_nome": "mediana de permanência (meses)", "leitura": None, "n": entities}
     if group:
         rows = con.execute(f"""WITH {core}, gk AS (SELECT {e}::VARCHAR AS k{pick} FROM {VIEW_NAME} WHERE {w} GROUP BY 1),
             tg AS (SELECT t.*, gk.grp FROM t JOIN gk USING (k) WHERE gk.grp IS NOT NULL),
@@ -713,7 +870,7 @@ def _survival(con, spec, columns, context, labels, roles) -> dict:
                 medians.append((name, middle))
             medians.sort(key=lambda item: (item[1] is None, -(item[1] or 0)), reverse=False)
             details.append("Mediana de permanência por " + labels.get(group, group) + ": " + "; ".join(f"{name} {f'{m} meses' if m else 'acima do período'}" for name, m in medians) + ".")
-            evidence.update(teste="Curva de Kaplan-Meier; comparação entre grupos pelo teste log-rank", valor_p=p_value)
+            evidence.update(teste="Curva de Kaplan-Meier com intervalo de Greenwood; comparação entre grupos pelo teste log-rank", valor_p=p_value)
             if p_value is not None:
                 details.append("A diferença entre os grupos é estatisticamente confirmada." if p_value < 0.05 else "A diferença entre os grupos não é estatisticamente confirmada.")
     caveats = [f"Saída é ficar {INACTIVE_MONTHS} meses sem atividade até o fim da base. Quem ainda está ativo conta até o último mês, sem ser tratado como saída.",
@@ -772,7 +929,15 @@ def _funnel(con, spec, columns, context, labels, roles) -> dict:
     if count > 2:
         answer += f" A maior perda é de \"{stages[worst]['nome']}\" para \"{stages[worst + 1]['nome']}\": só {_num(worst_pass, 1)}% passam."
     details = [f"Contagem por {unit_name}: {_num(units, 0)} no total."]
-    details += [f"{stages[i + 1]['nome']}: {_num(reached[i + 1], 0)} ({_num(share(reached[i + 1], reached[i]), 1)}% da etapa anterior)." for i in range(count - 1)]
+    band = lambda part, whole: est.wilson(part, whole) if whole else None
+    def step(i: int) -> str:
+        ci = band(reached[i + 1], reached[i])
+        text = f"{stages[i + 1]['nome']}: {_num(reached[i + 1], 0)} ({_num(share(reached[i + 1], reached[i]), 1)}% da etapa anterior"
+        return text + (f", de {_num(100 * ci[0], 1)}% a {_num(100 * ci[1], 1)}% com 95% de confiança)." if ci and reached[i] < 1_000_000 else ").")
+    details += [step(i) for i in range(count - 1)]
+    overall_ci = band(reached[-1], reached[0])
+    if overall_ci and reached[0] < 1_000_000:
+        details.append(f"Conversão total: de {_num(100 * overall_ci[0], 1)}% a {_num(100 * overall_ci[1], 1)}% com 95% de confiança.")
     caveats = ["Cada etapa conta só quem também passou por todas as anteriores."]
     if entity:
         caveats.append("A ordem no tempo não é conferida: conta quem teve as etapas anteriores em algum momento do período, em qualquer ordem.")
@@ -789,6 +954,13 @@ def _funnel(con, spec, columns, context, labels, roles) -> dict:
             rates = sorted(((share(end, start), name) for name, start, end in rows), reverse=True)
             details.append(f"Conversão até \"{stages[-1]['nome']}\" por {labels.get(group, group)}: "
                            + "; ".join(f"{name} {_num(rate, 1)}%" for rate, name in rates) + ".")
+            size_of = {name: (start, end) for name, start, end in rows}
+            best, worst = rates[0][1], rates[-1][1]
+            gap = est.two_proportions(size_of[best][1], size_of[best][0], size_of[worst][1], size_of[worst][0])
+            if gap is not None:
+                pairs = len(rows) * (len(rows) - 1) / 2
+                verdict = "confirmada" if min(1.0, gap * pairs) < 0.05 else "não confirmada"
+                details.append(f"A diferença entre {best} e {worst} é {verdict}, já considerando as {_num(pairs, 0)} comparações possíveis (Bonferroni).")
             if all(sum(col) > 0 for col in zip(*table)):
                 chi, p_value, _dof, _expected = scipy_stats.chi2_contingency(table)
                 size = math.sqrt(chi / sum(map(sum, table)) / max(1, min(len(table), 2) - 1))

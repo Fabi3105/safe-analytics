@@ -20,6 +20,7 @@ import scipy
 from scipy import stats
 
 from . import __version__
+from . import estatistica as est
 from .analysis import MAX_ROWS, run_panel
 from .audit_checks import audit_points, build_checklist, integrity, manual_changes, reconcile, robustness, sensitivity, test_sample
 from .connectors import VIEW_NAME, Source
@@ -200,18 +201,24 @@ def _trend(con, item: dict, profile: dict) -> dict | None:
         return None
     x = np.array([entry[0] for entry in typical], dtype=float)
     y = np.array([entry[2] for entry in typical], dtype=float)
-    tau, p = stats.kendalltau(x, y)
+    reading = est.trend_reading(y, [int(entry[1][5:7]) for entry in typical])
+    tau, p = reading["tau"], reading["p"]
     slope, _intercept, low, high = stats.theilslopes(y, x, CONFIDENCE)
     median = float(np.median(y))
     residual = y - (slope * x + _intercept)
     lag = float(np.corrcoef(residual[:-1], residual[1:])[0, 1]) if len(y) > 3 and np.std(residual[:-1]) and np.std(residual[1:]) else 0.0
     caveats = ["Tendência passada não garante o comportamento futuro."]
     if abs(lag) > 0.4:
-        caveats.append(f"Autocorrelação dos resíduos de {_br(lag)}: o valor-p pode estar subestimado.")
+        caveats.append(f"Autocorrelação dos resíduos de {_br(lag)}: o valor-p já foi corrigido por Yue e Wang." if not reading["sazonal"]
+                       else f"Autocorrelação dos resíduos de {_br(lag)}.")
     if len(y) < 24:
         caveats.append("Menos de 24 meses: não é possível separar tendência de sazonalidade anual.")
+    elif reading["sazonal"]:
+        caveats.append("Sazonalidade confirmada: o teste compara cada mês com o mesmo mês dos outros anos.")
     pct = slope / median * 100 if median else 0
-    return _result(item, "Mann-Kendall (τ de Kendall), com inclinação de Theil-Sen", f"H0: não há tendência monotônica em {label} ao longo do tempo.", len(y), len(rows),
+    method = ("Mann-Kendall sazonal de Hirsch (τ de Kendall), com inclinação de Theil-Sen" if reading["sazonal"]
+              else "Mann-Kendall com correção de autocorrelação de Yue-Wang (τ de Kendall), com inclinação de Theil-Sen")
+    return _result(item, method, f"H0: não há tendência monotônica em {label} ao longo do tempo.", len(y), len(rows),
                    {"nome": "τ", "valor": float(tau)}, float(p), {"nome": "|τ|", "valor": abs(float(tau)), "banda": _band(float(tau), "tau"), "regua": "tau"},
                    {"nivel": CONFIDENCE, "inferior": float(low), "superior": float(high), "unidade": "variação por mês"},
                    f"A inclinação mediana é de {_br(slope)} por mês, cerca de {_br(pct, 1)}% do mês típico.", caveats)
@@ -220,18 +227,20 @@ def _trend(con, item: dict, profile: dict) -> dict | None:
 def _atypical(con, item: dict, profile: dict) -> dict | None:
     rows, label = _month_rows(con, item, profile)
     per_day = not label.startswith("média de")
-    adjusted = [(m, v / calendar.monthrange(int(m[:4]), int(m[5:7]))[1] if per_day else v) for m, v in rows]
-    values = [entry[1] for entry in adjusted]
-    median = pystats.median(values)
-    mad = pystats.median(abs(v - median) for v in values)
-    if not mad or not median:
+    values = [v / calendar.monthrange(int(m[:4]), int(m[5:7]))[1] if per_day else v for m, v in rows]
+    scores, expected, adjust, _seasonal = est.monthly_outliers(values, [int(m[5:7]) for m, _v in rows])
+    scored = [(z, month, value, guess) for z, (month, _v), value, guess in zip(scores, rows, values, expected)]
+    if not scored:
         return None
-    scored = [(0.6745 * (value - median) / mad, month, value) for month, value in adjusted]
-    z, month, value = next((entry for entry in scored if entry[1] == item.get("periodo")), max(scored, key=lambda entry: abs(entry[0])))
-    gap = value / median - 1
-    return _result(item, "Z-score modificado de Iglewicz-Hoaglin (limite 3,5)", "Medida descritiva: identifica meses distantes do padrão, sem teste de hipótese.", len(rows), len(rows),
-                   {"nome": "z modificado", "valor": float(z)}, None, {"nome": "Desvio frente ao mês típico", "valor": abs(gap), "banda": _band(gap, "desvio"), "regua": "desvio"}, None,
-                   f"{month} ficou {_br(abs(gap) * 100, 1)}% {'acima' if gap > 0 else 'abaixo'} do mês típico.",
+    z, month, value, guess = next((entry for entry in scored if entry[1] == item.get("periodo")), max(scored, key=lambda entry: abs(entry[0])))
+    if not guess:
+        return None
+    gap = value / guess - 1
+    basis = "do esperado pela vizinhança e pela época do ano" if adjust else "do esperado pela vizinhança (mediana móvel de 7 meses)"
+    return _result(item, "Z-score modificado de Iglewicz-Hoaglin (limite 3,5) frente à mediana móvel" + (" e ao efeito do mês do ano" if adjust else ""),
+                   "Medida descritiva: identifica meses distantes do padrão, sem teste de hipótese.", len(rows), len(rows),
+                   {"nome": "z modificado", "valor": float(z)}, None, {"nome": "Desvio frente ao esperado", "valor": abs(gap), "banda": _band(gap, "desvio"), "regua": "desvio"}, None,
+                   f"{month} ficou {_br(abs(gap) * 100, 1)}% {'acima' if gap > 0 else 'abaixo'} {basis}.",
                    ["Verifique se é evento real, mudança de sistema ou erro de carga antes de concluir."])
 
 

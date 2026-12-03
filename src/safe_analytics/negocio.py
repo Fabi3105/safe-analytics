@@ -13,6 +13,7 @@ from datetime import date
 
 from scipy import stats as scipy_stats
 
+from . import estatistica as est
 from . import carteira, projecao, termos
 from .analysis import is_additive
 from .cleaning import DERIVED_VALUE
@@ -505,7 +506,10 @@ def _trend(con, roles: dict, context: dict) -> dict | None:
     if len(rows) < MIN_MONTHS_TREND:
         return None
     recent = rows[-min(RECENT_MONTHS, len(rows)):]
-    values = [row[1] for row in recent]
+    # Com sazonalidade confirmada (24 meses ou mais), cada mes e dividido pelo fator da sua epoca do ano:
+    # a alta de novembro e dezembro nao pode parecer tendencia.
+    factors = est.seasonal_factors([row[1] or 0.0 for row in rows], [int(row[0][5:7]) for row in rows])
+    values = [row[1] / factors[int(row[0][5:7])] if factors else row[1] for row in recent]
     middle = statistics.median(values)
     if middle <= 0:
         return None
@@ -516,13 +520,15 @@ def _trend(con, roles: dict, context: dict) -> dict | None:
     grew = len(earlier) >= 3 and statistics.fmean(row[1] for row in earlier[:3]) > 0 and middle / statistics.fmean(row[1] for row in earlier[:3]) - 1
     if p_value < 0.1 and abs(slope) >= STABLE_SLOPE:
         word = "alta" if slope > 0 else "queda"
-        return _finding("tendencia", f"{label} estão em {word}", f"De {window}, a variação típica foi de {_num(slope, 1)}% ao mês.",
+        return _finding("tendencia", f"{label} estão em {word}", f"De {window}, a variação típica foi de {_num(slope, 1)}% ao mês"
+                        + (", descontada a sazonalidade." if factors else "."),
                         "A direção recente é o melhor sinal do resultado dos próximos meses.",
                         "Identificar os grupos que mais explicam o movimento antes de ajustar metas." if slope > 0 else "Abrir a queda por categoria, região e vendedor para localizar a origem.",
                         75 if slope < 0 else 55, "mensal")
     context_text = f" Antes disso, o patamar havia subido {_pct(grew * 100, 0)}." if grew and grew >= 0.3 else ""
     return _finding("tendencia", f"{label} pararam de crescer" if grew and grew >= 0.3 else f"{label} estão estáveis",
-                    f"De {window}, não há tendência estatística de alta ou queda (variação típica de {_num(slope, 1)}% ao mês).{context_text}",
+                    f"De {window}, não há tendência estatística de alta ou queda (inclinação estimada de {_num(slope, 1)}% ao mês, sem confirmação"
+                    f"{', descontada a sazonalidade' if factors else ''}).{context_text}",
                     "Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.",
                     "Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar o valor por compra.", 80 if grew and grew >= 0.3 else 45, "mensal")
 
@@ -655,15 +661,18 @@ def _correlation(con, roles: dict, panels: list[dict]) -> dict | None:
     pair, rho, _word, n = rows[0]
     word = strength(rho)
     sense = "andam no mesmo sentido" if rho > 0 else "andam em sentidos opostos"
+    band = est.spearman_ci(rho, n)
+    margin = (f" Com 95% de confiança, a correlação fica entre {_num(band[0], 2)} e {_num(band[1], 2)}"
+              + (", ainda na mesma faixa de força." if strength(band[0]) == strength(band[1]) == word else ".")) if band else ""
     if roles.get("nota"):
         what = (f"Entre as medidas, a que mais acompanha a nota é {_lower(_plain(pair))}: correlação {word} de {_num(rho, 2)}, "
-                f"em {_num(n)} registros. As duas {sense}.")
+                f"em {_num(n)} registros. As duas {sense}.{margin}")
         others = [f"{_lower(_plain(row[0]))} ({_num(row[1], 2)})" for row in rows[1:3] if abs(row[1]) >= 0.1]
         if others:
             what += " Em seguida vêm " + " e ".join(others) + "."
         title = f"{_plain(pair)} é o que mais acompanha a nota"
     else:
-        what = f"A relação mais forte é {pair}: correlação {word} de {_num(rho, 2)}, em {_num(n)} registros. As duas {sense}."
+        what = f"A relação mais forte é {pair}: correlação {word} de {_num(rho, 2)}, em {_num(n)} registros. As duas {sense}.{margin}"
         title = "As medidas que mais andam juntas"
     why = ("Mostra onde vale investigar primeiro. Uma correlação moderada ou forte merece um teste de causa antes de virar decisão."
            if abs(rho) >= 0.3 else
@@ -700,6 +709,22 @@ def _abc(con, roles: dict, panels: list[dict], currency: str, context: dict) -> 
                     35 + max(0, 30 - a[2]), "abc", "Considera o faturamento do período, sem margem de lucro nem custo de estoque.")
 
 
+def _repurchase_gap(con, roles: dict, context: dict, horizon: int) -> tuple[float, float] | None:
+    """Intervalo tipico entre duas compras seguidas do mesmo cliente: a regua para dizer que alguem nao voltou."""
+    client, order, when = _q(roles["cliente"]), _q(roles["pedido"]), _q(roles["data_evento"])
+    try:
+        row = con.execute(
+            f"WITH o AS (SELECT {client}::VARCHAR AS k, {order}::VARCHAR AS p, min({when})::DATE AS d FROM {VIEW_NAME} "
+            f"WHERE {context['efetivos']} AND {client} IS NOT NULL AND {when} IS NOT NULL GROUP BY 1, 2), "
+            "g AS (SELECT date_diff('day', lag(d) OVER (PARTITION BY k ORDER BY d, p), d) AS dias FROM o) "
+            f"SELECT median(dias)::DOUBLE, count(*), 100.0 * avg((dias <= {int(horizon)})::INTEGER) FROM g WHERE dias IS NOT NULL").fetchone()
+    except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+        return None
+    if not row or row[0] is None or row[1] < 30:
+        return None
+    return row[0], row[2]
+
+
 def _rfm(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
     rows = {row[0]: row for row in _rows(con, panels, "n_rfm")}
     total = sum(row[1] for row in rows.values())
@@ -710,10 +735,32 @@ def _rfm(con, roles: dict, panels: list[dict], currency: str, context: dict) -> 
     loyal = sum(rows[key][1] for key in carteira.SEGMENTS[:2] if key in rows)
     what = (f"{_num(lost[1])} clientes ({_pct(lost[2])}) gastaram muito, compraram uma vez e não voltam há cerca de {_num(lost[5])} dias. "
             f"Eles somam {_pct(lost[4])} do faturamento. Só {_pct(100 * loyal / total)} dos clientes compraram duas vezes ou mais.")
+    gap = _repurchase_gap(con, roles, context, lost[5]) if lost[5] is not None else None
+    if gap:
+        typical, share = gap
+        relation = "bem acima do" if lost[5] >= 2 * typical else "acima do" if lost[5] > typical else "ainda dentro do"
+        what += (f" Quem volta costuma voltar em {_num(typical)} dias (mediana entre duas compras seguidas), e {_pct(share)} das recompras "
+                 f"acontecem em até {_num(lost[5])} dias: a ausência desse grupo está {relation} ritmo normal de recompra.")
     return _finding("rfm", "Clientes de alto valor não voltaram", what,
                     "Trazer de volta quem já gastou muito costuma custar menos do que conquistar um cliente novo.",
                     "Testar uma ação de reativação com esse grupo e medir o retorno contra um grupo sem contato.",
                     40 + min(30, lost[4]), "rfm", "Depende de o identificador do cliente representar a mesma pessoa ao longo do tempo.")
+
+
+def _seasonal_projection(con, roles: dict, context: dict, panels: list[dict]) -> None:
+    """Troca a reta pela regra sazonal quando ela erra claramente menos em previsoes feitas a partir do passado."""
+    panel = next((item for item in panels if item["id"] == "n_projecao"), None)
+    if not panel or not roles.get("valor"):
+        return
+    try:
+        date, value = _q(roles["data_evento"]), _q(roles["valor"])
+        values = [row[1] or 0.0 for row in con.execute(projecao.monthly_sql(date, f"sum({value})", context["efetivos"])).fetchall()]
+        choice = projecao.choose(values)
+    except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
+        return
+    if choice:
+        panel["sql"] = projecao.seasonal_sql(date, f"sum({value})", context["efetivos"], choice["faixa"])
+        panel["visual"] = {**panel.get("visual", {}), "legenda": projecao.SEASONAL_CAPTION}
 
 
 def _projection(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
@@ -722,13 +769,17 @@ def _projection(con, roles: dict, panels: list[dict], currency: str, context: di
         return None
     middle = statistics.fmean(row[2] for row in future)
     low, high = min(row[3] for row in future), max(row[4] for row in future)
+    panel = next((item for item in panels if item["id"] == "n_projecao"), {})
+    seasonal = (panel.get("visual") or {}).get("legenda") == projecao.SEASONAL_CAPTION
     window = f"{_month(future[0][0] + '-01')} a {_month(future[-1][0] + '-01')}"
     return _finding("projecao", "Projeção para os próximos meses",
-                    f"Se o ritmo dos últimos meses continuar, o faturamento de {window} deve ficar perto de {_money(middle, currency)} por mês, "
+                    f"Se o padrão dos últimos meses continuar, o faturamento de {window} deve ficar perto de {_money(middle, currency)} por mês, "
                     f"numa faixa provável de {_money(low, currency)} a {_money(high, currency)}.",
                     "Dá uma referência objetiva para metas, compras e caixa dos próximos meses.",
                     "Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.", 42, "projecao",
-                    "Tendência linear simples. Não considera sazonalidade, promoções nem mudanças de mercado.")
+                    "Mesmo mês do ano anterior corrigido pelo crescimento, escolhido por errar menos que a reta em testes. Não considera promoções nem mudanças de mercado."
+                    if seasonal else "Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra sazonal, a sazonalidade não entra; "
+                    "promoções e mudanças de mercado também não.")
 
 
 def _themes(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
@@ -737,13 +788,21 @@ def _themes(con, roles: dict, panels: list[dict], currency: str, context: dict) 
         return None
     if roles.get("nota") and len(rows[0]) > 3:
         comment, score = _q(roles["comentario"]), _q(roles["nota"])
-        overall = con.execute(f"SELECT avg({score})::DOUBLE FROM {VIEW_NAME} WHERE {context['efetivos']} AND {comment} IS NOT NULL AND length(trim({comment}::VARCHAR)) > 0").fetchone()[0]
+        overall, total, variance = con.execute(
+            f"SELECT avg({score})::DOUBLE, count({score}), var_samp({score})::DOUBLE FROM {VIEW_NAME} "
+            f"WHERE {context['efetivos']} AND {comment} IS NOT NULL AND length(trim({comment}::VARCHAR)) > 0").fetchone()
         scored = [row for row in rows if row[3] is not None and row[1] >= MIN_GROUP]
         worst = min(scored, key=lambda row: row[3]) if scored else None
-        if overall is not None and worst and overall - worst[3] >= 0.2:
+        test = None
+        if overall is not None and worst and variance and total - worst[1] >= 2:
+            # Quem cita o tema contra quem nao cita, com a variancia do conjunto (aproximacao conservadora).
+            rest = (overall * total - worst[3] * worst[1]) / (total - worst[1])
+            test = est.welch(worst[1], worst[3], variance, total - worst[1], rest, variance)
+        if overall is not None and worst and overall - worst[3] >= 0.2 and (test is None or test[0] < 0.05):
+            proof = f" A diferença para quem não cita o tema passa no teste de Welch (valor-p {'menor que 0,001' if test[0] < 0.001 else _num(test[0], 3)})." if test else ""
             return _finding("termos", f"Quem cita “{worst[0]}” dá notas mais baixas",
                             f"“{worst[0]}” aparece em {_pct(worst[2])} dos comentários ({_num(worst[1])}). Esses comentários têm nota média {_num(worst[3], 2)}, "
-                            f"contra {_num(overall, 2)} no conjunto dos comentários.",
+                            f"contra {_num(overall, 2)} no conjunto dos comentários.{proof}",
                             "Mostra, nas palavras do cliente, o assunto que mais pesa na avaliação.",
                             "Ler uma amostra desses comentários e atacar a causa mais citada.", 45 + min(35, max(0, (overall - worst[3]) * 20)), "termos",
                             "A busca tolera pequenos erros de digitação. Confira as palavras encontradas antes de concluir.")
@@ -812,6 +871,7 @@ def build_business(con, profile: dict, roles: dict, labels: dict | None = None, 
     context = _context(con, roles, period)
     currency = currency if currency in CURRENCIES else DEFAULT_CURRENCY
     panels = build_panels(roles, context, labels, currency, profile, themes)
+    _seasonal_projection(con, roles, context, panels)
     found: list[dict] = []
     for rule in (_trend, _concentration, _repeat, _freight, _losses, _categories):
         try:

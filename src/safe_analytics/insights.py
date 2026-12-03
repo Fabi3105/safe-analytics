@@ -14,6 +14,7 @@ import statistics
 
 from scipy import stats as scipy_stats
 
+from . import estatistica as est
 from .analysis import is_additive, is_summable
 from .cleaning import DERIVED_VALUE
 from .connectors import VIEW_NAME, Source
@@ -182,9 +183,14 @@ def _trend(rows: list[tuple[str, float]], label: str, sql: str, time_name: str) 
     fit = statistics.correlation(x, values) ** 2
     if abs(change) < 0.1 or fit < 0.3:
         return None
+    # A tendencia precisa ser confirmada por um teste que respeita sazonalidade e meses vizinhos parecidos.
+    reading = est.trend_reading(values, [int(month[5:7]) for month, _value in rows])
+    if reading["p"] >= 0.05 or reading["inclinacao"] * change <= 0:
+        return None
     direction = "alta" if change > 0 else "queda"
+    method = "Mann-Kendall sazonal" if reading["sazonal"] else "Mann-Kendall"
     why = (f"{label} está em {direction}: o último terço do período ({rows[-third][0]} a {rows[-1][0]}) ficou {_pct(abs(change))} "
-           f"{'acima' if change > 0 else 'abaixo'} do primeiro. A tendência explica {_pct(fit)} da variação mensal.")
+           f"{'acima' if change > 0 else 'abaixo'} do primeiro. A tendência explica {_pct(fit)} da variação mensal e é confirmada pelo teste de {method}.")
     subject = "O volume de registros" if label == "registros" else label
     title = f"{subject} em {direction} ao longo do tempo"
     recent = values[-RECENT_MONTHS:]
@@ -210,22 +216,20 @@ def value_gap(value: float, reference: float) -> float:
 def _atypical(rows: list[tuple[str, float]], label: str, sql: str, time_name: str) -> dict | None:
     if len(rows) < 12:
         return None
-    # Totais sao comparados por dia para fevereiro nao parecer uma queda.
+    # Totais sao comparados por dia para fevereiro nao parecer uma queda. O esperado de cada mes segue a tendencia
+    # (mediana movel) e a epoca do ano, quando a sazonalidade e confirmada: crescimento e dezembro forte nao sao atipicos.
     per_day = not label.startswith("média de")
-    adjusted = [(month, value / calendar.monthrange(int(month[:4]), int(month[5:7]))[1] if per_day else value) for month, value in rows]
-    values = [row[1] for row in adjusted]
-    median = statistics.median(values)
-    mad = statistics.median(abs(v - median) for v in values)
-    if mad == 0 or median <= 0:
-        return None
-    scored = sorted(((0.6745 * (value - median) / mad, month, value) for month, value in adjusted), key=lambda item: abs(value_gap(item[2], median)), reverse=True)
-    flagged = [item for item in scored if abs(item[0]) > 3.5 and abs(value_gap(item[2], median)) >= MIN_ATYPICAL]
+    values = [value / calendar.monthrange(int(month[:4]), int(month[5:7]))[1] if per_day else value for month, value in rows]
+    scores, expected, adjust, _seasonal = est.monthly_outliers(values, [int(month[5:7]) for month, _value in rows])
+    scored = sorted(((z, rows[i][0], values[i], expected[i]) for i, z in enumerate(scores) if expected[i] > 0),
+                    key=lambda item: abs(value_gap(item[2], item[3])), reverse=True)
+    flagged = [item for item in scored if abs(item[0]) > 3.5 and abs(value_gap(item[2], item[3])) >= MIN_ATYPICAL]
     if not flagged:
         return None
-    z, month, value = flagged[0]
-    gap = abs(value_gap(value, median))
-    basis = "da média diária típica" if per_day else "do mês típico"
-    why = (f"{month} ficou {_pct(gap)} {'acima' if z > 0 else 'abaixo'} {basis} de {label}. "
+    z, month, value, guess = flagged[0]
+    gap = abs(value_gap(value, guess))
+    basis = "do esperado para a época do ano e a vizinhança" if adjust else "do esperado para a vizinhança"
+    why = (f"{month} ficou {_pct(gap)} {'acima' if z > 0 else 'abaixo'} {basis}{', por dia' if per_day else ''}, em {label}. "
            f"{len(flagged)} de {len(rows)} meses fogem do padrão. Pode ser um evento real ou erro de carga.")
     item = _item("atipico", [time_name, label, "atipico"], f"Mês atípico em {label}: {month}", why, 30 + min(gap, 1) * 70,
                  [{"titulo": f"Meses atípicos de {label}", "tipo": "linha", "sql": sql}])
@@ -240,12 +244,21 @@ def _correlations(con, metrics: list[dict]) -> list[dict]:
     for index, left in enumerate(metrics):
         for right in metrics[index + 1:]:
             a, b = _q(left["nome"]), _q(right["nome"])
-            r = con.execute(f"SELECT corr({a}::DOUBLE, {b}::DOUBLE) FROM {VIEW_NAME}").fetchone()[0]
+            pearson, total = con.execute(f"SELECT corr({a}::DOUBLE, {b}::DOUBLE), count(*) FROM {VIEW_NAME} WHERE {a} IS NOT NULL AND {b} IS NOT NULL").fetchone()
             # Acima de 0,95 uma coluna praticamente contem a outra (valor pago e preco): nao e descoberta.
-            if r is None or not math.isfinite(r) or abs(r) < 0.5 or abs(r) >= REDUNDANT:
+            if pearson is None or not math.isfinite(pearson) or abs(pearson) >= REDUNDANT or not total:
+                continue
+            # Spearman numa amostra fixa pelo conteudo: nao depende de uma reta nem de poucos valores extremos.
+            keep = max(1, int(1_000_000 * min(1.0, 50_000 / total)))
+            pairs = con.execute(f"SELECT {a}::DOUBLE, {b}::DOUBLE FROM {VIEW_NAME} WHERE {a} IS NOT NULL AND {b} IS NOT NULL "
+                                f"AND hash({a}, {b}) % 1000000 < {keep}").fetchall()
+            if len(pairs) < 30:
+                continue
+            r = float(scipy_stats.spearmanr([pair[0] for pair in pairs], [pair[1] for pair in pairs]).statistic)
+            if not math.isfinite(r) or abs(r) < 0.5 or abs(r) >= REDUNDANT:
                 continue
             sense = "sobem juntas" if r > 0 else "se movem em direções opostas"
-            why = f"{left['nome']} e {right['nome']} têm correlação de {_num(r, 2)}: {sense}. Correlação não prova causa."
+            why = f"{left['nome']} e {right['nome']} têm correlação de Spearman {_num(r, 2)} (Pearson {_num(pearson, 2)}): {sense}. Correlação não prova causa."
             sql = (f"WITH a AS (SELECT {a}::DOUBLE x, {b}::DOUBLE y FROM {VIEW_NAME} WHERE {a} IS NOT NULL AND {b} IS NOT NULL), "
                    "f AS (SELECT x, y, ntile(10) OVER (ORDER BY x) AS d FROM (SELECT * FROM a ORDER BY hash(x, y) LIMIT 200000)) "
                    "SELECT round(avg(x), 2) AS faixa, avg(y) AS media FROM f GROUP BY d ORDER BY d")

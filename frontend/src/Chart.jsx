@@ -14,7 +14,7 @@ const token = (name) => getComputedStyle(document.documentElement).getPropertyVa
 const isNumber = (value) => typeof value === "number";
 const labelText = (value) => (isNumber(value) ? fmt(value) : String(value ?? "–"));
 
-const SERIES_NAMES = { realizado: "Realizado", projecao: "Projeção", minimo: "Mínimo provável", maximo: "Máximo provável" };
+const SERIES_NAMES = { realizado: "Realizado", projecao: "Projeção", minimo: "Mínimo provável", maximo: "Máximo provável", valor: "Valor", tendencia: "Tendência", esperado: "Esperado" };
 const COLUMN_NAMES = {
   valor: "Valor", registros: "Registros", itens: "Itens", itens_pct: "% dos itens", faturamento: "Faturamento", faturamento_pct: "% do faturamento",
   clientes: "Clientes", recencia_dias: "Recência (dias)", nota_media: "Nota média", atraso_pct: "Atraso (%)", comentarios: "Comentários",
