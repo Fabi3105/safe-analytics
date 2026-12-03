@@ -1,6 +1,7 @@
 // Teste de tela da jornada, no Edge sem janela, com dados sinteticos. Rode por scripts/e2e.py.
 // Cobre: cofre, cruzamento por campo comum com sugestao automatica, salvar e usar modelo com troca de
-// arquivo, analise de um arquivo, remover e restaurar painel e o resumo executivo em PDF.
+// arquivo, analise de um arquivo, remover e restaurar painel, perguntas com ficha tecnica, scripts
+// Python e SQL, calculadora de amostra, funil, mapa e bloqueio do cofre.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -217,6 +218,21 @@ try {
     await ask("Comparar grupos", [["O que medir", "Média"], ["Coluna da medida", "Nota"], ["Comparar por", "Região"]]);
     await ask("Relação entre medidas", [["O que medir", "Média"], ["Coluna da medida", "Nota"], ["Medida a relacionar", "Pre"]]);
     await ask("Concentração", [["O que medir", "Soma"], ["Coluna da medida", "Pre"], ["Comparar por", "Produto"]]);
+    // Ficha tecnica e os dois scripts de reproducao (Python e SQL).
+    const latest = page.locator("article.answer").first();
+    await latest.getByRole("button", { name: "Ficha técnica" }).click();
+    if (!(await latest.locator(".sheet").innerText()).includes("Registros")) throw new Error("ficha técnica sem contagens");
+    for (const [label, ending, marker] of [["Script Python", ".py", "read_parquet"], ["Script SQL", ".sql", "CREATE OR REPLACE VIEW dados"]]) {
+      const [download] = await Promise.all([page.waitForEvent("download"), latest.getByRole("button", { name: label }).click()]);
+      if (!download.suggestedFilename().endsWith(ending)) throw new Error(`${label}: nome ${download.suggestedFilename()}`);
+      const text = fs.readFileSync(await download.path(), "utf-8");
+      if (!text.includes(marker)) throw new Error(`${label} sem a leitura da base`);
+    }
+    // Calculadora de tamanho de amostra: valores padrao dao um n por grupo.
+    const calculator = page.locator("section", { hasText: "Tamanho de amostra para um teste A/B" }).first();
+    await calculator.getByRole("button", { name: "Calcular" }).first().click();
+    await calculator.getByRole("button", { name: "Calcular" }).last().click();
+    await calculator.locator(".notice.good").waitFor();
     // Para conferencia visual: E2E_FOTOS aponta uma pasta que recebe a imagem das respostas.
     if (process.env.E2E_FOTOS) await page.screenshot({ path: path.join(process.env.E2E_FOTOS, "perguntas.png"), fullPage: true });
     await page.getByRole("button", { name: "‹ Voltar ao painel" }).click();
@@ -265,6 +281,27 @@ try {
     await page.waitForTimeout(800);
     if (await card.getByText("O mapa não pôde ser desenhado").count()) throw new Error("mapa não desenhado");
     if (process.env.E2E_FOTOS) await card.screenshot({ path: path.join(process.env.E2E_FOTOS, "mapa.png") });
+  });
+
+  await step("preparar dados com coluna calculada", async () => {
+    await page.getByRole("button", { name: "Preparar dados" }).click();
+    const card = page.locator("section", { has: page.getByRole("heading", { name: "Preparar dados" }) });
+    await card.getByRole("button", { name: "+ Nova coluna calculada" }).click();
+    await card.getByLabel("Nome da coluna").fill("nota_dobro");
+    await card.getByLabel("Fórmula").fill("nota * 2");
+    await card.getByLabel("Justificativa (vai para o relatório)").fill("Teste de tela");
+    await card.getByRole("button", { name: "Aplicar e refazer a análise" }).click();
+    await page.getByRole("heading", { name: "Preparar dados" }).waitFor({ state: "detached", timeout: 240000 });
+    if (await page.locator(".notice.critical").count()) throw new Error(`preparo: ${await page.locator(".notice.critical").first().innerText()}`);
+  });
+
+  await step("atualizacao guiada compara as perguntas", async () => {
+    await page.getByRole("button", { name: "Atualizar com dados novos" }).click();
+    const card = page.locator("section", { has: page.getByRole("heading", { name: "Atualizar com dados novos" }) });
+    await card.getByRole("button", { name: "Atualizar e comparar" }).click();
+    await card.getByRole("heading", { name: /Última atualização/ }).waitFor({ timeout: 240000 });
+    if ((await card.locator("tbody tr").count()) < 1) throw new Error("atualização sem perguntas comparadas");
+    await card.getByRole("button", { name: "Fechar" }).click();
   });
 
   await step("bloquear o cofre e voltar com a senha", async () => {

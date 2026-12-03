@@ -647,7 +647,7 @@ def _executive(doc: dict) -> dict | None:
 
 
 NOTES_HEAD = ["Quando", "Decisão", "Sobre", "Justificativa"]
-NOTE_NAMES = {"colunas": "Significado das colunas", "periodo": "Período", "painel_removido": "Painel removido", "painel_alterado": "Painel alterado", "conclusao_retirada": "Conclusão retirada do resumo"}
+NOTE_NAMES = {"colunas": "Significado das colunas", "periodo": "Período", "preparo": "Preparação dos dados", "painel_removido": "Painel removido", "painel_alterado": "Painel alterado", "conclusao_retirada": "Conclusão retirada do resumo"}
 
 
 def _support(doc: dict, item: dict) -> tuple[dict, dict] | None:
@@ -694,6 +694,26 @@ def _evidence_line(item: dict) -> str:
     if evidence.get("n"):
         parts.append(f"n = {_fmt(evidence['n'])}")
     return " · ".join(parts)
+
+
+def _sheet_lines(item: dict) -> list[str]:
+    """Ficha tecnica resumida: recorte, premissas e limites, para quem revisa o metodo."""
+    sheet = item.get("ficha") or {}
+    if not sheet:
+        return []
+    scope = (f"Ficha técnica: {_fmt(sheet.get('registros_base'))} registros na base, {_fmt(sheet.get('registros_recorte'))} no recorte da pergunta"
+             f" ({_fmt(sheet.get('registros_fora'))} fora)")
+    if sheet.get("grupo_minimo"):
+        scope += f"; grupo mínimo de {_fmt(sheet['grupo_minimo'])} registros"
+    scope += f"; pesos: {sheet['peso']}" if sheet.get("peso") else "; sem pesos"
+    if sheet.get("numero_pergunta"):
+        scope += f"; {sheet['numero_pergunta']}ª pergunta nesta versão dos dados"
+    lines = [scope + "."]
+    if sheet.get("premissas"):
+        lines.append("Premissas: " + " ".join(sheet["premissas"]))
+    if sheet.get("limites"):
+        lines.append("Limites: " + " ".join(sheet["limites"]))
+    return lines
 
 
 def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Path:
@@ -805,6 +825,7 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
                 png = _chart({**item["painel"], "id": item["id"]}, item["resultado"], primary) if item.get("painel") and item.get("resultado") else None
                 closing = [RLImage(io.BytesIO(png), width=17 * cm, height=17 * cm * 3.1 / 7.2)] if png else []
                 closing.append(Paragraph(escape(_evidence_line(item)), cell))
+                closing += [Paragraph(escape(line), cell) for line in _sheet_lines(item)]
                 closing += [Paragraph(f"<b>Cuidado:</b> {escape(line)}", cell) for line in item.get("cuidados") or []]
                 story.append(KeepTogether(closing))
         story += [PageBreak(), Paragraph("Qualidade dos dados", h1), table(_quality_rows(doc["resultado"]["perfil"], doc.get("rotulos")), [4.5 * cm, 2.5 * cm, 1.6 * cm, 8.4 * cm])]
@@ -1018,6 +1039,8 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
             if png:
                 document.add_picture(io.BytesIO(png), width=Cm(17))
             document.add_paragraph(_evidence_line(item)).runs[0].font.size = Pt(8)
+            for line in _sheet_lines(item):
+                document.add_paragraph(line).runs[0].font.size = Pt(8)
             for line in item.get("cuidados") or []:
                 document.add_paragraph(f"Cuidado: {line}").runs[0].font.size = Pt(8)
     document.add_page_break()

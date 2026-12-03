@@ -53,11 +53,13 @@ ROLES = {
     "valor": "Valor de venda", "frete": "Frete", "nota": "Nota ou avaliação", "pedido": "Pedido ou transação", "cliente": "Cliente",
     "vendedor": "Vendedor ou fornecedor", "produto": "Produto", "categoria": "Categoria", "regiao": "Estado ou região", "status": "Situação",
     "data_evento": "Data da venda", "data_entrega": "Data da entrega", "data_prometida": "Data prometida", "comentario": "Comentário ou texto livre",
+    "peso": "Peso amostral (pesquisas)",
 }
 ROLE_CLASSES = {
     "valor": {"metrica"}, "frete": {"metrica"}, "nota": {"metrica", "dimensao"}, "pedido": {"identificador"}, "cliente": {"identificador"},
     "vendedor": {"identificador"}, "produto": {"identificador"}, "categoria": {"dimensao", "texto"}, "regiao": {"dimensao"}, "status": {"dimensao"},
     "data_evento": {"temporal"}, "data_entrega": {"temporal"}, "data_prometida": {"temporal"}, "comentario": {"texto", "dimensao"},
+    "peso": {"metrica"},
 }
 FREIGHT = re.compile(r"(^|_)(frete|freight)($|_)", re.IGNORECASE)
 UNIT_PRICE = re.compile(r"(^|_)(preco|price)($|_)", re.IGNORECASE)
@@ -76,6 +78,8 @@ PATTERNS = {
     "data_evento": [r"(purchase|compra|emissao|venda)", r"(^|_)(order|pedido)_(date|data)($|_)"],
     "data_entrega": [r"delivered_customer|data_entrega|entrega_real|entregue|delivery_date"],
     "data_prometida": [r"estimated|previst|prometid|expected|(^|_)due($|_)"],
+    # So nomes explicitos de pesquisa: "peso" sozinho costuma ser peso em quilos.
+    "peso": [r"(^|_)(peso_amostral|pesos_amostrais|fator_(de_)?expansao|sample_weight|survey_weight|peso_(pessoa|domicilio|final|calibrado)|pesofinal|wgtp?)($|_)"],
     "comentario": [r"(comment|comentario).*(message|mensagem|texto|text)", r"(review|resenha|avaliacao|opiniao|feedback).*(text|texto|body|corpo|descricao)",r"(^|_)(comment|comentario|comentarios|mensagem|message|feedback|opiniao|observacao|observacoes)($|_)"],
 }
 EXCLUDE = {
@@ -184,7 +188,7 @@ def clean_roles(profile: dict, roles: dict) -> dict:
             raise ValueError("Papel de coluna inválido.")
         if role.startswith("data_") and not column["tipo"].startswith(("DATE", "TIMESTAMP")):
             raise ValueError("Escolha uma coluna de data para este papel.")
-        if role in {"valor", "frete", "nota"} and column["estatisticas"].get("min") is None:
+        if role in {"valor", "frete", "nota", "peso"} and column["estatisticas"].get("min") is None:
             raise ValueError("Escolha uma coluna numérica para este papel.")
         clean[role] = name
     return clean
@@ -320,7 +324,7 @@ def _measures(roles: dict, profile: dict | None, labels: dict) -> list[tuple[str
             chosen.append((f"({delivery[2]})::INT", DELAY_MEASURES[0]))
             chosen.append((f"greatest(0, date_diff('day', {_q(roles['data_prometida'])}::DATE, {delivery[0]}::DATE))", DELAY_MEASURES[1]))
         chosen.append((delivery[1], "Prazo de entrega (dias)"))
-    used = {roles.get(role) for role in ("nota", "valor", "frete")}
+    used = {roles.get(role) for role in ("nota", "valor", "frete", "peso")}
     for role in ("valor", "frete"):
         # O valor calculado (preco x quantidade) anda junto com as proprias fontes por construcao.
         if roles.get(role) and roles[role] != DERIVED_VALUE:

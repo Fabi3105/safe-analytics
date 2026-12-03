@@ -834,15 +834,7 @@ def _survival(con, spec, columns, context, labels, roles) -> dict:
     details = [f"{_num(entities, 0)} no total; {_num(left, 0)} saíram (sem atividade nos últimos {INACTIVE_MONTHS} meses) e {_num(entities - left, 0)} seguem ativos."]
     # Intervalo de 95% de Greenwood (escala log-log, que respeita os limites de 0% e 100%) nos pontos citados.
     steps = con.execute(f"WITH {core} SELECT meses, sum(saiu), count(*) FROM t GROUP BY 1 ORDER BY 1").fetchall()
-    at_risk, survival, variance, bands = entities, 1.0, 0.0, {}
-    for month, gone, total in steps:
-        if at_risk and gone:
-            survival *= 1 - gone / at_risk
-            variance += gone / (at_risk * (at_risk - gone)) if at_risk > gone else 0.0
-        if 0 < survival < 1 and variance:
-            spread = math.sqrt(variance) / abs(math.log(survival))
-            bands[int(month)] = (100 * survival ** math.exp(1.96 * spread), 100 * survival ** math.exp(-1.96 * spread))
-        at_risk -= total
+    bands = {month: (100 * low, 100 * high) for month, (_s, low, high) in est.km_greenwood(steps, entities).items() if low is not None}
     cited = [m for m in marks[:3] if m in bands]
     if cited:
         details.append("Intervalos de 95%: " + "; ".join(f"{m} meses de {_num(bands[m][0], 1)}% a {_num(bands[m][1], 1)}%" for m in cited) + ".")

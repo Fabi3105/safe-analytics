@@ -82,6 +82,19 @@ A jornada ajuda a evitar os erros mais comuns:
 - **Proteção de grupos pequenos:** grupos com poucos registros podem identificar pessoas. Com a proteção ligada (3, 5, 10 ou 20 registros), PDF, Word, resumo e painel exportado ocultam os números desses grupos e dizem quantas linhas foram ocultadas. A tela do analista continua completa.
 - **Aviso antes de exportar:** colunas pessoais sem máscara (pelo nome ou mantidas pelo analista) e grupos com menos de 3 registros são apontados antes de gravar o arquivo.
 
+## Para o uso real em equipe
+
+- **Ficha técnica de cada resposta:** método, nível de significância, registros da base, do recorte e fora dele, n usado no cálculo, menor grupo, filtro em SQL, premissas, limites, peso amostral, número da pergunta, versão dos dados e hash da fonte. Vai também para o PDF e o Word.
+- **Scripts reproduzíveis:** cada resposta baixa dois arquivos, para outra pessoa conferir fora do programa sobre a base exportada em Parquet. O **Python** (DuckDB e SciPy) refaz a contagem e o teste estatístico. O **SQL** (DuckDB) refaz a contagem do recorte, o gráfico e os números por grupo (n, média, mediana, desvio, intervalo e % do total), e roda em qualquer cliente DuckDB. Os dois mostram o número do programa ao lado. Não aparecem no nível Guiado.
+- **Muitas perguntas na mesma base:** cada resposta é numerada. A partir da 10ª, a resposta lembra que, entre N testes a 5%, cerca de N × 0,05 dão "significativo" por acaso, e sugere confirmar o achado em outro período.
+- **Cópia de segurança do cofre:** um arquivo `.sabk` cifrado (o mesmo cofre, sem abrir nada), com o hash de cada parte conferido antes de gravar. A tela inicial lembra de fazer a cópia a cada 30 dias. A restauração só ocorre num programa sem cofre, confere os hashes e a senha antes de copiar, e recusa cópias alteradas.
+- **Teste A/B e tamanho de amostra:** conversão (z de duas proporções, intervalo de Newcombe) ou média (Welch), com correção de Holm para várias variantes, aviso de divisão errada entre os grupos (qui-quadrado, p < 0,001) e o menor efeito que o teste conseguia ver. A calculadora diz quantos registros cada grupo precisa antes de começar (Fleiss, para conversão; t, para médias).
+- **Pesos amostrais (pesquisas como PNAD e POF):** uma coluna com nome de peso (como `peso_amostral`, `fator_expansao`, `peso_final` ou `wgtp`, ou escolhida à mão) é usada nas médias, taxas, totais e contagens, que passam a estimar a população. Comparar, A/B, onde está o problema e peso de cada fator usam a variância linearizada (Taylor), o n efetivo de Kish e a regressão ponderada com HC3. A resposta avisa que estratos e conglomerados do plano amostral não entram, e que o erro real pode ser maior.
+- **Preparar dados:** correção manual do tipo de uma coluna (número, inclusive no formato 1.234,56; data em vários formatos; texto; sim/não), retirada de duplicatas por uma regra (quais colunas formam a chave e se fica o primeiro ou o último por uma coluna de ordem) e colunas calculadas por fórmula (como `receita - custo` ou `dias_entre(pedido, entrega)`), com uma lista fechada de funções: nada além de contas e funções da lista é aceito. Cada mudança pede justificativa, vai para "Decisões do analista" e mostra só contagens (convertidos, falhas, duplicatas retiradas).
+- **Cruzamento com chave composta:** até 4 colunas por ligação (como loja e data), na prévia, no modelo e no cruzamento.
+- **Atualização mensal guiada:** escolha o arquivo do mês novo. O programa confere se as colunas são as mesmas antes de trocar, refaz a análise e as até 40 perguntas guardadas, e mostra o que virou (deixou de ou passou a ser significativo), o que mudou de valor e o que falhou.
+- **Aviso de tamanho:** na prévia, bases grandes mostram o tempo e a memória esperados neste computador e se o programa vai usar o disco, com sugestões para reduzir.
+
 ## Validação
 
 O programa reproduziu 33 de 33 indicadores publicados em dois estudos com bases públicas, em tabelas de até 73,8 milhões de linhas. Na versão 0.12, foi testado também em 10 bases públicas de setores diferentes (trabalho, eleições, educação, saúde, energia, varejo, hotelaria, gasto público, mobilidade e avaliações), com os números conferidos contra os valores oficiais. Veja [VALIDACAO.md](VALIDACAO.md).
@@ -89,6 +102,16 @@ O programa reproduziu 33 de 33 indicadores publicados em dois estudos com bases 
 ## Desempenho
 
 A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco, filtrar, cruzar, perguntar e exportar reaproveitam essa base em memória. Só **Atualizar agora** e a verificação a cada 15 minutos leem a fonte de novo, e o perfil das colunas é reaproveitado quando os dados não mudaram. A base sai da memória depois de 10 minutos sem uso.
+
+Teste de carga (`scripts/teste_desempenho.py --carga 5,20,50`), num notebook de 4 núcleos e 8 GB de RAM com menos de 1 GB livre, base de vendas com 8 colunas:
+
+| Linhas | Primeira análise | Cada pergunta | Atualizar | Pico de memória |
+|---|---|---|---|---|
+| 5 milhões | 2,3 min | 8 s | 80 s | 1,1 GB |
+| 20 milhões | 12,3 min (usando o disco) | 86 s | 5,4 min | 2,0 GB |
+| 50 milhões | não terminou em 3,5 horas | – | – | – |
+
+Com 50 milhões, a base precisa de cerca de 7 vezes a memória que o motor tem neste computador, e o Windows passa a trocar memória com o disco o tempo todo. Por isso a prévia mostra o aviso de tamanho: o tempo esperado, se o programa vai usar o disco e, em CSV ou Excel acima de 6 vezes a memória disponível, que a análise pode não terminar e que é melhor filtrar o período ou as colunas antes. Parquet e bancos de dados não passam pela leitura de texto e vão mais longe: a base de 42 milhões de linhas do funil, em Parquet, abriu em cerca de 15 minutos no mesmo computador. Com mais memória livre, o limite sobe na mesma proporção.
 
 ## Bancos de dados
 
@@ -101,10 +124,17 @@ A base é lida, protegida e higienizada uma vez. Montar painel, escolher o foco,
 
 ## Usar a versão portátil
 
-1. Copie a pasta `SafeAnalytics-0.19.0` inteira para um drive em NTFS ou exFAT.
+1. Copie a pasta `SafeAnalytics-0.20.0` inteira para um drive em NTFS ou exFAT.
 2. Abra `SafeAnalytics.exe`.
 3. Crie ou digite a senha do cofre. Ela não pode ser recuperada.
 4. Para sair, clique em **Encerrar** e aguarde a janela fechar antes de remover o drive.
+
+### Atualizar para uma versão nova
+
+1. No programa antigo, faça uma **cópia de segurança do cofre** (tela inicial).
+2. Copie a pasta da versão nova ao lado da antiga e abra o `SafeAnalytics.exe` novo.
+3. Na tela da senha, escolha **Trazer da versão anterior** e indique a pasta do programa antigo. O cofre é copiado e conferido; o original não é alterado.
+4. Depois de conferir as análises, a pasta antiga pode ser apagada. Para outro computador, use **Restaurar um backup** com o arquivo `.sabk`.
 
 O pacote traz `Tutorial - Cruzar arquivos.html` e a pasta `Exemplo`, com dados fictícios para praticar. Se a política da empresa bloquear o `.exe`, use `Iniciar pelo prompt (alternativo).bat`.
 

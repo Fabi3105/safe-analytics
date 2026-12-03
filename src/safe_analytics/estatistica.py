@@ -349,3 +349,45 @@ def seasonal_factors(values, month_numbers: list[int]) -> dict[int, float] | Non
         return None
     center = float(np.mean(list(effect.values())))
     return {month: math.exp(value - center) for month, value in effect.items()}
+
+
+def wls_fit(x: np.ndarray, y: np.ndarray, weights: np.ndarray | None = None, ridge_scale: float = 1e-6) -> np.ndarray:
+    """Minimos quadrados (ponderados, se houver pesos) com uma penalidade minima para matrizes quase singulares.
+
+    O intercepto (primeira coluna) nao e penalizado. Com ridge_scale=0, e o MQO/MQP exato."""
+    wt = np.ones(len(y)) if weights is None else np.asarray(weights, dtype=float)
+    ridge = ridge_scale * len(y) * np.eye(x.shape[1])
+    ridge[0, 0] = 0
+    return np.linalg.solve(x.T @ (x * wt[:, None]) + ridge, x.T @ (y * wt))
+
+
+def hc3_covariance(x: np.ndarray, y: np.ndarray, beta: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
+    """Covariancia robusta HC3 (MacKinnon e White): nao supoe variancia constante dos erros.
+
+    Com pesos, vale para o modelo transformado (linhas multiplicadas pela raiz do peso)."""
+    root = np.ones(len(y)) if weights is None else np.sqrt(np.asarray(weights, dtype=float))
+    xs = x * root[:, None]
+    bread = np.linalg.pinv(xs.T @ xs)
+    residual = (y - x @ beta) * root
+    leverage = np.clip(np.einsum("ij,jk,ik->i", xs, bread, xs), 0, 0.999999)
+    meat = (residual / (1 - leverage)) ** 2
+    return bread @ (xs.T @ (xs * meat[:, None])) @ bread
+
+
+def km_greenwood(steps: list[tuple[int, int, int]], entities: int) -> dict[int, tuple[float, float | None, float | None]]:
+    """Kaplan-Meier por tempo: (sobrevivencia, limite inferior, limite superior) de 95%.
+
+    `steps` traz (tempo, saidas, total que termina naquele tempo); censurados no mesmo tempo ainda contam
+    como em risco. O intervalo usa Greenwood na escala log-log, que respeita os limites de 0 e 1."""
+    at_risk, survival, variance, curve = entities, 1.0, 0.0, {}
+    for time_point, gone, total in steps:
+        if at_risk and gone:
+            survival *= 1 - gone / at_risk
+            variance += gone / (at_risk * (at_risk - gone)) if at_risk > gone else 0.0
+        low = high = None
+        if 0 < survival < 1 and variance:
+            spread = math.sqrt(variance) / abs(math.log(survival))
+            low, high = survival ** math.exp(Z95 * spread), survival ** math.exp(-Z95 * spread)
+        curve[int(time_point)] = (survival, low, high)
+        at_risk -= total
+    return curve

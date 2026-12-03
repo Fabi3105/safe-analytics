@@ -203,8 +203,93 @@ function Unlock({ exists, onDone, idle = false }) {
         {!exists && <label>Confirmar senha<input type="password" value={confirm} minLength={10} required autoComplete="off" onChange={(e) => setConfirm(e.target.value)} /></label>}
         <Notice error={error} />
         <button className="primary" disabled={busy}>{busy ? "Abrindo..." : exists ? "Abrir" : "Criar cofre"}</button>
+        {!exists && <BringVault onDone={onDone} />}
       </form>
     </main>
+  );
+}
+
+// Programa novo, sem cofre: trazer o cofre da versao anterior ou de um backup. Nada e sobrescrito.
+function BringVault({ onDone }) {
+  const [mode, setMode] = useState("");
+  const [folder, setFolder] = useState("");
+  const [backups, setBackups] = useState(null);
+  const [chosen, setChosen] = useState("");
+  const [password, setPassword] = useState("");
+  const { busy, error, run, setError } = useAction();
+  const pick = () => run(async () => {
+    const { pasta } = await api.post("/api/pastas/escolher", {}, true);
+    if (!pasta) return;
+    setFolder(pasta);
+    if (mode === "backup") {
+      const found = await api.get(`/api/cofre/backups?pasta=${encodeURIComponent(pasta)}`);
+      setBackups(found);
+      setChosen(found[0]?.caminho || "");
+    }
+  });
+  const submit = () => run(async () => {
+    if (mode === "anterior") await api.post("/api/cofre/importar", { pasta: folder, senha: password });
+    else await api.post("/api/cofre/restaurar", { caminho: chosen, senha: password });
+    onDone();
+  });
+  const choose = (value) => { setMode(value); setFolder(""); setBackups(null); setChosen(""); setPassword(""); setError(""); };
+  return (
+    <div className="stack bring-vault">
+      <p className="muted small"><b>Já usava o Safe Analytics?</b> Traga as análises em vez de criar um cofre vazio.</p>
+      <div className="actions">
+        <button type="button" className={mode === "anterior" ? "primary" : ""} onClick={() => choose("anterior")}>Trazer da versão anterior</button>
+        <button type="button" className={mode === "backup" ? "primary" : ""} onClick={() => choose("backup")}>Restaurar um backup</button>
+      </div>
+      {mode && (
+        <div className="stack">
+          <p className="muted small">{mode === "anterior"
+            ? "Escolha a pasta do programa antigo (a que tem o SafeAnalytics.exe). O cofre é copiado e o original fica intacto."
+            : "Escolha a pasta onde estão os backups (.sabk). Cada arquivo é conferido antes de ser restaurado."}</p>
+          <div className="actions"><button type="button" disabled={busy} onClick={pick}>Escolher pasta</button>{folder && <code className="grow">{folder}</code>}</div>
+          {mode === "backup" && backups && (backups.length
+            ? <label>Backup<select value={chosen} onChange={(e) => setChosen(e.target.value)}>{backups.map((item) => <option key={item.caminho} value={item.caminho}>{item.nome} · {fmtDate(item.modificado_em)} · {fmtSize(item.bytes)}</option>)}</select></label>
+            : <p className="notice warning">Nenhum backup (.sabk) nesta pasta.</p>)}
+          {folder && (mode === "anterior" || chosen) && (
+            <>
+              <label>Senha do cofre {mode === "anterior" ? "antigo" : "do backup"}<input type="password" value={password} minLength={10} autoComplete="off" onChange={(e) => setPassword(e.target.value)} /></label>
+              <button type="button" className="primary" disabled={busy || password.length < 10} onClick={submit}>{busy ? "Conferindo..." : mode === "anterior" ? "Trazer o cofre" : "Restaurar"}</button>
+            </>
+          )}
+          <Notice error={error} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Backup do cofre: um arquivo cifrado com a mesma senha. Sem a senha, nem o backup abre.
+function VaultBackup() {
+  const [status, setStatus] = useState(null);
+  const [done, setDone] = useState(null);
+  const { busy, error, run } = useAction();
+  const load = useCallback(() => api.get("/api/cofre/backup").then(setStatus).catch(() => {}), []);
+  useEffect(() => { load(); }, [load]);
+  if (!status) return null;
+  const save = () => run(async () => {
+    const { pasta } = await api.post("/api/pastas/escolher", {}, true);
+    if (!pasta) return;
+    setDone(await api.post("/api/cofre/backup", { pasta }));
+    await load();
+  });
+  return (
+    <section className={`card stack ${status.lembrar ? "backup-due" : ""}`}>
+      <div className="actions">
+        <div className="grow">
+          <b>Backup do cofre</b>
+          <p className="muted small">{status.ultimo ? `Último backup: ${fmtDate(status.ultimo)} (${status.dias} ${status.dias === 1 ? "dia" : "dias"} atrás).` : "Nenhum backup feito ainda."}
+            {" "}A senha não pode ser recuperada: guarde o backup em outro lugar (outro pen drive ou pasta da rede da equipe). Ele continua cifrado com a mesma senha.</p>
+        </div>
+        <button type="button" className={status.lembrar ? "primary" : ""} disabled={busy} onClick={save}>{busy ? "Gravando..." : "Fazer backup agora"}</button>
+      </div>
+      {status.lembrar && !done && <p className="notice warning">{status.ultimo ? `Faz mais de ${status.dias_lembrete} dias desde o último backup.` : "Ainda não há backup das análises."} Se o pen drive se perder ou estragar, as análises vão junto.</p>}
+      {done && <p className="notice good">Backup gravado e conferido: {done.analises} {done.analises === 1 ? "análise" : "análises"}, {fmtSize(done.bytes)}.</p>}
+      <Notice error={error} />
+    </section>
   );
 }
 
@@ -595,6 +680,14 @@ function JoinBuilder({ onNext }) {
               <label>Comparar como<select value={link.normalizacao} onChange={(e) => setLink(t.apelido, { normalizacao: e.target.value })}><option value="texto">Texto (ignora maiúsculas e espaços)</option><option value="digitos">Só números (CPF, CNPJ, códigos)</option></select></label>
               <label className="join-wide">Linhas sem correspondência<select value={link.tipo} onChange={(e) => setLink(t.apelido, { tipo: e.target.value })}><option value="esquerda">Manter todas as linhas (recomendado)</option><option value="interna">Manter só as que encontraram correspondência</option></select></label>
             </div>
+            {(link.colunas_extras || []).map((extra, index) => (
+              <div className="join-grid" key={index}>
+                <label>E também: coluna em {link.esquerda}<select value={extra.esquerda} onChange={(e) => setLink(t.apelido, { colunas_extras: link.colunas_extras.map((item, i) => (i === index ? { ...item, esquerda: e.target.value } : item)) })}>{byName(link.esquerda).colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
+                <label>Coluna em {t.apelido}<select value={extra.direita} onChange={(e) => setLink(t.apelido, { colunas_extras: link.colunas_extras.map((item, i) => (i === index ? { ...item, direita: e.target.value } : item)) })}>{t.colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
+                <button type="button" className="link" onClick={() => setLink(t.apelido, { colunas_extras: link.colunas_extras.filter((_, i) => i !== index) })}>Remover esta coluna da chave</button>
+              </div>
+            ))}
+            {(link.colunas_extras || []).length < 3 && <button type="button" className="link" onClick={() => setLink(t.apelido, { colunas_extras: [...(link.colunas_extras || []), { esquerda: byName(link.esquerda).colunas[0], direita: t.colunas[0] }] })}>+ Chave com mais de uma coluna (ex.: loja e data)</button>}
           </fieldset>
         );
       })}
@@ -649,6 +742,7 @@ function PreviewTable({ preview }) {
   return (
     <div className="stack preview-box">
       <p className="muted small"><b>{fmt(preview.total)} linhas</b> e {preview.colunas.length} colunas. Primeiras {preview.linhas.length} linhas abaixo{Object.keys(preview.pessoais).length ? "; colunas com possíveis dados pessoais aparecem como •••" : ""}.</p>
+      {preview.tamanho && <p className={`notice ${preview.tamanho.severidade === "critico" ? "critical" : "warning"}`}><b>{preview.tamanho.severidade === "critico" ? "▲ Base muito grande para a memória livre:" : "● Base grande:"}</b> {preview.tamanho.texto}</p>}
       {preview.avisos.map((text) => <p key={text} className="notice warning"><b>● Atenção:</b> {text}</p>)}
       <div className="table-wrap"><table>
         <thead><tr>{preview.colunas.map((c) => <th key={c}>{c}</th>)}</tr></thead>
@@ -1764,6 +1858,8 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
     document.body.classList.toggle("presenting", presenting);
     return () => document.body.classList.remove("presenting");
   }, [presenting]);
+  const [preparing, setPreparing] = useState(false);
+  const [updating, setUpdating] = useState(false);
   if (asking) return <Perguntas id={id} name={doc?.nome || ""} theme={theme} level={level} initial={asking === true ? null : asking} onBack={() => setAsking(false)} />;
   if (!doc) return <div className="page"><Notice error={error} /><p className="muted">Carregando...</p></div>;
   const data = doc.resultado;
@@ -1890,12 +1986,17 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
           {atLeast(level, "analista") && <button disabled={busy} onClick={() => setExportJob({ tipo: "base", formato: "parquet" })}>Exportar base</button>}
           {atLeast(level, "analista") && <button onClick={() => setAdding(!adding)}>Novo painel</button>}
           {atLeast(level, "analista") && <button onClick={() => onModel(id)}>Usar como modelo</button>}
+          {atLeast(level, "analista") && <button onClick={() => setPreparing(!preparing)}>Preparar dados</button>}
+          {atLeast(level, "analista") && <button onClick={() => setUpdating(!updating)}>Atualizar com dados novos</button>}
           {atLeast(level, "avancado") && <button disabled={busy} onClick={downloadSql}>Baixar SQL</button>}
         </div>
       </header>
       {cleaningLog && <p className="muted small">Base higienizada: {fmt(cleaningLog.valores_ajustados)} valores ajustados · {fmt(cleaningLog.valores_anulados)} anulados · {fmt(cleaningLog.colunas_convertidas)} colunas convertidas · {fmt(cleaningLog.duplicatas_removidas)} duplicatas removidas</p>}
       {doc.aviso_nivel && <p className="notice warning no-present"><b>● Uma linha por {doc.fonte?.nivel?.nome || "valor do campo comum"}, com {doc.fonte?.nivel?.fontes?.length || 0} fontes.</b> {doc.aviso_nivel}</p>}
       {!!cleaningLog?.linhas_defeituosas && <p className="notice warning"><b>{fmt(cleaningLog.linhas_defeituosas)} linha(s) malformada(s) do arquivo ficaram fora da análise.</b> Elas têm aspas sem fechar ou colunas a mais, e o programa não consegue separar os campos com segurança. As demais linhas foram lidas normalmente. Se o total precisar fechar com a fonte, corrija essas linhas no sistema de origem e atualize a análise.</p>}
+      {preparing && <Preparation doc={doc} busy={busy} onClose={() => setPreparing(false)} onSave={(preparo, justificativa) => run(async () => { setDoc(await api.put(`/api/analises/${id}/preparo`, { preparo, justificativa: justificativa || null })); return true; })} />}
+      {updating && <GuidedUpdate id={id} doc={doc} onClose={() => setUpdating(false)} onDone={setDoc} />}
+      {!!cleaningLog?.preparo && <PreparationLog log={cleaningLog.preparo} />}
       {exportJob && <ExportDialog id={id} job={exportJob} onClose={() => setExportJob(null)} onDone={finishExport} />}
       {exported && <p className="notice good"><b>Base salva em:</b> <code>{exported.caminho}</code><br /><b>Dicionário:</b> <code>{exported.dicionario}</code></p>}
       <Notice error={error || doc.erro_atualizacao} />
@@ -2111,6 +2212,141 @@ function DataSummary({ doc }) {
   );
 }
 
+const PREP_TYPES = { numero: "Número", inteiro: "Número inteiro", texto: "Texto", data: "Data", data_hora: "Data e hora" };
+const DATE_FORMATS = ["dd/mm/aaaa", "aaaa-mm-dd", "mm/dd/aaaa", "dd-mm-aaaa", "dd/mm/aaaa hh:mm", "aaaa-mm-dd hh:mm:ss", "aaaammdd"];
+const PREP_FUNCTIONS = "abs, arredondar(x, casas), raiz, ln, log10, minimo, maximo, se_vazio(x, troca), se(condição, sim, não), dias_entre(início, fim), meses_entre, ano, mes, dia_semana, maiusculas, juntar";
+
+// Preparacao feita pelo analista: corrigir tipos, remover duplicatas por regra e criar colunas por formula.
+function Preparation({ doc, busy, onClose, onSave }) {
+  const labels = doc.rotulos || {};
+  const current = doc.preparo || {};
+  const calculated = new Set((current.calculadas || []).map((item) => item.nome));
+  const columns = doc.resultado.perfil.detalhe_colunas.filter((c) => c.classe !== "protegida" && !calculated.has(c.nome));
+  const [types, setTypes] = useState(Object.entries(current.tipos || {}).map(([coluna, spec]) => ({ coluna, ...spec })));
+  const [dedup, setDedup] = useState(current.duplicatas || null);
+  const [formulas, setFormulas] = useState(current.calculadas || []);
+  const [reason, setReason] = useState("");
+  const name = (c) => labels[c.nome] || c.nome;
+  const save = async () => {
+    const preparo = {
+      tipos: Object.fromEntries(types.filter((item) => item.coluna).map((item) => [item.coluna, { tipo: item.tipo, formato: item.formato || null }])),
+      duplicatas: dedup && dedup.chaves?.length ? dedup : null,
+      calculadas: formulas.filter((item) => item.nome && item.formula),
+    };
+    if (await onSave(preparo, reason)) onClose();
+  };
+  return (
+    <section className="card stack">
+      <div className="actions"><h2 className="grow">Preparar dados</h2><button type="button" onClick={onClose}>Fechar</button></div>
+      <p className="muted small">Aplicado depois da proteção e da limpeza automática, sempre na mesma ordem: tipos, duplicatas e colunas calculadas. O arquivo original não muda; tudo fica registrado no relatório e no dossiê.</p>
+      <fieldset className="id-group"><legend>1. Corrigir o tipo de uma coluna</legend>
+        {types.map((item, index) => (
+          <div className="grid-form" key={index}>
+            <label>Coluna<select value={item.coluna} onChange={(e) => setTypes(types.map((t, i) => (i === index ? { ...t, coluna: e.target.value } : t)))}><option value="">Selecione</option>{columns.map((c) => <option key={c.nome} value={c.nome}>{name(c)}</option>)}</select></label>
+            <label>Tratar como<select value={item.tipo} onChange={(e) => setTypes(types.map((t, i) => (i === index ? { ...t, tipo: e.target.value } : t)))}>{Object.entries(PREP_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+            {["data", "data_hora"].includes(item.tipo) && <label>Formato<select value={item.formato || ""} onChange={(e) => setTypes(types.map((t, i) => (i === index ? { ...t, formato: e.target.value || null } : t)))}><option value="">Automático</option>{DATE_FORMATS.map((f) => <option key={f}>{f}</option>)}</select></label>}
+            <button type="button" className="link" onClick={() => setTypes(types.filter((_, i) => i !== index))}>Remover</button>
+          </div>
+        ))}
+        <button type="button" onClick={() => setTypes([...types, { coluna: "", tipo: "numero" }])}>+ Corrigir uma coluna</button>
+        <p className="muted small">Números aceitam 1.234,56 e 1234.56. O que não puder ser convertido fica vazio e é contado.</p>
+      </fieldset>
+      <fieldset className="id-group"><legend>2. Remover duplicatas por regra</legend>
+        {dedup ? (
+          <div className="stack">
+            <label>Um registro é o mesmo quando estas colunas são iguais
+              <select multiple size={Math.min(6, columns.length)} value={dedup.chaves || []} onChange={(e) => setDedup({ ...dedup, chaves: [...e.target.selectedOptions].map((o) => o.value) })}>{columns.map((c) => <option key={c.nome} value={c.nome}>{name(c)}</option>)}</select>
+            </label>
+            <div className="grid-form">
+              <label>Ordenar por (opcional)<select value={dedup.ordem || ""} onChange={(e) => setDedup({ ...dedup, ordem: e.target.value || null })}><option value="">Sem ordem (desempate fixo pelo conteúdo)</option>{columns.map((c) => <option key={c.nome} value={c.nome}>{name(c)}</option>)}</select></label>
+              <label>Manter<select value={dedup.manter} onChange={(e) => setDedup({ ...dedup, manter: e.target.value })}><option value="primeiro">O primeiro (menor valor da ordem)</option><option value="ultimo">O último (maior valor, como a data mais recente)</option></select></label>
+            </div>
+            <button type="button" className="link" onClick={() => setDedup(null)}>Não remover duplicatas</button>
+          </div>
+        ) : <button type="button" onClick={() => setDedup({ chaves: [], manter: "ultimo", ordem: null })}>+ Definir regra de duplicatas</button>}
+      </fieldset>
+      <fieldset className="id-group"><legend>3. Colunas calculadas</legend>
+        {formulas.map((item, index) => (
+          <div className="grid-form" key={index}>
+            <label>Nome da coluna<input value={item.nome} maxLength={60} onChange={(e) => setFormulas(formulas.map((f, i) => (i === index ? { ...f, nome: e.target.value } : f)))} /></label>
+            <label className="join-wide">Fórmula<input value={item.formula} maxLength={300} placeholder="Ex.: receita - custo   ou   dias_entre(data_pedido, data_entrega)" onChange={(e) => setFormulas(formulas.map((f, i) => (i === index ? { ...f, formula: e.target.value } : f)))} /></label>
+            <button type="button" className="link" onClick={() => setFormulas(formulas.filter((_, i) => i !== index))}>Remover</button>
+          </div>
+        ))}
+        <button type="button" disabled={formulas.length >= 20} onClick={() => setFormulas([...formulas, { nome: "", formula: "" }])}>+ Nova coluna calculada</button>
+        <p className="muted small">Use os nomes das colunas (ou [Nome com espaço]), números, + - * /, parênteses, comparações (&gt;, &lt;, =, &lt;&gt;) e as funções: {PREP_FUNCTIONS}. Divisão por zero fica vazia. Colunas disponíveis: {columns.slice(0, 40).map((c) => c.nome).join(", ")}{columns.length > 40 ? "…" : ""}.</p>
+      </fieldset>
+      <label>Justificativa (vai para o relatório)<input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
+      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={save}>{busy ? "Aplicando..." : "Aplicar e refazer a análise"}</button></div>
+    </section>
+  );
+}
+
+const UPDATE_STATES = { virou: "Mudou a conclusão", mudou: "Números mudaram", falhou: "Não foi possível refazer", igual: "Igual" };
+
+// Atualizacao do mes: troca o arquivo (ou rele a mesma fonte), refaz as perguntas salvas e mostra o que mudou.
+function GuidedUpdate({ id, doc, onClose, onDone }) {
+  const isFile = doc.fonte?.tipo === "arquivo";
+  const [mode, setMode] = useState("mesma");
+  const [picked, setPicked] = useState([]);
+  const [check, setCheck] = useState(null);
+  const { busy, error, run } = useAction();
+  const result = doc.atualizacao_guiada;
+  const fonte = mode === "trocar" && picked.length ? { tipo: "arquivo", caminho: picked[0], arquivos: picked.length > 1 ? picked : [], aba: doc.fonte?.aba || null, linhas_ignoradas: doc.fonte?.linhas_ignoradas || 0 } : null;
+  const verify = () => run(async () => setCheck(await api.post(`/api/analises/${id}/atualizacao/conferir`, { fonte })));
+  const start = () => run(async () => { onDone(await api.post(`/api/analises/${id}/atualizacao`, { fonte, confirmado: !!check?.faltando?.length })); setCheck(null); setPicked([]); });
+  return (
+    <section className="card stack">
+      <div className="actions"><h2 className="grow">Atualizar com dados novos</h2><button type="button" onClick={onClose}>Fechar</button></div>
+      <p className="muted small">Relê os dados, refaz as {Math.min((doc.investigacoes || []).length, 40)} perguntas salvas mais recentes com a mesma configuração e mostra, de uma vez, o que mudou. Painéis e alertas também são atualizados.</p>
+      {isFile && (
+        <div className="actions start">
+          <label className="check"><input type="radio" checked={mode === "mesma"} onChange={() => setMode("mesma")} />Reler o mesmo arquivo (já atualizado)</label>
+          <label className="check"><input type="radio" checked={mode === "trocar"} onChange={() => setMode("trocar")} />Trocar pelo arquivo do novo período</label>
+        </div>
+      )}
+      {mode === "trocar" && <FileBrowser selected={picked} onSelect={(list) => { setPicked(list); setCheck(null); }} />}
+      {check && (
+        <div className={`notice ${check.faltando.length ? "warning" : "good"}`}>
+          Arquivo novo: {fmt(check.linhas)} linhas e {fmt(check.colunas)} colunas.
+          {check.faltando.length ? <> Faltam {check.faltando.length} coluna(s) da análise: {check.faltando.slice(0, 8).join(", ")}. Perguntas que usam essas colunas não poderão ser refeitas.</> : " Tem todas as colunas da análise."}
+          {!!check.novas.length && <> Colunas novas (não usadas ainda): {check.novas.slice(0, 8).join(", ")}.</>}
+        </div>
+      )}
+      <Notice error={error} />
+      <div className="actions">
+        {mode === "trocar" && <button type="button" disabled={busy || !picked.length} onClick={verify}>Conferir colunas</button>}
+        <button type="button" className="primary" disabled={busy || (mode === "trocar" && !check)} onClick={start}>{busy ? "Atualizando..." : check?.faltando?.length ? "Atualizar mesmo assim" : "Atualizar e comparar"}</button>
+      </div>
+      {result && (
+        <div className="stack">
+          <h3>Última atualização: {fmtDate(result.quando)}</h3>
+          <p className="muted small">Dados da versão {result.versao_antes} para a {result.versao_depois}: {fmt(result.linhas_antes)} → {fmt(result.linhas_depois)} registros{result.trocou_arquivo ? ", com arquivo novo" : ""}. {result.resumo.virou} mudaram a conclusão, {result.resumo.mudou} mudaram os números, {result.resumo.igual} ficaram iguais{result.resumo.falhou ? `, ${result.resumo.falhou} não puderam ser refeitas` : ""}.{result.alertas ? ` ${result.alertas} alerta(s) nos painéis.` : ""}</p>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Pergunta</th><th>Situação</th><th>Antes</th><th>Agora</th></tr></thead>
+            <tbody>{result.perguntas.map((item) => (
+              <tr key={item.id} className={item.situacao === "virou" ? "row-warning" : ""}>
+                <td>{item.pergunta}</td><td><b>{UPDATE_STATES[item.situacao]}</b>{item.motivo ? `: ${item.motivo}` : ""}</td>
+                <td className="small">{item.antes?.resposta}</td><td className="small">{item.depois?.resposta || "–"}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PreparationLog({ log }) {
+  const lines = [
+    ...(log.tipos || []).map((item) => `${item.coluna} tratada como ${PREP_TYPES[item.tipo]?.toLowerCase() || item.tipo}: ${fmt(item.convertidos)} valores convertidos${item.falhas ? `, ${fmt(item.falhas)} não convertidos (vazios)` : ""}.`),
+    ...(log.duplicatas ? [`Duplicatas por ${log.duplicatas.chaves.join(" + ")}: ${fmt(log.duplicatas.removidas)} de ${fmt(log.duplicatas.linhas_antes)} registros removidos, mantido o ${log.duplicatas.manter}${log.duplicatas.ordem ? ` por ${log.duplicatas.ordem}` : ""}.`] : []),
+    ...(log.calculadas || []).map((item) => `Coluna calculada ${item.nome} = ${item.formula}${item.vazios ? ` (${fmt(item.vazios)} vazios)` : ""}.`),
+  ];
+  if (!lines.length) return null;
+  return <div className="notice"><b>Preparação do analista:</b><ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul></div>;
+}
+
 function CrossingForm({ id, doc, onAdded }) {
   const labels = doc.rotulos || {};
   const columns = doc.resultado.perfil.detalhe_colunas.filter((c) => c.classe !== "protegida" && c.distintos > 0);
@@ -2245,6 +2481,7 @@ function Home({ onOpen, onNew }) {
       <header className="page-head"><h1>Análises</h1><button className="primary" onClick={onNew}>Nova análise</button></header>
       <Notice error={error} />
       <AutoLock />
+      <VaultBackup />
       {items && !items.length && (
         <section className="card empty"><h2>Nenhuma análise ainda</h2><p className="muted">Conecte um arquivo ou banco de dados para gerar o primeiro painel.</p><button className="primary" onClick={onNew}>Começar</button></section>
       )}

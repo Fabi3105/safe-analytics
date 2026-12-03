@@ -33,7 +33,8 @@ from .evidence import _canonical, build_dossier
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
 from .nivel import suggest_level
-from . import dicionario
+from . import backup, dicionario, preparo
+from . import ficha
 from . import sigilo
 from .nivel import LEVEL_CAVEAT, is_level, level_labels, level_panels, level_reading, open_level, preview_level, size_note
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
@@ -53,6 +54,8 @@ MAX_UPLOAD = 8 * 1024 * 1024
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 IDENTITY_FIELDS = {"analista": 120, "cargo": 120, "contato": 160, "empresa": 160}
 MAX_QUESTIONS = 100
+# Atualizacao guiada: refaz as perguntas salvas mais recentes, para nao levar muito tempo.
+GUIDED_QUESTIONS = 40
 MAX_NOTES = 200
 MAX_REMOVED = 50  # paineis removidos guardados para restaurar
 # Textos que o analista pode reescrever, com o tamanho maximo de cada um.
@@ -68,6 +71,7 @@ LOCK_OPTIONS = (5, 15, 30, 60, 120)
 LOCK_DEFAULT = 30
 # Senha errada: depois de 5 tentativas, espera crescente (15 s, 30 s, 60 s... ate 5 min).
 FREE_ATTEMPTS = 5
+BACKUP_REMINDER_DAYS = 30
 MAX_WAIT_SECONDS = 300
 
 
@@ -152,12 +156,13 @@ class Service:
     def has_vault(self) -> bool:
         return Vault.exists(self.workspace)
 
-    def unlock(self, password: str) -> None:
+    def _guarded_password(self, action):
+        """Tentativa de senha com espera crescente depois de erros, para nao permitir adivinhar."""
         now = time.monotonic()
         if now < self._wait_until:
             raise PermissionError(f"Muitas tentativas com senha errada. Aguarde {int(self._wait_until - now) + 1} segundos.")
         try:
-            self.vault = Vault.unlock(self.workspace, password) if self.has_vault() else Vault.create(self.workspace, password)
+            return action()
         except WrongPassword:
             self._failures += 1
             if self._failures >= FREE_ATTEMPTS:
@@ -165,6 +170,12 @@ class Service:
                 self._wait_until = time.monotonic() + wait
                 self.audit.append("senha_bloqueada", tentativas=self._failures, espera_segundos=wait)
             raise
+
+    def unlock(self, password: str) -> None:
+        self.vault = self._guarded_password(lambda: Vault.unlock(self.workspace, password) if self.has_vault() else Vault.create(self.workspace, password))
+        self._opened()
+
+    def _opened(self) -> None:
         self._failures, self._wait_until = 0, 0.0
         self.identified = False
         self.locked_idle = False
@@ -172,6 +183,44 @@ class Service:
         self._lock_minutes = self._saved_lock_minutes()
         self.audit.append("cofre_aberto", versao=__version__)
         self.start_scheduler()
+
+    # Backup do cofre e migracao entre versoes
+    def backup_status(self) -> dict:
+        state = self.require_vault().read_json("backup_estado", {}) or {}
+        last = state.get("ultimo")
+        days = (_now() - datetime.fromisoformat(last)).days if last else None
+        count = len(self.vault.list("analises"))
+        return {"ultimo": last, "dias": days, "analises": count, "lembrar": bool(count) and (days is None or days >= BACKUP_REMINDER_DAYS),
+                "dias_lembrete": BACKUP_REMINDER_DAYS}
+
+    def create_backup(self, pasta: str) -> dict:
+        vault = self.require_vault()
+        with self.lock:
+            result = backup.create(self.workspace, vault, Path(pasta))
+            vault.write_json("backup_estado", {"ultimo": _now().isoformat(), "sha256": result["sha256"]})
+        # A trilha guarda contagens e o hash, nunca o caminho, que pode revelar o cliente.
+        self.audit.append("backup_criado", arquivos=result["arquivos"], analises=result["analises"], sha256=result["sha256"])
+        return result
+
+    @staticmethod
+    def list_backups(pasta: str) -> list[dict]:
+        return backup.list_backups(Path(pasta))
+
+    def restore_backup(self, caminho: str, senha: str) -> dict:
+        if self.has_vault():
+            raise FileExistsError("Já existe um cofre neste programa. A restauração só funciona num programa sem cofre, para nada ser sobrescrito.")
+        info = self._guarded_password(lambda: backup.restore(Path(caminho), self.workspace, senha))
+        self.audit.append("backup_restaurado", analises=info["analises"], arquivos=info["arquivos"], versao_backup=info["programa"])
+        self.unlock(senha)
+        return info
+
+    def import_previous(self, pasta: str, senha: str) -> dict:
+        if self.has_vault():
+            raise FileExistsError("Já existe um cofre neste programa. A importação só funciona num programa sem cofre, para nada ser sobrescrito.")
+        info = self._guarded_password(lambda: backup.import_previous(Path(pasta), self.workspace, senha))
+        self.audit.append("cofre_importado", analises=info["analises"], arquivos=info["arquivos"])
+        self.unlock(senha)
+        return info
 
     def touch(self) -> None:
         """Uso da tela pelo analista (pedidos automaticos de fundo nao contam)."""
@@ -336,8 +385,8 @@ class Service:
                 para = item["traducao"]["para"]
                 need(item["traducao"]["fonte"], *item["traducao"].get("colunas") or [], *(para if isinstance(para, list) else [para]))
         for link in template.get("ligacoes") or []:
-            need(link["esquerda"], link.get("coluna_esquerda"))
-            need(link["direita"], link.get("coluna_direita"))
+            need(link["esquerda"], link.get("coluna_esquerda"), *[item.get("esquerda") for item in link.get("colunas_extras") or []])
+            need(link["direita"], link.get("coluna_direita"), *[item.get("direita") for item in link.get("colunas_extras") or []])
         missing = {}
         for table in tabelas:
             columns = set(self.join_columns(table)["colunas"])
@@ -654,6 +703,8 @@ class Service:
     def _prep_key(doc: dict) -> str:
         """Muda quando muda o que a preparacao usa: fonte, protecao, higienizacao ou versao do programa."""
         parts = [doc["id"], doc["fonte"], doc["decisoes"], doc.get("higienizacao"), doc["chave_pseudonimo"], __version__]
+        if not preparo.is_empty(doc.get("preparo")):
+            parts.append(doc["preparo"])
         return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
     @contextmanager
@@ -731,12 +782,34 @@ class Service:
             with progresso.scope(0, 60), self._base(doc, self._db_passwords.get(analysis_id)) as base:
                 progresso.step(100, "Calculando a resposta")
                 answer = answer_question(base["fonte"], doc["resultado"]["perfil"], spec, self._question_roles(doc), self._labels(doc), doc.get("periodo_manual"))
+            # Muitas perguntas na mesma versao dos dados: algum "confirmado" acaba saindo por acaso.
+            current = doc["resultado"]["fonte_hash"]
+            number = 1 + sum(1 for entry in doc.get("investigacoes") or [] if entry.get("fonte_hash") == current)
+            sheet = answer.get("ficha") or {}
+            sheet.update(numero_pergunta=number, versao_dados=doc["resultado"]["versao"], fonte_hash=current)
+            warning = ficha.multiplicity_note(number)
+            if warning and (answer.get("evidencia") or {}).get("valor_p") is not None:
+                answer["cuidados"] = [*answer["cuidados"], warning]
             item = {"id": uuid.uuid4().hex[:12], "criado_em": _now().isoformat(), "fonte_hash": doc["resultado"]["fonte_hash"], "versao_dados": doc["resultado"]["versao"], "no_relatorio": True, **answer}
             doc["investigacoes"] = [item, *(doc.get("investigacoes") or [])][:MAX_QUESTIONS]
             self._save(doc)
             # A trilha guarda o tipo e o hash. O texto da resposta pode citar valores e fica so no cofre.
             self.audit.append("pergunta_respondida", analise=analysis_id, tipo=answer["spec"]["tipo"], sha256=(answer.get("resultado") or {}).get("sha256"), versao_dados=doc["resultado"]["versao"])
             return {**item, "desatualizada": False}
+
+    def question_script(self, analysis_id: str, question_id: str, formato: str = "python") -> dict:
+        """Script Python (com o teste) ou SQL do DuckDB que refaz a resposta fora do programa, sobre a base exportada em Parquet."""
+        if formato not in {"python", "sql"}:
+            raise ValueError("Formato de script inválido.")
+        doc = self._load(analysis_id)
+        item = next((entry for entry in doc.get("investigacoes") or [] if entry["id"] == question_id), None)
+        if item is None:
+            raise KeyError(question_id)
+        self.audit.append("script_exportado", analise=analysis_id, tipo=item["spec"]["tipo"], formato=formato)
+        base = f"{ficha.clean_name(self._suggested_name(doc, 'script'))}_{question_id}"
+        if formato == "sql":
+            return {"nome": base + ".sql", "texto": ficha.sql_script(item, doc["nome"])}
+        return {"nome": base + ".py", "texto": ficha.script(item, doc["nome"])}
 
     def update_question(self, analysis_id: str, question_id: str, no_relatorio: bool) -> dict:
         with self.lock:
@@ -793,7 +866,12 @@ class Service:
         """Ordem fixa: primeiro protege os dados pessoais, depois higieniza."""
         progresso.step(12, "Protegendo dados pessoais")
         summary = apply_privacy(source, doc["decisoes"], doc["chave_pseudonimo"])
-        return summary, clean_source(source, doc.get("higienizacao"), (15, 35))
+        cleaning = clean_source(source, doc.get("higienizacao"), (15, 35))
+        if not preparo.is_empty(doc.get("preparo")):
+            # Depois da protecao e da higienizacao: tipos corrigidos, duplicatas por regra e colunas calculadas.
+            progresso.step(34, "Aplicando a preparação do analista")
+            cleaning["preparo"] = preparo.apply(source.con, doc["preparo"])
+        return summary, cleaning
 
     # Dossie de auditoria
     def audit_overview(self) -> dict:
@@ -1250,6 +1328,106 @@ class Service:
             self.audit.append("papeis_confirmados", analise=analysis_id, papeis=sorted(doc["papeis_confirmados"]))
             self._execute(doc, self._db_passwords.get(analysis_id))
             self._save(doc)
+        return self.get(analysis_id)
+
+    @staticmethod
+    def _answer_state(item: dict) -> dict:
+        evidence = item.get("evidencia") or {}
+        p_value = evidence.get("valor_p")
+        return {"resposta": item.get("resposta"), "sha256": (item.get("resultado") or {}).get("sha256"), "valor_p": p_value,
+                "confirmado": None if p_value is None else p_value < 0.05, "efeito": evidence.get("efeito"), "efeito_nome": evidence.get("efeito_nome"), "n": evidence.get("n")}
+
+    def check_new_source(self, analysis_id: str, fonte: dict) -> dict:
+        """Confere se o arquivo do novo periodo tem as colunas que a analise usa. So nomes e contagens."""
+        doc = self._load(analysis_id)
+        if doc["fonte"]["tipo"] != "arquivo" or (fonte or {}).get("tipo") != "arquivo":
+            raise ValueError("A troca de arquivo vale para análises de arquivo. Bancos e pastas já leem os dados novos ao atualizar.")
+        clean, _secret = self.split_secret(fonte)
+        with self._open(clean, None) as source:
+            raw = [row[0] for row in source.con.execute("DESCRIBE dados").fetchall()]
+            rows = source.con.execute("SELECT count(*) FROM dados").fetchone()[0]
+        before = {item["original"] for item in (doc.get("higienizacao_registro") or {}).get("colunas") or [] if item.get("original")}
+        new = set(raw)
+        return {"linhas": rows, "colunas": len(raw), "faltando": sorted(before - new), "novas": sorted(new - before)[:50]}
+
+    def guided_update(self, analysis_id: str, fonte: dict | None = None, confirmado: bool = False) -> dict:
+        """Atualizacao do mes: rele a fonte (ou troca pelo arquivo novo), refaz as perguntas salvas e compara."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            if not doc.get("resultado"):
+                raise ValueError("A análise ainda não tem resultado.")
+            previous = copy.deepcopy(doc)
+            before_rows, before_version = doc["resultado"]["perfil"]["linhas"], doc["resultado"]["versao"]
+            if fonte:
+                check = self.check_new_source(analysis_id, fonte)
+                if check["faltando"] and not confirmado:
+                    raise ValueError(f"O arquivo novo não tem {len(check['faltando'])} coluna(s) da análise. Confira e confirme para continuar.")
+                clean, _secret = self.split_secret(fonte)
+                doc["fonte"] = {**doc["fonte"], **{key: clean.get(key) for key in ("caminho", "arquivos", "aba", "padrao", "linhas_ignoradas")}}
+            try:
+                with progresso.scope(0, 60):
+                    self._execute(doc, self._db_passwords.get(analysis_id), fresh=True, force=True)
+                questions = list(doc.get("investigacoes") or [])[:GUIDED_QUESTIONS]
+                compared, refreshed = [], {}
+                with progresso.scope(60, 98), self._base(doc, self._db_passwords.get(analysis_id)) as base:
+                    for number, item in enumerate(questions):
+                        progresso.part(0, 100, number, len(questions), f"Refazendo as perguntas salvas ({number + 1} de {len(questions)})")
+                        old = self._answer_state(item)
+                        try:
+                            answer = answer_question(base["fonte"], doc["resultado"]["perfil"], item["spec"], self._question_roles(doc), self._labels(doc), doc.get("periodo_manual"))
+                        except ValueError as error:
+                            compared.append({"id": item["id"], "pergunta": item["pergunta"], "situacao": "falhou", "motivo": str(error)[:120], "antes": old, "depois": None})
+                            continue
+                        new = self._answer_state(answer)
+                        flipped = old["confirmado"] is not None and new["confirmado"] is not None and old["confirmado"] != new["confirmado"]
+                        state = "virou" if flipped else "mudou" if new["sha256"] != old["sha256"] or new["resposta"] != old["resposta"] else "igual"
+                        compared.append({"id": item["id"], "pergunta": item["pergunta"], "situacao": state, "antes": old, "depois": new})
+                        sheet = answer.get("ficha") or {}
+                        sheet.update(versao_dados=doc["resultado"]["versao"], fonte_hash=doc["resultado"]["fonte_hash"], numero_pergunta=sheet.get("numero_pergunta") or 1)
+                        refreshed[item["id"]] = {**item, **answer, "criado_em": _now().isoformat(), "fonte_hash": doc["resultado"]["fonte_hash"], "versao_dados": doc["resultado"]["versao"]}
+            except Exception:
+                self._close_ready(analysis_id)
+                doc = previous
+                raise
+            doc["investigacoes"] = [refreshed.get(item["id"], item) for item in doc.get("investigacoes") or []]
+            order = {"virou": 0, "mudou": 1, "falhou": 2, "igual": 3}
+            compared.sort(key=lambda entry: order[entry["situacao"]])
+            doc["atualizacao_guiada"] = {
+                "quando": _now().isoformat(), "versao_antes": before_version, "versao_depois": doc["resultado"]["versao"],
+                "linhas_antes": before_rows, "linhas_depois": doc["resultado"]["perfil"]["linhas"], "trocou_arquivo": bool(fonte),
+                "perguntas": compared, "resumo": {key: sum(1 for entry in compared if entry["situacao"] == key) for key in order},
+                "alertas": len([item for item in doc.get("alertas") or [] if not item.get("lido")]),
+            }
+            self._save(doc)
+            self.audit.append("atualizacao_guiada", analise=analysis_id, versao_dados=doc["resultado"]["versao"], trocou_arquivo=bool(fonte),
+                              perguntas=len(compared), **{f"perguntas_{key}": value for key, value in doc["atualizacao_guiada"]["resumo"].items()})
+        return self.get(analysis_id)
+
+    def update_preparation(self, analysis_id: str, dados: dict | None, justificativa: str | None = None) -> dict:
+        """Tipos, duplicatas por regra e colunas calculadas. Se algo falhar, a preparacao anterior continua."""
+        with self.lock:
+            doc = self._load(analysis_id)
+            if self._needs_secret(doc):
+                raise PermissionError("Informe a senha do banco.")
+            previous = copy.deepcopy(doc)
+            doc["preparo"] = preparo.clean(dados)
+            # Colunas novas ou de outro tipo: indicadores, perguntas sugeridas e focos sao refeitos.
+            for key in ("negocio", "focos", "perguntas_sugeridas"):
+                doc.pop(key, None)
+            try:
+                with progresso.scope(0, 100):
+                    self._execute(doc, self._db_passwords.get(analysis_id), fresh=True)
+            except Exception:
+                self._close_ready(analysis_id)
+                doc = previous
+                raise
+            self._note(doc, "preparo", "preparação", justificativa)
+            self._save(doc)
+            log = (doc.get("higienizacao_registro") or {}).get("preparo") or {}
+            self.audit.append("preparo_alterado", analise=analysis_id, tipos=len(log.get("tipos") or []), calculadas=len(log.get("calculadas") or []),
+                              duplicatas_removidas=(log.get("duplicatas") or {}).get("removidas", 0))
         return self.get(analysis_id)
 
     def set_objective(self, analysis_id: str, objetivo: str) -> dict:

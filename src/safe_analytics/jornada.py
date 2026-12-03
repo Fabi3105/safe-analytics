@@ -62,7 +62,9 @@ def preview(source, path: str | None = None, sheet: str | None = None) -> dict:
         if len(sheets) > 1 and sheet != ALL_SHEETS:
             warnings.append(f"Este Excel tem {len(sheets)} abas e a análise usa só uma ({sheets[0]}, se nenhuma for escolhida). "
                             "Se cada aba é um período ou uma parte da mesma tabela, escolha Todas as abas para empilhar.")
-    return {"colunas": columns, "linhas": masked, "total": total, "duplicadas": duplicates, "pessoais": personal, "abas": sheets, "avisos": warnings}
+    from .capacidade import notice
+    size = notice(total, len(columns), _text_file(path))
+    return {"colunas": columns, "linhas": masked, "total": total, "duplicadas": duplicates, "pessoais": personal, "abas": sheets, "avisos": warnings, "tamanho": size}
 
 
 def _item(key: str, text: str, state: str, detail: str = "") -> dict:
@@ -175,3 +177,17 @@ def sql_bundle(doc: dict) -> str:
 
 def run_cut(source, doc: dict) -> dict:
     return {panel["id"]: run_panel(source, panel) for panel in doc.get("paineis") or [] if panel["tipo"] == "indicador"}
+
+
+TEXT_FORMATS = (".csv", ".txt", ".tsv", ".json", ".jsonl", ".xlsx", ".xlsm", ".xls")
+
+
+def _text_file(path: str | None) -> bool:
+    """CSV, texto e Excel precisam ser lidos e convertidos por inteiro; Parquet e banco nao.
+    So nos primeiros o teste de carga mediu bases que nao terminam com pouca memoria."""
+    if not path:
+        return False
+    target = Path(path)
+    if target.is_dir():
+        return any(item.suffix.lower() in TEXT_FORMATS for item in list(target.iterdir())[:200])
+    return target.suffix.lower() in TEXT_FORMATS

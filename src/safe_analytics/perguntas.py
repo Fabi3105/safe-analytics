@@ -20,6 +20,7 @@ import numpy as np
 from scipy import stats as scipy_stats
 
 from . import estatistica as est
+from . import ficha, pesos
 from .analysis import UNIT_PRICE, is_summable, run_panel
 from .connectors import VIEW_NAME
 from .negocio import _context, _delivery_sql, complete_period
@@ -61,11 +62,14 @@ TYPES = {
               "rotulos": {"entidade": "Pedido ou cesta", "grupo": "Item"}},
     "sobrevivencia": {"nome": "Tempo de permanência", "pergunta": "Por quanto tempo quem começa continua ativo?", "campos": ["entidade", "data"],
                       "opcionais": ["grupo"], "rotulos": {"grupo": "Comparar por (opcional)"}},
+    "ab": {"nome": "Teste A/B", "pergunta": "A variante é melhor que o controle, além do acaso?", "campos": ["medida", "grupo"],
+           "rotulos": {"grupo": "Coluna da variante (A, B...)"}},
     "funil": {"nome": "Funil de etapas", "pergunta": "Quantos passam de uma etapa para a seguinte, e onde se perde mais?", "campos": ["etapas"],
               "opcionais": ["entidade", "grupo"], "rotulos": {"entidade": "Contar por (opcional: sessão, cliente, pedido)", "grupo": "Comparar por (opcional)"}},
 }
 FUNCTION_NAMES = {"contagem": "quantidade de registros", "soma": "soma", "media": "média", "mediana": "mediana", "taxa": "taxa"}
 INTENTS = [
+    ("ab", r"teste a ?/ ?b|ab test|variante|grupo de controle|controle (contra|versus|vs)|experimento"),
     ("funil", r"funil|conversao|convertem|etapas?|abandono de carrinho|jornada de compra|passam de"),
     ("benford", r"benford|manipula|maquiad|fraud|digitos?"),
     ("registros_atipicos", r"(registros?|lancamentos?|valores?|notas?|pagamentos?|gastos?) (atipic|suspeit|fora do comum|estranh)"),
@@ -236,6 +240,11 @@ def clean_spec(spec: dict, profile: dict) -> dict:
         raise ValueError("Escolha colunas diferentes para a cesta e o item.")
     if kind == "segmentos" and clean["grupo"] == clean["grupo2"]:
         raise ValueError("Escolha duas colunas diferentes.")
+    if kind == "ab":
+        if function not in {"taxa", "media"}:
+            raise ValueError("No teste A/B, meça uma taxa (conversão) ou uma média (valor por registro).")
+        control = str(spec.get("controle") or "").strip()[:200]
+        clean["controle"] = control or None
     clean["filtros"] = []
     for item in (spec.get("filtros") or [])[:8]:
         entry = {"coluna": item.get("coluna"), "op": item.get("op", "="), "valor": item.get("valor")}
@@ -283,6 +292,18 @@ def stage_name(item: dict, labels: dict | None = None) -> str:
 def _measure(spec: dict, columns: dict) -> tuple[str, str]:
     measure = spec["medida"]
     function, column = measure["funcao"], measure.get("coluna")
+    if spec.get("peso"):
+        # Estimativa para a populacao: cada registro conta tanto quanto o seu peso amostral.
+        w = pesos.weight_sql(spec["peso"])
+        if function == "contagem":
+            return f"sum({w})", "registros"
+        if function == "taxa":
+            return f"round(100.0 * sum({w}) FILTER ({_condition(measure['condicao'], columns)}) / nullif(sum({w}), 0), 2)", "taxa"
+        x = f"{_q(column)}::DOUBLE"
+        if function == "soma":
+            return f"sum({x} * {w})", function
+        if function == "media":
+            return f"(sum({x} * {w}) / nullif(sum({w}) FILTER (WHERE {x} IS NOT NULL), 0))", function
     if function == "contagem":
         return "count(*)", "registros"
     if function == "taxa":
@@ -319,7 +340,7 @@ def measure_label(spec: dict, labels: dict) -> str:
     measure = spec["medida"]
     function = measure["funcao"]
     if function == "contagem":
-        return "quantidade de registros"
+        return "população estimada (com pesos)" if spec.get("peso") else "quantidade de registros"
     if function == "taxa":
         condition = measure["condicao"]
         if condition["op"] == "preenchido":
@@ -352,6 +373,8 @@ def describe(spec: dict, labels: dict) -> str:
         "perfis": lambda: f"Que perfis parecidos existem entre {name('entidade')}?",
         "cesta": lambda: f"Quais {name('grupo')} aparecem juntos no mesmo {name('entidade')}?",
         "sobrevivencia": lambda: f"Por quanto tempo {name('entidade')} continua ativo?" + (f" Comparando por {name('grupo')}." if spec.get("grupo") else ""),
+        "ab": lambda: f"No teste A/B por {name('grupo')}, a variante muda {measure} em relação ao controle"
+                      + (f" ({spec['controle']})" if spec.get("controle") else "") + "?",
         "funil": lambda: ("Quantos passam por " + " › ".join(item["nome"] for item in spec.get("etapas") or [])
                           + (f", contando por {name('entidade')}" if spec.get("entidade") else "") + "?"
                           + (f" Comparando por {name('grupo')}." if spec.get("grupo") else "")),
@@ -419,7 +442,32 @@ def _compare(con, spec, columns, context, labels, roles) -> dict:
     names = [row[0] for row in valid[:40]]
     intervals: dict[str, tuple[float, float] | None] = {}
     pairs: list[tuple[int, int, float]] = []
-    if function == "taxa":
+    if spec.get("peso") and function in {"media", "taxa"}:
+        # Com pesos: medias ponderadas, erro por linearizacao e teste de Wald entre os grupos.
+        value, weight = _row_value(spec, columns), pesos.weight_sql(spec["peso"])
+        quoted = ", ".join(_lit(name) for name in names)
+        scope = f"{w} AND {spec_not_null(spec)} AND {g}::VARCHAR IN ({quoted})"
+        sums = {row[0]: row[1:] for row in con.execute(f"SELECT {g}::VARCHAR, {pesos.sums_sql(value, weight)} FROM {VIEW_NAME} WHERE {scope} GROUP BY 1").fetchall()}
+        items = [pesos.estimate(sums.get(name, (0,) * 6)) for name in names]
+        p_value = pesos.wald_equal(items)
+        if p_value is not None:
+            total_w, total_wy, total_wy2 = con.execute(f"SELECT sum({weight}), sum({weight} * ({value})), sum({weight} * ({value}) * ({value})) FROM {VIEW_NAME} WHERE {scope} AND {weight} IS NOT NULL").fetchone()
+            spread = (total_wy2 or 0) - (total_wy or 0) ** 2 / total_w if total_w else 0
+            overall = (total_wy or 0) / total_w if total_w else 0
+            size = float(sum(item["soma_pesos"] * (item["media"] - overall) ** 2 for item in items if item) / spread) if spread > 0 else 0.0
+            evidence.update(teste="Teste de Wald com pesos amostrais (variância por linearização); pares por Welch", valor_p=p_value, efeito=size,
+                            efeito_nome="η² ponderado", leitura=_effect(size, (0.01, 0.06, 0.14)),
+                            n_efetivo=round(sum(item["n_efetivo"] for item in items if item)))
+            raw = []
+            for a in range(len(items)):
+                for b in range(a + 1, len(items)):
+                    test = est.welch(*pesos.as_welch(items[a]), *pesos.as_welch(items[b])) if items[a] and items[b] else None
+                    raw.append((a, b, test[0] if test else 1.0))
+            pairs = [(a, b, p) for (a, b, _p), p in zip(raw, est.holm([item[2] for item in raw]))]
+            for name, item in zip(names, items):
+                intervals[name] = pesos.interval(item) if item else None
+            details.append(f"Tamanho efetivo da amostra (Kish), somando os grupos: {_num(evidence['n_efetivo'], 0)} de {_num(evidence['n'], 0)} registros.")
+    elif function == "taxa":
         table = [[round(row[1] * row[2] / 100), row[1] - round(row[1] * row[2] / 100)] for row in valid]
         if all(sum(column) > 0 for column in zip(*table)):
             chi, p_value, _dof, _expected = scipy_stats.chi2_contingency(table)
@@ -488,7 +536,7 @@ def _compare(con, spec, columns, context, labels, roles) -> dict:
             details.append(f"{len(tied)} {'grupo não se distingue' if len(tied) == 1 else 'grupos não se distinguem'} estatisticamente de {top[0]}: "
                            + ", ".join(tied[:5]) + ("…" if len(tied) > 5 else "") + ".")
         evidence["pares_confirmados"] = confirmed
-    if function == "soma":
+    if function == "soma" and not spec.get("peso"):
         records = sum(row[1] for row in valid)
         amount = sum(row[2] for row in valid)
         if records and amount:
@@ -539,7 +587,8 @@ def _compare(con, spec, columns, context, labels, roles) -> dict:
     panel = {"titulo": f"{label.capitalize()} por {labels.get(spec['grupo'], spec['grupo'])}", "tipo": "barra", "sql": sql}
     if additive:
         panel["visual"] = PERCENT_VISUAL
-    elif function in {"media", "mediana"} and columns[spec["medida"]["coluna"]]["distintos"] > 2:
+    elif function in {"media", "mediana"} and columns[spec["medida"]["coluna"]]["distintos"] > 2 and not spec.get("peso"):
+        # Com pesos, o grafico fica nas barras da media ponderada: os quartis da caixa seriam da amostra.
         # Caixa (so para medidas com mais de dois valores; num 0/1 a caixa nao diz nada): a distribuicao de cada grupo, e nao so o centro. Os bigodes vao de 5% a 95% para um extremo nao achatar o grafico.
         v = _q(spec["medida"]["coluna"]) + "::DOUBLE"
         quantiles = ", ".join(f"round(quantile_cont({v}, {q}), 4) AS {name}" for name, q in (("p5", 0.05), ("q1", 0.25), ("mediana", 0.5), ("q3", 0.75), ("p95", 0.95)))
@@ -1058,7 +1107,19 @@ def _segments(con, spec, columns, context, labels, roles) -> dict:
     # Cada combinacao contra o resto da base (teste t de Welch a partir de somas), com Benjamini-Hochberg sobre todas as testadas.
     total_n, total_sum, total_square = overall[1], overall[2] or 0.0, overall[3] or 0.0
     tests = []
+    weighted = None
+    if spec.get("peso"):
+        # Com pesos: cada combinacao contra o resto pelas somas ponderadas (linearizacao), subtraindo do total.
+        wsql = pesos.sums_sql(value, pesos.weight_sql(spec["peso"]))
+        weighted = (con.execute(f"SELECT {wsql} FROM {VIEW_NAME} WHERE {w}").fetchone(),
+                    {(r[0], r[1]): r[2:] for r in con.execute(f"SELECT {a}::VARCHAR, {b}::VARCHAR, {wsql} FROM {VIEW_NAME} WHERE {w} GROUP BY 1, 2").fetchall()})
     for row in rows:
+        if weighted:
+            part = weighted[1].get((row[0], row[1]))
+            item, rest = (pesos.estimate(part), pesos.estimate(pesos.subtract(weighted[0], part))) if part else (None, None)
+            check = est.welch(*pesos.as_welch(rest), *pesos.as_welch(item)) if item and rest else None
+            tests.append(check[0] if check else 1.0)
+            continue
         n, total, square = row[2], row[4] or 0.0, row[5] or 0.0
         rest_n = total_n - n
         if n < 2 or rest_n < 2:
@@ -1109,6 +1170,8 @@ def _segments(con, spec, columns, context, labels, roles) -> dict:
     evidence = {"teste": "Cada combinação contra o resto (teste t de Welch), com correção de Benjamini-Hochberg", "valor_p": float(leader_p),
                 "efeito": abs(leader[3] - overall[0]), "efeito_nome": "distância da média geral", "leitura": None, "n": overall[1],
                 "combinacoes_testadas": len(rows), "confirmadas": len(confirmed)}
+    if weighted:
+        evidence["teste"] = "Cada combinação contra o resto (Welch com pesos amostrais e variância por linearização), com correção de Benjamini-Hochberg"
     first_name, second_name = labels.get(spec["grupo"], spec["grupo"]), labels.get(spec["grupo2"], spec["grupo2"])
     if first_name == second_name:
         second_name += " (2)"
@@ -1250,7 +1313,7 @@ def _features(spec: dict, columns: dict, roles: dict) -> tuple[list[dict], list[
     condition = (spec["medida"].get("condicao") or {}).get("coluna")
     related = (_stem(target) if target else set()) | (_stem(condition) if condition else set())
     raw_target = set(re.split(r"_+", target.lower())) if target else set()
-    skipped = {target, condition, roles.get("status") if spec.get("escopo", True) else None}
+    skipped = {target, condition, roles.get("status") if spec.get("escopo", True) else None, roles.get("peso")}
     chosen, excluded = [], []
     # Atraso e prazo entram primeiro: nascem de datas e costumam ser os fatores de operacao mais fortes.
     delivery = _delivery_sql({key: item for key, item in roles.items() if item in columns})
@@ -1391,14 +1454,23 @@ def _model(con, spec, columns, context, labels, roles) -> dict:
     w = _where(spec, context, columns, (spec_not_null(spec),))
     features, left_out = strongest_features(con, features, value, w)
     excluded += left_out
-    query = f"SELECT {value} AS y, " + ", ".join(f"{item['expressao']} AS f{index}" for index, item in enumerate(features)) + f" FROM {VIEW_NAME} WHERE {w}"
+    weight_column = pesos.weight_sql(spec["peso"]) if spec.get("peso") else None
+    query = (f"SELECT {value} AS y, " + ", ".join(f"{item['expressao']} AS f{index}" for index, item in enumerate(features))
+             + (f", {weight_column} AS peso_amostral" if weight_column else "") + f" FROM {VIEW_NAME} WHERE {w}" + (f" AND {weight_column} IS NOT NULL" if weight_column else ""))
     total_rows = con.execute(f"SELECT count(*) FROM ({query})").fetchone()[0]
     rows = con.execute(_sample(query)).fetchall()
     rows = [row for row in rows if row[0] is not None and math.isfinite(row[0])]
+    sample_weights = None
+    if weight_column:
+        # Minimos quadrados ponderados: cada registro pesa o quanto representa da populacao (pesos normalizados para media 1).
+        sample_weights = np.array([row[-1] for row in rows], dtype=float)
+        rows = [row[:-1] for row in rows]
     if len(rows) < max(100, spec["minimo"] * 3):
         raise ValueError("São necessários mais registros para montar o modelo.")
     # A divisao entre ajuste e validacao depende do conteudo, e nao da ordem em que o motor devolve as linhas.
-    rows.sort(key=lambda row: hashlib.sha256(repr(row).encode("utf-8")).digest())
+    order = sorted(range(len(rows)), key=lambda i: hashlib.sha256(repr(rows[i]).encode("utf-8")).digest())
+    rows = [rows[i] for i in order]
+    weights = np.ones(len(rows)) if sample_weights is None else sample_weights[order] / sample_weights[order].mean()
     y = np.array([row[0] for row in rows], dtype=float)
     clipped = 0
     if spec["medida"]["funcao"] != "taxa":
@@ -1410,42 +1482,38 @@ def _model(con, spec, columns, context, labels, roles) -> dict:
     x, names, groups, references = design_matrix(rows, features, spec)
     x, names, groups, duplicates = _drop_duplicates(x, names, groups)
 
-    def fit(matrix: np.ndarray, target: np.ndarray) -> np.ndarray:
-        ridge = 1e-6 * len(target) * np.eye(matrix.shape[1])
-        ridge[0, 0] = 0
-        return np.linalg.solve(matrix.T @ matrix + ridge, matrix.T @ target)
+    def fit(matrix: np.ndarray, target: np.ndarray, wt: np.ndarray) -> np.ndarray:
+        return est.wls_fit(matrix, target, wt)
 
-    def r2(target: np.ndarray, predicted: np.ndarray) -> float:
-        total = ((target - target.mean()) ** 2).sum()
-        return float(1 - ((target - predicted) ** 2).sum() / total) if total else 0.0
+    def r2(target: np.ndarray, predicted: np.ndarray, wt: np.ndarray) -> float:
+        center = float((target * wt).sum() / wt.sum())
+        total = (wt * (target - center) ** 2).sum()
+        return float(1 - (wt * (target - predicted) ** 2).sum() / total) if total else 0.0
 
     # Validacao cruzada em 5 partes: cada registro e previsto uma vez por um modelo que nao o viu.
     fold = np.arange(len(y)) % 5
     scores = []
     for k in range(5):
         held = fold == k
-        coefficients = fit(x[~held], y[~held])
-        scores.append(r2(y[held], x[held] @ coefficients))
+        coefficients = fit(x[~held], y[~held], weights[~held])
+        scores.append(r2(y[held], x[held] @ coefficients, weights[held]))
     r2_test = float(np.mean(scores))
-    beta = fit(x, y)
-    r2_train = r2(y, x @ beta)
+    beta = fit(x, y, weights)
+    r2_train = r2(y, x @ beta, weights)
     # Erros-padrao robustos HC3: nao supoem variancia constante, o que quase nunca vale em dados de negocio.
-    bread = np.linalg.pinv(x.T @ x)
-    residual = y - x @ beta
-    leverage = np.clip(np.einsum("ij,jk,ik->i", x, bread, x), 0, 0.999999)
-    weight = (residual / (1 - leverage)) ** 2
-    covariance = bread @ (x.T @ (x * weight[:, None])) @ bread
+    # Com pesos, o HC3 vale para o modelo transformado (linhas multiplicadas pela raiz do peso).
+    covariance = est.hc3_covariance(x, y, beta, weights)
     unique = []
     for name, positions in groups:
         keep = [i for i in range(x.shape[1]) if i not in positions]
-        reduced = fit(x[:, keep], y)
+        reduced = fit(x[:, keep], y, weights)
         block = beta[positions]
         try:
             wald = float(block @ np.linalg.solve(covariance[np.ix_(positions, positions)], block))
             p_value = float(scipy_stats.chi2.sf(wald, len(positions)))
         except np.linalg.LinAlgError:
             p_value = 1.0
-        unique.append([name, max(0.0, r2_train - r2(y, x[:, keep] @ reduced)), positions, p_value])
+        unique.append([name, max(0.0, r2_train - r2(y, x[:, keep] @ reduced, weights)), positions, p_value])
     for item, adjusted in zip(unique, est.bh([item[3] for item in unique])):
         item[3] = adjusted
     unique.sort(key=lambda item: item[1], reverse=True)
@@ -1516,7 +1584,8 @@ def _model(con, spec, columns, context, labels, roles) -> dict:
             follow.append(_follow(f"Comparar por {readable(name)}", spec, tipo="comparar", grupo=name))
         elif spec["medida"]["funcao"] != "taxa":
             follow.append(_follow(f"Ver relação com {readable(name)}", spec, tipo="relacao", x=name))
-    evidence = {"teste": "Regressão linear múltipla com erros robustos (HC3), validação cruzada em 5 partes", "valor_p": leader[3], "efeito": r2_test,
+    evidence = {"teste": ("Regressão linear ponderada pelos pesos amostrais" if weight_column else "Regressão linear múltipla") + " com erros robustos (HC3), validação cruzada em 5 partes",
+                "valor_p": leader[3], "efeito": r2_test,
                 "efeito_nome": "R² em validação cruzada", "leitura": _effect(r2_test, (0.02, 0.13, 0.26)), "n": len(y), "consulta_dados": query}
     output = _result(spec, labels, answer, details, evidence, caveats, {"titulo": f"Peso de cada coluna em {label}, descontando as demais (pontos de explicação)", "tipo": "barra", "sql": None}, follow)
     output["resultado"] = result
@@ -1577,8 +1646,10 @@ HANDLERS = {"modelo": _model, "comparar": _compare, "evolucao": _evolution, "var
 def _handler(kind: str):
     """Os modelos de ciencia de dados ficam em ciencia.py, que usa as funcoes deste modulo; por isso a carga e tardia."""
     if kind not in HANDLERS:
+        from .amostra import HANDLERS as experiments
         from .ciencia import HANDLERS as science
         HANDLERS.update(science)
+        HANDLERS.update(experiments)
     return HANDLERS[kind]
 
 
@@ -1586,6 +1657,15 @@ def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict
     """Executa a pergunta e devolve a resposta com o resultado verificavel do grafico."""
     clean = clean_spec(spec, profile)
     columns = available(profile)
+    # Pesos amostrais: entram nas analises que sabem usa-los. A mediana ponderada nao e calculada.
+    weight = roles.get("peso")
+    weight_note = None
+    if weight and weight in columns and _is_numeric(columns[weight]):
+        if clean["tipo"] in pesos.SUPPORTED and clean["medida"]["funcao"] != "mediana":
+            clean["peso"] = weight
+        else:
+            weight_note = ("Esta análise ainda não usa os pesos amostrais: o resultado descreve a amostra, não a população."
+                           if clean["tipo"] not in pesos.SUPPORTED else "A mediana foi calculada sem os pesos amostrais: use a média para uma estimativa da população.")
     # O periodo escolhido pelo analista vale tambem para as perguntas.
     context = _context(source.con, {key: value for key, value in roles.items() if value in columns}, periodo)
     # Uma pergunta sobre cancelamento nao pode excluir justamente os cancelados.
@@ -1598,9 +1678,17 @@ def answer_question(source, profile: dict, spec: dict, roles: dict, labels: dict
         raise
     except Exception as error:  # A mensagem do motor pode citar valores.
         raise ValueError(f"Não foi possível responder a esta pergunta ({type(error).__name__}).") from error
+    if clean.get("peso"):
+        result["cuidados"] = [*result["cuidados"], pesos.DESIGN_NOTE]
+    elif weight_note:
+        result["cuidados"] = [weight_note, *result["cuidados"]]
     if about_loss:
         result["cuidados"] = [f"Os registros com situação {', '.join(context['perdidos'])} foram mantidos, porque a pergunta trata justamente deles.", *result["cuidados"]]
     result["proximas"] = [item for item in result["proximas"] if _valid_follow(item, profile)]
+    # Ficha tecnica: quantos registros a pergunta considerou e qual filtro foi aplicado.
+    w = _where(clean, context, columns)
+    scope_rows = source.con.execute(f"SELECT count(*) FROM {VIEW_NAME} WHERE {w}").fetchone()[0]
+    result["ficha"] = ficha.build(clean, result.get("evidencia") or {}, w, int(profile.get("linhas") or 0), int(scope_rows), clean.get("peso"), 0, None, None)
     if result["painel"] and result["painel"].get("sql"):
         result["resultado"] = run_panel(source, result["painel"])
         if result["resultado"].get("erro"):
@@ -1818,6 +1906,8 @@ def interpret(text: str, profile: dict, roles: dict, labels: dict) -> dict:
         spec["grupo"] = next((name for name in [*groups, roles.get("produto"), roles.get("categoria")] if name in columns and name != spec["entidade"]), None)
     if kind == "chance" and measure["funcao"] != "taxa":
         spec["medida"] = {"funcao": "taxa", "coluna": None, "condicao": None}
+    if kind == "ab" and measure["funcao"] not in {"taxa", "media"}:
+        spec["medida"] = {**measure, "funcao": "media"} if measure.get("coluna") else {"funcao": "taxa", "coluna": None, "condicao": None}
     if kind in {"perfis", "sobrevivencia", "benford", "registros_atipicos", "funil"} and "grupo" not in TYPES[kind]["campos"]:
         spec["grupo"] = None
     if kind == "funil":

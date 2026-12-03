@@ -100,7 +100,10 @@ def source_controls(raw: Source, log: dict) -> dict:
 def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metrics: set | None = None) -> dict:
     con = source.con
     final_rows = con.execute(f"SELECT count(*) FROM {VIEW_NAME}").fetchone()[0]
-    removed = log.get("duplicatas_removidas", 0)
+    # A preparacao do analista tambem tira linhas (duplicatas por regra) e anula textos que nao viram o tipo escolhido.
+    prepared = log.get("preparo") or {}
+    removed = log.get("duplicatas_removidas", 0) + ((prepared.get("duplicatas") or {}).get("removidas") or 0)
+    failed = {item["coluna"]: item["falhas"] for item in prepared.get("tipos") or []}
     rows = []
     for item in log.get("colunas", []):
         origin = controls["colunas"].get(item["original"])
@@ -112,7 +115,7 @@ def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metric
         # Somar identificadores nao tem significado, mesmo quando sao numericos.
         numeric = origin["soma"] is not None and not protected and (metrics is None or final in metrics)
         filled, total = con.execute(f"SELECT count({col}), {f'sum({col}::DOUBLE)' if numeric else 'NULL'} FROM {VIEW_NAME}").fetchone()
-        rows.append({"coluna": final, "origem_preenchidos": origin["nao_nulos"], "final_preenchidos": filled, "anulados": item.get("anulados", 0),
+        rows.append({"coluna": final, "origem_preenchidos": origin["nao_nulos"], "final_preenchidos": filled, "anulados": item.get("anulados", 0) + failed.get(final, 0),
                      "soma_origem": origin["soma"] if numeric else None, "soma_final": float(total) if total is not None and numeric else None})
     additive = [r for r in rows if r["soma_origem"] is not None and is_additive(r["coluna"])]
     principal = max(additive, key=lambda r: abs(r["soma_origem"]), default=None)

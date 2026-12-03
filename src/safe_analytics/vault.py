@@ -99,6 +99,14 @@ class Vault:
         raw = path.read_bytes()
         return self._aead.decrypt(raw[:12], raw[12:], name.encode())
 
+    def seal(self, body: bytes, label: str) -> bytes:
+        """Cifra um bloco avulso, como o selo do backup. So quem tem a senha consegue conferir."""
+        nonce = os.urandom(12)
+        return nonce + self._aead.encrypt(nonce, body, label.encode())
+
+    def unseal(self, raw: bytes, label: str) -> bytes:
+        return self._aead.decrypt(raw[:12], raw[12:], label.encode())
+
     def delete(self, name: str) -> None:
         self._path(name).unlink(missing_ok=True)
 

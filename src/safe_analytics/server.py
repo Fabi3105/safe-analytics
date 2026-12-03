@@ -132,6 +132,26 @@ def create_app(
     def analysis_identity(analysis_id: str, dados: dict = Body(embed=True)):
         return _guard(service.update_analysis_identity, analysis_id, dados)
 
+    @app.get("/api/cofre/backup")
+    def backup_status():
+        return _guard(service.backup_status)
+
+    @app.post("/api/cofre/backup")
+    def create_backup(pasta: str = Body(embed=True)):
+        return _guard(service.create_backup, pasta)
+
+    @app.get("/api/cofre/backups")
+    def list_backups(pasta: str):
+        return _guard(service.list_backups, pasta)
+
+    @app.post("/api/cofre/restaurar")
+    def restore_backup(caminho: str = Body(), senha: str = Body()):
+        return _guard(service.restore_backup, caminho, senha)
+
+    @app.post("/api/cofre/importar")
+    def import_previous(pasta: str = Body(), senha: str = Body()):
+        return _guard(service.import_previous, pasta, senha)
+
     @app.post("/api/desbloquear")
     def unlock(senha: str = Body(embed=True)):
         _guard(service.unlock, senha)
@@ -245,6 +265,18 @@ def create_app(
     def save_preferences(preferencias: dict = Body(embed=True)):
         return _guard(service.save_preferences, preferencias)
 
+    @app.post("/api/analises/{analysis_id}/atualizacao/conferir")
+    def check_new_source(analysis_id: str, fonte: dict = Body(embed=True)):
+        return _guard(service.check_new_source, analysis_id, fonte)
+
+    @app.post("/api/analises/{analysis_id}/atualizacao")
+    def guided_update(analysis_id: str, fonte: dict | None = Body(default=None), confirmado: bool = Body(default=False)):
+        return _guard(service.guided_update, analysis_id, fonte, confirmado)
+
+    @app.put("/api/analises/{analysis_id}/preparo")
+    def preparation(analysis_id: str, preparo: dict = Body(), justificativa: str | None = Body(default=None)):
+        return _guard(service.update_preparation, analysis_id, preparo, justificativa)
+
     @app.put("/api/analises/{analysis_id}/objetivo")
     def objective(analysis_id: str, objetivo: str = Body(embed=True)):
         return _guard(service.set_objective, analysis_id, objetivo)
@@ -306,9 +338,18 @@ def create_app(
         _guard(service.delete_question, analysis_id, question_id)
         return {"ok": True}
 
+    @app.get("/api/analises/{analysis_id}/perguntas/{question_id}/script")
+    def question_script(analysis_id: str, question_id: str, formato: str = "python"):
+        return _guard(service.question_script, analysis_id, question_id, formato)
+
     @app.post("/api/analises/{analysis_id}/perguntas/{question_id}/painel")
     def question_panel(analysis_id: str, question_id: str):
         return _guard(service.question_to_panel, analysis_id, question_id)
+
+    @app.post("/api/amostra")
+    def sample_size(parametros: dict = Body(embed=True)):
+        from .amostra import calculator
+        return _guard(calculator, parametros)
 
     @app.get("/api/presenca")
     async def presence():

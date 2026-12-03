@@ -506,3 +506,11 @@ ul.notice { margin: 0; padding-left: 28px; }
 .small-groups select { font-weight: 400; }
 .auto-lock label { display: inline-flex; gap: 6px; align-items: center; }
 .auto-lock select { padding: 2px 6px; }
+.sheet { padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; display: grid; gap: 6px; }
+.sheet table { width: auto; }
+.sheet th { text-align: left; font-weight: 600; padding: 2px 12px 2px 0; white-space: nowrap; vertical-align: top; }
+.sheet td { padding: 2px 0; }
+.sheet ul { margin: 2px 0 4px 18px; padding: 0; }
+.bring-vault { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.backup-due { border-color: #d9a400; }
+.row-warning td { background: rgba(217, 164, 0, 0.12); }

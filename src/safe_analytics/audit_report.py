@@ -136,6 +136,17 @@ def blocks(dossier: dict) -> list[tuple]:
     if cleaning:
         out.append(("p", f"Entraram {num(cleaning.get('linhas_entrada'))} linhas e saíram {num(cleaning.get('linhas_saida'))}. Foram ajustados {num(cleaning.get('valores_ajustados'))} valores, "
                          f"{num(cleaning.get('valores_anulados'))} foram tratados como ausentes, {num(cleaning.get('colunas_convertidas'))} colunas mudaram de tipo e {num(cleaning.get('duplicatas_removidas'))} duplicatas foram removidas."))
+    prepared = (cleaning or {}).get("preparo") or {}
+    if prepared.get("tipos") or prepared.get("duplicatas") or prepared.get("calculadas"):
+        out.append(("h2", "Preparação do analista"))
+        rows = [["Etapa", "Detalhe", "Resultado"]]
+        rows += [["Tipo corrigido", f"{t['coluna']} → {t['tipo']}" + (f" ({t['formato']})" if t.get("formato") else ""), f"{num(t['convertidos'])} convertidos, {num(t['falhas'])} sem conversão"] for t in prepared.get("tipos") or []]
+        dedup = prepared.get("duplicatas")
+        if dedup:
+            rows.append(["Duplicatas por regra", f"chave: {', '.join(dedup.get('chaves') or [])}; mantém o {dedup.get('manter', 'primeiro')}", f"{num(dedup['removidas'])} de {num(dedup['linhas_antes'])} retiradas"])
+        rows += [["Coluna calculada", f"{c['nome']} = {c['formula']}", f"{num(c['vazios'])} vazios em {num(c['linhas'])}"] for c in prepared.get("calculadas") or []]
+        out.append(("table", rows, [3.4, 8, 5.6]))
+        out.append(("p", "Aplicada depois da proteção de dados pessoais e da higienização, nesta ordem: tipos, duplicatas e colunas calculadas. As justificativas estão em \"Decisões do analista\"."))
     joins = dossier["tratamento"]["cruzamento"]
     if joins:
         out.append(("h2", "Cruzamento de fontes"))

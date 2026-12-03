@@ -29,7 +29,7 @@ from safe_analytics.vault import Vault  # noqa: E402
 LIMITES = {"analise_arquivo": 40, "cruzamento_nivel": 15, "reabrir_cruzamento": 5, "dossie_cruzamento": 10}
 
 
-def gerar(pasta: Path, linhas: int) -> dict:
+def gerar(pasta: Path, linhas: int, so_vendas: bool = False) -> dict:
     """Escreve direto em blocos, sem guardar tudo na memoria."""
     rng = random.Random(7)
     cidades = [f"35{n:04d}" for n in range(600)]
@@ -40,6 +40,8 @@ def gerar(pasta: Path, linhas: int) -> dict:
             arquivo.write(f"p{n};c{rng.randint(1, 200000)};2025-{1 + n % 12:02d}-{1 + n % 28:02d};{rng.choice('NSLO')};prod{rng.randint(1, 300)};"
                           f"{rng.uniform(10, 500):.2f};{rng.randint(1, 5)};{rng.randint(1, 5)}\n")
     fontes = {}
+    if so_vendas:
+        return {"vendas": str(vendas)}
     for nome, colunas in (("emprego", "municipio;saldo;salario"), ("energia", "CodMunicipioIbge;NomMunicipio;SigUF;potencia"), ("saude", "CO_MUN;idade")):
         caminho = pasta / f"{nome}.csv"
         with caminho.open("w", encoding="utf-8") as arquivo:
@@ -56,10 +58,85 @@ def gerar(pasta: Path, linhas: int) -> dict:
     return {"vendas": str(vendas), **fontes}
 
 
+class Pico:
+    """Mede o pico de memoria do processo enquanto uma etapa roda (amostra a cada 0,2 s)."""
+
+    def __init__(self):
+        import psutil
+        import threading
+        self.processo, self.maximo, self._parar = psutil.Process(), 0, threading.Event()
+        self._thread = threading.Thread(target=self._rodar, daemon=True)
+
+    def _rodar(self):
+        while not self._parar.is_set():
+            self.maximo = max(self.maximo, self.processo.memory_info().rss)
+            time.sleep(0.2)
+
+    def __enter__(self):
+        self.maximo = self.processo.memory_info().rss
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_erro):
+        self._parar.set()
+        self._thread.join()
+
+
+def carga(tamanhos: list[int]) -> int:
+    """Teste de carga: analise de um arquivo de vendas com 5, 20 e 50 milhoes de linhas.
+
+    Mede tempo e pico de memoria da analise, de uma pergunta e da atualizacao. Os numeros servem para
+    calibrar o aviso de tamanho que o programa mostra antes de abrir uma base grande (capacidade.py)."""
+    import psutil
+    livre_gb = psutil.virtual_memory().available / 1024 ** 3
+    print(f"memoria livre no inicio: {livre_gb:.1f} GB | nucleos: {psutil.cpu_count()}", flush=True)
+    falhas = []
+    for linhas in tamanhos:
+        base = Path(tempfile.mkdtemp(prefix="carga-"))
+        servico = Service(base / "ws")
+        servico.vault = Vault.create(servico.workspace, "frase-de-desempenho-1")
+        servico.save_identity({"analista": "Teste", "empresa": "Carga"})
+        try:
+            inicio = time.time()
+            caminho = gerar(base, linhas, so_vendas=True)["vendas"]
+            tamanho_gb = Path(caminho).stat().st_size / 1024 ** 3
+            print(f"{linhas:,} linhas geradas em {time.time() - inicio:.0f} s ({tamanho_gb:.2f} GB em disco)".replace(",", "."), flush=True)
+            with Pico() as pico:
+                inicio = time.time()
+                doc = servico.create("Vendas", {"tipo": "arquivo", "caminho": caminho}, {})
+                analise = time.time() - inicio
+            with Pico() as pico_pergunta:
+                inicio = time.time()
+                servico.ask(doc["id"], {"tipo": "comparar", "medida": {"funcao": "media", "coluna": "nota"}, "grupo": "regiao"})
+                pergunta = time.time() - inicio
+            servico._close_ready()
+            with Pico() as pico_atualizar:
+                inicio = time.time()
+                servico.refresh(doc["id"])
+                atualizar = time.time() - inicio
+            milhoes = linhas / 1_000_000
+            memoria = max(pico.maximo, pico_pergunta.maximo, pico_atualizar.maximo) / 1024 ** 3
+            print(f"  analise: {analise:.0f} s ({analise / milhoes:.1f} s por milhao) | pergunta: {pergunta:.1f} s | atualizar: {atualizar:.0f} s | "
+                  f"pico de memoria: {memoria:.2f} GB ({memoria / milhoes * 1024:.0f} MB por milhao)", flush=True)
+            if analise > LIMITES["analise_arquivo"] * milhoes:
+                falhas.append(f"{linhas} linhas lento")
+        except Exception as erro:  # registra so o tipo: a mensagem do motor pode citar valores
+            print(f"  FALHOU com {linhas:,} linhas: {type(erro).__name__}".replace(",", "."), flush=True)
+            falhas.append(f"{linhas} linhas falhou")
+        finally:
+            servico.shutdown()
+            shutil.rmtree(base, ignore_errors=True)
+    print("RESULTADO:", "APROVADO" if not falhas else "REPROVADO em " + ", ".join(falhas))
+    return 0 if not falhas else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--linhas", type=int, default=3_000_000)
+    parser.add_argument("--carga", default="", help="tamanhos em milhoes separados por virgula, como 5,20,50")
     args = parser.parse_args()
+    if args.carga:
+        return carga([int(float(item) * 1_000_000) for item in args.carga.split(",") if item.strip()])
     milhoes = args.linhas / 1_000_000
     base = Path(tempfile.mkdtemp(prefix="desempenho-"))
     tempos, falhas = {}, []

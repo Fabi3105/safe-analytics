@@ -38,6 +38,23 @@ def key_sql(alias: str, column: str, normalizer: str) -> str:
     return f"nullif(lower(trim({value})), '')"
 
 
+MAX_EXTRA_KEYS = 3
+
+
+def link_columns(link: dict, side: str) -> list[str]:
+    """Colunas da chave de um lado da ligacao: a principal e as extras (chave composta, como loja + data)."""
+    return [link[f"coluna_{side}"], *[item[side] for item in link.get("colunas_extras") or []]]
+
+
+def multi_key_sql(alias: str, columns: list[str], normalizer: str) -> str:
+    """Chave composta: as partes normalizadas unidas por um separador invisivel. Parte vazia anula a chave."""
+    parts = [key_sql(alias, column, normalizer) for column in columns]
+    if len(parts) == 1:
+        return parts[0]
+    empty = " OR ".join(f"({part}) IS NULL" for part in parts)
+    return f"(CASE WHEN {empty} THEN NULL ELSE {' || chr(31) || '.join(parts)} END)"
+
+
 def _normalize_tables(tabelas: list[dict]) -> list[dict]:
     if not 2 <= len(tabelas) <= MAX_TABLES:
         raise ValueError(f"Selecione de 2 a {MAX_TABLES} fontes para cruzar.")
@@ -68,6 +85,10 @@ def _ordered_links(tables: list[dict], ligacoes: list[dict]) -> list[dict]:
         for link in ready:
             if link.get("tipo", "esquerda") not in JOIN_TYPES or link.get("normalizacao", "texto") not in NORMALIZERS:
                 raise ValueError("Ligação inválida.")
+            extras = link.get("colunas_extras") or []
+            if not isinstance(extras, list) or len(extras) > MAX_EXTRA_KEYS or not all(isinstance(item, dict) and item.get("esquerda") and item.get("direita") for item in extras):
+                raise ValueError(f"Use até {MAX_EXTRA_KEYS} colunas extras na chave, com as duas colunas preenchidas.")
+            link["colunas_extras"] = [{"esquerda": str(item["esquerda"]), "direita": str(item["direita"])} for item in extras]
             placed.add(link["direita"])
             ordered.append({"tipo": "esquerda", "normalizacao": "texto", **link})
         pending = [link for link in pending if link not in ready]
@@ -106,9 +127,10 @@ def _from_clause(con, tables: list[dict], links: list[dict]) -> str:
     clause = "t0"
     for link in links:
         left, right = position[link["esquerda"]], position[link["direita"]]
-        if link.get("coluna_esquerda") not in _columns(con, left) or link.get("coluna_direita") not in _columns(con, right):
+        if not set(link_columns(link, "esquerda")) <= set(_columns(con, left)) or not set(link_columns(link, "direita")) <= set(_columns(con, right)):
             raise ValueError("Coluna de ligação não encontrada.")
-        condition = f"{key_sql(f't{left}', link['coluna_esquerda'], link['normalizacao'])} = {key_sql(f't{right}', link['coluna_direita'], link['normalizacao'])}"
+        condition = (f"{multi_key_sql(f't{left}', link_columns(link, 'esquerda'), link['normalizacao'])} = "
+                     f"{multi_key_sql(f't{right}', link_columns(link, 'direita'), link['normalizacao'])}")
         clause += f" {JOIN_TYPES[link['tipo']]} t{right} ON {condition}"
     return clause
 
@@ -136,10 +158,10 @@ def _text_profile(con, relation: str, column: str) -> dict:
     return {"tipo": "numero", "expressao": f"try_cast({text} AS DECIMAL(38,{scale}))"}
 
 
-def _aggregate_child(con, relation: str, columns: list[str], key: str, link: dict, own: list[str], target: str) -> tuple[list[str], str]:
+def _aggregate_child(con, relation: str, columns: list[str], keys: list[str], link: dict, own: list[str], target: str) -> tuple[list[str], str]:
     """Leva uma tabela "muitos" ao nivel da chave, para a ligacao nao multiplicar linhas."""
-    normalized = key_sql("x", key, link["normalizacao"])
-    others = [column for column in columns if column != key]
+    normalized = multi_key_sql("x", keys, link["normalizacao"])
+    others = [column for column in columns if column not in keys]
     profiles = {column: _text_profile(con, relation, column) for column in others}
     identifier = lambda column: bool(ID_NAME.search(column))
     additive = [c for c in others if c in own and profiles[c]["tipo"] == "numero" and not identifier(c) and is_additive(c)]
@@ -185,31 +207,31 @@ def _build_model(con, tables: list[dict], links: list[dict], target: str) -> lis
     def build(name: str, relation: str) -> list[str]:
         index = position[name]
         own = _columns(con, index)
-        if any(link["coluna_esquerda"] not in own for link in children.get(name, [])):
+        if any(not set(link_columns(link, "esquerda")) <= set(own) for link in children.get(name, [])):
             raise ValueError("Coluna de ligação não encontrada.")
         selected = [f"t{index}.{_q(c)} AS {_q(f'{name}_{c}')}" for c in own]
         names = [f"{name}_{c}" for c in own]
         joins = []
         for number, link in enumerate(children.get(name, [])):
             child = link["direita"]
-            if link["coluna_direita"] not in _columns(con, position[child]):
+            if not set(link_columns(link, "direita")) <= set(_columns(con, position[child])):
                 raise ValueError("Coluna de ligação não encontrada.")
             built = f"_m{position[child]}"
             temporary.append(built)
             child_columns = build(child, built)
-            key = f"{child}_{link['coluna_direita']}"
+            keys = [f"{child}_{column}" for column in link_columns(link, "direita")]
             alias = f"j{index}_{number}"
-            left = key_sql(f"t{index}", link["coluna_esquerda"], link["normalizacao"])
+            left = multi_key_sql(f"t{index}", link_columns(link, "esquerda"), link["normalizacao"])
             if link.get("agregar"):
                 grouped = f"{built}_g"
                 temporary.append(grouped)
                 own_child = [f"{child}_{c}" for c in _columns(con, position[child])]
-                child_columns, strategy = _aggregate_child(con, built, child_columns, key, link, own_child, grouped)
+                child_columns, strategy = _aggregate_child(con, built, child_columns, keys, link, own_child, grouped)
                 rules.append({"fonte": child, "ligada_a": link["esquerda"], "regra": strategy})
                 condition, source = f"{left} = {alias}._k", grouped
             else:
-                condition, source = f"{left} = {key_sql(alias, key, link['normalizacao'])}", built
-                child_columns = [c for c in child_columns if c != key]
+                condition, source = f"{left} = {multi_key_sql(alias, keys, link['normalizacao'])}", built
+                child_columns = [c for c in child_columns if c not in keys]
             joins.append(f"{JOIN_TYPES[link['tipo']]} {source} AS {alias} ON {condition}")
             for column in child_columns:
                 selected.append(f"{alias}.{_q(column)} AS {_q(column)}")
@@ -326,8 +348,8 @@ def preview_join(tabelas: list[dict], ligacoes: list[dict]) -> dict:
         for number, link in enumerate(links):
             progresso.part(15, 70, number, len(links), f"Conferindo ligações ({number + 1} de {len(links)})")
             left, right = position[link["esquerda"]], position[link["direita"]]
-            left_key = key_sql("a", link["coluna_esquerda"], link["normalizacao"])
-            right_key = key_sql("b", link["coluna_direita"], link["normalizacao"])
+            left_key = multi_key_sql("a", link_columns(link, "esquerda"), link["normalizacao"])
+            right_key = multi_key_sql("b", link_columns(link, "direita"), link["normalizacao"])
             rows, with_key, matched, pairs, repeated = con.execute(f"""
                 WITH r AS (SELECT {right_key} AS k, count(*) AS n FROM t{right} b WHERE {right_key} IS NOT NULL GROUP BY 1),
                      l AS (SELECT {left_key} AS k FROM t{left} a)
