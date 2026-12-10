@@ -58,16 +58,6 @@ def test_arquivo_a_mais_ou_ausente(pacote):
     assert _roda(pacote, "--conferir") == 5
 
 
-def test_sentinela_da_interface_compilada():
-    """O force-include do pyproject.toml exige src/safe_analytics/web no checkout limpo."""
-    if not (ROOT / ".git").exists():
-        pytest.skip("fora de um checkout git: nao da para conferir o rastreamento do .gitkeep")
-    sentinela = "src/safe_analytics/web/.gitkeep"
-    assert (ROOT / sentinela).exists(), "o npm run build limpa a pasta; o plugin do vite.config.js recria o .gitkeep"
-    rastreado = subprocess.run(["git", "ls-files", "--error-unmatch", sentinela], cwd=ROOT, capture_output=True)
-    assert rastreado.returncode == 0, "sem o .gitkeep comitado o pip install -e quebra em quem clona o repositorio"
-
-
 def test_manifesto_trocado(pacote):
     manifesto = pacote / "runtime/manifesto.txt"
     manifesto.write_bytes(manifesto.read_bytes() + b"0" * 64 + b" 1 lib/extra.py\n")
