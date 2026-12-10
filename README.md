@@ -151,12 +151,14 @@ O pacote traz `Tutorial - Cruzar arquivos.html` e a pasta `Exemplo`, com dados f
 
 ```powershell
 python -m venv .venv
+cd frontend; npm ci; npm run build; cd ..
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 git config core.hooksPath .githooks
-cd frontend; npm ci; npm run build; cd ..
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe scripts\build_portable.py
 ```
+
+O `npm run build` vem antes do `pip install` porque o `force-include` do `pyproject.toml` exige que `src/safe_analytics/web` exista: o `.gitkeep` garante a pasta no clone e o build garante o conteúdo.
 
 `scripts\test_bancos.py` testa os conectores em contêineres Docker descartáveis com dados sintéticos.
 
