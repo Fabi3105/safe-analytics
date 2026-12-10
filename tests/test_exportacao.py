@@ -1,10 +1,12 @@
 """Exportacao do painel em HTML e do pacote para Power BI, com dados sinteticos."""
 
+import codecs
 import csv
 import io
 import json
 import re
 import zipfile
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -81,3 +83,46 @@ def test_medidas_sem_papeis_de_negocio():
     assert medidas == [("Pedidos efetivos", "CALCULATE(COUNTROWS(base), FILTER(base, TRUE()))", "n_pedidos")]
     com_aspas = dax_measures({"papeis": {"status": "situacao", "valor": "valor]x"}, "perdidos": ['can"celado']})
     assert 'IN { "can""celado" }' in com_aspas[0][1] and "base[valor]]x]" in com_aspas[1][1]
+
+
+def test_todo_csv_entregue_sai_na_mesma_convencao(tmp_path, analise, servico):
+    """Separador ';', decimal com virgula e BOM em todo CSV entregue, de dentro e de fora do zip.
+
+    O COPY do DuckDB nao tem opcao de decimal virgula, entao a base saia com ponto enquanto o
+    resto do pacote saia com virgula: duas convencoes no mesmo zip e nenhuma abrindo certa no
+    Excel em ingles. A conversao vale so para o CSV, e o parquet aqui prova que nos outros
+    formatos o numero continua numero.
+    """
+    cabecalhos = {
+        "base.csv": b"order_id;customer_unique_id;product_id;order_purchase_date;order_delivered_customer_date;order_estimated_delivery_date;price;review_score;review_comment_message;order_status",
+        "base_dicionario.csv": b"coluna_original;coluna_final;tipo_original;tipo_final;protecao;valores_ajustados;valores_anulados;observacao",
+        "zip/base_dicionario.csv": b"coluna_original;coluna_final;tipo_original;tipo_final;protecao;valores_ajustados;valores_anulados;observacao",
+        "zip/indicadores_referencia.csv": b"medida;valor_safe_analytics;unidade",
+    }
+    pasta = tmp_path / "parquet"
+    pasta.mkdir()
+    servico.export_base(analise["id"], "csv", str(tmp_path), "base")
+    pacote = servico.export_dashboard(analise["id"], "powerbi", str(tmp_path), "pacote")
+    base_parquet = Path(servico.export_base(analise["id"], "parquet", str(pasta), "base")["caminho"])
+    tipos = {linha[0]: linha[1] for linha in duckdb.sql(f"DESCRIBE SELECT * FROM '{base_parquet.as_posix()}'").fetchall()}
+    assert "price" in tipos, "base sintética sem decimal"
+    assert tipos["price"].startswith(("DECIMAL", "DOUBLE", "FLOAT")), "o numero virado texto nao pode sair do CSV"
+
+    with zipfile.ZipFile(pacote["caminho"]) as empacotado:
+        arquivos = {
+            "base.csv": (tmp_path / "base.csv").read_bytes(),
+            "base_dicionario.csv": (tmp_path / "base_dicionario.csv").read_bytes(),
+            "zip/base_dicionario.csv": empacotado.read("base_dicionario.csv"),
+            "zip/indicadores_referencia.csv": empacotado.read("indicadores_referencia.csv"),
+        }
+    for nome, bruto in arquivos.items():
+        assert bruto.startswith(codecs.BOM_UTF8), f"{nome} sem BOM: o Excel abriria os acentos errados"
+        corpo = bruto[len(codecs.BOM_UTF8):]
+        primeira = corpo.split(b"\n", 1)[0].rstrip(b"\r")
+        assert primeira == cabecalhos[nome], nome
+        assert b";" in primeira and b"," not in primeira, nome
+        assert not re.search(rb"\d\.\d", bruto), f"{nome} com decimal em ponto"
+        linhas = [linha for linha in csv.reader(io.StringIO(corpo.decode("utf-8")), delimiter=";") if linha]
+        assert len({len(linha) for linha in linhas}) == 1, f"{nome} com numero de colunas irregular"
+    for nome in ("base.csv", "zip/indicadores_referencia.csv"):
+        assert re.search(rb"\d,\d", arquivos[nome]), f"{nome} sem decimal em virgula"
