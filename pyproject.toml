@@ -38,7 +38,7 @@ safe-analytics = "safe_analytics.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/safe_analytics"]
-artifacts = ["src/safe_analytics/web/**"]
+artifacts = ["src/safe_analytics/web/**", "src/safe_analytics/web_painel/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

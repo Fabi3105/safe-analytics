@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import codecs
 import csv
 import re
+import shutil
 import sqlite3
 import unicodedata
 from datetime import date, datetime, time
@@ -39,7 +41,9 @@ DERIVED_VALUE = "valor_total_calculado"
 UNIT_PRICE_NAME = re.compile(r"(^|_)(preco|price|unit_price|preco_unitario|valor_unitario|vl_unitario)($|_)")
 QUANTITY_NAME = re.compile(r"(^|_)(qtd|qtde|quantidade|quantity|qty|unidades)($|_)")
 NUMERIC_TYPE = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|FLOAT|DOUBLE|DECIMAL)")
+DECIMAL_TYPE = re.compile(r"^(FLOAT|REAL|DOUBLE|DECIMAL)")
 TEMPORAL_TYPE = re.compile(r"^(DATE|TIMESTAMP)")
+CSV_BOM = codecs.BOM_UTF8
 FORMATS = {"parquet", "csv", "xlsx", "sqlite", "duckdb"}
 EXCEL_MAX_ROWS = 1_048_575
 # "NA" e "ND" ficam de fora porque podem ser codigos validos. "Não informado" e "Ignorado" tambem:
@@ -540,6 +544,32 @@ def _to_excel(con, target: Path) -> None:
     workbook.save(target)
 
 
+def _csv_query(con) -> str:
+    """A consulta que o CSV exporta, com o numero decimal ja virado texto com virgula.
+
+    O COPY do DuckDB nao tem opcao de decimal virgula, so de delimitador, entao a troca e feita aqui.
+    Vale apenas para o CSV: em parquet, xlsx, sqlite e duckdb o numero continua numero.
+    """
+    columns = []
+    for row in con.execute(f"DESCRIBE {VIEW_NAME}").fetchall():
+        col = _q(row[0])
+        columns.append(f"replace(CAST({col} AS VARCHAR), '.', ',') AS {col}" if DECIMAL_TYPE.match(row[1]) else col)
+    return f"SELECT {', '.join(columns)} FROM {VIEW_NAME}"
+
+
+def _to_csv(con, work: Path) -> None:
+    """Uma convencao unica para todo CSV entregue: ';' como separador, decimal com virgula e BOM.
+
+    Assim o arquivo abre igual no Excel em portugues e em ingles, sem o assistente de importacao.
+    """
+    raw = work.with_name("saida_sem_bom.csv")
+    con.execute(f"COPY ({_csv_query(con)}) TO '{raw.as_posix()}' (FORMAT csv, HEADER, DELIMITER ';')")
+    with raw.open("rb") as origin, work.open("wb") as handle:
+        handle.write(CSV_BOM)
+        shutil.copyfileobj(origin, handle)
+    raw.unlink(missing_ok=True)
+
+
 def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, decisions: dict[str, str], overwrite: bool = False) -> dict:
     if fmt not in FORMATS:
         raise ValueError("Formato inválido.")
@@ -550,7 +580,7 @@ def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, d
     if fmt == "parquet":
         con.execute(f"COPY {VIEW_NAME} TO '{work.as_posix()}' (FORMAT parquet, COMPRESSION zstd)")
     elif fmt == "csv":
-        con.execute(f"COPY {VIEW_NAME} TO '{work.as_posix()}' (FORMAT csv, HEADER, DELIMITER ';')")
+        _to_csv(con, work)
     elif fmt == "xlsx":
         _to_excel(con, work)
     elif fmt == "sqlite":
