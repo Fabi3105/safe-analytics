@@ -68,21 +68,60 @@ jobs:
       - name: Rodar a suite de testes
         run: pytest -q --junitxml=resultado-dos-testes.xml
 
-      # pytest -q sai com codigo 0 mesmo com teste pulado. Sete testes ficam atras de
-      # skipif (cinco pelo csc.exe do .NET Framework, dois pelo node) e nenhum pula
-      # neste runner. Se um deles passar a pular, o CI tem de reprovar: suite mais magra
-      # em silencio esconde regressao melhor do que teste vermelho.
-      - name: Reprovar se algum teste pulou
+      # pytest -q sai com codigo 0 mesmo com teste pulado, e uma suite que encolhe passa
+      # igualmente em silencio: se um arquivo de teste deixar de ser coletado, o job fica
+      # verde com menos testes rodando. Entao a trava confere as duas coisas no XML do
+      # pytest.
+      #
+      # Pulado: sete testes ficam atras de skipif (cinco pelo csc.exe do .NET Framework,
+      # dois pelo node) e nenhum pula neste runner. Se um deles passar a pular, o CI tem
+      # de reprovar: suite mais magra em silencio esconde regressao melhor do que teste
+      # vermelho.
+      #
+      # Encolhimento: o piso e a contagem declarada no README, que fica ao lado do selo
+      # de Testes. Assim o numero do README e autoexecutavel, e nao ha um segundo lugar
+      # para esquecer de atualizar. Total menor que o declarado reprova, e o numero
+      # ausente no README tambem: trava que nao acha o piso nao e trava. Total maior nao
+      # reprova, porque suite crescendo nao deve quebrar o CI, mas o log diz a diferenca.
+      #
+      # XML ausente, vazio ou malformado estoura no ET.parse e reprova o job: a trava
+      # nunca falha aberta.
+      - name: Reprovar se algum teste pulou ou se a suite encolheu
         shell: python
         run: |
+          import re
           import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          PISO_NO_README = r"(\d+) testes automatizados"
+
           raiz = ET.parse("resultado-dos-testes.xml").getroot()
           suites = list(raiz.iter("testsuite"))
           total = sum(int(s.get("tests", 0)) for s in suites)
           pulados = [f'{c.get("classname")}::{c.get("name")}' for c in raiz.iter("testcase")
                      if c.find("skipped") is not None]
-          print(f"{total} testes, {len(pulados)} pulados")
+          declarados = re.findall(PISO_NO_README, Path("README.md").read_text(encoding="utf-8"))
+
+          print(f"{total} testes coletados, {len(pulados)} pulados")
           for nome in pulados:
               print("  pulado:", nome)
+
+          problemas = []
           if pulados:
-              raise SystemExit(f"Reprovado: {len(pulados)} teste(s) pulado(s) neste runner.")
+              problemas.append(f"{len(pulados)} teste(s) pulado(s) neste runner.")
+          if len(declarados) != 1:
+              problemas.append(f"achei {len(declarados)} contagens de teste no README.md, e preciso de "
+                               "exatamente uma para ter piso. Se a frase do README mudou, acerte aqui a "
+                               f"expressao que a procura: {PISO_NO_README}")
+          else:
+              piso = int(declarados[0])
+              if total < piso:
+                  problemas.append(f"{total} testes coletados, {piso - total} menos que os {piso} declarados "
+                                   "no README.md. Arquivo de teste que deixa de ser coletado some em silencio.")
+              elif total > piso:
+                  print(f"Aviso: {total} testes coletados, {total - piso} mais que os {piso} declarados no "
+                        "README.md. Nao reprova, suite crescendo nao quebra o CI, mas o README esta atrasado.")
+              else:
+                  print(f"Confere com os {piso} testes declarados no README.md.")
+          if problemas:
+              raise SystemExit("Reprovado: " + " ".join(problemas))
