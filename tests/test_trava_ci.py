@@ -14,6 +14,8 @@ Entao primeiro o arquivo de verdade, depois a varredura.
 """
 
 import re
+import sys
+import unicodedata
 
 import pytest
 
@@ -361,3 +363,103 @@ def test_a_armadilha_existe_int_e_barra_d_aceitam_digito_nao_ascii():
     assert int("٤٠٩") == 409
     assert re.fullmatch(r"\d+", "٤٠٩") is not None
     assert trava_ci.MARCADOR.fullmatch(linha_de_marcador("٤٠٩")) is None
+
+
+# ---------------------------------------------------------------------------
+# Camada 2, continuacao: varredura por categoria do Unicode.
+#
+# Esta varredura e a ultima camada de proposito. Ela anda um codepoint por vez, entao
+# nao pode, por construcao, achar separador de varios caracteres (&nbsp;, &#160;) nem
+# separador que e letra. Quem comeca por aqui acredita estar coberto e nao esta: foi
+# essa a licao que custou tres rodadas. Os casos nomeados acima e a camada 1, no formato
+# real do arquivo, vem primeiro porque sao eles que pegam essas duas classes.
+#
+# Entrada fixa, nunca sorteada: teste que sorteia reprova em dia de azar e passa no
+# resto, que e o pior dos mundos.
+# ---------------------------------------------------------------------------
+
+# Conjunto completo, varrido: tudo que Python considera espaco em branco, ou seja
+# White_Space do Unicode mais os separadores de arquivo, grupo, registro e unidade
+# (U+001C a U+001F). A categoria Zs inteira cabe dentro dele, conferido no teste abaixo.
+ESPACOS_EM_BRANCO = [chr(ponto) for ponto in range(sys.maxunicode + 1) if chr(ponto).isspace()]
+
+# Amostra fixa, escolhida a mao, de categorias que nao sao espaco em branco: separador
+# de milhar de verdade em varias convencoes, caractere invisivel que nao conta como
+# espaco, marca combinante, digito de outra escrita, letra e simbolo.
+OUTRAS_CATEGORIAS = [
+    (0x002E, "Po"),   # . ponto, separador de milhar em pt-BR
+    (0x002C, "Po"),   # , virgula
+    (0x0027, "Po"),   # ' apostrofo reto, separador de milhar na Suica
+    (0x02BC, "Lm"),   # modificador apostrofo: separador que e letra
+    (0x2019, "Pf"),   # aspa curva de fechamento
+    (0x00B7, "Po"),   # ponto mediano
+    (0x2027, "Po"),   # ponto de hifenizacao
+    (0x2212, "Sm"),   # sinal de menos matematico
+    (0x002D, "Pd"),   # - hifen
+    (0x2013, "Pd"),   # travessao curto
+    (0x005F, "Pc"),   # _ sublinhado, separador de milhar em Python
+    (0x200B, "Cf"),   # espaco de largura zero, que nao e isspace()
+    (0x200C, "Cf"),   # nao-juntor de largura zero
+    (0x200D, "Cf"),   # juntor de largura zero
+    (0x2060, "Cf"),   # juntor de palavra
+    (0xFEFF, "Cf"),   # marca de ordem de bytes
+    (0x00AD, "Cf"),   # hifen opcional
+    (0x0000, "Cc"),   # nulo
+    (0x0007, "Cc"),   # campainha
+    (0x0300, "Mn"),   # acento grave combinante
+    (0x20E3, "Me"),   # moldura de tecla combinante
+    (0x0660, "Nd"),   # digito arabe-indico
+    (0x2168, "Nl"),   # numeral romano
+    (0x00BC, "No"),   # fracao
+    (0x0041, "Lu"),   # A
+    (0x0061, "Ll"),   # a
+    (0x3042, "Lo"),   # hiragana
+    (0x1F600, "So"),  # emoji
+    (0xE000, "Co"),   # area de uso privado
+    (0xD800, "Cs"),   # metade de par substituto
+]
+
+POSICOES = ["1{0}409", "{0}409", "409{0}", "40{0}9"]
+
+
+def _nenhuma_leitura(corpo):
+    """O corpo reprova e nenhum pedaco dele e lido como numero."""
+    linha = linha_de_marcador(corpo)
+    assert "formato invalido" in reprova(linha)
+    assert trava_ci.MARCADOR.search(linha) is None
+
+
+def test_a_varredura_tem_os_29_espacos_e_cobre_a_categoria_zs_inteira():
+    """O numero fica fixo: se uma versao do Unicode mudar o conjunto, alguem olha.
+
+    Zs inteira cabe dentro de isspace(), e e por isso que a varredura usa um conjunto
+    so. Conferido aqui em vez de assumido.
+    """
+    zs = {chr(ponto) for ponto in range(sys.maxunicode + 1) if unicodedata.category(chr(ponto)) == "Zs"}
+    assert len(ESPACOS_EM_BRANCO) == 29
+    assert len(zs) == 17
+    assert zs <= set(ESPACOS_EM_BRANCO)
+
+
+@pytest.mark.parametrize("espaco", ESPACOS_EM_BRANCO, ids=[f"U+{ord(c):04X}" for c in ESPACOS_EM_BRANCO])
+def test_espaco_em_branco_no_numero_reprova(espaco):
+    for molde in POSICOES:
+        _nenhuma_leitura(molde.format(espaco))
+
+
+@pytest.mark.parametrize(
+    "ponto, categoria",
+    OUTRAS_CATEGORIAS,
+    ids=[f"U+{ponto:04X}-{categoria}" for ponto, categoria in OUTRAS_CATEGORIAS],
+)
+def test_outra_categoria_no_numero_reprova(ponto, categoria):
+    caractere = chr(ponto)
+    assert unicodedata.category(caractere) == categoria, "a amostra fixa envelheceu"
+    for molde in POSICOES:
+        _nenhuma_leitura(molde.format(caractere))
+
+
+def test_a_varredura_nao_e_so_sempre_vermelha():
+    """Controle positivo da varredura: sem caractere estranho, o marcador le."""
+    assert trava_ci.piso_do_texto(linha_de_marcador("409")) == 409
+    assert trava_ci.piso_do_texto(linha_de_marcador("1409")) == 1409
