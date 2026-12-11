@@ -87,11 +87,22 @@ jobs:
       # ausente no README tambem: trava que nao acha o piso nao e trava. Total maior nao
       # reprova, porque suite crescendo nao deve quebrar o CI, mas o log diz a diferenca.
       #
-      # Ler o numero do README e a parte delicada, porque um piso menor que o numero
-      # escrito e pior que trava nenhuma: da confianca falsa. Entao o piso vale com
-      # separador de milhar de pt-BR (1.409 e 1409) e, quando o que esta escrito nao e
-      # contagem inteira (1.5, 1,5, 1.40, 1 409), nao serve de piso e o job reprova em
-      # vez de adivinhar um numero menor.
+      # Ler o numero do README e a parte delicada, e ja falhou aberta mais de uma vez.
+      # Enquanto o piso saia de um regex que escolhia onde o numero comecava, cada
+      # separador que ninguem tinha listado - ponto de milhar, virgula decimal, espaco
+      # fino, tabulacao, apostrofo, ponto medio - dava um piso menor que o numero
+      # escrito, e "1.409 testes automatizados" com a suite em 500 passava verde
+      # avisando que a suite tinha crescido. Enumerar separador nao fecha: o mundo tem
+      # mais separador do que a lista. Entao agora nao ha lista nenhuma, nem excecao: a
+      # trava pega a corrida inteira de digito, separador e espaco que encosta na frase e
+      # le a corrida como um todo. So leitura inequivoca vira piso; qualquer outra coisa
+      # reprova o job, porque trava que nao sabe ler tem de desconfiar: piso menor que o
+      # numero escrito e pior que trava nenhuma, ja que da confianca falsa. O preco e
+      # reprovar README esquisito que daria para adivinhar, e e o preco certo.
+      #
+      # A frase tem de aparecer uma vez so no README, e o que conta e a frase, nao a
+      # contagem legivel. Com a frase duas vezes, uma ilegivel, contar contagem legivel
+      # acharia uma e passaria com o piso dela, deixando a frase autoritativa de fora.
       #
       # XML ausente, vazio ou malformado estoura no ET.parse e reprova o job: a trava
       # nunca falha aberta.
@@ -102,61 +113,77 @@ jobs:
           import xml.etree.ElementTree as ET
           from pathlib import Path
 
-          # O casamento tem de comecar no inicio do numero: nao serve digito que venha
-          # depois de digito, de ponto, de virgula, nem depois de digito mais espaco. E o
-          # grupo leva o numero inteiro, com os separadores, para quem decide o piso ser a
-          # como_contagem e nao o regex. Sem isso, "1.409 testes automatizados" casa uma
-          # vez com o valor errado, 409: um casamento so, entao a guarda de zero ou varios
-          # nao pega nada, o piso desaba de 1409 para 409 e uma suite que encolheu para
-          # 500 passa verde.
-          PISO_NO_README = r"(?<![\d.,])(?<!\d[ \u00a0\u202f])(\d[\d.,]*) testes automatizados"
+          # A frase que carrega o piso. O \s+ no meio e para uma quebra de linha do README
+          # nao esconder a frase da trava.
+          FRASE = re.compile(r"\s+testes\s+automatizados")
 
-          def como_contagem(escrito):
-              """O piso que um humano le no README, ou None se aquilo nao e contagem.
+          def corrida_antes(texto):
+              """A corrida de digito, separador e espaco com que o texto termina.
 
-              409 vale 409 e 1.409 vale 1409, o separador de milhar de pt-BR. Ponto ou
-              virgula decimal e grupo que nao tem tres digitos nao sao contagem de teste:
-              devolvem None, e sem piso legivel o job reprova. O que esta funcao nunca
-              faz e devolver um piso menor que o numero escrito.
+              Nao ha separador listado nem caractere com tratamento proprio: letra e a
+              unica fronteira, e a corrida vai para a esquerda ate a letra mais proxima
+              ou o comeco do texto. Como ela e maxima, nenhum digito do numero fica para
+              tras, e ler so um pedaco do numero - o defeito que a trava teve - deixa de
+              ser possivel: antes da corrida so ha letra, nunca digito escondido.
               """
-              if re.fullmatch(r"\d+", escrito):
-                  return int(escrito)
-              if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", escrito):
-                  return int(escrito.replace(".", ""))
-              return None
+              i = len(texto)
+              while i > 0 and not texto[i - 1].isalpha():
+                  i -= 1
+              return texto[i:]
+
+          def como_contagem(corrida):
+              """A leitura inteira e inequivoca da corrida, ou None quando nao ha uma.
+
+              Vale a corrida que termina em digito e cujos grupos de digito estao unidos
+              por um unico caractere, sempre o mesmo, com tres digitos em cada grupo
+              depois do primeiro. Entao 409 vale 409, e 1.409, 1 409 e 1<separador>409
+              valem 1409, qualquer que seja o separador, sem a trava precisar conhecer
+              ele. Nao vale o que da mais de uma leitura - 1.409,5, dois espacos entre os
+              grupos, grupo que nao tem tres digitos, numero que nao encosta na frase - e
+              sem leitura o job reprova em vez de adivinhar um numero menor.
+              """
+              if not corrida or not corrida[-1].isdigit():
+                  return None
+              grupos = re.findall(r"\d+", corrida)
+              vaos = re.findall(r"(?<=\d)\D+(?=\d)", corrida)
+              if any(len(vao) != 1 for vao in vaos) or len(set(vaos)) > 1:
+                  return None
+              if len(grupos) > 1 and (len(grupos[0]) > 3 or any(len(g) != 3 for g in grupos[1:])):
+                  return None
+              return int("".join(grupos))
 
           raiz = ET.parse("resultado-dos-testes.xml").getroot()
           suites = list(raiz.iter("testsuite"))
           total = sum(int(s.get("tests", 0)) for s in suites)
           pulados = [f'{c.get("classname")}::{c.get("name")}' for c in raiz.iter("testcase")
                      if c.find("skipped") is not None]
-          lidos = [(escrito, como_contagem(escrito)) for escrito
-                   in re.findall(PISO_NO_README, Path("README.md").read_text(encoding="utf-8"))]
-          declarados = [piso for _, piso in lidos if piso is not None]
+          readme = Path("README.md").read_text(encoding="utf-8")
+          corridas = [corrida_antes(readme[:frase.start()]) for frase in FRASE.finditer(readme)]
+          piso = como_contagem(corridas[0]) if len(corridas) == 1 else None
 
           print(f"{total} testes coletados, {len(pulados)} pulados")
           for nome in pulados:
               print("  pulado:", nome)
-          for escrito, piso in lidos:
-              if piso is None:
-                  print(f"  nao e contagem inteira, nao vale de piso: {escrito}")
 
           problemas = []
           if pulados:
               problemas.append(f"{len(pulados)} teste(s) pulado(s) neste runner.")
-          if len(declarados) != 1:
-              problemas.append(f"achei {len(declarados)} contagens de teste no README.md, e preciso de "
-                               "exatamente uma para ter piso. Se a frase do README mudou, acerte aqui a "
-                               f"expressao que a procura: {PISO_NO_README}")
+          if len(corridas) != 1:
+              problemas.append(f"achei {len(corridas)} vezes a frase 'testes automatizados' no "
+                               "README.md, e preciso de exatamente uma para ter piso.")
+          elif piso is None:
+              problemas.append(f"nao sei ler contagem inteira em {corridas[0]!r}, que e o que vem "
+                               "antes de 'testes automatizados' no README.md. Escreva a contagem com "
+                               "um separador de milhar so, grupos de tres digitos, e nada entre o "
+                               "numero e a frase.")
+          elif total < piso:
+              problemas.append(f"{total} testes coletados, {piso - total} menos que os {piso} declarados "
+                               "no README.md. Arquivo de teste que deixa de ser coletado some em silencio.")
+          elif total > piso:
+              print(f"::warning::{total} testes coletados, {total - piso} mais que os {piso} declarados "
+                    "no README.md. Nao reprova, suite crescendo nao quebra o CI, mas o README esta "
+                    "atrasado.")
           else:
-              piso = declarados[0]
-              if total < piso:
-                  problemas.append(f"{total} testes coletados, {piso - total} menos que os {piso} declarados "
-                                   "no README.md. Arquivo de teste que deixa de ser coletado some em silencio.")
-              elif total > piso:
-                  print(f"Aviso: {total} testes coletados, {total - piso} mais que os {piso} declarados no "
-                        "README.md. Nao reprova, suite crescendo nao quebra o CI, mas o README esta atrasado.")
-              else:
-                  print(f"Confere com os {piso} testes declarados no README.md.")
+              print(f"Confere com os {piso} testes declarados no README.md.")
           if problemas:
               raise SystemExit("Reprovado: " + " ".join(problemas))
