@@ -2,12 +2,15 @@
 // Cobre: cofre, cruzamento por campo comum com sugestao automatica, salvar e usar modelo com troca de
 // arquivo, analise de um arquivo, remover e restaurar painel, perguntas com ficha tecnica, scripts
 // Python e SQL, calculadora de amostra, funil, mapa, bloqueio do cofre e a tela de auditoria.
-// Todo localizador e data-testid, entao mudar a redacao da tela nao quebra o teste. A asercao e outra
-// coisa: ela compara a tela com o valor BRUTO que a API devolveu, sem traduzir e sem normalizar, entao
-// renomear um rotulo na API quebra este arquivo de proposito. Identidade independente de idioma so
-// existe a partir do passo 4, com data-situacao na tela e codigo no dossie; ate la o unico rotulo
-// escrito aqui e o Conforme do checklist, em auditoria-ler, e tests/test_e2e_sem_rotulo.py e a guarda
-// executavel dessa regra. Promessa em comentario nao vale: o que garante e o teste.
+// Todo localizador e data-testid, entao mudar a redacao da tela nao quebra o teste. A asercao compara
+// a tela com o valor BRUTO que a API devolveu, sem traduzir e sem normalizar. Onde fica a fronteira,
+// medido e nao suposto: este arquivo pega transformacao de RENDERIZACAO, ou seja, a tela mostrando
+// diferente do que a API devolveu. Ele NAO pega renomeacao de IDENTIDADE: trocar o rotulo dentro da
+// API move os dois lados da comparacao juntos, e o e2e segue verde. Quem pega renomeacao e
+// tests/test_e2e_sem_rotulo.py, pela guarda de premissa. Identidade independente de idioma so existe
+// a partir do passo 4, com data-situacao na tela e codigo no dossie; ate la o unico rotulo escrito
+// aqui e o Conforme do checklist, em auditoria-ler. Promessa em comentario nao vale: o que garante
+// e o teste, e e ele que tem canario para nao ficar cego.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
