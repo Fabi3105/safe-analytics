@@ -13,7 +13,9 @@ letra (U+02BC). Quem comeca pela varredura abstrata acredita estar coberto e nao
 Entao primeiro o arquivo de verdade, depois a varredura.
 """
 
+import os
 import re
+import subprocess
 import sys
 import unicodedata
 
@@ -99,6 +101,97 @@ def test_readme_com_crlf_da_o_piso(tmp_path):
     assert trava_ci.piso_do_arquivo(escreve_readme(tmp_path, fim_de_linha="\r\n")) == 409
 
 
+# Os cinco separadores que str.splitlines() quebra e QUEBRA_DE_LINHA nao quebra. Quebrar
+# so em CR, LF e CRLF e decisao de desenho, e estava explicada em comentario no modulo e
+# guardada por nenhum teste: trocar o split por str.splitlines() passava a suite inteira.
+# Com a troca, um destes separadores entre lixo e um marcador valido viraria duas linhas
+# de aparencia sadia, e o piso de dentro do lixo seria aceito.
+#
+# Por codepoint, nunca por literal: caractere invisivel colado no arquivo de teste e a
+# mesma armadilha que a trava existe para pegar.
+SEPARADORES_QUE_SO_O_SPLITLINES_QUEBRA = [
+    (0x2028, "separador-de-linha"),
+    (0x2029, "separador-de-paragrafo"),
+    (0x0085, "proxima-linha"),
+    (0x000B, "tabulacao-vertical"),
+    (0x000C, "avanco-de-pagina"),
+]
+
+
+@pytest.mark.parametrize(
+    "ponto",
+    [ponto for ponto, _ in SEPARADORES_QUE_SO_O_SPLITLINES_QUEBRA],
+    ids=[f"U+{ponto:04X}-{nome}" for ponto, nome in SEPARADORES_QUE_SO_O_SPLITLINES_QUEBRA],
+)
+def test_separador_de_linha_exotico_no_arquivo_nao_abre_a_trava(tmp_path, ponto):
+    """Separador exotico na mesma linha logica do marcador reprova, e nao vira piso.
+
+    Para a trava e uma linha unica, com lixo em volta, que nao casa o formato exato.
+    Para str.splitlines() seriam duas linhas sadias, e o piso 10 escondido depois do
+    lixo passaria num repositorio de centenas de testes: suite encolhendo em silencio,
+    que e exatamente o que esta trava existe para pegar.
+    """
+    separador = chr(ponto)
+    assert f"a{separador}b".splitlines() == ["a", "b"], "a amostra fixa envelheceu"
+    caminho = escreve_readme(
+        tmp_path, marcador=f"<!-- contagem antiga -->{separador}{linha_de_marcador('10')}"
+    )
+    with pytest.raises(trava_ci.Reprovado) as erro:
+        trava_ci.piso_do_arquivo(caminho)
+    assert "formato invalido" in str(erro.value)
+
+
+# O numero da linha no log so existe para alguem abrir o arquivo nela. Log que aponta a
+# linha errada manda o leitor ao lugar errado com confianca, entao a numeracao e decisao
+# de comportamento: de 1, como o editor conta.
+LINHA_DO_MARCADOR_NO_MOLDE = 7
+
+
+def test_a_linha_do_erro_e_a_linha_do_editor(tmp_path):
+    """A linha apontada no log e a mesma que o editor mostra, contada de 1."""
+    assert MOLDE.split("\n").index("{marcador}") + 1 == LINHA_DO_MARCADOR_NO_MOLDE, (
+        "a amostra fixa envelheceu"
+    )
+    caminho = escreve_readme(tmp_path, marcador=linha_de_marcador("1.409"))
+    with pytest.raises(trava_ci.Reprovado) as erro:
+        trava_ci.piso_do_arquivo(caminho)
+    assert f"linha {LINHA_DO_MARCADOR_NO_MOLDE}:" in str(erro.value)
+
+
+# Marcador que erra so a caixa. A contagem de mencoes e feita com casefold de proposito:
+# sem ele, um marcador antigo em outra caixa deixa de contar como mencao, para de ser o
+# segundo marcador que reprova, e o piso errado da linha de baixo passa a ser aceito em
+# silencio. E o "marcador quase-certo" que o docstring de mencoes_ao_marcador chama de
+# pior que marcador ausente.
+CHAVES_EM_OUTRA_CAIXA = [
+    pytest.param("TESTES-AUTOMATIZADOS", id="tudo-maiusculo"),
+    pytest.param("Testes-Automatizados", id="inicial-de-cada-palavra"),
+    pytest.param("testes-Automatizados", id="uma-letra-so"),
+]
+
+
+@pytest.mark.parametrize("chave", CHAVES_EM_OUTRA_CAIXA)
+def test_marcador_em_outra_caixa_continua_contando_como_mencao(tmp_path, chave):
+    """Marcador em outra caixa ao lado de um valido reprova, e nao vira piso 10."""
+    assert chave != trava_ci.CHAVE and chave.casefold() == trava_ci.CHAVE, (
+        "a amostra fixa envelheceu"
+    )
+    antigo = f"<!-- {chave}: 554 -->"
+
+    # Ao lado de um marcador bem formado, e o segundo marcador: reprova.
+    dois = escreve_readme(tmp_path, marcador=f"{antigo}\n{linha_de_marcador('10')}")
+    with pytest.raises(trava_ci.Reprovado) as erro:
+        trava_ci.piso_do_arquivo(dois)
+    assert "formato invalido" in str(erro.value)
+
+    # Sozinho, tambem e mencao: reprova por formato, nao por ausencia, e o log diz
+    # qual linha corrigir em vez de mandar procurar um marcador que esta ali.
+    so_ele = escreve_readme(tmp_path, marcador=antigo)
+    with pytest.raises(trava_ci.Reprovado) as erro:
+        trava_ci.piso_do_arquivo(so_ele)
+    assert "formato invalido" in str(erro.value)
+
+
 @pytest.mark.parametrize(
     "frase",
     [
@@ -164,6 +257,17 @@ def test_o_readme_do_repositorio_tem_marcador_valido():
     """A trava guardando a si mesma: o marcador de verdade tem de ser legivel."""
     raiz = trava_ci.Path(trava_ci.__file__).resolve().parents[1]
     assert trava_ci.piso_do_arquivo(raiz / "README.md") > 0
+
+
+def test_o_exemplo_da_mensagem_casa_o_proprio_formato():
+    """A mensagem de erro ensina o formato pelo exemplo: exemplo invalido ensina errado.
+
+    A trava guardando a si mesma outra vez. EXEMPLO e a unica documentacao do formato
+    que o programador ve quando o CI reprova, e ela nao pode mostrar algo que a propria
+    trava recusaria -- nem o piso 0, que o primeiro digito de 1 a 9 existe para barrar.
+    """
+    assert trava_ci.MARCADOR.fullmatch(trava_ci.EXEMPLO) is not None
+    assert trava_ci.piso_do_texto(trava_ci.EXEMPLO) > 0
 
 
 def test_o_workflow_chama_o_modulo_em_vez_de_python_embutido():
@@ -252,6 +356,62 @@ def test_xml_bem_formado_sem_testsuite_reprova(tmp_path):
     assert "0 testes coletados" in problemas[0]
 
 
+def test_dois_testsuite_irmaos_somam(tmp_path):
+    """Mais de um testsuite no XML: o total e a soma, nunca o maior nem o primeiro.
+
+    O pytest emite um so, mas a trava le somando, e e essa a decisao: XML de duas
+    execucoes concatenadas nao pode valer so pela metade maior, porque ai o piso
+    passaria a ser comparado com menos testes do que rodaram.
+    """
+    xml = tmp_path / "resultado-dos-testes.xml"
+    xml.write_text(
+        '<testsuites><testsuite name="a" tests="300"/>'
+        '<testsuite name="b" tests="254"/></testsuites>',
+        encoding="utf-8",
+    )
+    assert trava_ci.contagem_do_xml(xml) == (554, [])
+
+
+def test_o_xml_do_pytest_tem_um_testsuite_e_nenhum_aninhado(tmp_path):
+    """Premissa da soma, conferida em vez de assumida.
+
+    Somar o atributo tests de todo testsuite achado vale enquanto o pytest emitir um
+    testsuite so, sem aninhar. Em XML aninhado o pai ja conta os filhos, e somar
+    contaria duas vezes -- para cima, o que nao reprova, so avisa: a trava ficaria
+    cega a uma suite que encolheu. Este teste nao guarda a escolha entre iter e
+    findall, que dao o mesmo numero em tudo que o pytest emite; guarda a premissa,
+    para ela nao decair em silencio.
+    """
+    (tmp_path / "test_amostra.py").write_text("def test_um(): pass\n", encoding="utf-8")
+    execucao = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+         "--junitxml=resultado.xml", "test_amostra.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+    )
+    assert execucao.returncode == 0, execucao.stdout + execucao.stderr
+    raiz = trava_ci.ET.parse(tmp_path / "resultado.xml").getroot()
+    suites = list(raiz.iter("testsuite"))
+    assert len(suites) == 1, "a premissa da soma envelheceu: o pytest mudou a forma do XML"
+    assert suites[0].findall("testsuite") == [], "o pytest passou a aninhar testsuite"
+    assert trava_ci.contagem_do_xml(tmp_path / "resultado.xml") == (1, [])
+
+
+def test_testsuite_sem_o_atributo_tests_conta_zero(tmp_path):
+    """Atributo ausente vale 0: reprova com a mensagem da trava, nao com traceback.
+
+    Zero esta abaixo de qualquer piso, entao a trava nunca falha aberta aqui. O valor
+    padrao e que faz a diferenca entre reprovar explicando e estourar um TypeError.
+    """
+    xml = tmp_path / "resultado-dos-testes.xml"
+    xml.write_text('<testsuites><testsuite name="pytest"/></testsuites>', encoding="utf-8")
+    assert trava_ci.contagem_do_xml(xml) == (0, [])
+    problemas = trava_ci.conferir(xml, escreve_readme(tmp_path), lambda _: None)
+    assert "0 testes coletados" in problemas[0]
+
+
 def test_xml_com_atributo_tests_nao_numerico_reprova(tmp_path):
     xml = tmp_path / "resultado-dos-testes.xml"
     xml.write_text('<testsuites><testsuite tests="muitos"/></testsuites>', encoding="utf-8")
@@ -266,14 +426,124 @@ def test_main_devolve_zero_no_verde_e_um_no_vermelho(tmp_path, capsys):
     assert "Reprovado:" in capsys.readouterr().err
 
 
+def test_main_sem_argv_nao_conta_o_nome_do_script_como_argumento(tmp_path, monkeypatch):
+    """argv=None cai em sys.argv[1:]: o nome do script nao e um dos dois argumentos.
+
+    E assim que o workflow chama o modulo. Com sys.argv inteiro seriam tres
+    argumentos, e a trava sairia com codigo 2 sem nunca conferir nada.
+    """
+    readme = escreve_readme(tmp_path)
+    xml = escreve_xml(tmp_path, 409)
+    monkeypatch.setattr(sys, "argv", ["trava_ci.py", str(xml), str(readme)])
+    assert trava_ci.main() == 0
+
+
 def test_main_sem_os_dois_argumentos_devolve_dois(capsys):
     assert trava_ci.main([]) == 2
     assert "uso:" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------
+# Camada 1, continuacao: o log do CI, que e o outro produto da trava.
+#
+# A trava entrega duas coisas: um veredito e um log. O veredito diz que reprovou; o log
+# diz o que consertar, e e a unica coisa que o programador ve. Decisao que existe so
+# para o log -- o ascii() do resumo, a truncagem, o nome de cada pulado, o registrar
+# que escreve de verdade -- tem de ser afirmada NO LOG. Teste de diagnostico que olha o
+# veredito nao guarda nada: as mutacoes abaixo todas reprovam o job do mesmo jeito, e
+# todas destroem o log.
+# ---------------------------------------------------------------------------
+
+# Invisiveis que cabem no numero sem aparecer. O ascii() do resumo existe para que estes
+# cheguem ao log como escape; sem ele a linha aparece intacta e o leitor confere o
+# numero, nao ve nada de errado e vai procurar o defeito em outro lugar.
+INVISIVEIS_NO_NUMERO = [
+    (0x200B, "espaco-de-largura-zero"),
+    (0x00A0, "espaco-inquebravel"),
+    (0xFEFF, "marca-de-ordem-de-bytes"),
+    (0x00AD, "hifen-opcional"),
+    (0x0009, "tabulacao"),
+]
+
+
+@pytest.mark.parametrize(
+    "ponto",
+    [ponto for ponto, _ in INVISIVEIS_NO_NUMERO],
+    ids=[f"U+{ponto:04X}-{nome}" for ponto, nome in INVISIVEIS_NO_NUMERO],
+)
+def test_o_log_mostra_o_invisivel_do_numero_como_escape(tmp_path, ponto):
+    """O caractere invisivel chega ao log escapado, e nunca cru."""
+    caractere = chr(ponto)
+    escape = ascii(caractere)[1:-1]
+    assert escape != caractere, "a amostra fixa envelheceu"
+
+    caminho = escreve_readme(tmp_path, marcador=linha_de_marcador(f"55{caractere}4"))
+    with pytest.raises(trava_ci.Reprovado) as erro:
+        trava_ci.piso_do_arquivo(caminho)
+    mensagem = str(erro.value)
+
+    assert escape in mensagem
+    assert caractere not in mensagem, "o invisivel chegou cru ao log do CI"
+
+
+def test_o_log_corta_linha_ruim_comprida_e_diz_que_cortou():
+    """Linha ruim comprida sai truncada, com reticencias: log nao e despejo de arquivo.
+
+    Sem a truncagem, uma linha de um README minificado empurraria o resto do log para
+    fora da tela. Sem as reticencias, a linha cortada passa por linha inteira, e quem
+    le procura um defeito que esta depois do corte.
+    """
+    cauda = "CAUDA-QUE-NAO-PODE-CHEGAR-AO-LOG"
+    linha = linha_de_marcador("1." + "0" * (trava_ci.LIMITE_DO_RESUMO * 2) + cauda)
+    assert len(linha) > trava_ci.LIMITE_DO_RESUMO, "a amostra fixa envelheceu"
+
+    mensagem = reprova(linha)
+    assert "..." in mensagem
+    assert cauda not in mensagem
+
+
+def test_o_log_nomeia_cada_pulado_com_classe_e_nome(tmp_path):
+    """A contagem de pulados vai para o veredito; QUAL pulou existe so no log.
+
+    O veredito diz "2 teste(s) pulado(s)" e com isso ninguem acha os dois. O nome com
+    a classe e o que permite rodar o teste pulado a mao.
+    """
+    log = []
+    xml = escreve_xml(tmp_path, 409, pulados=["test_pulou_um", "test_pulou_dois"])
+    trava_ci.conferir(xml, escreve_readme(tmp_path), log.append)
+    registrado = "\n".join(log)
+    assert "pulado: tests.test_exemplo::test_pulou_um" in registrado
+    assert "pulado: tests.test_exemplo::test_pulou_dois" in registrado
+
+
+def test_conferir_escreve_no_stdout_quando_ninguem_passa_registrar(tmp_path, capsys):
+    """O registrar padrao e print, e e assim que o workflow chama: log mudo nao serve.
+
+    Os testes acima passam log.append e por isso nao veriam um padrao trocado por
+    funcao que engole tudo. Aqui o padrao e exercitado como em producao.
+    """
+    assert trava_ci.conferir(escreve_xml(tmp_path, 409), escreve_readme(tmp_path)) == []
+    saida = capsys.readouterr().out
+    assert "409 testes coletados, 0 pulados" in saida
+    assert "Confere com os 409" in saida
+
+
+# ---------------------------------------------------------------------------
 # Camada 2: chamando as funcoes direto, caso a caso.
 # ---------------------------------------------------------------------------
+
+# A quebra de linha com CRLF so da para afirmar aqui, chamando piso_do_texto direto.
+# Path.read_text traduz CRLF e CR para LF antes de o modulo ver o texto, entao nenhum
+# teste que passa por arquivo pode distinguir a ordem das alternativas de
+# QUEBRA_DE_LINHA: trocar r"\r\n|\r|\n" por r"\r|\n|\r\n" parte cada CRLF em duas
+# linhas, e o numero de linha do log dobra. O teste de README com CRLF la em cima
+# guarda outra coisa -- que CRLF no disco nao vira formato invalido -- e nao esta.
+def test_crlf_cru_conta_uma_linha_so():
+    """CRLF e uma quebra, nao duas: a alternativa longa vem primeiro na expressao."""
+    texto = "# titulo\r\nlinha dois\r\n" + linha_de_marcador("1.409") + "\r\n"
+    assert "\r\n" in texto, "a amostra fixa envelheceu"
+    assert [n for n, _ in trava_ci.mencoes_ao_marcador(texto)] == [3]
+    assert "linha 3:" in reprova(texto)
 
 # Os dez corpos que derrubaram a leitura de prosa da PR #6. La se tentava acertar a
 # leitura de cada um; aqui cada um reprova, e nenhum e lido como 409 nem como 1.
@@ -337,6 +607,21 @@ def test_marcador_com_lixo_em_volta_na_mesma_linha_reprova(linha):
 
 
 # Digito que nao e ASCII. Nenhum e lido como numero.
+#
+# A posicao do digito e parte do caso. Na primeira posicao quem barra e o [1-9], por um
+# motivo que nao e o do digito, e a bateria fica cega ao resto do formato: trocar
+# [0-9]* por \d* continua reprovando todos os casos de primeira posicao. Da segunda
+# posicao em diante quem barra e o [0-9] escrito a mao, e so ali a troca aparece -- com
+# \d, "5" mais o 4 arabe-indico mais "3" viram 543: um piso plausivel, aceito em
+# silencio. Por isso cada escrita entra tambem no meio e no fim, e nao so no inicio.
+#
+# Montados com chr() de proposito: literal que mistura digito arabe-indico com ASCII
+# troca de ordem na tela, e ai o leitor nao ve mais em que posicao esta o caractere.
+QUATRO_E_TRES_DE_OUTRA_ESCRITA = [
+    ("arabe-indico", 0x0664, 0x0663),
+    ("devanagari", 0x096A, 0x0969),
+    ("fullwidth", 0xFF14, 0xFF13),
+]
 
 DIGITOS_NAO_ASCII = [
     pytest.param("٤٠٩", id="arabe-indico"),
@@ -348,6 +633,14 @@ DIGITOS_NAO_ASCII = [
     pytest.param("¼", id="categoria-No-fracao"),
     pytest.param("⑨", id="categoria-No-circulado"),
     pytest.param("¹⁰⁹", id="categoria-No-sobrescrito"),
+    *(
+        pytest.param(f"5{chr(quatro)}3", id=f"{nome}-no-meio")
+        for nome, quatro, _ in QUATRO_E_TRES_DE_OUTRA_ESCRITA
+    ),
+    *(
+        pytest.param(f"54{chr(tres)}", id=f"{nome}-no-fim")
+        for nome, _, tres in QUATRO_E_TRES_DE_OUTRA_ESCRITA
+    ),
 ]
 
 
@@ -363,6 +656,12 @@ def test_a_armadilha_existe_int_e_barra_d_aceitam_digito_nao_ascii():
     assert int("٤٠٩") == 409
     assert re.fullmatch(r"\d+", "٤٠٩") is not None
     assert trava_ci.MARCADOR.fullmatch(linha_de_marcador("٤٠٩")) is None
+    # E a armadilha nao depende de o digito ser o primeiro. E no meio, onde o [1-9] da
+    # frente nao ajuda, que \d deixaria passar um piso inteiro em vez de reprovar.
+    no_meio = f"5{chr(0x0664)}3"
+    assert int(no_meio) == 543
+    assert re.fullmatch(r"[1-9]\d*", no_meio) is not None
+    assert trava_ci.MARCADOR.fullmatch(linha_de_marcador(no_meio)) is None
 
 
 # ---------------------------------------------------------------------------
