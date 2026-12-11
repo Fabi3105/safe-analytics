@@ -142,68 +142,94 @@ def _palavra_inteira(rotulo: str, conteudo: str) -> bool:
         inicio = posicao + 1
 
 
-def guarda_reprova(texto: str, rotulos=ROTULOS_0_22) -> str:
-    """Motivo de o texto nao passar na guarda, ou string vazia se passa.
+# Os dois mecanismos pelos quais um texto reprova, e o terceiro estado, passar. Rotulo curto e
+# estavel porque a bateria compara por ele; a frase fica no detalhe, so para a mensagem de erro.
+CEGA = "cega"
+ROTULO = "rotulo"
+PASSA = ""
 
-    Reune os dois jeitos de reprovar, porque e assim que a guarda de verdade decide: ou a varredura
-    perdeu o fio (e entao ela nao pode garantir nada), ou achou rotulo escrito no codigo.
+
+class Veredito(NamedTuple):
+    """Por qual mecanismo o texto reprova (ou PASSA), e a frase que explica."""
+
+    motivo: str
+    detalhe: str
+
+
+def guarda_reprova(texto: str, rotulos=ROTULOS_0_22) -> Veredito:
+    """Diz QUAL dos dois mecanismos pega o texto, e nao so que algum pegou.
+
+    Rotulo achado vem antes de varredura cega de proposito: achar rotulo e evidencia positiva, vale
+    mesmo que a leitura tenha se perdido depois. So quando nao ha rotulo lido e que a cegueira passa
+    a ser o veredito - e ai ela significa o que tem de significar, que a varredura nao viu o texto
+    inteiro e nao pode garantir nada sobre ele.
+
+    Ordem oposta a da guarda do arquivo de verdade, e de proposito: la a cegueira e condicao de
+    parada, porque invalida as guardas seguintes; aqui o que se quer e atribuir o mecanismo.
     """
     varredura = varrer(texto)
-    if varredura.cega:
-        return "varredura cega"
     achados = sorted({r for _, conteudo in varredura.literais for r in rotulos if _palavra_inteira(r, conteudo)})
-    return f"rotulo no codigo: {achados}" if achados else ""
+    if achados:
+        return Veredito(ROTULO, f"rotulo escrito no codigo: {achados}")
+    if varredura.cega:
+        return Veredito(CEGA, "a varredura parou num estado impossivel para JavaScript valido")
+    return Veredito(PASSA, "")
 
 
-# Bateria de falsificacao: entrada sintetica e o que a guarda tem de responder.
+# Bateria de falsificacao: entrada sintetica e o MOTIVO que a guarda tem de dar.
 #
-# A cena da primeira linha e a que o Auditor demonstrou passando verde com violacao presente: a aspa
-# dentro da regex abre uma pseudo-string, a paridade do resto do arquivo inverte e o rotulo solto
-# depois dela some da varredura. Ela entra aqui nas duas ordens, porque a ordem muda qual mecanismo
-# pega: com a regex antes, quem pega e a desincronizacao; com a regex depois, o rotulo ainda e lido
-# direto. Os casos que DEVEM passar estao na tabela de proposito - bateria sem caso-que-passa so
-# mede que a guarda sabe dizer nao.
+# A terceira coluna e o mecanismo esperado, e nao um booleano, porque teste que reprova pelo motivo
+# errado conta como teste que nao reprova. A cena da primeira linha e a que o Auditor demonstrou
+# passando verde com violacao presente: a aspa dentro da regex abre uma pseudo-string, a paridade do
+# resto do arquivo inverte e o rotulo solto depois dela some da varredura. Ela entra nas duas ordens
+# justamente porque a ordem troca o mecanismo: com a regex ANTES, o rotulo some e so a
+# desincronizacao pega (CEGA); com a regex DEPOIS, o rotulo ainda e lido direto (ROTULO). Guardado
+# como booleano, bastava alguem mexer em varrer() e a ordem 1 passar a reprovar por rotulo lido para
+# a desincronizacao deixar de ser medida sem a tabela notar. Com o motivo escrito, isso fica vermelho.
+#
+# Os casos que DEVEM passar estao na tabela de proposito - bateria sem caso-que-passa so mede que a
+# guarda sabe dizer nao.
 LABEL = "Não apta"
 BATERIA = (
     (
         "regex com aspa antes do rotulo (cena do Auditor)",
         'const s = x.replace(/["]/g, "");\nconst t = "Não apta";\n',
-        True,
+        CEGA,
     ),
     (
         "regex com aspa depois do rotulo (mesma cena, ordem trocada)",
         'const t = "Não apta";\nconst s = x.replace(/["]/g, "");\n',
-        True,
+        ROTULO,
     ),
     (
         "regex com barra escapada dentro",
         'const s = x.replace(/\\/["]/g, "");\nconst t = "Não apta";\n',
-        True,
+        CEGA,
     ),
     (
         "template com aspas dentro da interpolacao, e rotulo depois",
         'const a = `a ${x ? "y" : \'z\'} b`;\nconst t = "Não apta";\n',
-        True,
+        ROTULO,
     ),
     (
         "aspa escapada dentro da string, com o rotulo entre elas",
         'const t = "diz \\"Apta\\" aqui";\n',
-        True,
+        ROTULO,
     ),
     (
         "divisao que parece inicio de regex, e rotulo depois",
         'const a = b / c;\nconst s = "Não apta";\n',
-        True,
+        ROTULO,
     ),
     (
         "rotulo so em comentario de linha: documentacao, nao conhecimento do teste",
         '// a API devolve Não apta aqui\nconst t = "ok";\n',
-        False,
+        PASSA,
     ),
     (
         "rotulo so em comentario de bloco",
         '/* trata o caso Não apta */\nconst t = "ok";\n',
-        False,
+        PASSA,
     ),
     (
         # LACUNA DECLARADA, irma do PERMITIDO: inventariada, nao escondida.
@@ -213,20 +239,30 @@ BATERIA = (
         # corrige-depois pelo dono junto com o rename parcial.
         "rotulo partido em concatenacao: lacuna conhecida, NAO e detectado",
         'const t = "Não " + "apta";\n',
-        False,
+        PASSA,
     ),
 )
 
 
 def test_varredura_de_literais_nao_fica_cega():
-    """A varredura tem de reprovar as cenas que a cegavam, e continuar deixando passar o que e legitimo."""
+    """Cada cena tem de reprovar pelo mecanismo certo, e o que e legitimo tem de continuar passando."""
+    nome_do_motivo = {CEGA: "cega", ROTULO: "rotulo", PASSA: "passa"}
     erros = []
-    for nome, fonte, deve_reprovar in BATERIA:
-        motivo = guarda_reprova(fonte)
-        if bool(motivo) != deve_reprovar:
-            esperado = "reprovar" if deve_reprovar else "passar"
-            erros.append(f"{nome}: esperado {esperado}, veio {motivo or 'passou'} | fonte={fonte!r}")
-    assert not erros, "a varredura respondeu errado a:\n" + "\n".join(erros)
+    for nome, fonte, esperado in BATERIA:
+        veredito = guarda_reprova(fonte)
+        if veredito.motivo != esperado:
+            erros.append(
+                f"{nome}: esperado {nome_do_motivo[esperado]}, veio {nome_do_motivo[veredito.motivo]}"
+                f"{f' ({veredito.detalhe})' if veredito.detalhe else ''} | fonte={fonte!r}"
+            )
+    assert not erros, (
+        "a bateria mede o mecanismo, nao so o vermelho: reprovar pelo motivo errado conta como nao "
+        "reprovar. Respostas fora do esperado:\n" + "\n".join(erros)
+    )
+
+    # Os dois mecanismos tem de estar exercitados, senao a tabela mediria um so.
+    medidos = {esperado for _, _, esperado in BATERIA}
+    assert {CEGA, ROTULO, PASSA} <= medidos, f"a bateria deixou de exercitar algum mecanismo: {medidos}"
 
     # O rotulo usado na bateria tem de ser um rotulo de verdade, senao os casos acima nao medem nada.
     assert LABEL in ROTULOS_0_22, f"{LABEL!r} saiu de ROTULOS_0_22 e a bateria ficou sem alvo"
