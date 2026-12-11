@@ -384,7 +384,7 @@ export default function Chart({ panel, result, theme }) {
   return (
     <>
       <div ref={element} className="chart" role="img" aria-label={`Gráfico: ${panel.titulo}`} />
-      {failed && <p className="muted small">O mapa não pôde ser desenhado. Escolha barras ou tabela.</p>}
+      {failed && <p className="muted small" data-testid="mapa-falhou">O mapa não pôde ser desenhado. Escolha barras ou tabela.</p>}
     </>
   );
 }
