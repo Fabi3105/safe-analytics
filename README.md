@@ -4,10 +4,12 @@
 - **Como resolve:** tudo roda no próprio computador, sem internet, sem IA e sem telemetria; a estatística segue regras fixas, publicadas no próprio dossiê, e cada resultado traz o SQL que o gerou, o hash dos dados e uma trilha de auditoria encadeada por hash.
 - **Para quem:** analista, consultor ou equipe que recebe base confidencial com dados pessoais, precisa higienizá-la, decidir o que fazer com cada campo pessoal (manter, mascarar, pseudonimizar ou remover) e entregar número que aguenta revisão de terceiro.
 - **O que você leva:** relatório em PDF ou Word, resumo executivo, dossiê de auditoria, painel em HTML que abre em qualquer navegador sem internet, pacote para Power BI, base higienizada com dicionário de dados e, para cada pergunta, um script Python e um SQL que refazem a consulta e os dados fora do programa, com o teste estatístico em 11 dos 19 tipos de pergunta.
-- **Como roda:** pacote portátil para Windows, aberto de um drive externo sem instalar nada, com cofre local cifrado em AES-256-GCM e chave derivada por scrypt; 408 testes automatizados e um teste de ponta a ponta na tela.
+- **Como roda:** pacote portátil para Windows, aberto de um drive externo sem instalar nada, com cofre local cifrado em AES-256-GCM e chave derivada por scrypt; 409 testes automatizados e um teste de ponta a ponta na tela.
 
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Testes](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml/badge.svg)](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml)
+
+O selo de Testes cobre a suíte automática, que roda em `windows-latest` a cada *pull request*. O teste de ponta a ponta na tela e os que pedem Windows Sandbox ou contêineres Docker não rodam no CI, porque o runner não tem esse ambiente: são rodados à mão antes de cada versão, e estão listados em [Desenvolvimento](#desenvolvimento).
 
 ---
 

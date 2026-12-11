@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -131,8 +132,12 @@ class LevelCache:
 
 
 class Service:
-    def __init__(self, workspace: str | Path):
+    # Leitura do relogio monotonico, trocavel so para o teste fixar o avanco entre duas
+    # leituras: no Windows a resolucao de time.monotonic() e de ~15,6 ms, e duas leituras
+    # no mesmo tique devolvem o mesmo instante.
+    def __init__(self, workspace: str | Path, clock: Callable[[], float] = time.monotonic):
         self.workspace = Path(workspace).resolve()
+        self._clock = clock
         self.vault: Vault | None = None
         self.identified = False
         self.last_destination: str | None = None
@@ -147,7 +152,7 @@ class Service:
         self._ready: dict | None = None
         # Bloqueio por inatividade e espera depois de senhas erradas.
         self.locked_idle = False
-        self._activity = time.monotonic()
+        self._activity = self._clock()
         self._lock_minutes = LOCK_DEFAULT
         self._failures = 0
         self._wait_until = 0.0
@@ -158,7 +163,7 @@ class Service:
 
     def _guarded_password(self, action):
         """Tentativa de senha com espera crescente depois de erros, para nao permitir adivinhar."""
-        now = time.monotonic()
+        now = self._clock()
         if now < self._wait_until:
             raise PermissionError(f"Muitas tentativas com senha errada. Aguarde {int(self._wait_until - now) + 1} segundos.")
         try:
@@ -167,7 +172,7 @@ class Service:
             self._failures += 1
             if self._failures >= FREE_ATTEMPTS:
                 wait = min(MAX_WAIT_SECONDS, 15 * 2 ** (self._failures - FREE_ATTEMPTS))
-                self._wait_until = time.monotonic() + wait
+                self._wait_until = self._clock() + wait
                 self.audit.append("senha_bloqueada", tentativas=self._failures, espera_segundos=wait)
             raise
 
@@ -224,7 +229,7 @@ class Service:
 
     def touch(self) -> None:
         """Uso da tela pelo analista (pedidos automaticos de fundo nao contam)."""
-        self._activity = time.monotonic()
+        self._activity = self._clock()
 
     def lock_vault(self, reason: str = "manual") -> None:
         """Fecha o cofre: a chave e as senhas de banco saem da memoria, e a base aberta e descartada."""
@@ -241,7 +246,7 @@ class Service:
     def lock_if_idle(self, now: float | None = None) -> bool:
         if self.vault is None or not self._lock_minutes:
             return False
-        if (now if now is not None else time.monotonic()) - self._activity > self._lock_minutes * 60:
+        if (now if now is not None else self._clock()) - self._activity > self._lock_minutes * 60:
             self.lock_vault("inatividade")
             return True
         return False
