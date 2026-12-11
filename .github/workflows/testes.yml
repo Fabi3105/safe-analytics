@@ -81,50 +81,19 @@ jobs:
       # de reprovar: suite mais magra em silencio esconde regressao melhor do que teste
       # vermelho.
       #
-      # Encolhimento: o piso e a contagem declarada no README, que fica ao lado do selo
-      # de Testes. Assim o numero do README e autoexecutavel, e nao ha um segundo lugar
-      # para esquecer de atualizar. Total menor que o declarado reprova, e o numero
-      # ausente no README tambem: trava que nao acha o piso nao e trava. Total maior nao
+      # Encolhimento: o piso e a contagem exata da suite declarada no marcador em
+      # comentario HTML do README.md, logo abaixo da frase visivel. A frase em prosa nao
+      # e lida: numero que precisa sobreviver a renderizacao de Markdown compete com ela
+      # para sempre, e o marcador sai dessa disputa porque o GitHub nao o renderiza.
+      # Total menor que o marcador reprova; marcador ausente, duplicado ou em formato
+      # diferente do exato tambem reprova, com a linha achada no log. Total maior nao
       # reprova, porque suite crescendo nao deve quebrar o CI, mas o log diz a diferenca.
       #
-      # XML ausente, vazio ou malformado estoura no ET.parse e reprova o job: a trava
-      # nunca falha aberta.
+      # XML ausente, vazio ou malformado reprova o job: a trava nunca falha aberta.
+      #
+      # A logica fica em scripts/trava_ci.py, e nao aqui dentro, porque Python escrito em
+      # arquivo de configuracao nao roda por pytest: um defeito de leitura de numero
+      # nessa parte custou tres auditorias completas. Agora ela tem
+      # tests/test_trava_ci.py, que roda junto com a suite no passo acima.
       - name: Reprovar se algum teste pulou ou se a suite encolheu
-        shell: python
-        run: |
-          import re
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-
-          PISO_NO_README = r"(\d+) testes automatizados"
-
-          raiz = ET.parse("resultado-dos-testes.xml").getroot()
-          suites = list(raiz.iter("testsuite"))
-          total = sum(int(s.get("tests", 0)) for s in suites)
-          pulados = [f'{c.get("classname")}::{c.get("name")}' for c in raiz.iter("testcase")
-                     if c.find("skipped") is not None]
-          declarados = re.findall(PISO_NO_README, Path("README.md").read_text(encoding="utf-8"))
-
-          print(f"{total} testes coletados, {len(pulados)} pulados")
-          for nome in pulados:
-              print("  pulado:", nome)
-
-          problemas = []
-          if pulados:
-              problemas.append(f"{len(pulados)} teste(s) pulado(s) neste runner.")
-          if len(declarados) != 1:
-              problemas.append(f"achei {len(declarados)} contagens de teste no README.md, e preciso de "
-                               "exatamente uma para ter piso. Se a frase do README mudou, acerte aqui a "
-                               f"expressao que a procura: {PISO_NO_README}")
-          else:
-              piso = int(declarados[0])
-              if total < piso:
-                  problemas.append(f"{total} testes coletados, {piso - total} menos que os {piso} declarados "
-                                   "no README.md. Arquivo de teste que deixa de ser coletado some em silencio.")
-              elif total > piso:
-                  print(f"Aviso: {total} testes coletados, {total - piso} mais que os {piso} declarados no "
-                        "README.md. Nao reprova, suite crescendo nao quebra o CI, mas o README esta atrasado.")
-              else:
-                  print(f"Confere com os {piso} testes declarados no README.md.")
-          if problemas:
-              raise SystemExit("Reprovado: " + " ".join(problemas))
+        run: python scripts/trava_ci.py resultado-dos-testes.xml README.md
