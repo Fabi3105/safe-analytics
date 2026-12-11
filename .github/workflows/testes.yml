@@ -11,8 +11,11 @@
 # scripts/teste_pacote_limpo.py, scripts/teste_sandbox.ps1 e scripts/test_bancos.py
 # (exigem Windows Sandbox ou conteineres Docker).
 #
-# Um job so, sem matriz de versoes: o repositorio e privado e minuto de Actions e cota.
-# Por isso o gatilho de push so vale para main: numa branch com PR aberta, push e
+# Um job so, sem matriz de versoes: o pacote portatil embute o proprio Python 3.12 (veja
+# PY_VERSION em scripts/build_portable.py) e roda so em Windows, entao essa e a unica
+# configuracao que chega ao usuario. Uma matriz gastaria tempo em combinacoes que o
+# programa nao entrega, e o verde ou vermelho delas nao diria nada sobre o pacote.
+# O gatilho de push so vale para main porque, numa branch com PR aberta, push e
 # pull_request disparariam duas execucoes do mesmo commit. A PR segue coberta pelo
 # gatilho de pull_request, que nao tem filtro de branch.
 # Nenhum passo usa segredo: a suite roda com dados sinteticos e sem rede, e o job pede
