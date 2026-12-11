@@ -99,6 +99,46 @@ def test_readme_com_crlf_da_o_piso(tmp_path):
     assert trava_ci.piso_do_arquivo(escreve_readme(tmp_path, fim_de_linha="\r\n")) == 409
 
 
+# Os cinco separadores que str.splitlines() quebra e QUEBRA_DE_LINHA nao quebra. Quebrar
+# so em CR, LF e CRLF e decisao de desenho, e estava explicada em comentario no modulo e
+# guardada por nenhum teste: trocar o split por str.splitlines() passava a suite inteira.
+# Com a troca, um destes separadores entre lixo e um marcador valido viraria duas linhas
+# de aparencia sadia, e o piso de dentro do lixo seria aceito.
+#
+# Por codepoint, nunca por literal: caractere invisivel colado no arquivo de teste e a
+# mesma armadilha que a trava existe para pegar.
+SEPARADORES_QUE_SO_O_SPLITLINES_QUEBRA = [
+    (0x2028, "separador-de-linha"),
+    (0x2029, "separador-de-paragrafo"),
+    (0x0085, "proxima-linha"),
+    (0x000B, "tabulacao-vertical"),
+    (0x000C, "avanco-de-pagina"),
+]
+
+
+@pytest.mark.parametrize(
+    "ponto",
+    [ponto for ponto, _ in SEPARADORES_QUE_SO_O_SPLITLINES_QUEBRA],
+    ids=[f"U+{ponto:04X}-{nome}" for ponto, nome in SEPARADORES_QUE_SO_O_SPLITLINES_QUEBRA],
+)
+def test_separador_de_linha_exotico_no_arquivo_nao_abre_a_trava(tmp_path, ponto):
+    """Separador exotico na mesma linha logica do marcador reprova, e nao vira piso.
+
+    Para a trava e uma linha unica, com lixo em volta, que nao casa o formato exato.
+    Para str.splitlines() seriam duas linhas sadias, e o piso 10 escondido depois do
+    lixo passaria num repositorio de centenas de testes: suite encolhendo em silencio,
+    que e exatamente o que esta trava existe para pegar.
+    """
+    separador = chr(ponto)
+    assert f"a{separador}b".splitlines() == ["a", "b"], "a amostra fixa envelheceu"
+    caminho = escreve_readme(
+        tmp_path, marcador=f"<!-- contagem antiga -->{separador}{linha_de_marcador('10')}"
+    )
+    with pytest.raises(trava_ci.Reprovado) as erro:
+        trava_ci.piso_do_arquivo(caminho)
+    assert "formato invalido" in str(erro.value)
+
+
 @pytest.mark.parametrize(
     "frase",
     [
@@ -337,6 +377,21 @@ def test_marcador_com_lixo_em_volta_na_mesma_linha_reprova(linha):
 
 
 # Digito que nao e ASCII. Nenhum e lido como numero.
+#
+# A posicao do digito e parte do caso. Na primeira posicao quem barra e o [1-9], por um
+# motivo que nao e o do digito, e a bateria fica cega ao resto do formato: trocar
+# [0-9]* por \d* continua reprovando todos os casos de primeira posicao. Da segunda
+# posicao em diante quem barra e o [0-9] escrito a mao, e so ali a troca aparece -- com
+# \d, "5" mais o 4 arabe-indico mais "3" viram 543: um piso plausivel, aceito em
+# silencio. Por isso cada escrita entra tambem no meio e no fim, e nao so no inicio.
+#
+# Montados com chr() de proposito: literal que mistura digito arabe-indico com ASCII
+# troca de ordem na tela, e ai o leitor nao ve mais em que posicao esta o caractere.
+QUATRO_E_TRES_DE_OUTRA_ESCRITA = [
+    ("arabe-indico", 0x0664, 0x0663),
+    ("devanagari", 0x096A, 0x0969),
+    ("fullwidth", 0xFF14, 0xFF13),
+]
 
 DIGITOS_NAO_ASCII = [
     pytest.param("٤٠٩", id="arabe-indico"),
@@ -348,6 +403,14 @@ DIGITOS_NAO_ASCII = [
     pytest.param("¼", id="categoria-No-fracao"),
     pytest.param("⑨", id="categoria-No-circulado"),
     pytest.param("¹⁰⁹", id="categoria-No-sobrescrito"),
+    *(
+        pytest.param(f"5{chr(quatro)}3", id=f"{nome}-no-meio")
+        for nome, quatro, _ in QUATRO_E_TRES_DE_OUTRA_ESCRITA
+    ),
+    *(
+        pytest.param(f"54{chr(tres)}", id=f"{nome}-no-fim")
+        for nome, _, tres in QUATRO_E_TRES_DE_OUTRA_ESCRITA
+    ),
 ]
 
 
@@ -363,6 +426,12 @@ def test_a_armadilha_existe_int_e_barra_d_aceitam_digito_nao_ascii():
     assert int("٤٠٩") == 409
     assert re.fullmatch(r"\d+", "٤٠٩") is not None
     assert trava_ci.MARCADOR.fullmatch(linha_de_marcador("٤٠٩")) is None
+    # E a armadilha nao depende de o digito ser o primeiro. E no meio, onde o [1-9] da
+    # frente nao ajuda, que \d deixaria passar um piso inteiro em vez de reprovar.
+    no_meio = f"5{chr(0x0664)}3"
+    assert int(no_meio) == 543
+    assert re.fullmatch(r"[1-9]\d*", no_meio) is not None
+    assert trava_ci.MARCADOR.fullmatch(linha_de_marcador(no_meio)) is None
 
 
 # ---------------------------------------------------------------------------
