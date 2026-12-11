@@ -69,7 +69,9 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Rodar a suite de testes
-        run: pytest -q --junitxml=resultado-dos-testes.xml
+        # CONTROLE 4 - desseleciona 3 testes para o total coletado (406) ficar abaixo
+        # dos 409 declarados no README. A trava tem de reprovar.
+        run: pytest -q --junitxml=resultado-dos-testes.xml --deselect tests/test_bloqueio.py::test_tela_volta_para_a_senha --deselect tests/test_bloqueio.py::test_cofre_fecha_por_inatividade --deselect tests/test_bloqueio.py::test_tempo_de_bloqueio_escolhido
 
       # pytest -q sai com codigo 0 mesmo com teste pulado, e uma suite que encolhe passa
       # igualmente em silencio: se um arquivo de teste deixar de ser coletado, o job fica
