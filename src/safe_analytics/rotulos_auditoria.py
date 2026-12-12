@@ -121,3 +121,33 @@ ROTULOS = frozenset(rotulo for enum in ENUMS.values() for rotulo in enum.values(
 
 # Todo codigo, por enum, para quem precisa validar entrada.
 CODIGOS = {nome: tuple(enum) for nome, enum in ENUMS.items()}
+
+
+# ---------------------------------------------------------------------------------------------
+# DAQUI PARA BAIXO NADA MUDA, NUNCA. Esta tabela nao e mapa de exibicao.
+# ---------------------------------------------------------------------------------------------
+#
+# Os rotulos exatamente como a versao 0.22 os GRAVOU no cofre, com o codigo de cada um. Serve para
+# UMA coisa so: `service._normalizar_dossie` ler um dossie que foi gravado antes do passo 4, quando
+# o campo `codigo` ainda nao existia.
+#
+# POR QUE ESCRITA A MAO, e nao invertendo os dicionarios acima. Isto foi medido, nao suposto: com a
+# tabela invertida do mapa vivo, renomear um rotulo de exibicao fazia o dossie JA GRAVADO parar de
+# ser entendido. Um painel gravado como "Divergente" deixava de virar `divergente`, a contagem caia
+# para zero, o painel parava de bloquear o parecer na tela e o paragrafo de diagnostico sumia de um
+# PDF reexportado daquele dossie antigo -- em silencio, que e o defeito que o passo 4 existe para
+# matar. A mutacao de rotulo do aceite pegou isso, e esta tabela e o conserto.
+#
+# O texto aqui descreve ARQUIVO JA ESCRITO, e arquivo escrito nao muda de ideia. Renomear um rotulo
+# la em cima nao mexe aqui, e e assim que tem de ser. Rotulo novo de verdade (valor que o produto
+# comecou a gravar depois de 0.22) nao entra aqui: ele ja nasce com codigo no dossie.
+GRAVADOS_0_22 = {
+    "situacao": {"Apta": "apta", "Apta com ressalvas": "apta_com_ressalvas", "Não apta": "nao_apta"},
+    "decisao": {"Aprovado": "aprovado", "Aprovado com ressalvas": "aprovado_com_ressalvas", "Reprovado": "reprovado"},
+    "checklist": {"Conforme": "conforme", "Atenção": "atencao", "Não conforme": "nao_conforme", "Não aplicável": "nao_aplicavel"},
+    "reproducao": {"Reproduzido": "reproduzido", "Divergente": "divergente", "Fonte alterada": "fonte_alterada", "Com erro": "com_erro"},
+    "relevancia": {"Alta": "alta", "Moderada": "moderada", "Baixa": "baixa", "Limitação": "limitacao", "Não sustentada": "nao_sustentada"},
+    "avaliacao": {"Adequado": "adequado", "Atenção": "atencao", "Insuficiente": "insuficiente", "Não aplicável": "nao_aplicavel"},
+    "severidade": {"Alta": "alta", "Média": "media"},
+    "faixa": {"Alta": "alta", "Adequada": "adequada", "Baixa": "baixa", "Insuficiente": "insuficiente"},
+}

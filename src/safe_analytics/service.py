@@ -43,7 +43,7 @@ from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answe
 from . import valores
 from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
-from .rotulos_auditoria import CHECKLIST, DECISAO, ENUMS, REPRODUCAO
+from .rotulos_auditoria import CHECKLIST, DECISAO, ENUMS, GRAVADOS_0_22, REPRODUCAO
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
@@ -142,7 +142,10 @@ class LevelCache:
 #   2. uma revisao pode chegar com o rotulo em vez do codigo, de cliente que nao foi atualizado.
 #
 # Dossie gerado a partir do passo 4 nao passa por aqui para nada: ele ja nasce com codigo.
-_CODIGO_POR_ROTULO = {nome: {rotulo: codigo for codigo, rotulo in enum.items()} for nome, enum in ENUMS.items()}
+# A tabela e CONGELADA (rotulos como a 0.22 os gravou), e nao a inversa do mapa vivo: invertendo o
+# mapa, renomear um rotulo de exibicao fazia o dossie ja gravado parar de ser entendido -- a
+# contagem de painel divergente caia para zero e o diagnostico sumia do PDF, em silencio. Ver a
+# secao congelada de rotulos_auditoria.py.
 
 
 def _codigo_de_rotulo(enum: str, texto) -> str | None:
@@ -151,7 +154,7 @@ def _codigo_de_rotulo(enum: str, texto) -> str | None:
         return None
     if texto in ENUMS[enum]:
         return texto
-    return _CODIGO_POR_ROTULO[enum].get(texto)
+    return GRAVADOS_0_22[enum].get(texto)
 
 
 def _derivar(item, enum: str, campo: str, destino: str = "codigo") -> None:

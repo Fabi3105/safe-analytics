@@ -242,3 +242,47 @@ def test_o_mapa_de_rotulos_nao_tem_codigo_repetido_nem_rotulo_vazio():
             assert codigo == codigo.lower() and " " not in codigo, f"{nome}.{codigo}: codigo tem de ser estavel e sem espaco"
             assert rotulo.strip() == rotulo and rotulo, f"{nome}.{codigo}: rotulo vazio ou com espaco sobrando"
     assert len(ROTULOS) == 23, f"o conjunto de rotulos mudou de tamanho: {len(ROTULOS)}"
+
+
+def test_renomear_rotulo_nao_cega_a_leitura_do_dossie_ja_gravado(monkeypatch):
+    """Achado da mutacao de rotulo, e o teste que impede a volta.
+
+    A tabela que traduz rotulo antigo em codigo era a INVERSA do mapa vivo. Com isso, renomear um
+    rotulo de exibicao fazia o dossie JA GRAVADO parar de ser entendido: um painel gravado como
+    "Divergente" deixava de virar `divergente`, a contagem caia para zero, o painel parava de
+    bloquear o parecer na tela e o paragrafo de diagnostico sumia de um PDF reexportado daquele
+    dossie antigo -- em silencio, que e exatamente o defeito que o passo 4 existe para matar.
+
+    A tabela passou a ser congelada (`GRAVADOS_0_22`), porque ela descreve ARQUIVO JA ESCRITO, e
+    arquivo escrito nao muda de ideia quando alguem reescreve a redacao da tela.
+    """
+    antes = _normalizar_dossie(congelado())
+    for enum, codigo in MUTACAO:
+        monkeypatch.setitem(ENUMS[enum], codigo, TEXTO_MUTANTE.format(codigo))
+    depois = _normalizar_dossie(congelado())
+
+    assert depois["reprodutibilidade"]["contagem_codigo"] == antes["reprodutibilidade"]["contagem_codigo"]
+    assert depois["reprodutibilidade"]["contagem_codigo"]["divergente"] >= 1, (
+        "o painel divergente do dossie gravado deixou de ser reconhecido depois de renomear o rotulo"
+    )
+    assert depois["parecer"]["codigo"] == antes["parecer"]["codigo"] == "nao_apta"
+    assert depois["parecer"]["checklist_codigo"] == antes["parecer"]["checklist_codigo"]
+    assert [p["codigo"] for p in depois["reprodutibilidade"]["paineis"]] == [p["codigo"] for p in antes["reprodutibilidade"]["paineis"]]
+    assert [i["codigo"] for i in depois["checklist"]] == [i["codigo"] for i in antes["checklist"]]
+    assert [p["codigo"] for p in depois["pontos"]] == [p["codigo"] for p in antes["pontos"]]
+    # E o PDF daquele dossie antigo continua saindo com o diagnostico.
+    titulos = [p["titulo"] for p in depois["reprodutibilidade"]["paineis"] if p.get("diagnostico")]
+    paragrafos = [b[1] for b in blocks(depois) if b[0] == "p" and any(titulo in b[1] for titulo in titulos)]
+    assert len(paragrafos) == len(titulos) and titulos
+
+
+def test_a_tabela_congelada_cobre_os_oito_enums_e_nao_e_a_inversa_do_mapa():
+    """A tabela congelada tem de estar inteira, e tem de ser independente do mapa de exibicao."""
+    from safe_analytics.rotulos_auditoria import GRAVADOS_0_22
+
+    assert set(GRAVADOS_0_22) == set(ENUMS), f"a tabela congelada cobre {sorted(GRAVADOS_0_22)} e o mapa {sorted(ENUMS)}"
+    for nome, tabela in GRAVADOS_0_22.items():
+        assert set(tabela.values()) == set(ENUMS[nome]), (
+            f"{nome}: a tabela congelada aponta para {sorted(set(tabela.values()))} e os codigos sao {sorted(ENUMS[nome])}"
+        )
+        assert len(tabela) == len(ENUMS[nome]), f"{nome}: rotulo gravado repetido ou faltando"

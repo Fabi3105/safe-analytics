@@ -38,6 +38,7 @@ mesmo: e o que diferencia divida inventariada de divida escondida.
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from typing import NamedTuple
 
@@ -637,6 +638,17 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
     fora = sorted(rotulo for rotulo in ROTULOS if f'"{rotulo}"' not in fonte)
     assert not fora, f"rotulos que nao estao no mapa: {fora}"
 
+    # A exclusao so e segura enquanto o arquivo excluido for DADO. Se ele ganhar logica, passa a
+    # haver um lugar no produto onde decisao por rotulo nao e varrida por ninguem -- e o mapa viraria
+    # justamente o esconderijo que ele existe para acabar. Entao: nada de funcao, classe ou desvio.
+    arvore = ast.parse(fonte)
+    logica = [type(no).__name__ for no in ast.walk(arvore)
+              if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.If, ast.For, ast.While, ast.IfExp, ast.Compare))]
+    assert not logica, (
+        f"{MAPA} ganhou logica ({sorted(set(logica))}), e ele e o unico arquivo que a varredura nao le. "
+        "Mapa e so dado: quem precisa decidir decide no modulo que compara, nunca aqui."
+    )
+
 
 def test_todo_tipo_de_arquivo_das_raizes_esta_classificado():
     """Tipo novo dentro das raizes nao pode passar sem ser lido nem sem ser declarado.
@@ -686,12 +698,16 @@ def test_a_mensagem_de_falha_do_e2e_nao_mostra_nome_de_usuario():
 
     from e2e import caminho_curto
 
-    temporaria = Path(tempfile.gettempdir())
+    temporaria = Path(tempfile.gettempdir()).resolve()
     dentro = temporaria / "e2e-abc123" / "e2e-falha.png"
     assert caminho_curto(dentro) == "e2e-abc123/e2e-falha.png"
     assert str(temporaria) not in caminho_curto(dentro)
-    # Fora da pasta temporaria sobra so o nome: nunca o caminho inteiro.
-    assert caminho_curto(RAIZ / "frontend" / "e2e-falha.png") == "e2e-falha.png"
+    # Fora da pasta temporaria sobra so o nome: nunca o caminho inteiro. O caminho de fora e montado
+    # a partir da RAIZ do sistema, e nao do checkout: este proprio repositorio pode estar dentro da
+    # pasta temporaria (e num worktree de prova ele esta), e nesse caso um caminho do checkout seria
+    # "dentro" e o teste mediria o ramo errado.
+    fora = Path(temporaria.anchor) / "fora-da-pasta-temporaria" / "e2e-falha.png"
+    assert caminho_curto(fora) == "e2e-falha.png"
     # E a linha que imprime continua passando pelo encurtador, e nao pelo caminho cru.
     fonte = (RAIZ / "scripts" / "e2e.py").read_text(encoding="utf-8")
     impressoes = [linha.strip() for linha in fonte.splitlines() if "e2e-falha.png" in linha and "print(" in linha]

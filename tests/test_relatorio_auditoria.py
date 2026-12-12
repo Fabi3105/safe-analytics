@@ -108,17 +108,20 @@ def test_paragrafo_do_checklist_confere_com_a_propria_lista(servico):
     _adulterar(service, doc["id"])
     dossie = service.generate_dossier(doc["id"])
 
-    chaves = list(dossie["parecer"]["checklist"])
-    assert len(chaves) == 4, f"o dicionario do checklist mudou de forma: {chaves}"
-    esperado = [sum(1 for item in dossie["checklist"] if item["status"] == chave) for chave in chaves]
-    assert sum(esperado) == len(dossie["checklist"]), "ha item de checklist com situacao fora das quatro chaves"
+    # Contado por CODIGO a partir da lista. A ordem vem das chaves do dicionario gravado, so para
+    # saber qual numero e qual; contar por rotulo aqui faria este teste quebrar quando a redacao
+    # mudasse, medindo redacao em vez de contagem.
+    codigos = list(dossie["parecer"]["checklist_codigo"])
+    assert len(codigos) == 4, f"o dicionario do checklist mudou de forma: {codigos}"
+    esperado = [sum(1 for item in dossie["checklist"] if item["codigo"] == codigo) for codigo in codigos]
+    assert sum(esperado) == len(dossie["checklist"]), "ha item de checklist com codigo fora dos quatro"
 
     sintese = [texto for texto in (b[1] for b in blocks(dossie) if b[0] == "p") if texto.startswith("Checklist:")]
     assert len(sintese) == 1, f"esperava um paragrafo-sintese do checklist, achei {len(sintese)}"
     numeros = [int(n) for n in re.findall(r"\d+", sintese[0])]
     assert numeros == esperado, (
         f"o paragrafo do checklist diz {numeros} e a lista do dossie tem {esperado} "
-        f"(ordem {chaves}). Paragrafo: {sintese[0]!r}"
+        f"(ordem {codigos}). Paragrafo: {sintese[0]!r}"
     )
 
 
