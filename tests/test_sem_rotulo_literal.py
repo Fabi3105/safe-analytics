@@ -295,9 +295,9 @@ PERMITIDOS = (
     # 1. HOMONIMOS: nove ocorrencias, medidas, nao estimadas.
     Permitido("src/safe_analytics/analysis.py", "Média", (83,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao do painel, nao severidade"),
-    Permitido("src/safe_analytics/audit_report.py", "Média", (235,), 1, HOMONIMO,
+    Permitido("src/safe_analytics/audit_report.py", "Média", (237,), 1, HOMONIMO,
               "homonimo: cabecalho da coluna da tabela descritiva do PDF"),
-    Permitido("src/safe_analytics/evidence.py", "Média", (384,), 1, HOMONIMO,
+    Permitido("src/safe_analytics/evidence.py", "Média", (385,), 1, HOMONIMO,
               "homonimo: medida recomendada (Media ou Mediana), enum de outra coisa, catalogo do passo 6"),
     Permitido("frontend/src/App.jsx", "Média", (2149,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
@@ -310,21 +310,21 @@ PERMITIDOS = (
     Permitido("frontend/src/Perguntas.jsx", "Média", (8,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao oferecida na pergunta"),
     # 2. CHAVES GRAVADAS NO COFRE: duas linhas, oito literais, formato de arquivo congelado.
-    Permitido("src/safe_analytics/evidence.py", "Reproduzido", (35,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Reproduzido", (36,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Divergente", (35,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Divergente", (36,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Fonte alterada", (35,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Fonte alterada", (36,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Com erro", (35,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Com erro", (36,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Conforme", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Conforme", (37,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Atenção", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Atenção", (37,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Não conforme", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Não conforme", (37,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Não aplicável", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Não aplicável", (37,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
     # 3. OUTRO ENUM: o status da conciliacao, que o passo 6 converte junto com os rotulos legados.
     Permitido("src/safe_analytics/audit_checks.py", "Divergente", (147, 159, 163), 3, OUTRO_ENUM,
@@ -1141,6 +1141,65 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 # nivel acima: ela sai do universo que se enumera sozinho, `git ls-files`.
 
 
+# A PARTICAO MEDIDA, exata e num lugar so. Nao e piso.
+#
+# ACHADO desta rodada: `assert len(FURO_DECLARADO) >= 18` e PISO, entao 21 entradas passavam e a
+# prosa podia dizer 18 sem nada ficar vermelho -- e dizia: o corpo da PR afirmava "18 entradas" e o
+# relatorio "18 entradas e 78 arquivos", contra 21 e 81 medidos. Mesma classe do marcador do README:
+# numero apresentado como EXATO sem nada que o sustente.
+#
+# Entao os quatro numeros da particao ficam aqui, com igualdade exata, e cada um reprova nomeando o
+# medido E o escrito. Eles sao os numeros que a prosa narra; arquivo novo no repositorio muda um
+# deles, e atualizar a linha e o passo que mantem a prosa e o medido no mesmo lugar.
+PARTICAO_MEDIDA = {
+    "universo": 161,   # git ls-files, tudo que esta versionado
+    "varridos": 65,    # o que a varredura abre e le
+    "furo": 81,        # declarado em FURO_DECLARADO, arquivo por arquivo
+    "binarios": 15,    # .png 14 + .gz 1, o que define o universo
+}
+ENTRADAS_DO_FURO = 21  # padroes em FURO_DECLARADO, nao arquivos
+
+
+def test_os_numeros_da_particao_sao_exatos_e_nao_piso():
+    """EIXO 7: numero narrado que divergiu do medido reprova nomeando os dois.
+
+    Motivo esperado, se falhar: o repositorio ganhou ou perdeu arquivo e a prosa que cita estes
+    numeros (corpo da PR, relatorio) ficou mais larga ou mais estreita que o medido -- o defeito que
+    ja travou a PR #9 duas vezes, e que aqui passou porque a asercao era `>= 18`.
+    """
+    from pathlib import Path as _Path
+
+    universo = _universo()
+    medido = {
+        "universo": len(universo),
+        "varridos": len(set(fontes_do_produto())),
+        "furo": len(set(_arquivos_do_furo())),
+        "binarios": len([n for n in universo if _Path(n).suffix in SUFIXOS_BINARIOS]),
+    }
+    erradas = {chave: (medido[chave], PARTICAO_MEDIDA[chave]) for chave in PARTICAO_MEDIDA
+               if medido[chave] != PARTICAO_MEDIDA[chave]}
+    assert not erradas, (
+        "numero da particao que nao fecha (medido, escrito): "
+        + ", ".join(f"{chave}: medido {m}, escrito {e}" for chave, (m, e) in sorted(erradas.items()))
+        + ". Igualdade exata, nao piso: numero apresentado como exato sem nada que o sustente e a "
+          "mesma classe do marcador do README."
+    )
+    assert len(FURO_DECLARADO) == ENTRADAS_DO_FURO, (
+        f"o furo tem {len(FURO_DECLARADO)} entrada(s) e esta escrito {ENTRADAS_DO_FURO}. "
+        "O corpo da PR e o relatorio citam este numero."
+    )
+    # E a soma das contagens declaradas entrada por entrada tem de dar o total de arquivos do furo.
+    soma = sum(quantos for _, quantos, _, _ in FURO_DECLARADO)
+    assert soma == PARTICAO_MEDIDA["furo"], (
+        f"as contagens das {len(FURO_DECLARADO)} entradas somam {soma} e o furo tem "
+        f"{PARTICAO_MEDIDA['furo']} arquivos"
+    )
+    # E a particao FECHA: varridos + furo + binarios == universo, aritmetica e nao promessa.
+    assert medido["varridos"] + medido["furo"] + medido["binarios"] == medido["universo"], (
+        f"{medido['varridos']} + {medido['furo']} + {medido['binarios']} != {medido['universo']}"
+    )
+
+
 def test_a_particao_do_repositorio_e_total():
     """EIXO 1 e 6: todo arquivo versionado esta varrido ou no furo, e nada esta nos dois.
 
@@ -1223,7 +1282,10 @@ def test_o_furo_declarado_tem_contagem_justificativa_e_condicao_de_saida():
     E cada entrada tem CONDICAO DE SAIDA -- o passo que a tira de la. Furo sem condicao de saida e
     divida escondida: o leitor nao tem como saber se aquilo e temporario ou permanente.
     """
-    assert len(FURO_DECLARADO) >= 18, f"o furo encolheu para {len(FURO_DECLARADO)} entradas"
+    assert len(FURO_DECLARADO) == ENTRADAS_DO_FURO, (
+        f"o furo tem {len(FURO_DECLARADO)} entrada(s) e esta escrito {ENTRADAS_DO_FURO}. "
+        "Igualdade exata, nao piso: com piso, 21 entradas passavam enquanto a prosa dizia 18."
+    )
     orfaos = sorted(set(FURO_QUE_CARREGA_ROTULO) - {p for p, _, _, _ in FURO_DECLARADO})
     assert not orfaos, f"declaracao de 'carrega rotulo' para padrao que nao esta no furo: {orfaos}"
     vistos = set()

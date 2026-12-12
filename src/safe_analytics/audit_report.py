@@ -19,7 +19,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
-from .identidade import CAMPO_DE_DIVERGENCIA, conta_como, frase_de_contagem, para_documento
+from .identidade import CAMPO_DE_DIVERGENCIA, conta_como, frase_de_contagem, frase_de_divergencia, para_documento
 from .rotulos_auditoria import DECISAO
 
 ACTIONS = {"mascarar": "Mascarada", "pseudonimizar": "Pseudonimizada", "remover": "Removida"}
@@ -102,11 +102,13 @@ def blocks(dossier: dict) -> list[tuple]:
     # Divergencia entre o que esta GRAVADO no cofre e o que foi recalculado na leitura. Fica na
     # sintese, onde o auditor olha primeiro, porque e ela que diz que o numero mostrado nao e o que
     # foi assinado. Nomear so no dicionario seria o mesmo erro da frase do checklist.
+    #
+    # A FRASE E MONTADA EM `identidade`, campo por campo e com teto. A versao anterior interpolava
+    # `str()` do dicionario lido do cofre -- `Gravado: {'ACHADO AUTORAL ...': 99, 'conforme': 1}` --,
+    # em *repr* de Python e sem limite de tamanho: o escape fecha injecao, mas forma e tamanho do
+    # que chega ao documento do cliente eram decididos pelo conteudo do cofre, nao por nos.
     for divergencia in dossier.get(CAMPO_DE_DIVERGENCIA) or []:
-        out.append(("p", f"ATENÇÃO: o campo {divergencia['campo']} gravado no cofre não corresponde ao "
-                         f"recalculado a partir dos itens deste dossiê. Gravado: {divergencia['gravado']}. "
-                         f"Recalculado: {divergencia['derivado']}. A revisão do auditor está presa ao "
-                         f"conteúdo gravado; confira a origem do dossiê antes de usar estes números."))
+        out.append(("p", frase_de_divergencia(divergencia)))
     out.append(("p", "Esta síntese aplica critérios objetivos, descritos na seção 13. Ela apoia o julgamento do auditor e não substitui uma opinião de auditoria."))
     points = dossier.get("pontos", [])
     out.append(("h2", "Pontos de auditoria"))

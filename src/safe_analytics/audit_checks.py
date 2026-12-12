@@ -19,7 +19,7 @@ from .analysis import default_panels, is_additive
 from .cleaning import numeric_text_sql
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
 from .negocio import STRAY_SHARE, complete_period
-from .identidade import conta_como
+from .identidade import conta_como, para_documento
 from .rotulos_auditoria import CHECKLIST, SEVERIDADE
 
 MATERIALITY = 0.005
@@ -440,7 +440,7 @@ def build_checklist(dossier: dict) -> list[dict]:
                           risk="Lacunas podem simular quedas ou tendências.", action="Confirmar se os períodos foram carregados por completo."))
     rows.append(_item("Completude", "Os vazios estão distribuídos sem viés?", "atencao" if missing else "conforme", f"Concentrados em: {', '.join(missing)}." if missing else "Sem concentração relevante nas colunas testadas.", "5",
                       risk="Vazios concentrados distorcem comparações.", action="Entender a causa antes de comparar grupos."))
-    rows.append(_item("Qualidade", "A aptidão dos dados é suficiente?", "conforme" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "nao_conforme", f"Nota {fit['nota']:.1f} de 100 ({fit['faixa']}).".replace(".", ",", 1), "5", True,
+    rows.append(_item("Qualidade", "A aptidão dos dados é suficiente?", "conforme" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "nao_conforme", f"Nota {fit['nota']:.1f} de 100 ({para_documento(fit, 'faixa')}).".replace(".", ",", 1), "5", True,
                       "Dados de baixa qualidade não sustentam conclusões.", "Tratar as dimensões com menor nota."))
     if benford:
         rows.append(_item("Risco", "Valores monetários seguem a Lei de Benford?", "atencao" if off else "conforme", f"Desvio em: {', '.join(off)}." if off else f"{len(benford)} coluna(s) sem não conformidade.", "5",

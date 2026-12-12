@@ -42,6 +42,7 @@ from safe_analytics.identidade import (
     codigo_de,
     conta_como,
     contar_por_codigo,
+    frase_de_divergencia,
     nao_reconhecido,
     para_documento,
 )
@@ -132,18 +133,31 @@ def _adulterar(service, doc_id: str) -> None:
     service.vault.write_json(f"analises/{doc_id}", salvo)
 
 
-def _dossie_de_cliente_antigo(dossie: dict, enum: str, campo: str, valor: str) -> dict:
-    """O dossie como um cliente antigo o tem: sem campo derivado nenhum, e com um valor estranho."""
+def _dossie_de_cliente_antigo(dossie: dict, enum: str, campo: str, valor: str, apagar_codigo: bool = True) -> dict:
+    """O dossie como um cliente antigo o tem: sem campo derivado nenhum, e com um valor estranho.
+
+    AS DUAS PONTAS SAO INDEPENDENTES, e isso e parte do conserto do achado A. Este auxiliar apagava
+    o codigo SEMPRE, antes de plantar o rotulo, entao a cena "codigo valido e rotulo que nenhuma
+    tabela conhece" era IMPOSSIVEL de construir: os oito casos da bateria exercitavam uma porta so
+    (codigo ausente) e a outra -- codigo presente e discordante do rotulo -- ficava fail-open por
+    tres rodadas, com o rotulo desconhecido saindo limpo no PDF e no DOCX dos sete enums.
+
+    Auxiliar de fixture que fecha uma combinacao e uma guarda invisivel: nenhum teste fica vermelho
+    por causa dele, e a cena que ele impede simplesmente nao existe para ninguem.
+    `test_o_auxiliar_de_fixture_monta_a_cena_de_codigo_valido_com_rotulo_estranho` cobra que esta
+    ponta continue montavel.
+    """
     bruto = json.loads(json.dumps(dossie))
-    for alvo in (bruto.get("parecer") or {}, bruto.get("aptidao") or {}):
-        alvo.pop("codigo", None)
-    bruto.get("parecer", {}).pop("checklist_codigo", None)
-    bruto.get("reprodutibilidade", {}).pop("contagem_codigo", None)
-    for lista in ("checklist", "pontos", "criterios_analise", "resultados"):
-        for item in bruto.get(lista) or []:
-            item.pop("codigo", None)
-    for painel in bruto.get("reprodutibilidade", {}).get("paineis") or []:
-        painel.pop("codigo", None)
+    if apagar_codigo:
+        for alvo in (bruto.get("parecer") or {}, bruto.get("aptidao") or {}):
+            alvo.pop("codigo", None)
+        bruto.get("parecer", {}).pop("checklist_codigo", None)
+        bruto.get("reprodutibilidade", {}).pop("contagem_codigo", None)
+        for lista in ("checklist", "pontos", "criterios_analise", "resultados"):
+            for item in bruto.get(lista) or []:
+                item.pop("codigo", None)
+        for painel in bruto.get("reprodutibilidade", {}).get("paineis") or []:
+            painel.pop("codigo", None)
     # E agora o valor que nenhuma tabela conhece, no campo do enum pedido.
     if enum == "situacao":
         bruto["parecer"][campo] = valor
@@ -789,3 +803,664 @@ def _alvo_do_enum(dossie: dict, enum: str) -> dict:
         return next(p for p in dossie["reprodutibilidade"]["paineis"] if p["status"] == "Valor Traduzido")
     return {"checklist": dossie["checklist"], "severidade": dossie["pontos"],
             "avaliacao": dossie["criterios_analise"], "relevancia": dossie["resultados"]}[enum][0]
+
+
+# =============================================================================================
+# RODADA 3, NONO SITIO: o alcance do pino deixa de ser um arquivo escrito a mao
+# =============================================================================================
+#
+# O pino do documento varria UM arquivo, `audit_report.py`, escrito a mao em `MODULO_DE_ENTREGA`.
+# Medido: o nono sitio passava inteiro por fora dele, e nada ficava vermelho.
+#
+#   service.py      logava `situacao=dossier["parecer"]["situacao"]` no evento `dossie_gerado`
+#                   (o ROTULO), e `situacao=DECISAO[codigo]` no `revisao_registrada` -- dois enums
+#                   diferentes sob a MESMA chave de detalhe
+#   audit.py:49     montava o detalhe do evento com `str(details["situacao"])`
+#   audit_report    imprime esse detalhe na secao 11, "Ressalvas e trilha"
+#
+# `dados v1, Nao apta` chegando ao PDF entregue ao cliente. Invisivel as tres guardas por
+# construcao: o pino derivado varria so o modulo de entrega e procurava nomes de campo bruto, e
+# `e["detalhe"]` nao e um deles; `test_nenhum_subscrito_nu_novo_...` procura COMPARACAO com codigo de
+# auditoria, e `str()` nao compara nada; e a regra dura valia so no modulo de entrega.
+#
+# ESTA E A MESMA CORRECAO DE FORMA QUE A VARREDURA DE ROTULO JA RECEBEU: o alcance para de ser uma
+# lista escrita a mao e passa a ser DERIVADO. Aqui ele sai de quem importa o que -- o modulo de
+# entrega, quem o importa (direta ou transitivamente) e tudo o que esses importam: o conjunto de
+# modulos cujo texto pode chegar ao documento. E a totalidade do alcance e verificada como particao,
+# contra o universo que se enumera sozinho (os modulos do pacote), e nao prometida em comentario.
+#
+# E A REGRA DENTRO DO ALCANCE E A PROPRIEDADE, nao o nome do arquivo: enum de identidade que CHEGA A
+# TEXTO ENTREGUE passa pela identidade. O discriminador e virar texto -- f-string, `str()`, `format`,
+# `join` --, porque e isso que distingue o sitio perigoso do subscrito que so decide (coberto pela
+# outra varredura) ou que so passa o valor adiante. Sem esse discriminador a regra dura em 51 modulos
+# gritaria em 30 sitios legitimos, e guarda que grita no legitimo acaba desligada.
+
+PACOTE = RAIZ / "src" / "safe_analytics"
+
+# Chamadas que CONSTROEM TEXTO a partir do valor lido. Dentro de uma delas, o campo bruto esta a
+# caminho do leitor humano.
+CONSTROEM_TEXTO = {"str", "format", "join", "upper", "lower", "title", "capitalize"}
+
+# As funcoes da identidade. Leitura de campo bruto dentro de uma delas e a propria identidade
+# trabalhando, e nao um desvio dela.
+CHAMADAS_DE_IDENTIDADE = {
+    "para_documento", "codigo_de", "nao_reconhecido", "conta_como", "frase_de_contagem",
+    "rotulo_do_codigo", "texto_da_trilha", "derivar", "divergencia_do_par", "codigo_de_rotulo",
+    "frase_de_divergencia", "texto_do_cofre", "contar_por_codigo",
+}
+
+# Modulos do pacote declarados FORA do alcance, com motivo e condicao de saida. A particao abaixo
+# cobra que nao haja mais nenhum: modulo que nao esta no alcance derivado nem aqui reprova NOMEANDO
+# o modulo, que e o que faltava quando o nono sitio existia.
+FORA_DO_ALCANCE = {
+    "__init__.py": (
+        "marcador do pacote: carrega so a versao, e nenhum caminho de entrega passa por ele -- ele e "
+        "importado por todo mundo e nao importa ninguem, entao nao ha texto dele para chegar ao "
+        "documento.",
+        "nao sai: marcador de pacote nao carrega texto de enum",
+    ),
+}
+
+# Leitura de campo bruto de enum que vira TEXTO dentro do alcance, declarada uma por uma, com
+# CONTAGEM, motivo e condicao de saida. Mesma forma do furo declarado da varredura de rotulo: nao e
+# "deixa passar", e divida com endereco, e contagem que muda reprova nomeando o arquivo.
+#
+# As duas entradas sao o mesmo homonimo: `roles["status"]` e NOME DE COLUNA da base do cliente, lido
+# do mapa de papeis, e o texto construido com ele e SQL -- nao chega a leitor nenhum como rotulo. O
+# enum `status` do dossie (checklist e reproducao) nao passa por aqui.
+LEITURA_BRUTA_DECLARADA = {
+    ("src/safe_analytics/negocio.py", "status"): (
+        2,
+        "roles['status']: nome da coluna de situacao da base do cliente, interpolado em SQL de "
+        "negocio. Nao e enum do dossie e nao vira texto para leitor nenhum.",
+        "nao sai: nome de coluna e identificador, e renomea-lo invalidaria analise gravada",
+    ),
+    ("src/safe_analytics/exportacao.py", "status"): (
+        1,
+        "roles['status']: o mesmo nome de coluna, interpolado na clausula do SQL exportado ao "
+        "cliente. Identificador de coluna, nao rotulo de enum.",
+        "nao sai: mesmo motivo do sitio de negocio.py",
+    ),
+}
+
+
+def _importes_do_pacote() -> dict[str, set[str]]:
+    """Para cada modulo do pacote, os modulos DO PROPRIO PACOTE que ele importa."""
+    modulos = {caminho.stem: caminho for caminho in PACOTE.glob("*.py")}
+    grafo: dict[str, set[str]] = {}
+    for nome, caminho in modulos.items():
+        vizinhos: set[str] = set()
+        for no in ast.walk(ast.parse(caminho.read_text(encoding="utf-8"))):
+            if isinstance(no, ast.ImportFrom) and no.level == 1:
+                if no.module:
+                    vizinhos.add(no.module.split(".")[0])
+                vizinhos.update(alias.name for alias in no.names)
+            elif isinstance(no, ast.Import):
+                vizinhos.update(alias.name.split(".")[1] for alias in no.names
+                                if alias.name.startswith("safe_analytics."))
+        grafo[nome] = {vizinho for vizinho in vizinhos if vizinho in modulos}
+    return grafo
+
+
+def _fecho(grafo: dict[str, set[str]], inicio) -> set[str]:
+    vistos: set[str] = set()
+    pilha = list(inicio)
+    while pilha:
+        atual = pilha.pop()
+        if atual in vistos:
+            continue
+        vistos.add(atual)
+        pilha.extend(grafo.get(atual, ()))
+    return vistos
+
+
+def alcance_da_entrega() -> set[str]:
+    """Os modulos cujo texto pode chegar ao documento entregue, DERIVADOS de quem importa o que.
+
+    O modulo de entrega, quem o importa (direta ou transitivamente) e tudo o que esses importam. O
+    terceiro termo e o que pega `audit.py`: ele nao e importado pelo modulo de entrega -- a trilha
+    entra no dossie como ARGUMENTO, montada pelo `service`, que importa os dois.
+    """
+    grafo = _importes_do_pacote()
+    entrega = Path(MODULO_DE_ENTREGA).stem
+    importadores = {nome for nome in grafo if nome != entrega and entrega in _fecho(grafo, {nome})}
+    return {f"{nome}.py" for nome in _fecho(grafo, {entrega} | importadores)}
+
+
+def test_o_alcance_do_pino_e_derivado_e_a_particao_dos_modulos_e_total():
+    """EIXO 1: modulo do pacote que nao esta no alcance derivado nem declarado fora reprova nomeando.
+
+    Motivo esperado, se falhar: o alcance encolheu (ou um modulo novo entrou) e existe modulo cujo
+    texto pode chegar ao documento sem ninguem varrer e sem ninguem declarar -- exatamente a posicao
+    em que `audit.py` estava quando `dados v1, Nao apta` chegava ao PDF.
+
+    MUTACAO POR EIXO desta guarda: tirando um modulo do alcance derivado (por exemplo `audit`), ele
+    cai em nenhum dos dois conjuntos e este teste fica vermelho NOMEANDO o modulo. Guarda cujo
+    alcance pode ser encolhido em silencio nao e guarda derivada.
+    """
+    universo = {caminho.name for caminho in PACOTE.glob("*.py")}
+    assert len(universo) >= 50, f"so {len(universo)} modulo(s) no pacote; a enumeracao pode estar cega"
+    alcance = alcance_da_entrega()
+    fora = set(FORA_DO_ALCANCE)
+
+    nos_dois = sorted(alcance & fora)
+    assert not nos_dois, (
+        f"modulo(s) ao mesmo tempo no alcance e declarado(s) fora: {nos_dois}. "
+        "A particao e exclusiva: ou o texto dele pode chegar ao documento, ou nao pode."
+    )
+    em_nenhum = sorted(universo - alcance - fora)
+    assert not em_nenhum, (
+        "modulo(s) do pacote que o pino nao alcanca e ninguem declarou fora:\n"
+        + "\n".join(f"  {nome}" for nome in em_nenhum)
+        + "\n\nOu ele entra no alcance (se o texto dele pode chegar ao documento entregue), ou entra "
+          "em FORA_DO_ALCANCE com motivo e condicao de saida. Alcance escrito a mao foi o que deixou "
+          "o nono sitio passar."
+    )
+    sobrando = sorted(fora - universo)
+    assert not sobrando, f"declaracao de fora-do-alcance para modulo que nao existe: {sobrando}"
+    assert alcance | fora == universo
+    # O proprio modulo de entrega esta no alcance, e os tres modulos do nono sitio tambem.
+    for nome in (Path(MODULO_DE_ENTREGA).name, "audit.py", "service.py", "evidence.py"):
+        assert nome in alcance, f"{nome} saiu do alcance derivado do pino"
+    for nome, (motivo, saida) in FORA_DO_ALCANCE.items():
+        assert len(motivo) > 60, f"{nome}: motivo curto demais"
+        assert len(saida) > 20, f"{nome}: sem condicao de saida escrita"
+
+
+def _leituras_brutas_que_viram_texto(fonte: str) -> list[tuple[int, str]]:
+    """Linhas do modulo onde um campo bruto de enum e lido e vira TEXTO, fora da identidade."""
+    achados: list[tuple[int, str]] = []
+
+    def visitar(no, em_texto: bool, em_identidade: bool) -> None:
+        if isinstance(no, ast.JoinedStr):
+            em_texto = True
+        if isinstance(no, ast.Call):
+            chamada = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
+            em_texto = em_texto or chamada in CONSTROEM_TEXTO
+            em_identidade = em_identidade or chamada in CHAMADAS_DE_IDENTIDADE
+        if (isinstance(no, ast.Subscript) and isinstance(no.slice, ast.Constant)
+                and no.slice.value in CAMPOS_BRUTOS and not isinstance(no.ctx, ast.Store)
+                and em_texto and not em_identidade):
+            achados.append((no.lineno, no.slice.value))
+        for filho in ast.iter_child_nodes(no):
+            visitar(filho, em_texto, em_identidade)
+
+    visitar(ast.parse(fonte), False, False)
+    return achados
+
+
+def test_enum_que_chega_a_texto_entregue_passa_pela_identidade_em_todo_o_alcance():
+    """EIXO 2: campo bruto de enum virando texto, em QUALQUER modulo do alcance, reprova.
+
+    A propriedade nao e sobre o nome do arquivo: enum de identidade que chega a texto entregue passa
+    pela identidade. O nono sitio ficava de fora porque a regra dura valia num arquivo so.
+
+    Motivo esperado, se falhar: um modulo do alcance voltou a montar texto com o rotulo gravado sem
+    passar por `identidade` -- e esse texto chega ao documento do cliente congelado no idioma e na
+    redacao do dia em que foi escrito, sem aviso quando o valor nao e reconhecido.
+    """
+    alcance = alcance_da_entrega()
+    fora, lidos = [], 0
+    medido: dict[tuple[str, str], int] = {}
+    for caminho in sorted(PACOTE.glob("*.py")):
+        nome = caminho.relative_to(RAIZ).as_posix()
+        if caminho.name not in alcance:
+            continue
+        lidos += 1
+        for linha, campo in _leituras_brutas_que_viram_texto(caminho.read_text(encoding="utf-8")):
+            chave = (nome, campo)
+            if chave in LEITURA_BRUTA_DECLARADA:
+                medido[chave] = medido.get(chave, 0) + 1
+                continue
+            donos = sorted(e for e, c in CAMPO_BRUTO_POR_ENUM.items() if c == campo)
+            fora.append(f"{nome}:{linha} monta texto com [{campo!r}] cru (enum {donos})")
+    assert lidos >= 50, f"a varredura leu so {lidos} modulo(s) do alcance; ela pode estar cega"
+    assert not fora, (
+        "campo bruto de enum virando texto entregue sem passar pela identidade:\n" + "\n".join(fora)
+        + "\n\nUse identidade.para_documento (item com o par rotulo/codigo) ou "
+          "identidade.rotulo_do_codigo (so o codigo, como na trilha). O documento entregue nao pode "
+          "imprimir enum que nenhuma guarda olhou."
+    )
+    # E a declaracao e conferida NOS DOIS SENTIDOS, com contagem: entrada que deixou de descrever o
+    # repositorio serve para calar surpresa, e contagem que cresceu e sitio novo entrando calado.
+    erradas = {}
+    for chave, (quantos, motivo, saida) in LEITURA_BRUTA_DECLARADA.items():
+        assert (RAIZ / chave[0]).is_file(), f"{chave}: arquivo declarado nao existe"
+        assert chave[0] in {f"src/safe_analytics/{n}" for n in alcance}, f"{chave}: declarado fora do alcance"
+        assert len(motivo) > 60, f"{chave}: motivo curto demais"
+        assert len(saida) > 20, f"{chave}: sem condicao de saida escrita"
+        if medido.get(chave, 0) != quantos:
+            erradas[chave] = (medido.get(chave, 0), quantos)
+    assert not erradas, (
+        "leitura bruta declarada cuja contagem nao fecha (medido, escrito): "
+        + ", ".join(f"{chave}: medido {m}, escrito {e}" for chave, (m, e) in sorted(erradas.items()))
+        + ". Contagem de excecao que nao fecha e afirmacao mais larga que o medido."
+    )
+
+
+# Os sitios NOVOS que o alcance derivado passou a cobrir, com o sitio do documento que cada um
+# alimenta. Um caso de bateria por sitio, afirmando o texto que chega ao documento.
+SITIOS_NOVOS_NO_ALCANCE = (
+    ("src/safe_analytics/audit.py", "detalhe do evento na tabela da trilha, secao 11"),
+    ("src/safe_analytics/evidence.py", "resultado do criterio de aptidao, secao 3"),
+    ("src/safe_analytics/audit_checks.py", "evidencia do item de qualidade do checklist, secao 2"),
+)
+
+
+def test_os_sitios_novos_do_alcance_estao_inventariados_e_consertados():
+    """Sitio novo alcancado sem caso de bateria e alcance que cresceu sem medir nada."""
+    alcance = alcance_da_entrega()
+    for arquivo, sitio in SITIOS_NOVOS_NO_ALCANCE:
+        assert (RAIZ / arquivo).is_file(), f"{arquivo} nao existe"
+        assert Path(arquivo).name in alcance, f"{arquivo} nao esta no alcance derivado"
+        assert len(sitio) > 20, f"{arquivo}: o sitio do documento nao esta descrito"
+        # E nenhum deles le campo bruto virando texto: eles foram CONSERTADOS, nao declarados.
+        achados = _leituras_brutas_que_viram_texto((RAIZ / arquivo).read_text(encoding="utf-8"))
+        nao_declarados = [(linha, campo) for linha, campo in achados
+                          if (arquivo, campo) not in LEITURA_BRUTA_DECLARADA]
+        assert not nao_declarados, (
+            f"{arquivo} ({sitio}): sitio novo voltou a montar texto com campo bruto: {nao_declarados}"
+        )
+
+
+# =============================================================================================
+# RODADA 3, ACHADO A: a apresentacao vem do CODIGO, e discordancia do par e NOMEADA
+# =============================================================================================
+#
+# A versao anterior de `para_documento` imprimia `item[rotulo]` e so acrescentava o aviso. Com o
+# codigo VALIDO, o rotulo gravado nunca era consultado -- `_derivar` devolve antes de olha-lo --,
+# entao rotulo que nenhuma tabela conhece saia LIMPO no PDF e no DOCX dos sete enums do dossie.
+# Medido, com o codigo preservado e o rotulo trocado por "Texto Que Nenhuma Tabela Conhece":
+#
+#   situacao / faixa / reproducao / checklist / severidade / avaliacao / relevancia
+#   no PDF=True  no DOCX=True  COM aviso=False
+#
+# Falsificava a promessa do corpo da PR em letra: "valor gravado que nenhuma tabela reconhece recebe
+# uma marca declarada". E A BATERIA NAO PODIA VER: `_dossie_de_cliente_antigo` apagava o codigo
+# antes de plantar o rotulo, entao a cena era INATINGIVEL. Auxiliar de fixture que fecha uma
+# combinacao e uma guarda invisivel -- nenhum teste fica vermelho por causa dele.
+#
+# A propriedade agora: com codigo valido, o texto impresso e o rotulo do mapa DE HOJE para aquele
+# codigo (o idioma da sessao, nao o que estava gravado), e rotulo gravado que nao resolve para
+# aquele codigo aparece NOMEADO, pelo mesmo mecanismo que o campo de contagem gravado. Isso vale
+# para o passo 5 inteiro, quando codigo valido com rotulo em outro idioma passa a ser o caso normal.
+
+# Rotulo que nenhuma tabela, viva ou congelada, conhece.
+ROTULO_FORA_DO_MAPA = "Texto Que Nenhuma Tabela Conhece"
+
+# E, para o segundo eixo, rotulo que resolve para um codigo DIFERENTE do gravado: o caso mais
+# incomodo, porque o texto gravado e um rotulo legitimo -- so nao e o daquele codigo.
+ROTULO_DE_OUTRO_CODIGO = {"situacao": "Apta", "codigo_esperado": "nao_apta"}
+
+
+def test_o_auxiliar_de_fixture_monta_a_cena_de_codigo_valido_com_rotulo_estranho():
+    """A cena que ficou inatingivel por tres rodadas tem de ser montavel, e isto o cobra.
+
+    Motivo esperado, se falhar: o auxiliar voltou a apagar o codigo junto com o plantio do rotulo, e
+    a bateria do achado A passa a medir a mesma porta que a bateria antiga -- verde por a cena ter
+    deixado de existir, nao por o conserto estar de pe.
+    """
+    base = {"parecer": {"situacao": "Não apta", "codigo": "nao_apta", "checklist_codigo": {}},
+            "aptidao": {"faixa": "Alta", "codigo": "alta"},
+            "checklist": [{"status": "Conforme", "codigo": "conforme"}],
+            "pontos": [], "criterios_analise": [], "resultados": [],
+            "reprodutibilidade": {"paineis": [], "contagem_codigo": {}}}
+    cena = _dossie_de_cliente_antigo(base, "situacao", "situacao", ROTULO_FORA_DO_MAPA, apagar_codigo=False)
+    assert cena["parecer"]["situacao"] == ROTULO_FORA_DO_MAPA, "o rotulo estranho nao foi plantado"
+    assert cena["parecer"]["codigo"] == "nao_apta", (
+        "o auxiliar apagou o codigo: a cena 'codigo valido com rotulo desconhecido' voltou a ser "
+        "inatingivel, e e ela que o achado A exige medir"
+    )
+    assert cena["checklist"][0]["codigo"] == "conforme", "o auxiliar apagou codigo de outro item"
+    # E a outra ponta continua funcionando: apagando, o codigo some mesmo.
+    antiga = _dossie_de_cliente_antigo(base, "situacao", "situacao", ROTULO_FORA_DO_MAPA)
+    assert "codigo" not in antiga["parecer"], "a ponta 'codigo ausente' deixou de ser montavel"
+
+
+def _plantar_rotulo_com_codigo_valido(service, analise: str, enum: str, rotulo: str) -> dict:
+    """Grava no cofre o dossie com o rotulo trocado e TODOS os codigos preservados."""
+    gravado = service.vault.read_json(f"auditorias/{analise}")
+    antigo = _dossie_de_cliente_antigo(gravado, enum, CAMPO_DO_ENUM[enum], rotulo, apagar_codigo=False)
+    service.vault.write_json(f"auditorias/{analise}", antigo)
+    return gravado
+
+
+@pytest.mark.parametrize("enum,sitio", EIXOS_DO_DOCUMENTO, ids=[e for e, _ in EIXOS_DO_DOCUMENTO])
+def test_o_documento_imprime_o_rotulo_do_codigo_e_nao_o_gravado(dossie_gerado, tmp_path, enum, sitio):
+    """Um caso por enum: codigo valido e rotulo fora do mapa -- o documento imprime o do MAPA.
+
+    Motivo esperado, se falhar: o documento imprimiu o rotulo gravado como se tivesse entendido,
+    porque a identidade olhou so o campo de codigo -- o dano do achado A, naquele eixo. Ou a
+    discordancia entre o rotulo gravado e o codigo nao foi nomeada em lugar nenhum do documento.
+    """
+    service, analise, _ = dossie_gerado
+    gravado = _plantar_rotulo_com_codigo_valido(service, analise, enum, ROTULO_FORA_DO_MAPA)
+    revisao_antes = service.vault.read_json(f"revisoes/{analise}")
+    if enum == "decisao":
+        # Revisao com o par discordante: codigo valido ao lado de um rotulo que ninguem conhece.
+        service.vault.write_json(f"revisoes/{analise}", {
+            "revisor": "Auditor", "decisao": ROTULO_FORA_DO_MAPA, "decisao_codigo": "aprovado",
+            "comentario": "", "dossie_sha256": gravado["sha256"],
+            "registrado_em": "2026-01-01T00:00:00+00:00"})
+    try:
+        lido = service.get_dossier(analise)
+        alvo = lido["revisao"] if enum == "decisao" else _alvo_do_enum_com_rotulo(lido, enum, ROTULO_FORA_DO_MAPA)
+        _, campo_do_codigo = CAMPO_GRAVADO[enum]
+        codigo = codigo_de(alvo, enum, campo_do_codigo)
+        assert codigo != CODIGO_NAO_RECONHECIDO, (
+            f"{enum}: o codigo foi apagado junto com o plantio; este caso mediria a porta antiga"
+        )
+        # 1. A identidade apresenta o rotulo do mapa DE HOJE, e nao o texto gravado.
+        assert para_documento(alvo, enum) == ENUMS[enum][codigo], (
+            f"{enum} ({sitio}): a apresentacao veio do rotulo gravado "
+            f"({para_documento(alvo, enum)!r}) e nao do codigo {codigo!r}"
+        )
+        # 2. A discordancia esta NOMEADA, com o endereco do campo no dossie.
+        divergencias = [d for d in (lido.get(CAMPO_DE_DIVERGENCIA) or []) if d["gravado"] == ROTULO_FORA_DO_MAPA]
+        assert len(divergencias) == 1, (
+            f"{enum} ({sitio}): o rotulo gravado discorda do codigo e a divergencia nao foi nomeada: "
+            f"{lido.get(CAMPO_DE_DIVERGENCIA)}"
+        )
+        assert divergencias[0]["derivado"] == codigo
+
+        # 3. E O DOCUMENTO ENTREGUE. O rotulo gravado aparece UMA vez -- na linha da divergencia --
+        #    e nenhuma no sitio do enum, que e onde ele saia limpo.
+        destino = tmp_path / "entrega"
+        destino.mkdir()
+        service.export_dossier(analise, "pdf", str(destino), "dossie")
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        for formato, texto in (("pdf", _texto_do_pdf(destino / "dossie.pdf")),
+                               ("docx", _texto_do_docx(destino / "dossie.docx"))):
+            comprimido = _sem_espaco(texto)
+            assert _sem_espaco(divergencias[0]["campo"]) in comprimido, (
+                f"{enum} ({sitio}): o {formato} nao nomeia a divergencia do campo "
+                f"{divergencias[0]['campo']}; o rotulo gravado discorda do codigo e o documento cala"
+            )
+            quantas = comprimido.count(_sem_espaco(ROTULO_FORA_DO_MAPA))
+            assert quantas == 1, (
+                f"{enum} ({sitio}): o rotulo fora do mapa aparece {quantas} vez(es) no {formato} e "
+                "deveria aparecer exatamente 1 (na linha da divergencia). Mais de uma significa que "
+                "o sitio do enum continua imprimindo o texto gravado como se o tivesse entendido."
+            )
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", gravado)
+        if revisao_antes is None:
+            service.vault.delete(f"revisoes/{analise}")
+        else:
+            service.vault.write_json(f"revisoes/{analise}", revisao_antes)
+
+
+def test_rotulo_gravado_que_resolve_para_outro_codigo_e_nomeado_e_nao_impresso(dossie_gerado, tmp_path):
+    """O caso mais incomodo: o rotulo gravado e legitimo -- so nao e o daquele codigo.
+
+    Motivo esperado, se falhar: o documento imprimiu "Apta" para um dossie cujo codigo diz
+    `nao_apta`. Aqui nao ha texto estranho nenhum para levantar suspeita: o veredito simplesmente
+    troca de sinal, e e o pior formato possivel deste defeito.
+    """
+    service, analise, _ = dossie_gerado
+    gravado = _plantar_rotulo_com_codigo_valido(service, analise, "situacao", ROTULO_DE_OUTRO_CODIGO["situacao"])
+    try:
+        lido = service.get_dossier(analise)
+        assert lido["parecer"]["codigo"] == ROTULO_DE_OUTRO_CODIGO["codigo_esperado"]
+        # O veredito impresso vem do codigo, nao do rotulo gravado.
+        vereditos = [bloco[1] for bloco in blocks_do_documento(lido) if bloco[0] == "verdict"]
+        assert vereditos == [ENUMS["situacao"][ROTULO_DE_OUTRO_CODIGO["codigo_esperado"]]], (
+            f"o veredito impresso foi {vereditos}, e o codigo gravado diz "
+            f"{ROTULO_DE_OUTRO_CODIGO['codigo_esperado']!r}"
+        )
+        divergencias = [d for d in (lido.get(CAMPO_DE_DIVERGENCIA) or []) if d["campo"] == "parecer.situacao"]
+        assert len(divergencias) == 1 and divergencias[0]["gravado"] == ROTULO_DE_OUTRO_CODIGO["situacao"], (
+            f"rotulo de outro codigo nao foi nomeado: {lido.get(CAMPO_DE_DIVERGENCIA)}"
+        )
+        destino = tmp_path / "entrega"
+        destino.mkdir()
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        texto = _sem_espaco(_texto_do_docx(destino / "dossie.docx"))
+        assert _sem_espaco("parecer.situacao") in texto, "o documento nao nomeia a discordancia do par"
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", gravado)
+
+
+def _alvo_do_enum_com_rotulo(dossie: dict, enum: str, rotulo: str) -> dict:
+    """O item que carrega o rotulo plantado daquele enum."""
+    if enum == "situacao":
+        return dossie["parecer"]
+    if enum == "faixa":
+        return dossie["aptidao"]
+    if enum == "reproducao":
+        return next(p for p in dossie["reprodutibilidade"]["paineis"] if p["status"] == rotulo)
+    return {"checklist": dossie["checklist"], "severidade": dossie["pontos"],
+            "avaliacao": dossie["criterios_analise"], "relevancia": dossie["resultados"]}[enum][0]
+
+
+def blocks_do_documento(dossie: dict):
+    from safe_analytics.audit_report import blocks
+    return blocks(dossie)
+
+
+# =============================================================================================
+# RODADA 3, NONO SITIO: um caso por sitio NOVO que o alcance derivado passou a cobrir
+# =============================================================================================
+
+
+def test_a_trilha_leva_o_codigo_e_o_documento_imprime_o_rotulo_do_mapa(dossie_gerado, tmp_path):
+    """Sitio novo 1: `audit._describe` -> secao 11 do documento entregue.
+
+    Medido antes: `self.audit.append("dossie_gerado", ..., situacao=dossier["parecer"]["situacao"])`
+    gravava o ROTULO, `_describe` o colava no detalhe com `str()` e a secao 11 imprimia
+    `dados v1, Não apta` no PDF do cliente -- rotulo congelado no instante do evento, nunca mais
+    conferido nem traduzido.
+
+    Motivo esperado, se falhar: a trilha voltou a gravar rotulo, ou o detalhe deixou de passar pela
+    identidade e codigo estranho na trilha sai sem aviso.
+    """
+    from safe_analytics.identidade import texto_da_trilha
+
+    service, analise, _ = dossie_gerado
+    gravado = service.vault.read_json(f"auditorias/{analise}")
+    trilha_antes = Path(service.audit.path).read_bytes()
+    try:
+        # O que o produto grava hoje: o CODIGO. Mais um evento com codigo que ninguem conhece.
+        service.audit.append("dossie_gerado", analise=analise, sha256="x" * 64,
+                             situacao_codigo="codigo_que_ninguem_conhece", versao_dados=1)
+        eventos = service.audit.events_for(analise)
+        # `build_dossier` guarda exatamente isto em `trilha.eventos`; plantar o resultado de
+        # `events_for` reproduz aquela atribuicao sem pagar outra geracao de dossie.
+        plantado = json.loads(json.dumps(gravado))
+        plantado["trilha"]["eventos"] = eventos
+        service.vault.write_json(f"auditorias/{analise}", plantado)
+
+        # 1. Nenhum detalhe da trilha carrega rotulo de enum colado por `str()`.
+        detalhes = [evento["detalhe"] for evento in eventos]
+        assert any(AVISO_NAO_RECONHECIDO in detalhe for detalhe in detalhes), (
+            f"o codigo estranho da trilha saiu sem aviso: {detalhes}"
+        )
+        gerados = [d for d in detalhes if ENUMS["situacao"]["nao_apta"] in d]
+        assert gerados, f"o evento de geracao perdeu a situacao: {detalhes}"
+
+        # 2. E o DOCUMENTO entregue imprime os dois, pela identidade.
+        destino = tmp_path / "trilha"
+        destino.mkdir()
+        service.export_dossier(analise, "pdf", str(destino), "dossie")
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        for formato, texto in (("pdf", _texto_do_pdf(destino / "dossie.pdf")),
+                               ("docx", _texto_do_docx(destino / "dossie.docx"))):
+            comprimido = _sem_espaco(texto)
+            assert _sem_espaco(ENUMS["situacao"]["nao_apta"]) in comprimido, (
+                f"a secao 11 do {formato} nao traz o rotulo do codigo gravado na trilha; a leitura "
+                "do documento pode estar cega"
+            )
+            assert _sem_espaco(AVISO_NAO_RECONHECIDO) in comprimido, (
+                f"a secao 11 do {formato} imprimiu identidade de trilha SEM o aviso: codigo que "
+                "nenhuma tabela conhece saindo limpo no documento do cliente"
+            )
+        # 3. E o evento gravado no cofre nao tem rotulo nenhum dentro.
+        bruto = Path(service.audit.path).read_text(encoding="utf-8")
+        for rotulo in ENUMS["situacao"].values():
+            assert f'"{rotulo}"' not in bruto, (
+                f"a trilha gravou o rotulo {rotulo!r}: rotulo congelado na trilha e o nono sitio de volta"
+            )
+        assert texto_da_trilha({"situacao_codigo": "nao_apta"}) == ENUMS["situacao"]["nao_apta"]
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", gravado)
+        Path(service.audit.path).write_bytes(trilha_antes)
+
+
+def test_a_evidencia_e_o_criterio_de_aptidao_saem_pelo_mapa_e_nao_pelo_rotulo_gravado(dossie_gerado):
+    """Sitios novos 2 e 3: os dois textos que CONGELAVAM o rotulo da faixa dentro do dossie.
+
+    `evidence._relevance_of_analysis` escrevia `criterios_analise[].resultado` com `fit['faixa']`, e
+    `audit_checks.build_checklist` escrevia `checklist[].evidencia` com o mesmo campo. Os dois textos
+    sao gravados no cofre e impressos verbatim pelo documento (secoes 3 e 2), entao rotulo colado
+    aqui chega ao cliente sem passar por guarda nenhuma -- o mesmo sitio que a trilha era.
+
+    Motivo esperado, se falhar: um dos dois voltou a colar o rotulo gravado, e o texto gravado no
+    dossie passa a discordar do mapa de hoje.
+    """
+    from safe_analytics.audit_checks import build_checklist
+    from safe_analytics.evidence import _relevance_of_analysis
+
+    service, analise, _ = dossie_gerado
+    lido = service.get_dossier(analise)
+    faixa_hostil = {"nota": 42.0, "faixa": ROTULO_FORA_DO_MAPA, "codigo": "baixa", "dimensoes": []}
+
+    # Sitio 2: o criterio de aptidao.
+    criterios = _relevance_of_analysis(
+        {"linhas": 3000}, {"meses": 12}, faixa_hostil,
+        [{"escolhido": True, "codigo": "alta"}],
+        {"contagem_codigo": {"reproduzido": 1, "divergente": 0}, "total": 1}, [])
+    resultado = next(c["resultado"] for c in criterios if c["criterio"] == "Aptidão dos dados")
+    assert ENUMS["faixa"]["baixa"] in resultado, (
+        f"o criterio de aptidao nao traz o rotulo do codigo gravado: {resultado!r}"
+    )
+    assert ROTULO_FORA_DO_MAPA not in resultado, (
+        f"o criterio de aptidao colou o rotulo GRAVADO no texto do dossie: {resultado!r}. Esse texto "
+        "e impresso verbatim na secao 3 do documento entregue."
+    )
+
+    # Sitio 3: a evidencia do item de qualidade do checklist.
+    dossie = json.loads(json.dumps(lido))
+    dossie["aptidao"] = faixa_hostil
+    evidencias = [item["evidencia"] for item in build_checklist(dossie)
+                  if item["pergunta"].startswith("A aptidão dos dados")]
+    assert evidencias, "o item de qualidade do checklist mudou de pergunta; o caso mediria vazio"
+    assert ENUMS["faixa"]["baixa"] in evidencias[0], f"a evidencia perdeu o rotulo do codigo: {evidencias[0]!r}"
+    assert ROTULO_FORA_DO_MAPA not in evidencias[0], (
+        f"a evidencia do checklist colou o rotulo GRAVADO: {evidencias[0]!r}. Esse texto e impresso "
+        "verbatim na secao 2 do documento entregue."
+    )
+
+    # E o controle: faixa sem codigo valido sai COM o aviso nos dois textos.
+    sem_codigo = {"nota": 42.0, "faixa": ROTULO_FORA_DO_MAPA, "codigo": "nao_existe", "dimensoes": []}
+    criterios = _relevance_of_analysis(
+        {"linhas": 3000}, {"meses": 12}, sem_codigo,
+        [{"escolhido": True, "codigo": "alta"}],
+        {"contagem_codigo": {"reproduzido": 1, "divergente": 0}, "total": 1}, [])
+    resultado = next(c["resultado"] for c in criterios if c["criterio"] == "Aptidão dos dados")
+    assert AVISO_NAO_RECONHECIDO in resultado, f"codigo estranho saiu sem aviso no criterio: {resultado!r}"
+    dossie["aptidao"] = sem_codigo
+    evidencias = [item["evidencia"] for item in build_checklist(dossie)
+                  if item["pergunta"].startswith("A aptidão dos dados")]
+    assert AVISO_NAO_RECONHECIDO in evidencias[0], f"codigo estranho saiu sem aviso na evidencia: {evidencias[0]!r}"
+
+
+# =============================================================================================
+# RODADA 3, ACHADO D: o que a divergencia imprime tem forma e tamanho decididos por NOS
+# =============================================================================================
+#
+# A linha da divergencia interpolava `str()` do dicionario lido do cofre, verbatim e em *repr* de
+# Python. Medido, com `parecer.checklist_codigo` plantado:
+#
+#   Gravado: {'ACHADO AUTORAL DO ANALISTA <b>marcado</b> & cliente ACME-12345': 99, 'conforme': 1}
+#
+# O escape de XML fecha injecao, entao nao e segredo cruzando fronteira. O que sobra e o
+# alargamento: forma e TAMANHO do que chega ao entregavel decididos pelo conteudo do cofre, num
+# campo que antes nunca era impresso. Agora a frase e montada campo por campo, com teto, e o corte
+# e NOMEADO -- texto cortado em silencio e um valor que o leitor acredita estar inteiro.
+
+CENAS_DO_COFRE_HOSTIL = (
+    ("chave hostil", {"ACHADO AUTORAL DO ANALISTA <b>marcado</b> & cliente ACME-12345": 99, "conforme": 1}),
+    ("chave longa", {"C" * 400: 1, "conforme": 2}),
+    ("dicionario grande", {f"chave_{i}": i for i in range(200)}),
+)
+
+
+@pytest.mark.parametrize("cena,gravado", CENAS_DO_COFRE_HOSTIL, ids=[c for c, _ in CENAS_DO_COFRE_HOSTIL])
+def test_a_frase_da_divergencia_tem_teto_e_nomeia_o_corte(dossie_gerado, tmp_path, cena, gravado):
+    """Tres cenas: o documento sai legivel e truncado NOMEANDO o truncamento, nas tres.
+
+    Motivo esperado, se falhar: o documento voltou a imprimir conteudo do cofre com forma e tamanho
+    decididos pelo conteudo -- `repr` de dicionario, sem teto --, ou cortou sem dizer.
+    """
+    from safe_analytics.identidade import AVISO_DE_CORTE, TETO_DE_ITENS, TETO_DO_VALOR
+
+    service, analise, _ = dossie_gerado
+    original = service.vault.read_json(f"auditorias/{analise}")
+    plantado = json.loads(json.dumps(original))
+    plantado["parecer"]["checklist_codigo"] = gravado
+    service.vault.write_json(f"auditorias/{analise}", plantado)
+    try:
+        lido = service.get_dossier(analise)
+        divergencias = [d for d in (lido.get(CAMPO_DE_DIVERGENCIA) or []) if d["campo"] == "parecer.checklist_codigo"]
+        assert len(divergencias) == 1, f"{cena}: a divergencia do campo gravado nao foi nomeada"
+        frase = frase_de_divergencia(divergencias[0])
+
+        # 1. Forma decidida por nos: nunca o `repr` do dicionario.
+        assert "{'" not in frase and '{"' not in frase, (
+            f"{cena}: a frase voltou a imprimir repr de dicionario do cofre: {frase[:200]!r}"
+        )
+        assert "parecer.checklist_codigo" in frase, f"{cena}: a frase perdeu o nome do campo"
+        # 2. Tamanho decidido por nos, com teto por valor e por numero de itens.
+        teto = len(frase.split("Gravado: ")[1].split(". Recalculado")[0])
+        assert teto <= (TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40, (
+            f"{cena}: o trecho do valor gravado tem {teto} caracteres e o teto nao foi aplicado"
+        )
+        # 3. E o corte e NOMEADO sempre que houve corte.
+        cortou = len(gravado) > TETO_DE_ITENS or any(len(str(c)) > TETO_DO_VALOR for c in gravado)
+        assert cortou, f"{cena}: a cena nao estoura teto nenhum; ela mediria vazio"
+        assert AVISO_DE_CORTE in frase, f"{cena}: a frase cortou e nao disse: {frase[:300]!r}"
+
+        # 4. E o DOCUMENTO entregue sai, legivel e com a mesma frase.
+        destino = tmp_path / "hostil"
+        destino.mkdir()
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        texto = _texto_do_docx(destino / "dossie.docx")
+        assert "parecer.checklist_codigo" in texto, f"{cena}: o documento nao nomeia a divergencia"
+        assert AVISO_DE_CORTE in texto, f"{cena}: o documento cortou e nao disse"
+        assert "{'" not in texto, f"{cena}: repr de dicionario do cofre no documento entregue"
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", original)
+
+
+def test_o_teto_da_frase_nao_corta_o_que_cabe():
+    """Controle: teto que corta sempre nao e teto, e aviso que aparece sempre nao avisa nada."""
+    from safe_analytics.identidade import AVISO_DE_CORTE
+
+    frase = frase_de_divergencia({"campo": "parecer.checklist_codigo",
+                                  "gravado": {"conforme": 3},
+                                  "derivado": {"conforme": 1, "atencao": 0}})
+    assert AVISO_DE_CORTE not in frase, f"a frase disse que cortou sem ter cortado: {frase!r}"
+    assert "conforme: 3" in frase and "atencao: 0" in frase, f"a frase perdeu campo que cabia: {frase!r}"
+
+
+def test_os_dois_mapas_congelados_da_trilha_sao_disjuntos():
+    """A leitura de entrada antiga da trilha resolve o rotulo contra os dois enums que ela registra.
+
+    Se um rename fizesse os dois mapas congelados compartilharem um rotulo, a leitura passaria a
+    escolher um dos dois em silencio -- e a secao 11 diria "Aprovado" para uma situacao, ou o
+    contrario. A disjuncao e o que torna aquela leitura nao-ambigua, entao ela e cobrada aqui.
+    """
+    from safe_analytics.identidade import ENUM_DA_TRILHA
+    from safe_analytics.rotulos_auditoria import GRAVADOS_0_22
+
+    enums = sorted(set(ENUM_DA_TRILHA.values()))
+    assert len(enums) == 2, f"a trilha passou a registrar {enums}; revise esta guarda"
+    primeiro, segundo = (set(GRAVADOS_0_22[enum]) for enum in enums)
+    comuns = sorted(primeiro & segundo)
+    assert not comuns, (
+        f"os mapas congelados de {enums} compartilham {comuns}: a leitura de entrada antiga da "
+        "trilha fica ambigua e escolhe um dos dois em silencio"
+    )
+    for campo, enum in ENUM_DA_TRILHA.items():
+        assert enum in ENUMS, f"{campo}: enum {enum!r} nao existe no mapa"
+        assert campo.endswith("_codigo"), f"{campo}: campo de codigo da trilha sem o sufixo declarado"

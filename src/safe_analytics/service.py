@@ -43,8 +43,16 @@ from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answe
 from . import valores
 from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
-from .identidade import CAMPO_DE_DIVERGENCIA, CODIGO_NAO_RECONHECIDO, contar_por_codigo
-from .rotulos_auditoria import DECISAO, ENUMS, GRAVADOS_0_22
+from .identidade import (
+    CAMPO_DE_DIVERGENCIA,
+    CODIGO_NAO_RECONHECIDO,
+    codigo_de,
+    codigo_de_rotulo as _codigo_de_rotulo,
+    contar_por_codigo,
+    derivar as _derivar,
+    divergencia_do_par,
+)
+from .rotulos_auditoria import DECISAO
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
@@ -147,30 +155,11 @@ class LevelCache:
 # mapa, renomear um rotulo de exibicao fazia o dossie ja gravado parar de ser entendido -- a
 # contagem de painel divergente caia para zero e o diagnostico sumia do PDF, em silencio. Ver a
 # secao congelada de rotulos_auditoria.py.
-
-
-def _codigo_de_rotulo(enum: str, texto) -> str | None:
-    """Codigo do enum a partir do codigo (passa reto) ou do rotulo antigo. `None` se nao reconhece."""
-    if not isinstance(texto, str):
-        return None
-    if texto in ENUMS[enum]:
-        return texto
-    return GRAVADOS_0_22[enum].get(texto)
-
-
-def _derivar(item, enum: str, campo: str, destino: str = "codigo") -> None:
-    """Escreve `destino` SEMPRE: o codigo do rotulo gravado, ou a marca de nao reconhecido.
-
-    O `if codigo:` que estava aqui deixava a chave AUSENTE quando a tabela congelada nao reconhecia
-    o valor gravado, e isso fazia o PDF e o DOCX estourarem `KeyError`, a contagem derivada cair em
-    silencio e o bloco de divergencia desaparecer da tela. Campo de identidade e total: ou e um
-    codigo valido, ou e a marca declarada. Nunca ausente, nunca `None`.
-    """
-    if not isinstance(item, dict):
-        return
-    if item.get(destino) in ENUMS[enum]:
-        return  # dossie novo ja nasce com codigo valido; nada a derivar
-    item[destino] = _codigo_de_rotulo(enum, item.get(campo)) or CODIGO_NAO_RECONHECIDO
+#
+# A FUNCAO MORA EM `identidade.py` desde a rodada 3, e aqui fica so o nome importado. Ela saiu
+# daqui porque passou a ter um segundo chamador: quem CONFERE o par (rotulo, codigo) tem de usar
+# a mesma tabela inversa de quem o DERIVA, e duas tabelas inversas -- ainda que iguais no dia em
+# que sao escritas -- e a forma do defeito que esta serie ja pagou.
 
 
 def _divergencia(campo: str, gravado, derivado) -> list[dict]:
@@ -183,6 +172,30 @@ def _divergencia(campo: str, gravado, derivado) -> list[dict]:
     if not isinstance(gravado, dict) or gravado == derivado:
         return []
     return [{"campo": campo, "gravado": gravado, "derivado": derivado}]
+
+
+def _sitios_de_identidade(dossie: dict):
+    """Cada `(caminho, item, enum)` de identidade do dossie. UMA lista, e os dois mecanismos a usam.
+
+    Derivar o codigo e conferir o par (rotulo, codigo) percorrem exatamente os mesmos sitios. Duas
+    listas, ainda que iguais no dia em que sao escritas, deixariam um sitio derivado e nao conferido
+    -- ou o contrario -- sem nada ficar vermelho. O `caminho` e o que o documento imprime quando
+    nomeia a divergencia, entao ele e o endereco do campo no dossie, com indice.
+    """
+    yield "parecer", dossie.get("parecer") or {}, "situacao"
+    for posicao, item in enumerate(dossie.get("checklist") or []):
+        yield f"checklist[{posicao}]", item, "checklist"
+    for posicao, ponto in enumerate(dossie.get("pontos") or []):
+        yield f"pontos[{posicao}]", ponto, "severidade"
+    for posicao, criterio in enumerate(dossie.get("criterios_analise") or []):
+        yield f"criterios_analise[{posicao}]", criterio, "avaliacao"
+    for posicao, achado in enumerate(dossie.get("resultados") or []):
+        yield f"resultados[{posicao}]", achado, "relevancia"
+    yield "aptidao", dossie.get("aptidao"), "faixa"
+    for posicao, painel in enumerate((dossie.get("reprodutibilidade") or {}).get("paineis") or []):
+        yield f"reprodutibilidade.paineis[{posicao}]", painel, "reproducao"
+    for chave in ("revisao", "revisao_anterior"):
+        yield chave, dossie.get(chave), "decisao"
 
 
 def _normalizar_dossie(dossie: dict | None) -> dict | None:
@@ -205,19 +218,9 @@ def _normalizar_dossie(dossie: dict | None) -> dict | None:
     if not dossie:
         return dossie
     parecer = dossie.get("parecer") or {}
-    _derivar(parecer, "situacao", "situacao")
-    for item in dossie.get("checklist") or []:
-        _derivar(item, "checklist", "status")
-    for ponto in dossie.get("pontos") or []:
-        _derivar(ponto, "severidade", "severidade")
-    for criterio in dossie.get("criterios_analise") or []:
-        _derivar(criterio, "avaliacao", "avaliacao")
-    for achado in dossie.get("resultados") or []:
-        _derivar(achado, "relevancia", "relevancia")
-    _derivar(dossie.get("aptidao"), "faixa", "faixa")
     reproducao = dossie.get("reprodutibilidade") or {}
-    for painel in reproducao.get("paineis") or []:
-        _derivar(painel, "reproducao", "status")
+    for _, item, enum in _sitios_de_identidade(dossie):
+        _derivar(item, enum)
     # Contagem derivada: a soma BATE com o numero de itens, sempre, porque valor nao reconhecido
     # entra como chave propria em vez de nao ser contado por ninguem.
     #
@@ -235,9 +238,12 @@ def _normalizar_dossie(dossie: dict | None) -> dict | None:
         divergencias += _divergencia("parecer.checklist_codigo", parecer.get("checklist_codigo"),
                                      contar_por_codigo(dossie["checklist"], "checklist"))
         parecer["checklist_codigo"] = contar_por_codigo(dossie["checklist"], "checklist")
+    # E o par (rotulo, codigo) de cada sitio, pela MESMA lista que derivou: com o codigo valido o
+    # rotulo gravado nunca era consultado, entao rotulo que nenhuma tabela conhece saia LIMPO no
+    # documento. Agora a apresentacao vem do codigo e a discordancia e nomeada aqui.
+    for caminho, item, enum in _sitios_de_identidade(dossie):
+        divergencias += divergencia_do_par(caminho, item, enum)
     dossie[CAMPO_DE_DIVERGENCIA] = divergencias
-    for chave in ("revisao", "revisao_anterior"):
-        _derivar(dossie.get(chave), "decisao", "decisao", "decisao_codigo")
     return dossie
 
 
@@ -1050,7 +1056,7 @@ class Service:
                   "registrado_em": _now().isoformat(), "dossie_sha256": dossier["sha256"]}
         self.require_vault().write_json(f"revisoes/{analysis_id}", review)
         # A trilha guarda a decisao e o hash. O comentario fica so no cofre.
-        self.audit.append("revisao_registrada", analise=analysis_id, situacao=DECISAO[codigo], sha256=dossier["sha256"])
+        self.audit.append("revisao_registrada", analise=analysis_id, decisao_codigo=codigo, sha256=dossier["sha256"])
         return self.get_dossier(analysis_id)
 
     def generate_dossier(self, analysis_id: str) -> dict:
@@ -1078,7 +1084,9 @@ class Service:
             digest = hashlib.sha256(json.dumps(dossier, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
             dossier["sha256"] = digest
             self.require_vault().write_json(f"auditorias/{analysis_id}", dossier)
-            self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao=dossier["parecer"]["situacao"], versao_dados=dossier["versao_dados"], versao=__version__)
+            # A trilha grava o CODIGO, nunca o rotulo: o rotulo logado era congelado no instante do
+            # evento e a secao 11 do documento o imprimia cru, sem identidade e sem traducao.
+            self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao_codigo=codigo_de(dossier["parecer"], "situacao"), versao_dados=dossier["versao_dados"], versao=__version__)
             # Normaliza DEPOIS de gravar e de calcular o hash: o byte gravado nao muda, e quem
             # recebe o dossie recebe a mesma garantia de presenca que `get_dossier` da.
             return _normalizar_dossie(dossier)

@@ -26,6 +26,7 @@ from .audit_checks import audit_points, build_checklist, integrity, manual_chang
 from .connectors import VIEW_NAME, Source
 from .insights import _monthly, _typical_months
 from .privacy import personal_columns
+from .identidade import para_documento
 from .rotulos_auditoria import AVALIACAO, FAIXA, RELEVANCIA, REPRODUCAO, SITUACAO
 
 # Chaves com que o dossie e GRAVADO no cofre, congeladas na versao 0.22. Escritas a mao, de
@@ -523,7 +524,10 @@ def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findin
                    "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."),
         _criterion("Abrangência temporal", f"{period['meses']} {'mês' if period['meses'] == 1 else 'meses'}" if period else "Sem coluna de data",
                    "nao_aplicavel" if not period else "adequado" if period["meses"] >= 24 else "atencao", "Dois anos permitem separar tendência de sazonalidade anual."),
-        _criterion("Aptidão dos dados", f"{fit['nota']:.1f} de 100 ({fit['faixa']})".replace(".", ",", 1), "adequado" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "insuficiente",
+        # O rotulo da faixa sai por `para_documento`, nao por subscrito: este texto e GRAVADO no
+        # dossie e impresso na secao 3 do documento entregue, entao rotulo congelado aqui chega ao
+        # cliente sem passar pela identidade -- o mesmo sitio que a trilha era.
+        _criterion("Aptidão dos dados", f"{fit['nota']:.1f} de 100 ({para_documento(fit, 'faixa')})".replace(".", ",", 1), "adequado" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "insuficiente",
                    "Resume completude, consistência, unicidade, validade e cobertura."),
         _criterion("Sustentação dos achados", f"{len(supported)} de {len(selected)} com relevância alta ou moderada", "adequado" if supported else "atencao",
                    "Considera significância após correção e tamanho do efeito."),
