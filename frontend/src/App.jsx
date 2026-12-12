@@ -106,14 +106,14 @@ function IdentityForm({ initial, submitLabel, onSubmit, onCancel, busy, error })
       <fieldset className="id-group">
         <legend>Analista responsável</legend>
         <div className="grid-form">
-          <label>Nome *<input value={data.analista} required maxLength={120} autoFocus onChange={set("analista")} /></label>
+          <label>Nome *<input data-testid="identificacao-analista" value={data.analista} required maxLength={120} autoFocus onChange={set("analista")} /></label>
           <label>Cargo<input value={data.cargo} maxLength={120} onChange={set("cargo")} /></label>
           <label className="wide">Contato<input value={data.contato} maxLength={160} placeholder="E-mail ou telefone profissional" onChange={set("contato")} /></label>
         </div>
       </fieldset>
       <fieldset className="id-group">
         <legend>Empresa a que a análise se destina</legend>
-        <label>Nome da empresa *<input value={data.empresa} required maxLength={160} onChange={set("empresa")} /></label>
+        <label>Nome da empresa *<input data-testid="identificacao-empresa" value={data.empresa} required maxLength={160} onChange={set("empresa")} /></label>
         <div className="logo-pick">
           <div className="logo-slot">{logo ? <img src={`data:image/png;base64,${logo}`} alt="Logo da empresa" /> : <span className="muted">Sem logo</span>}</div>
           <div className="actions start">
@@ -127,7 +127,7 @@ function IdentityForm({ initial, submitLabel, onSubmit, onCancel, busy, error })
       <Notice error={error} />
       <div className="actions">
         {onCancel && <button type="button" onClick={onCancel}>Cancelar</button>}
-        <button className="primary" disabled={busy}>{busy ? "Salvando..." : submitLabel}</button>
+        <button className="primary" data-testid="identificacao-enviar" disabled={busy}>{busy ? "Salvando..." : submitLabel}</button>
       </div>
     </form>
   );
@@ -157,7 +157,7 @@ function IdentityStart({ onDone }) {
 }
 
 function Notice({ error }) {
-  return error ? <p className="notice critical" role="alert"><b>Erro:</b> {error}</p> : null;
+  return error ? <p className="notice critical" data-testid="erro" role="alert"><b>Erro:</b> {error}</p> : null;
 }
 
 function useAction() {
@@ -194,15 +194,15 @@ function Unlock({ exists, onDone, idle = false }) {
     <main className="unlock">
       <form className="card unlock-card" onSubmit={submit}>
         <div className="brand large"><Logo /></div>
-        <h1>{exists ? "Abrir o cofre" : "Criar o cofre"}</h1>
+        <h1 data-testid="tela-cofre">{exists ? "Abrir o cofre" : "Criar o cofre"}</h1>
         {idle && <p className="notice warning">O cofre foi fechado por inatividade. Nada foi perdido: digite a senha para continuar.</p>}
         <p className="muted">
           {exists ? "Digite a senha para acessar as análises." : "Tudo que for salvo neste drive será criptografado com esta senha. Ela não pode ser recuperada."}
         </p>
-        <label>Senha<input type="password" value={password} autoFocus minLength={10} required autoComplete="off" onChange={(e) => setPassword(e.target.value)} /></label>
-        {!exists && <label>Confirmar senha<input type="password" value={confirm} minLength={10} required autoComplete="off" onChange={(e) => setConfirm(e.target.value)} /></label>}
+        <label>Senha<input data-testid="senha" type="password" value={password} autoFocus minLength={10} required autoComplete="off" onChange={(e) => setPassword(e.target.value)} /></label>
+        {!exists && <label>Confirmar senha<input data-testid="senha-confirmar" type="password" value={confirm} minLength={10} required autoComplete="off" onChange={(e) => setConfirm(e.target.value)} /></label>}
         <Notice error={error} />
-        <button className="primary" disabled={busy}>{busy ? "Abrindo..." : exists ? "Abrir" : "Criar cofre"}</button>
+        <button className="primary" data-testid="cofre-enviar" disabled={busy}>{busy ? "Abrindo..." : exists ? "Abrir" : "Criar cofre"}</button>
         {!exists && <BringVault onDone={onDone} />}
       </form>
     </main>
@@ -305,7 +305,7 @@ function FileBrowser({ onSelect, onPickFolder, selected = [], extensions = "" })
   return (
     <div className="browser">
       <div className="browser-path">
-        <button type="button" disabled={folder.pai === null || busy} onClick={() => open(folder.pai)}>Voltar</button>
+        <button type="button" data-testid="navegador-voltar" disabled={folder.pai === null || busy} onClick={() => open(folder.pai)}>Voltar</button>
         <code className="grow">{folder.caminho || "Unidades deste computador"}</code>
         {visible.length > 1 && <button type="button" onClick={toggleAll}>{allMarked ? "Desmarcar todos" : "Marcar todos"}</button>}
         {onPickFolder && folder.caminho && <button type="button" onClick={() => onPickFolder(folder.caminho)}>Usar esta pasta</button>}
@@ -315,14 +315,14 @@ function FileBrowser({ onSelect, onPickFolder, selected = [], extensions = "" })
         {folder.itens.map((item) => (
           <li key={item.caminho}>
             {item.pasta ? (
-              <button type="button" onClick={() => open(item.caminho)}>
+              <button type="button" data-testid={`navegador-item-${item.caminho.toLowerCase()}`} onClick={() => open(item.caminho)}>
                 <span className="ico folder" aria-hidden="true" />
                 <span className="grow">{item.nome}</span>
                 <span className="muted">Pasta</span>
               </button>
             ) : (
               <label className={`file-row ${selected.includes(item.caminho) ? "on" : ""}`}>
-                <input type="checkbox" checked={selected.includes(item.caminho)} onChange={() => toggle(item.caminho)} />
+                <input data-testid={`navegador-marcar-${item.caminho.toLowerCase()}`} type="checkbox" checked={selected.includes(item.caminho)} onChange={() => toggle(item.caminho)} />
                 <span className="ico file" aria-hidden="true" />
                 <span className="grow">{item.nome}</span>
                 <span className="muted">{fmtSize(item.tamanho)}</span>
@@ -383,17 +383,17 @@ function LevelSetup({ tables, level, setLevel, invalidate, tablePayload }) {
   });
   const set = (name, change) => { setLevel({ ...level, fontes: { ...sources, [name]: { ...sources[name], ...change } } }); invalidate(); };
   const byName = (name) => tables.find((t) => t.apelido === name);
-  const columnSelect = (table, value, onChange, label, optional = false) => (
-    <label>{label}<select value={value || ""} onChange={(e) => onChange(e.target.value)}>{optional && <option value="">Nenhuma</option>}{table.colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
+  const columnSelect = (table, value, onChange, label, optional = false, testid = undefined) => (
+    <label>{label}<select data-testid={testid} value={value || ""} onChange={(e) => onChange(e.target.value)}>{optional && <option value="">Nenhuma</option>}{table.colunas.map((c) => <option key={c}>{c}</option>)}</select></label>
   );
   return (
     <div className="stack">
       <div className="actions start">
-        <button type="button" disabled={busy} onClick={suggest}>{busy ? "Reconhecendo colunas..." : "Sugerir automaticamente"}</button>
+        <button type="button" data-testid="nivel-sugerir" disabled={busy} onClick={suggest}>{busy ? "Reconhecendo colunas..." : "Sugerir automaticamente"}</button>
         <span className="muted small">Reconhece código IBGE, nome do município com UF e CNPJ pelo formato dos valores, sem mostrar nenhum valor.</span>
       </div>
       <Notice error={error} />
-      {!!hints.length && <ul className="notice good small">{hints.map((text) => <li key={text}>{text}</li>)}</ul>}
+      {!!hints.length && <ul className="notice good small" data-testid="nivel-explicacao">{hints.map((text) => <li key={text}>{text}</li>)}</ul>}
       <div className="grid-form">
         <label>Nome do campo comum<input value={level.nome} maxLength={30} placeholder="municipio" onChange={(e) => { setLevel({ ...level, nome: e.target.value }); invalidate(); }} /></label>
         <label>Dividir os totais por (opcional)
@@ -408,7 +408,7 @@ function LevelSetup({ tables, level, setLevel, invalidate, tablePayload }) {
         const item = sources[t.apelido] || {};
         const bridge = item.traducao ? byName(item.traducao.fonte) : null;
         return (
-          <fieldset className="id-group" key={t.apelido}>
+          <fieldset className="id-group" data-testid={`nivel-fonte-${t.apelido}`} key={t.apelido}>
             <legend>Campo comum em {t.apelido}</legend>
             <div className="join-grid">
               {columnSelect(t, item.colunas?.[0], (value) => set(t.apelido, { colunas: [value, ...(item.colunas || []).slice(1)].filter(Boolean) }), "Coluna")}
@@ -426,12 +426,12 @@ function LevelSetup({ tables, level, setLevel, invalidate, tablePayload }) {
               </div>
             )}
             <details>
-              <summary>Filtrar linhas ou abrir por categoria (opcional)</summary>
+              <summary data-testid="nivel-filtro-abrir">Filtrar linhas ou abrir por categoria (opcional)</summary>
               <div className="join-grid">
                 {columnSelect(t, item.filtro?.coluna, (value) => set(t.apelido, { filtro: value ? { ...(item.filtro || {}), coluna: value } : null }), "Usar só as linhas em que", true)}
                 {item.filtro?.coluna && <label>for igual a<input value={item.filtro.valor || ""} placeholder="ex.: 2 (segundo turno)" onChange={(e) => set(t.apelido, { filtro: { ...item.filtro, valor: e.target.value } })} /></label>}
-                {columnSelect(t, item.abrir?.coluna, (value) => set(t.apelido, { abrir: value ? { ...(item.abrir || {}), coluna: value, medida: item.abrir?.medida || t.colunas[0] } : null }), "Abrir em % por categoria de", true)}
-                {item.abrir?.coluna && columnSelect(t, item.abrir.medida, (value) => set(t.apelido, { abrir: { ...item.abrir, medida: value } }), "Somando a coluna")}
+                {columnSelect(t, item.abrir?.coluna, (value) => set(t.apelido, { abrir: value ? { ...(item.abrir || {}), coluna: value, medida: item.abrir?.medida || t.colunas[0] } : null }), "Abrir em % por categoria de", true, "nivel-abrir-coluna")}
+                {item.abrir?.coluna && columnSelect(t, item.abrir.medida, (value) => set(t.apelido, { abrir: { ...item.abrir, medida: value } }), "Somando a coluna", false, "nivel-abrir-medida")}
               </div>
               <p className="muted small">Exemplo: na eleição, use só o 2º turno e abra os votos por candidato. Cada candidato vira uma coluna com o percentual dos votos em cada lugar.</p>
             </details>
@@ -449,7 +449,7 @@ function NameMatches({ item, onAccept, busy }) {
   if (!gaps.chaves) return null;
   const toggle = (origem) => setMarked((old) => { const next = new Set(old); if (next.has(origem)) next.delete(origem); else next.add(origem); return next; });
   return (
-    <div className="notice warning stack">
+    <div className="notice warning stack" data-testid="nivel-sem-traducao">
       <p><b>● {fmt(gaps.chaves)} {gaps.chaves === 1 ? "nome" : "nomes"} de {item.fonte} sem tradução</b> ({fmt(gaps.linhas)} linhas). {gaps.sugestoes.length ? "Confira as grafias parecidas no cadastro e marque só as que são o mesmo lugar." : "Nenhuma grafia parecida no cadastro."}</p>
       {!!gaps.sugestoes.length && (
         <div className="table-wrap">
@@ -457,14 +457,14 @@ function NameMatches({ item, onAccept, busy }) {
             <thead><tr><th>Usar</th><th>Em {item.fonte}</th><th>No cadastro</th><th className="num">Semelhança</th><th className="num">Linhas</th></tr></thead>
             <tbody>{gaps.sugestoes.map((s) => (
               <tr key={s.origem}>
-                <td><input type="checkbox" aria-label={`Usar ${s.destino} para ${s.origem}`} checked={marked.has(s.origem)} onChange={() => toggle(s.origem)} /></td>
+                <td><input data-testid="nivel-equivalencia" type="checkbox" aria-label={`Usar ${s.destino} para ${s.origem}`} checked={marked.has(s.origem)} onChange={() => toggle(s.origem)} /></td>
                 <td>{s.origem}</td><td>{s.destino}</td><td className="num">{fmt(Math.round(s.similaridade * 100))}%</td><td className="num">{fmt(s.linhas)}</td>
               </tr>
             ))}</tbody>
           </table>
         </div>
       )}
-      {!!gaps.sugestoes.length && <div className="actions start"><button type="button" disabled={busy || !marked.size} onClick={() => onAccept(Object.fromEntries(gaps.sugestoes.filter((s) => marked.has(s.origem)).map((s) => [s.origem, s.destino])))}>Aceitar marcadas e verificar de novo</button></div>}
+      {!!gaps.sugestoes.length && <div className="actions start"><button type="button" disabled={busy || !marked.size} data-testid="nivel-aceitar-equivalencias" onClick={() => onAccept(Object.fromEntries(gaps.sugestoes.filter((s) => marked.has(s.origem)).map((s) => [s.origem, s.destino])))}>Aceitar marcadas e verificar de novo</button></div>}
     </div>
   );
 }
@@ -605,7 +605,7 @@ function JoinBuilder({ onNext }) {
             {templates.map((t) => (
               <li key={t.id}>
                 <span className="grow"><b>{t.nome}</b><small>{t.modo === "nivel" ? "Por um campo comum" : "Por chave"} · {t.fontes.join(", ")}</small></span>
-                <button type="button" disabled={busy} onClick={() => applyTemplate(t.id)}>Usar</button>
+                <button type="button" data-testid="modelo-usar" disabled={busy} onClick={() => applyTemplate(t.id)}>Usar</button>
                 <button type="button" disabled={busy} aria-label={`Excluir modelo ${t.nome}`} onClick={() => dropTemplate(t.id)}>Excluir</button>
               </li>
             ))}
@@ -614,29 +614,29 @@ function JoinBuilder({ onNext }) {
         </fieldset>
       )}
       {templateNote?.nome && (
-        <div className={`notice ${templateNote.ausentes.length || Object.keys(templateNote.faltando).length ? "warning" : "good"}`}>
+        <div className={`notice ${templateNote.ausentes.length || Object.keys(templateNote.faltando).length ? "warning" : "good"}`} data-testid="modelo-carregado">
           <b>Modelo "{templateNote.nome}" carregado.</b>
           {!!templateNote.ausentes.length && <> Arquivos não encontrados em: {templateNote.ausentes.join(", ")}. Use Trocar arquivo.</>}
           {Object.entries(templateNote.faltando).map(([fonte, cols]) => <div key={fonte}>{fonte}: faltam as colunas {cols.join(", ")}.</div>)}
           {!templateNote.ausentes.length && !Object.keys(templateNote.faltando).length && " Todas as colunas usadas pelo modelo existem nos arquivos."}
         </div>
       )}
-      {templateNote?.salvo && <p className="notice good"><b>✓ Modelo "{templateNote.salvo}" salvo no cofre.</b></p>}
+      {templateNote?.salvo && <p className="notice good" data-testid="modelo-salvo"><b>✓ Modelo "{templateNote.salvo}" salvo no cofre.</b></p>}
       <fieldset className="options">
         <legend>Como cruzar</legend>
         <div className="choice">
-          <button type="button" aria-pressed={mode === "chave"} onClick={() => { setMode("chave"); invalidate(); }}><b>Por chave</b><span>Uma fonte principal e as que a completam, como pedidos, itens e clientes do mesmo sistema.</span></button>
-          <button type="button" aria-pressed={mode === "nivel"} onClick={() => { setMode("nivel"); invalidate(); }}><b>Por um campo comum</b><span>Fontes de órgãos ou sistemas diferentes, ligadas por município, CNPJ ou mês. Cada fonte é somada nesse nível antes de juntar.</span></button>
+          <button type="button" data-testid="cruzar-modo-chave" aria-pressed={mode === "chave"} onClick={() => { setMode("chave"); invalidate(); }}><b>Por chave</b><span>Uma fonte principal e as que a completam, como pedidos, itens e clientes do mesmo sistema.</span></button>
+          <button type="button" data-testid="cruzar-modo-nivel" aria-pressed={mode === "nivel"} onClick={() => { setMode("nivel"); invalidate(); }}><b>Por um campo comum</b><span>Fontes de órgãos ou sistemas diferentes, ligadas por município, CNPJ ou mês. Cada fonte é somada nesse nível antes de juntar.</span></button>
         </div>
       </fieldset>
       <p className="muted">{mode === "nivel" ? "Adicione as fontes. Depois diga, em cada uma, qual coluna identifica o campo comum." : <>Adicione a <b>fonte principal</b> primeiro: cada linha dela será uma linha da análise. Depois adicione as fontes que completam essas informações.</>}</p>
       {!!tables.length && (
         <ol className="join-sources">
           {tables.map((t, index) => (
-            <li key={t.apelido}>
+            <li key={t.apelido} data-testid={`cruzar-fonte-${t.apelido}`}>
               <span className="join-index">{index + 1}</span>
               <span className="grow"><b>{t.apelido}</b>{index === 0 && mode === "chave" && <span className="tag good">Principal</span>}<small>{fmt(t.linhas)} linhas · {t.colunas.length} colunas{t.pasta ? " · pasta" : t.arquivos?.length > 1 ? ` · ${t.arquivos.length} arquivos` : ""}</small></span>
-              <button type="button" aria-label={`Trocar arquivo de ${t.apelido}`} onClick={() => { setReplacing(t.apelido); setDraft(null); setBrowsing(true); }}>Trocar arquivo</button>
+              <button type="button" data-testid={`cruzar-trocar-${t.apelido}`} aria-label={`Trocar arquivo de ${t.apelido}`} onClick={() => { setReplacing(t.apelido); setDraft(null); setBrowsing(true); }}>Trocar arquivo</button>
               <button type="button" aria-label={`Remover ${t.apelido}`} onClick={() => remove(t.apelido)}>Remover</button>
             </li>
           ))}
@@ -658,13 +658,13 @@ function JoinBuilder({ onNext }) {
               {!tables.length && draft.arquivos?.length > 1 && <p className="muted small">Arquivos com colunas diferentes, como pedidos, itens e clientes, devem ser cruzados. Use <b>Detectar relações</b>. Partes da mesma tabela, como um arquivo por mês, podem ser adicionadas como uma fonte.</p>}
               <div className="actions start">
                 {!tables.length && draft.arquivos?.length > 1 && <button type="button" className="primary" disabled={busy} onClick={detect}>{busy ? "Analisando..." : "Detectar relações"}</button>}
-                <button type="button" className={!tables.length && draft.arquivos?.length > 1 ? "" : "primary"} disabled={busy || !draft.apelido.trim()} onClick={add}>{busy ? "Lendo colunas..." : replacing ? `Usar este arquivo em ${replacing}` : tables.length ? "Adicionar fonte" : draft.arquivos?.length > 1 ? "Empilhar como uma fonte" : "Adicionar fonte principal"}</button>
+                <button type="button" data-testid="cruzar-confirmar-fonte" className={!tables.length && draft.arquivos?.length > 1 ? "" : "primary"} disabled={busy || !draft.apelido.trim()} onClick={add}>{busy ? "Lendo colunas..." : replacing ? `Usar este arquivo em ${replacing}` : tables.length ? "Adicionar fonte" : draft.arquivos?.length > 1 ? "Empilhar como uma fonte" : "Adicionar fonte principal"}</button>
               </div>
             </div>
           )}
         </div>
       ) : (
-        <div className="actions start"><button type="button" disabled={tables.length >= 16} onClick={() => setBrowsing(true)}>+ Adicionar outra fonte</button></div>
+        <div className="actions start"><button type="button" data-testid="cruzar-adicionar-fonte" disabled={tables.length >= 16} onClick={() => setBrowsing(true)}>+ Adicionar outra fonte</button></div>
       )}
       {mode === "nivel" && tables.length >= 2 && <LevelSetup tables={tables} level={level} setLevel={setLevel} invalidate={invalidate} tablePayload={() => payload().tabelas} />}
       {mode === "chave" && tables.slice(1).map((t) => {
@@ -693,15 +693,15 @@ function JoinBuilder({ onNext }) {
       })}
       {!!unlinked.length && <p className="notice warning"><b>● Fora do modelo:</b> {unlinked.join(", ")} não tem chave em comum com as demais fontes e não será usada.</p>}
       <Notice error={error} />
-      {tables.length >= 2 && <div className="actions start"><button type="button" disabled={busy} onClick={() => check()}>{busy ? "Verificando..." : "Verificar cruzamento"}</button></div>}
+      {tables.length >= 2 && <div className="actions start"><button type="button" data-testid="cruzar-verificar" disabled={busy} onClick={() => check()}>{busy ? "Verificando..." : "Verificar cruzamento"}</button></div>}
       {preview?.nivel && (
-        <section className="join-result">
+        <section className="join-result" data-testid="cruzar-resultado">
           <h3>Resultado da verificação</h3>
           <p><b>{fmt(preview.chaves)} valores de {preview.nivel}</b> no total; {fmt(preview.chaves_em_todas)} aparecem em todas as fontes. A análise terá uma linha por valor.</p>
           <div className="table-wrap">
             <table>
               <thead><tr><th>Fonte</th><th className="num">Linhas</th><th className="num">Com o campo comum</th><th className="num">Cobertura</th><th className="num">Valores distintos</th></tr></thead>
-              <tbody>{preview.fontes.map((item) => <tr key={item.fonte}><td>{item.fonte}{item.traduzida ? " (traduzida)" : ""}</td><td className="num">{fmt(item.linhas)}</td><td className="num">{fmt(item.com_chave)}</td><td className="num">{fmt(Math.round(item.taxa * 1000) / 10)}%</td><td className="num">{fmt(item.chaves)}</td></tr>)}</tbody>
+              <tbody>{preview.fontes.map((item) => <tr key={item.fonte} data-testid={`cruzar-linha-${item.fonte}`}><td>{item.fonte}{item.traduzida ? " (traduzida)" : ""}</td><td className="num">{fmt(item.linhas)}</td><td className="num">{fmt(item.com_chave)}</td><td className="num">{fmt(Math.round(item.taxa * 1000) / 10)}%</td><td className="num">{fmt(item.chaves)}</td></tr>)}</tbody>
             </table>
           </div>
           {preview.avisos.map((item) => <p className={`notice ${item.severidade === "critico" ? "critical" : "warning"}`} key={item.texto}><b>{item.severidade === "critico" ? "▲ Crítico:" : "● Atenção:"}</b> {item.texto}</p>)}
@@ -710,7 +710,7 @@ function JoinBuilder({ onNext }) {
         </section>
       )}
       {preview && !preview.nivel && (
-        <section className="join-result">
+        <section className="join-result" data-testid="cruzar-resultado">
           <h3>Resultado da verificação</h3>
           <p>{fmt(preview.linhas_principal)} linhas na fonte principal → <b>{fmt(preview.linhas_resultado)} linhas</b> após o cruzamento.</p>
           <div className="table-wrap">
@@ -728,11 +728,11 @@ function JoinBuilder({ onNext }) {
       )}
       {ready && (
         <div className="actions start template-save">
-          <label>Salvar esta configuração como modelo<input value={templateName} maxLength={80} placeholder="ex.: Municípios mensal" onChange={(e) => setTemplateName(e.target.value)} /></label>
-          <button type="button" disabled={busy || !templateName.trim()} onClick={saveTemplate}>Salvar modelo</button>
+          <label>Salvar esta configuração como modelo<input data-testid="modelo-nome" value={templateName} maxLength={80} placeholder="ex.: Municípios mensal" onChange={(e) => setTemplateName(e.target.value)} /></label>
+          <button type="button" data-testid="modelo-salvar" disabled={busy || !templateName.trim()} onClick={saveTemplate}>Salvar modelo</button>
         </div>
       )}
-      <div className="actions"><button type="button" className="primary" disabled={!ready} onClick={() => onNext(mode === "nivel" ? { tipo: "cruzamento", ...levelPayload() } : { tipo: "cruzamento", ...payload(), aceitar_multiplicacao: accepted })}>Continuar</button></div>
+      <div className="actions"><button type="button" data-testid="cruzar-continuar" className="primary" disabled={!ready} onClick={() => onNext(mode === "nivel" ? { tipo: "cruzamento", ...levelPayload() } : { tipo: "cruzamento", ...payload(), aceitar_multiplicacao: accepted })}>Continuar</button></div>
     </div>
   );
 }
@@ -789,9 +789,9 @@ function SourceStep({ onNext }) {
     <section className="card stack">
       <h2>1. Escolha a fonte de dados</h2>
       <div className="segmented" role="tablist">
-        <button role="tab" aria-selected={mode === "arquivo"} onClick={() => setMode("arquivo")}>Arquivo</button>
-        <button role="tab" aria-selected={mode === "cruzar"} onClick={() => setMode("cruzar")}>Cruzar arquivos</button>
-        <button role="tab" aria-selected={mode === "banco"} onClick={() => setMode("banco")}>Banco de dados</button>
+        <button role="tab" data-testid="fonte-aba-arquivo" aria-selected={mode === "arquivo"} onClick={() => setMode("arquivo")}>Arquivo</button>
+        <button role="tab" data-testid="fonte-aba-cruzar" aria-selected={mode === "cruzar"} onClick={() => setMode("cruzar")}>Cruzar arquivos</button>
+        <button role="tab" data-testid="fonte-aba-banco" aria-selected={mode === "banco"} onClick={() => setMode("banco")}>Banco de dados</button>
       </div>
       {mode === "cruzar" ? <JoinBuilder onNext={onNext} /> : mode === "arquivo" ? (
         <>
@@ -851,8 +851,8 @@ function SourceStep({ onNext }) {
       {mode !== "cruzar" && <PreviewTable preview={preview} />}
       {mode !== "cruzar" && (
         <div className="actions">
-          <button type="button" disabled={!ready || busy} onClick={look}>{busy ? "Lendo..." : preview ? "Atualizar prévia" : "Ver prévia dos dados"}</button>
-          <button className="primary" disabled={!ready} onClick={next}>Continuar</button>
+          <button type="button" data-testid="fonte-previa" disabled={!ready || busy} onClick={look}>{busy ? "Lendo..." : preview ? "Atualizar prévia" : "Ver prévia dos dados"}</button>
+          <button className="primary" data-testid="fonte-continuar" disabled={!ready} onClick={next}>Continuar</button>
         </div>
       )}
     </section>
@@ -888,8 +888,8 @@ function PrivacyStep({ source, initial, onBack, onNext }) {
         <>
           <p>{flagged.length ? <><b>{flagged.length} de {columns.length} colunas</b> parecem conter dados pessoais.</> : "Nenhuma coluna com dado pessoal evidente foi encontrada. Revise se a base tiver campos específicos."} Deseja aplicar máscara nesta análise?</p>
           <div className="choice">
-            <button aria-pressed={choice === "proteger"} onClick={() => decide("proteger")}><b>Sim, proteger</b><span>Aplica a sugestão por coluna. Você pode ajustar abaixo.</span></button>
-            <button aria-pressed={choice === "sem"} onClick={() => decide("sem")}><b>Não, manter originais</b><span>Resultados e relatórios podem exibir os dados reais.</span></button>
+            <button data-testid="privacidade-proteger" aria-pressed={choice === "proteger"} onClick={() => decide("proteger")}><b>Sim, proteger</b><span>Aplica a sugestão por coluna. Você pode ajustar abaixo.</span></button>
+            <button data-testid="privacidade-sem" aria-pressed={choice === "sem"} onClick={() => decide("sem")}><b>Não, manter originais</b><span>Resultados e relatórios podem exibir os dados reais.</span></button>
           </div>
           {choice && !flagged.length && (
             <p className="notice">Como nenhuma coluna foi reconhecida como dado pessoal, as duas opções deixam todas as colunas como estão. Se alguma coluna identificar pessoas, como um código de cliente, escolha a ação dela na tabela abaixo.</p>
@@ -919,7 +919,7 @@ function PrivacyStep({ source, initial, onBack, onNext }) {
           <label className="check"><input type="checkbox" checked={aware} onChange={(e) => setAware(e.target.checked)} />Tenho base legal e autorização para usar esses dados sem máscara</label>
         </div>
       )}
-      <div className="actions"><button onClick={onBack}>Voltar</button><button className="primary" disabled={!choice || (choice === "sem" && flagged.length > 0 && !aware)} onClick={() => onNext(decisions)}>Continuar</button></div>
+      <div className="actions"><button onClick={onBack}>Voltar</button><button className="primary" data-testid="privacidade-continuar" disabled={!choice || (choice === "sem" && flagged.length > 0 && !aware)} onClick={() => onNext(decisions)}>Continuar</button></div>
     </section>
   );
 }
@@ -985,7 +985,7 @@ function NewAnalysis({ onCreated, onCancel, modelId = "" }) {
       {step === 3 && (
         <section className="card stack">
           <h2>3. Objetivo, higienização e execução</h2>
-          <label>Nome da análise<input value={name} autoFocus maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
+          <label>Nome da análise<input data-testid="analise-nome" value={name} autoFocus maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
           <label>O que você precisa responder? <span className="muted small">(recomendado)</span>
             <textarea rows={2} maxLength={500} value={goal} placeholder="Ex.: por que a nota dos clientes caiu em 2018 e onde agir primeiro?" onChange={(e) => setGoal(e.target.value)} />
           </label>
@@ -1003,7 +1003,7 @@ function NewAnalysis({ onCreated, onCancel, modelId = "" }) {
           <p className="muted">O arquivo original nunca é alterado. Uma coluna só muda de tipo quando todos os valores convertem sem perda.</p>
           <p className="muted">O painel será atualizado automaticamente a cada 15 minutos enquanto o programa estiver aberto.</p>
           <Notice error={error} />
-          <div className="actions"><button disabled={busy} onClick={() => setStep(2)}>Voltar</button><button className="primary" disabled={busy || !name.trim()} onClick={create}>{busy ? "Analisando..." : "Executar análise"}</button></div>
+          <div className="actions"><button disabled={busy} onClick={() => setStep(2)}>Voltar</button><button className="primary" data-testid="analise-executar" disabled={busy || !name.trim()} onClick={create}>{busy ? "Analisando..." : "Executar análise"}</button></div>
         </section>
       )}
     </div>
@@ -1132,13 +1132,13 @@ function RemoveConfirm({ title, busy, onConfirm, onClose, linked = [], initialRe
   // Conclusao do resumo apoiada neste painel: sem ele, ela ficaria sem o grafico de apoio.
   const [alsoHide, setAlsoHide] = useState(true);
   return (
-    <div className="remove-confirm no-present" role="group" aria-label={`Remover ${title}`}>
+    <div className="remove-confirm no-present" data-testid="remover-confirmacao" role="group" aria-label={`Remover ${title}`}>
       <p><b>Remover “{title}” do painel?</b> Ele sai também do PDF, do Word e do painel exportado. Dá para restaurar depois em Painéis removidos.</p>
       <label>Motivo (opcional)<input value={reason} maxLength={500} placeholder="Ex.: repete o gráfico de vendas por mês" onChange={(e) => setReason(e.target.value)} /></label>
       {!!linked.length && <label className="check"><input type="checkbox" checked={alsoHide} onChange={(e) => setAlsoHide(e.target.checked)} />Retirar também do resumo executivo a conclusão que usa este painel: {linked.map((item) => `“${item.titulo}”`).join(", ")}</label>}
       <div className="actions">
         <button type="button" onClick={onClose}>Cancelar</button>
-        <button type="button" className="danger" disabled={busy} onClick={() => onConfirm(reason, alsoHide ? linked.map((item) => item.id) : [])}>Remover</button>
+        <button type="button" className="danger" data-testid="remover-confirmar" disabled={busy} onClick={() => onConfirm(reason, alsoHide ? linked.map((item) => item.id) : [])}>Remover</button>
       </div>
     </div>
   );
@@ -1263,12 +1263,12 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
     onVisual(panel.id, resolveChart({ ...panel, tipo: shown, visual: next }, result), next);
   };
   return (
-    <article className={`card panel ${shown === "tabela" ? "span-2" : ""}`}>
+    <article className={`card panel ${shown === "tabela" ? "span-2" : ""}`} data-testid="painel">
       <header>
         <h3>{panel.titulo} <HelpFor text={panel.titulo} /></h3>
         <div className="mini no-present">
           {choices.length > 1 && (
-            <select aria-label={`Tipo de gráfico: ${panel.titulo}`} value={shown} onChange={(e) => onVisual(panel.id, e.target.value, visual)}>
+            <select data-testid="painel-tipo-grafico" aria-label={`Tipo de gráfico: ${panel.titulo}`} value={shown} onChange={(e) => onVisual(panel.id, e.target.value, visual)}>
               {choices.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           )}
@@ -1278,7 +1278,7 @@ function PanelCard({ panel, result, onSave, onDelete, onVisual, busy, theme, onD
           {onText && <button onClick={() => setWriting(!writing)}>Editar texto</button>}
           {onMove && <button aria-label={`Mover ${panel.titulo} para cima`} title="Mover para cima" disabled={busy || !onMove.up} onClick={() => onMove.up()}>↑</button>}
           {onMove && <button aria-label={`Mover ${panel.titulo} para baixo`} title="Mover para baixo" disabled={busy || !onMove.down} onClick={() => onMove.down()}>↓</button>}
-          {!presenting && <button className="remove" aria-label={`Remover ${panel.titulo}`} title="Remover este painel" onClick={() => setRemoving(!removing)}>Remover</button>}
+          {!presenting && <button className="remove" data-testid="painel-remover" aria-label={`Remover ${panel.titulo}`} title="Remover este painel" onClick={() => setRemoving(!removing)}>Remover</button>}
         </div>
       </header>
       {repeat && !presenting && <p className="notice warning repeat no-present"><b>● Parece repetir “{repeat.titulo}”:</b> {repeat.motivo}. Se não acrescenta nada, remova um dos dois antes de apresentar. <button type="button" className="link" onClick={() => setRemoving(true)}>Remover este painel</button></p>}
@@ -1473,7 +1473,7 @@ function SmallGroups({ value = 0, busy, onChange }) {
   return (
     <section className="card small-groups">
       <label>Proteção de grupos pequenos nas entregas
-        <select value={value} disabled={busy} onChange={(e) => onChange(Number(e.target.value))}>
+        <select data-testid="sigilo-minimo" value={value} disabled={busy} onChange={(e) => onChange(Number(e.target.value))}>
           <option value={0}>Desligada</option>
           {[3, 5, 10, 20].map((n) => <option key={n} value={n}>Ocultar grupos com menos de {n} registros</option>)}
         </select>
@@ -1495,15 +1495,15 @@ function DictionaryPicker({ onApply, onClear, hasDictionary, busy }) {
   return (
     <div className="stack">
       <div className="actions start">
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>Carregar dicionário de dados</button>
+        <button type="button" data-testid="dicionario-abrir" onClick={() => setOpen(!open)} aria-expanded={open}>Carregar dicionário de dados</button>
         {hasDictionary && <button type="button" disabled={busy} onClick={async () => { if (await onClear()) setNote("Dicionário retirado: voltaram os nomes automáticos."); }}>Retirar dicionário</button>}
         <span className="muted small">Use o dicionário oficial que acompanha a base, em Excel ou CSV. Muda só os nomes exibidos.</span>
       </div>
-      {note && <p className="notice good">{note}</p>}
+      {note && <p className="notice good" data-testid="dicionario-aviso">{note}</p>}
       {open && (
         <div className="stack">
           <FileBrowser selected={file} onSelect={(items) => setFile(items.slice(-1))} />
-          <div className="actions start"><button type="button" className="primary" disabled={busy || !file.length} onClick={apply}>{busy ? "Lendo..." : "Usar este dicionário"}</button></div>
+          <div className="actions start"><button type="button" className="primary" data-testid="dicionario-aplicar" disabled={busy || !file.length} onClick={apply}>{busy ? "Lendo..." : "Usar este dicionário"}</button></div>
         </div>
       )}
     </div>
@@ -1684,7 +1684,7 @@ function ConfirmColumns({ id, onDone }) {
   const savePeriod = (periodo, justificativa) => run(async () => adopt(await api.put(`/api/analises/${id}/periodo`, { periodo, justificativa: justificativa || null })));
   const warnings = business?.avisos_papeis || [];
   return (
-    <div className="page narrow">
+    <div className="page narrow" data-testid="tela-colunas">
       <header className="page-head"><div><span className="step-label">Antes do painel</span><h1>Confirme o que cada coluna significa</h1>
         <p className="muted">Os indicadores dependem destas escolhas. O programa sugeriu pelo nome das colunas; confira os exemplos de valores ao lado.</p></div></header>
       <Notice error={error} />
@@ -1716,7 +1716,7 @@ function ConfirmColumns({ id, onDone }) {
       {atLeast(level, "analista") && <section className="card"><PeriodPicker key={business?.periodo?.rotulo} doc={doc} busy={busy} onSave={savePeriod} onDraft={setPeriodDraft} /></section>}
       <div className="actions sticky-actions">
         <button disabled={busy} onClick={onDone}>Pular por agora</button>
-        <button className="primary" disabled={busy} onClick={confirm}>{busy ? "Recalculando..." : changed || periodDraft ? "Salvar e continuar" : "Está correto, continuar"}</button>
+        <button className="primary" data-testid="colunas-continuar" disabled={busy} onClick={confirm}>{busy ? "Recalculando..." : changed || periodDraft ? "Salvar e continuar" : "Está correto, continuar"}</button>
       </div>
     </div>
   );
@@ -1978,7 +1978,7 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
       <header className="page-head no-present">
         <div />
         <div className="actions">
-          <button className="primary" onClick={() => setAsking(true)}>Perguntar aos dados</button>
+          <button className="primary" data-testid="perguntar" onClick={() => setAsking(true)}>Perguntar aos dados</button>
           {Object.values(filters).some(Boolean) && <button onClick={() => setAsking({ tipo: "comparar", medida: { funcao: "contagem" }, filtros: Object.entries(filters).filter(([, v]) => v).map(([coluna, valor]) => ({ coluna, op: "=", valor })), escopo: true })}>Perguntar sobre este recorte</button>}
           <button onClick={onColumns}>Colunas e período</button>
           <button onClick={onFocus}>Foco da análise</button>
@@ -1993,9 +1993,9 @@ function Dashboard({ id, onBack, theme, onFocus, onColumns, onModel }) {
           {atLeast(level, "analista") && <button disabled={busy} onClick={() => setExportJob({ tipo: "base", formato: "parquet" })}>Exportar base</button>}
           {atLeast(level, "analista") && <button onClick={() => setAdding(!adding)}>Novo painel</button>}
           {atLeast(level, "analista") && <button onClick={() => onModel(id)}>Usar como modelo</button>}
-          {atLeast(level, "analista") && <button onClick={() => setPreparing(!preparing)}>Preparar dados</button>}
-          {atLeast(level, "analista") && <button onClick={() => setCorrecting(!correcting)}>Corrigir dados</button>}
-          {atLeast(level, "analista") && <button onClick={() => setUpdating(!updating)}>Atualizar com dados novos</button>}
+          {atLeast(level, "analista") && <button data-testid="preparar-abrir" onClick={() => setPreparing(!preparing)}>Preparar dados</button>}
+          {atLeast(level, "analista") && <button data-testid="corrigir-abrir" onClick={() => setCorrecting(!correcting)}>Corrigir dados</button>}
+          {atLeast(level, "analista") && <button data-testid="atualizar-abrir" onClick={() => setUpdating(!updating)}>Atualizar com dados novos</button>}
           {atLeast(level, "avancado") && <button disabled={busy} onClick={downloadSql}>Baixar SQL</button>}
         </div>
       </header>
@@ -2130,14 +2130,14 @@ function RemovedPanels({ doc, busy, onRestore }) {
     <section className="card stack removed-panels">
       <div className="executive-head">
         <div><h2>Painéis removidos ({items.length})</h2><p className="muted small">Não aparecem no painel nem nos relatórios. Restaure os que fizerem falta.</p></div>
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Recolher" : "Ver removidos"}</button>
+        <button type="button" data-testid="removidos-abrir" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Recolher" : "Ver removidos"}</button>
       </div>
       {open && (
         <ul className="crossing-list">
           {items.map((item) => (
             <li key={item.id}>
               <span>{item.titulo}<span className="muted small"> · removido em {fmtDate(item.removido_em)}{item.motivo ? ` · ${item.motivo}` : ""}</span></span>
-              <button type="button" disabled={busy} onClick={() => onRestore(item)}>Restaurar</button>
+              <button type="button" data-testid="removidos-restaurar" disabled={busy} onClick={() => onRestore(item)}>Restaurar</button>
             </li>
           ))}
         </ul>
@@ -2245,8 +2245,8 @@ function Preparation({ doc, busy, onClose, onSave }) {
     if (await onSave(preparo, reason)) onClose();
   };
   return (
-    <section className="card stack">
-      <div className="actions"><h2 className="grow">Preparar dados</h2><button type="button" onClick={onClose}>Fechar</button></div>
+    <section className="card stack" data-testid="preparar">
+      <div className="actions"><h2 className="grow">Preparar dados</h2><button type="button" data-testid="preparar-fechar" onClick={onClose}>Fechar</button></div>
       <p className="muted small">Aplicado depois da proteção e da limpeza automática, sempre na mesma ordem: tipos, duplicatas e colunas calculadas. O arquivo original não muda; tudo fica registrado no relatório e no dossiê.</p>
       <fieldset className="id-group"><legend>1. Corrigir o tipo de uma coluna</legend>
         {types.map((item, index) => (
@@ -2277,16 +2277,16 @@ function Preparation({ doc, busy, onClose, onSave }) {
       <fieldset className="id-group"><legend>3. Colunas calculadas</legend>
         {formulas.map((item, index) => (
           <div className="grid-form" key={index}>
-            <label>Nome da coluna<input value={item.nome} maxLength={60} onChange={(e) => setFormulas(formulas.map((f, i) => (i === index ? { ...f, nome: e.target.value } : f)))} /></label>
-            <label className="join-wide">Fórmula<input value={item.formula} maxLength={300} placeholder="Ex.: receita - custo   ou   dias_entre(data_pedido, data_entrega)" onChange={(e) => setFormulas(formulas.map((f, i) => (i === index ? { ...f, formula: e.target.value } : f)))} /></label>
+            <label>Nome da coluna<input data-testid="preparar-calculada-nome" value={item.nome} maxLength={60} onChange={(e) => setFormulas(formulas.map((f, i) => (i === index ? { ...f, nome: e.target.value } : f)))} /></label>
+            <label className="join-wide">Fórmula<input data-testid="preparar-calculada-formula" value={item.formula} maxLength={300} placeholder="Ex.: receita - custo   ou   dias_entre(data_pedido, data_entrega)" onChange={(e) => setFormulas(formulas.map((f, i) => (i === index ? { ...f, formula: e.target.value } : f)))} /></label>
             <button type="button" className="link" onClick={() => setFormulas(formulas.filter((_, i) => i !== index))}>Remover</button>
           </div>
         ))}
-        <button type="button" disabled={formulas.length >= 20} onClick={() => setFormulas([...formulas, { nome: "", formula: "" }])}>+ Nova coluna calculada</button>
+        <button type="button" data-testid="preparar-nova-calculada" disabled={formulas.length >= 20} onClick={() => setFormulas([...formulas, { nome: "", formula: "" }])}>+ Nova coluna calculada</button>
         <p className="muted small">Use os nomes das colunas (ou [Nome com espaço]), números, + - * /, parênteses, comparações (&gt;, &lt;, =, &lt;&gt;) e as funções: {PREP_FUNCTIONS}. Divisão por zero fica vazia. Colunas disponíveis: {columns.slice(0, 40).map((c) => c.nome).join(", ")}{columns.length > 40 ? "…" : ""}.</p>
       </fieldset>
-      <label>Justificativa (vai para o relatório)<input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
-      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={save}>{busy ? "Aplicando..." : "Aplicar e refazer a análise"}</button></div>
+      <label>Justificativa (vai para o relatório)<input data-testid="preparar-justificativa" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
+      <div className="actions"><button type="button" className="primary" data-testid="preparar-aplicar" disabled={busy} onClick={save}>{busy ? "Aplicando..." : "Aplicar e refazer a análise"}</button></div>
     </section>
   );
 }
@@ -2305,8 +2305,8 @@ function GuidedUpdate({ id, doc, onClose, onDone }) {
   const verify = () => run(async () => setCheck(await api.post(`/api/analises/${id}/atualizacao/conferir`, { fonte })));
   const start = () => run(async () => { onDone(await api.post(`/api/analises/${id}/atualizacao`, { fonte, confirmado: !!check?.faltando?.length })); setCheck(null); setPicked([]); });
   return (
-    <section className="card stack">
-      <div className="actions"><h2 className="grow">Atualizar com dados novos</h2><button type="button" onClick={onClose}>Fechar</button></div>
+    <section className="card stack" data-testid="atualizar">
+      <div className="actions"><h2 className="grow">Atualizar com dados novos</h2><button type="button" data-testid="atualizar-fechar" onClick={onClose}>Fechar</button></div>
       <p className="muted small">Relê os dados, refaz as {Math.min((doc.investigacoes || []).length, 40)} perguntas salvas mais recentes com a mesma configuração e mostra, de uma vez, o que mudou. Painéis e alertas também são atualizados.</p>
       {isFile && (
         <div className="actions start">
@@ -2325,11 +2325,11 @@ function GuidedUpdate({ id, doc, onClose, onDone }) {
       <Notice error={error} />
       <div className="actions">
         {mode === "trocar" && <button type="button" disabled={busy || !picked.length} onClick={verify}>Conferir colunas</button>}
-        <button type="button" className="primary" disabled={busy || (mode === "trocar" && !check)} onClick={start}>{busy ? "Atualizando..." : check?.faltando?.length ? "Atualizar mesmo assim" : "Atualizar e comparar"}</button>
+        <button type="button" className="primary" data-testid="atualizar-executar" disabled={busy || (mode === "trocar" && !check)} onClick={start}>{busy ? "Atualizando..." : check?.faltando?.length ? "Atualizar mesmo assim" : "Atualizar e comparar"}</button>
       </div>
       {result && (
         <div className="stack">
-          <h3>Última atualização: {fmtDate(result.quando)}</h3>
+          <h3 data-testid="atualizar-resultado">Última atualização: {fmtDate(result.quando)}</h3>
           <p className="muted small">Dados da versão {result.versao_antes} para a {result.versao_depois}: {fmt(result.linhas_antes)} → {fmt(result.linhas_depois)} registros{result.trocou_arquivo ? ", com arquivo novo" : ""}. {result.resumo.virou} mudaram a conclusão, {result.resumo.mudou} mudaram os números, {result.resumo.igual} ficaram iguais{result.resumo.falhou ? `, ${result.resumo.falhou} não puderam ser refeitas` : ""}.{result.alertas ? ` ${result.alertas} alerta(s) nos painéis.` : ""}</p>
           {!!(result.correcoes?.sem_efeito?.length || result.correcoes?.com_erro?.length) && (
             <div className="notice warning"><b>Correções que precisam de atenção nos dados novos:</b><ul>
@@ -2340,7 +2340,7 @@ function GuidedUpdate({ id, doc, onClose, onDone }) {
           <div className="table-wrap"><table>
             <thead><tr><th>Pergunta</th><th>Situação</th><th>Antes</th><th>Agora</th></tr></thead>
             <tbody>{result.perguntas.map((item) => (
-              <tr key={item.id} className={item.situacao === "virou" ? "row-warning" : ""}>
+              <tr key={item.id} data-testid="atualizar-pergunta" className={item.situacao === "virou" ? "row-warning" : ""}>
                 <td>{item.pergunta}</td><td><b>{UPDATE_STATES[item.situacao]}</b>{item.motivo ? `: ${item.motivo}` : ""}</td>
                 <td className="small">{item.antes?.resposta}</td><td className="small">{item.depois?.resposta || "–"}</td>
               </tr>
@@ -2520,15 +2520,15 @@ function Corrections({ id, doc, busy, onClose, onSave }) {
   const last = doc.higienizacao_registro?.correcoes;
   const columnInfo = data ? Object.fromEntries(data.colunas.map((c) => [c.nome, c])) : {};
   return (
-    <section className="card stack">
-      <div className="actions"><h2 className="grow">Corrigir dados</h2><button type="button" onClick={onClose}>Fechar</button></div>
+    <section className="card stack" data-testid="corrigir">
+      <div className="actions"><h2 className="grow">Corrigir dados</h2><button type="button" data-testid="corrigir-fechar" onClick={onClose}>Fechar</button></div>
       <p className="muted small">Para problemas que só quem conhece o negócio enxerga. Cada correção vira uma regra guardada no cofre e é refeita sozinha a cada atualização, sobre a base já protegida, limpa e preparada. O arquivo original não muda e a base não sai do programa. O dossiê mostra o que cada regra faz e quantos registros alcançou.</p>
       <div className="tabs" role="tablist">
-        <button type="button" aria-current={tab === "navegar" ? "page" : undefined} onClick={() => setTab("navegar")}>Navegar pelos registros</button>
-        <button type="button" aria-current={tab === "regras" ? "page" : undefined} onClick={() => setTab("regras")}>Regras ({rules.length}){changed ? " · não aplicadas" : ""}</button>
+        <button type="button" data-testid="corrigir-aba-navegar" aria-current={tab === "navegar" ? "page" : undefined} onClick={() => setTab("navegar")}>Navegar pelos registros</button>
+        <button type="button" data-testid="corrigir-aba-regras" aria-current={tab === "regras" ? "page" : undefined} onClick={() => setTab("regras")}>Regras ({rules.length}){changed ? " · não aplicadas" : ""}</button>
       </div>
       {notice && <p className="notice good">{notice}</p>}
-      {last && !changed && <p className="muted small">Última aplicação: {fmt(last.valores_alterados)} valores alterados · {fmt(last.linhas_excluidas)} registros excluídos{last.sem_efeito ? ` · ${fmt(last.sem_efeito)} regra(s) sem efeito` : ""}{last.com_erro ? ` · ${fmt(last.com_erro)} não aplicada(s)` : ""}.</p>}
+      {last && !changed && <p className="muted small" data-testid="corrigir-ultima-aplicacao">Última aplicação: {fmt(last.valores_alterados)} valores alterados · {fmt(last.linhas_excluidas)} registros excluídos{last.sem_efeito ? ` · ${fmt(last.sem_efeito)} regra(s) sem efeito` : ""}{last.com_erro ? ` · ${fmt(last.com_erro)} não aplicada(s)` : ""}.</p>}
       {tab === "navegar" && (
         <div className="stack">
           <ConditionsEditor items={filters.length ? filters : [{ coluna: "", op: "=", valor: "" }]} columns={columns} name={name} onChange={setFilters} />
@@ -2545,7 +2545,7 @@ function Corrections({ id, doc, busy, onClose, onSave }) {
                 <tbody>{data.linhas.map((row, rowIndex) => (
                   <tr key={rowIndex}>{row.map((value, colIndex) => {
                     const column = data.colunas[colIndex];
-                    return <td key={colIndex} className={column.protegida ? "muted" : "clickable"} title={column.protegida ? "Coluna protegida: não pode ser corrigida" : "Corrigir este valor"}
+                    return <td key={colIndex} data-testid={column.protegida ? "corrigir-celula-protegida" : "corrigir-celula"} className={column.protegida ? "muted" : "clickable"} title={column.protegida ? "Coluna protegida: não pode ser corrigida" : "Corrigir este valor"}
                       onClick={() => !column.protegida && setCell({ linha: rowIndex, coluna: column.nome, atual: value, novo: value ?? "" })}>{value === null ? <i className="muted">vazio</i> : value}</td>;
                   })}</tr>
                 ))}</tbody>
@@ -2562,8 +2562,8 @@ function Corrections({ id, doc, busy, onClose, onSave }) {
               <p className="small">Valor atual: {cell.atual === null ? <i>vazio</i> : <code>{cell.atual}</code>}</p>
               <label>Novo valor (vazio = deixar em branco; números como 1234.56 e datas como aaaa-mm-dd)<input autoFocus value={cell.novo} maxLength={500} onChange={(e) => setCell({ ...cell, novo: e.target.value })} /></label>
               <div className="actions start">
-                {!!data.chaves.length && data.chaves[0] !== cell.coluna && <button type="button" className="primary" onClick={() => fixCell("registro")}>Só neste registro</button>}
-                {cell.atual !== null && <button type="button" onClick={() => fixCell("trocar")}>Em todos os registros com este valor</button>}
+                {!!data.chaves.length && data.chaves[0] !== cell.coluna && <button type="button" className="primary" data-testid="corrigir-registro" onClick={() => fixCell("registro")}>Só neste registro</button>}
+                {cell.atual !== null && <button type="button" data-testid="corrigir-todos" onClick={() => fixCell("trocar")}>Em todos os registros com este valor</button>}
                 <button type="button" className="link" onClick={() => setCell(null)}>Cancelar</button>
               </div>
             </div>
@@ -2581,8 +2581,8 @@ function Corrections({ id, doc, busy, onClose, onSave }) {
           <p className="muted small">As regras valem na ordem da lista. Use os valores como aparecem na aba Navegar. Números como 1234.56 e datas como aaaa-mm-dd. Colunas com dados pessoais protegidos não podem ser corrigidas.</p>
         </div>
       )}
-      <label>Justificativa (vai para o relatório)<input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
-      <div className="actions"><button type="button" className="primary" disabled={busy || !changed} onClick={apply}>{busy ? "Aplicando..." : "Aplicar e refazer a análise"}</button></div>
+      <label>Justificativa (vai para o relatório)<input data-testid="corrigir-justificativa" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
+      <div className="actions"><button type="button" className="primary" data-testid="corrigir-aplicar" disabled={busy || !changed} onClick={apply}>{busy ? "Aplicando..." : "Aplicar e refazer a análise"}</button></div>
     </section>
   );
 }
@@ -2667,7 +2667,7 @@ function FocusPicker({ id, onDone }) {
   const toggle = (key) => setSelected((old) => (old.includes(key) ? old.filter((item) => item !== key) : [...old, key]));
   const apply = (ids) => run(async () => { await api.post(`/api/analises/${id}/foco`, { ids }); onDone(); });
   return (
-    <div className="page narrow">
+    <div className="page narrow" data-testid="tela-foco">
       <header className="page-head">
         <div>
           <span className="step-label">Base limpa e organizada</span>
@@ -2696,8 +2696,8 @@ function FocusPicker({ id, onDone }) {
       </div>
       <CrossingForm id={id} doc={doc} onAdded={setDoc} />
       <div className="actions sticky-actions">
-        <button disabled={busy} onClick={() => apply([])}>Usar painel padrão</button>
-        <button className="primary" disabled={busy || !selected.length} onClick={() => apply(selected)}>{busy ? "Montando..." : `Montar painel com ${selected.length} ${selected.length === 1 ? "ponto" : "pontos"}`}</button>
+        <button data-testid="foco-padrao" disabled={busy} onClick={() => apply([])}>Usar painel padrão</button>
+        <button className="primary" data-testid="foco-montar" disabled={busy || !selected.length} onClick={() => apply(selected)}>{busy ? "Montando..." : `Montar painel com ${selected.length} ${selected.length === 1 ? "ponto" : "pontos"}`}</button>
       </div>
     </div>
   );
@@ -2728,17 +2728,17 @@ function Home({ onOpen, onNew }) {
   };
   return (
     <div className="page">
-      <header className="page-head"><h1>Análises</h1><button className="primary" onClick={onNew}>Nova análise</button></header>
+      <header className="page-head"><h1>Análises</h1><button className="primary" data-testid="home-nova" onClick={onNew}>Nova análise</button></header>
       <Notice error={error} />
       <AutoLock />
       <VaultBackup />
       {items && !items.length && (
-        <section className="card empty"><h2>Nenhuma análise ainda</h2><p className="muted">Conecte um arquivo ou banco de dados para gerar o primeiro painel.</p><button className="primary" onClick={onNew}>Começar</button></section>
+        <section className="card empty"><h2>Nenhuma análise ainda</h2><p className="muted">Conecte um arquivo ou banco de dados para gerar o primeiro painel.</p><button className="primary" data-testid="home-comecar" onClick={onNew}>Começar</button></section>
       )}
       <div className="list">
         {items?.map((item) => (
           <article className="card row" key={item.id}>
-            <button className="grow plain" onClick={() => onOpen(item.id)}><b>{item.nome}</b><span className="muted">{fmt(item.linhas)} registros · {item.fonte === "banco" ? "Banco de dados" : item.fonte === "cruzamento" ? "Arquivos cruzados" : "Arquivo"} · {fmtDate(item.atualizado_em)}</span></button>
+            <button className="grow plain" data-testid={`home-analise-${item.nome}`} onClick={() => onOpen(item.id)}><b>{item.nome}</b><span className="muted">{fmt(item.linhas)} registros · {item.fonte === "banco" ? "Banco de dados" : item.fonte === "cruzamento" ? "Arquivos cruzados" : "Arquivo"} · {fmtDate(item.atualizado_em)}</span></button>
             {item.precisa_senha && <span className="tag warning">● requer senha</span>}
             <button className="danger" onClick={() => remove(item)}>Excluir</button>
           </article>
@@ -2870,13 +2870,13 @@ function AppContent() {
     <div className={`shell nivel-${level}`}>
       <nav className="top">
         <button className="brand plain" onClick={() => setView({ name: "home" })}><Logo /></button>
-        <div className="tabs">{nav.map(([name, label]) => <button key={name} aria-current={view.name === name ? "page" : undefined} onClick={() => setView({ name })}>{label}</button>)}<a className="nav-link" href="/tutorial.html" target="_blank" rel="noopener">Tutorial</a></div>
+        <div className="tabs">{nav.map(([name, label]) => <button key={name} data-testid={`nav-${name}`} aria-current={view.name === name ? "page" : undefined} onClick={() => setView({ name })}>{label}</button>)}<a className="nav-link" href="/tutorial.html" target="_blank" rel="noopener">Tutorial</a></div>
         <span className="grow" />
         <button onClick={() => setStatus((old) => ({ ...old, identificado: false }))}>Trocar cliente</button>
         <span className="local"><i />Somente neste computador</span>
-        <select aria-label="Nível de experiência" title="Guiado esconde detalhes técnicos. Avançado mostra todas as ferramentas." value={level} onChange={(e) => changeLevel(e.target.value)}>{LEVELS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+        <select data-testid="nivel" aria-label="Nível de experiência" title="Guiado esconde detalhes técnicos. Avançado mostra todas as ferramentas." value={level} onChange={(e) => changeLevel(e.target.value)}>{LEVELS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
         <select aria-label="Tema" value={mode} onChange={(e) => setMode(e.target.value)}><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select>
-        <button title="Fecha o cofre agora. As análises continuam salvas e voltam com a senha." onClick={() => api.post("/api/bloquear").then(refresh).catch(() => {})}>Bloquear</button>
+        <button data-testid="bloquear" title="Fecha o cofre agora. As análises continuam salvas e voltam com a senha." onClick={() => api.post("/api/bloquear").then(refresh).catch(() => {})}>Bloquear</button>
         <button onClick={quit}>Encerrar</button>
       </nav>
       {view.name === "home" && <Home onOpen={(id) => setView({ name: "painel", id })} onNew={() => setView({ name: "nova" })} />}

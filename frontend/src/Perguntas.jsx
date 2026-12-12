@@ -14,10 +14,10 @@ const TYPE_MEASURES = {
 };
 const emptySpec = (tipo = "comparar") => ({ tipo, medida: { funcao: "contagem", coluna: null, condicao: null }, filtros: [], escopo: true });
 
-function ColumnSelect({ label, value, options, onChange }) {
+function ColumnSelect({ label, value, options, onChange, testid }) {
   return (
     <label>{label}
-      <select value={value || ""} onChange={(e) => onChange(e.target.value || null)}>
+      <select data-testid={testid} value={value || ""} onChange={(e) => onChange(e.target.value || null)}>
         <option value="">Selecione</option>
         {options.map((c) => <option key={c.nome} value={c.nome}>{c.rotulo}</option>)}
       </select>
@@ -28,9 +28,9 @@ function ColumnSelect({ label, value, options, onChange }) {
 function ConditionFields({ item, columns, operators, onChange }) {
   return (
     <>
-      <ColumnSelect label="Coluna" value={item.coluna} options={columns} onChange={(coluna) => onChange({ ...item, coluna })} />
-      <label>Condição<select value={item.op || "="} onChange={(e) => onChange({ ...item, op: e.target.value })}>{operators.map((op) => <option key={op} value={op}>{OPERATOR_LABELS[op]}</option>)}</select></label>
-      {item.op !== "preenchido" && <label>Valor<input value={item.valor ?? ""} onChange={(e) => onChange({ ...item, valor: e.target.value })} /></label>}
+      <ColumnSelect label="Coluna" testid="condicao-coluna" value={item.coluna} options={columns} onChange={(coluna) => onChange({ ...item, coluna })} />
+      <label>Condição<select data-testid="condicao-op" value={item.op || "="} onChange={(e) => onChange({ ...item, op: e.target.value })}>{operators.map((op) => <option key={op} value={op}>{OPERATOR_LABELS[op]}</option>)}</select></label>
+      {item.op !== "preenchido" && <label>Valor<input data-testid="condicao-valor" value={item.valor ?? ""} onChange={(e) => onChange({ ...item, valor: e.target.value })} /></label>}
     </>
   );
 }
@@ -62,19 +62,19 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
     <div className="stack">
       <div className="grid-form">
         <label>Tipo de pergunta
-          <select value={spec.tipo} onChange={(e) => changeType(e.target.value)}>
+          <select data-testid="pergunta-tipo" value={spec.tipo} onChange={(e) => changeType(e.target.value)}>
             {Object.entries(info.tipos).map(([key, item]) => <option key={key} value={key}>{item.nome}: {item.pergunta}</option>)}
           </select>
         </label>
         {type.campos.includes("medida") && (
           <label>O que medir
-            <select value={measure.funcao} onChange={(e) => setMeasure({ funcao: e.target.value })}>
+            <select data-testid="pergunta-medida" value={measure.funcao} onChange={(e) => setMeasure({ funcao: e.target.value })}>
               {functions.map((key) => <option key={key} value={key}>{MEASURE_LABELS[key]}</option>)}
             </select>
           </label>
         )}
-        {type.campos.includes("medida") && ["soma", "media", "mediana"].includes(measure.funcao) && <ColumnSelect label="Coluna da medida" value={measure.coluna} options={numeric} onChange={(coluna) => setMeasure({ coluna })} />}
-        {fields.map((field) => <ColumnSelect key={field} label={fieldLabel(field)} value={spec[field]} options={options[field]} onChange={(value) => setSpec({ ...spec, [field]: value })} />)}
+        {type.campos.includes("medida") && ["soma", "media", "mediana"].includes(measure.funcao) && <ColumnSelect label="Coluna da medida" testid="pergunta-medida-coluna" value={measure.coluna} options={numeric} onChange={(coluna) => setMeasure({ coluna })} />}
+        {fields.map((field) => <ColumnSelect key={field} label={fieldLabel(field)} testid={`pergunta-campo-${field}`} value={spec[field]} options={options[field]} onChange={(value) => setSpec({ ...spec, [field]: value })} />)}
         {spec.tipo === "ab" && <label>Grupo de controle (valor)<input value={spec.controle || ""} placeholder="Ex.: A. Vazio: o programa escolhe" onChange={(e) => setSpec({ ...spec, controle: e.target.value })} /></label>}
       </div>
       {type.campos.includes("medida") && measure.funcao === "taxa" && (
@@ -83,7 +83,7 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
         </fieldset>
       )}
       {spec.tipo === "funil" && (
-        <fieldset className="id-group"><legend>Etapas do funil, na ordem (de 2 a 8)</legend>
+        <fieldset className="id-group" data-testid="funil-etapas"><legend>Etapas do funil, na ordem (de 2 a 8)</legend>
           {stages.map((item, index) => (
             <div key={index} className="stack">
               <div className="grid-form">
@@ -93,7 +93,7 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
               <button type="button" className="link" onClick={() => setStages(stages.filter((_, i) => i !== index))}>Remover etapa {index + 1}</button>
             </div>
           ))}
-          <button type="button" disabled={stages.length >= 8} onClick={() => setStages([...stages, { op: "=" }])}>+ Adicionar etapa</button>
+          <button type="button" data-testid="funil-adicionar-etapa" disabled={stages.length >= 8} onClick={() => setStages([...stages, { op: "=" }])}>+ Adicionar etapa</button>
           <p className="muted small">Cada etapa conta só quem também cumpriu as anteriores. Para contar pessoas ou sessões em vez de registros, escolha "Contar por".</p>
         </fieldset>
       )}
@@ -106,7 +106,7 @@ function Builder({ info, spec, setSpec, busy, onAsk }) {
       <label className="check"><input type="checkbox" checked={spec.escopo !== false} onChange={(e) => setSpec({ ...spec, escopo: e.target.checked })} />Usar só registros válidos e meses completos</label>
       <div className="actions">
         <button type="button" disabled={filters.length >= 8} onClick={() => setSpec({ ...spec, filtros: [...filters, { op: "=" }] })}>+ Adicionar recorte</button>
-        <button type="button" className="primary" disabled={busy} onClick={() => onAsk(spec)}>{busy ? "Analisando..." : "Responder"}</button>
+        <button type="button" className="primary" data-testid="pergunta-responder" disabled={busy} onClick={() => onAsk(spec)}>{busy ? "Analisando..." : "Responder"}</button>
       </div>
     </div>
   );
@@ -161,8 +161,8 @@ function SampleSize() {
   };
   const field = (key, label, step = "any") => <label>{label}<input type="number" step={step} value={form[key]} onChange={(e) => set(key, e.target.value)} /></label>;
   return (
-    <section className="card stack">
-      <div className="actions"><h2 className="grow">Tamanho de amostra para um teste A/B</h2><button type="button" onClick={() => setOpen(!open)}>{open ? "Fechar" : "Calcular"}</button></div>
+    <section className="card stack" data-testid="amostra">
+      <div className="actions"><h2 className="grow">Tamanho de amostra para um teste A/B</h2><button type="button" data-testid="amostra-abrir" onClick={() => setOpen(!open)}>{open ? "Fechar" : "Calcular"}</button></div>
       {open && (
         <>
           <p className="muted small">Quantos registros cada grupo precisa para detectar a diferença que importa para o negócio. Calcule antes de começar o teste.</p>
@@ -174,9 +174,9 @@ function SampleSize() {
             {field("poder", "Poder (%)")}
             {field("proporcao_grupos", "Variante / controle (1 = metade cada)")}
           </div>
-          <div className="actions"><button type="button" className="primary" onClick={calculate}>Calcular</button></div>
+          <div className="actions"><button type="button" className="primary" data-testid="amostra-calcular" onClick={calculate}>Calcular</button></div>
           {error && <p className="notice critical">{error}</p>}
-          {result && <><p className="notice good">{result.texto}</p><p className="muted small">{result.cuidados.join(" ")}</p></>}
+          {result && <><p className="notice good" data-testid="amostra-resultado">{result.texto}</p><p className="muted small">{result.cuidados.join(" ")}</p></>}
         </>
       )}
     </section>
@@ -196,7 +196,7 @@ function Sheet({ value }) {
     ["Versão dos dados", value.versao_dados], ["Versão do programa", value.versao_programa], ["Reprodutível", value.reproduzivel],
   ].filter((row) => row[1] !== null && row[1] !== undefined && row[1] !== "");
   return (
-    <div className="sheet small">
+    <div className="sheet small" data-testid="resposta-ficha-conteudo">
       <table><tbody>{rows.map(([key, val]) => <tr key={key}><th>{key}</th><td>{val}</td></tr>)}</tbody></table>
       {!!value.recorte?.length && <p><b>Recorte:</b> {value.recorte.join(" ")}</p>}
       {!!value.premissas?.length && <><b>Premissas</b><ul>{value.premissas.map((line) => <li key={line}>{line}</li>)}</ul></>}
@@ -210,7 +210,7 @@ function Answer({ item, theme, busy, level, onFollow, onPanel, onRemove, onRepor
   const [sql, setSql] = useState(false);
   const [sheet, setSheet] = useState(false);
   return (
-    <article className="card answer">
+    <article className="card answer" data-testid="resposta">
       <span className="eyebrow-dark">{fmtDate(item.criado_em)}</span>
       <h3>{item.pergunta}</h3>
       {item.desatualizada && <p className="notice warning"><b>● Dados alterados:</b> refaça esta pergunta antes de usar a resposta.</p>}
@@ -227,11 +227,11 @@ function Answer({ item, theme, busy, level, onFollow, onPanel, onRemove, onRepor
       <div className="actions answer-actions">
         <label className="check"><input type="checkbox" checked={item.no_relatorio !== false} onChange={(e) => onReport(item, e.target.checked)} />Incluir no relatório</label>
         <span className="grow" />
-        {item.ficha && <button type="button" onClick={() => setSheet(!sheet)}>Ficha técnica</button>}
+        {item.ficha && <button type="button" data-testid="resposta-ficha" onClick={() => setSheet(!sheet)}>Ficha técnica</button>}
         {level !== "guiado" && (item.painel?.sql || item.evidencia?.consulta_dados) && <button type="button" onClick={() => setSql(!sql)}>SQL</button>}
-        {level !== "guiado" && <button type="button" disabled={busy} onClick={() => onScript(item, "python")} title="Refaz a resposta com o teste estatístico (DuckDB e SciPy)">Script Python</button>}
-        {level !== "guiado" && <button type="button" disabled={busy} onClick={() => onScript(item, "sql")} title="Refaz contagens, gráfico e números por grupo no DuckDB">Script SQL</button>}
-        {item.painel?.sql && <button type="button" disabled={busy} onClick={() => onPanel(item)}>Adicionar ao painel</button>}
+        {level !== "guiado" && <button type="button" disabled={busy} data-testid="resposta-script-python" onClick={() => onScript(item, "python")} title="Refaz a resposta com o teste estatístico (DuckDB e SciPy)">Script Python</button>}
+        {level !== "guiado" && <button type="button" disabled={busy} data-testid="resposta-script-sql" onClick={() => onScript(item, "sql")} title="Refaz contagens, gráfico e números por grupo no DuckDB">Script SQL</button>}
+        {item.painel?.sql && <button type="button" data-testid="resposta-adicionar-painel" disabled={busy} onClick={() => onPanel(item)}>Adicionar ao painel</button>}
         <button type="button" className="danger" disabled={busy} onClick={() => onRemove(item)}>Excluir</button>
       </div>
       {sheet && <Sheet value={item.ficha} />}
@@ -264,7 +264,7 @@ export default function Perguntas({ id, name, theme, onBack, level = "analista",
       else if (loaded.sugestoes[0]) setSpec(loaded.sugestoes[0].spec);
     });
   }, [id, run]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!info) return <div className="page"><button className="link" onClick={onBack}>‹ Voltar ao painel</button>{error ? <p className="notice critical">{error}</p> : <p className="muted">Carregando...</p>}</div>;
+  if (!info) return <div className="page"><button className="link" data-testid="perguntas-voltar" onClick={onBack}>‹ Voltar ao painel</button>{error ? <p className="notice critical">{error}</p> : <p className="muted">Carregando...</p>}</div>;
   const ask = (question) => run(async () => {
     setNote("");
     const answer = await api.post(`/api/analises/${id}/perguntas`, { spec: question });
@@ -291,9 +291,9 @@ export default function Perguntas({ id, name, theme, onBack, level = "analista",
   const remove = (item) => { if (window.confirm("Excluir esta resposta?")) run(async () => { await api.del(`/api/analises/${id}/perguntas/${item.id}`); setHistory((old) => old.filter((entry) => entry.id !== item.id)); }); };
   const toggleReport = (item, value) => run(async () => { await api.patch(`/api/analises/${id}/perguntas/${item.id}`, { no_relatorio: value }); setHistory((old) => old.map((entry) => (entry.id === item.id ? { ...entry, no_relatorio: value } : entry))); });
   return (
-    <div className="page">
+    <div className="page" data-testid="tela-perguntas">
       <header className="page-head">
-        <div><button className="link" onClick={onBack}>‹ Voltar ao painel</button><h1>Perguntar aos dados</h1><p className="muted">{name}. As respostas são calculadas neste computador, por regras estatísticas, sem IA.</p></div>
+        <div><button className="link" data-testid="perguntas-voltar" onClick={onBack}>‹ Voltar ao painel</button><h1>Perguntar aos dados</h1><p className="muted">{name}. As respostas são calculadas neste computador, por regras estatísticas, sem IA.</p></div>
       </header>
       {info.precisa_senha && <p className="notice warning">Volte ao painel e informe a senha do banco para fazer perguntas.</p>}
       <section className="card stack">
@@ -305,7 +305,7 @@ export default function Perguntas({ id, name, theme, onBack, level = "analista",
         </label>
         {understood && <p className={`notice ${understood.entendido ? "good" : "warning"}`}>{understood.entendido ? <><b>Entendi assim:</b> {understood.entendido} Confira os campos abaixo e clique em Responder.</> : <><b>Preciso de ajuda:</b> complete os campos abaixo.</>}</p>}
         <Builder info={info} spec={spec} setSpec={setSpec} busy={busy} onAsk={ask} />
-        {error && <p className="notice critical" role="alert">{error}</p>}
+        {error && <p className="notice critical" data-testid="erro" role="alert">{error}</p>}
         {note && <p className="notice good">{note}</p>}
       </section>
       <SampleSize />
