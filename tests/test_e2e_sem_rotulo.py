@@ -159,20 +159,18 @@ class Veredito(NamedTuple):
 def guarda_reprova(texto: str, rotulos=ROTULOS_0_22) -> Veredito:
     """Diz QUAL dos dois mecanismos pega o texto, e nao so que algum pegou.
 
-    Rotulo achado vem antes de varredura cega de proposito: achar rotulo e evidencia positiva, vale
-    mesmo que a leitura tenha se perdido depois. So quando nao ha rotulo lido e que a cegueira passa
-    a ser o veredito - e ai ela significa o que tem de significar, que a varredura nao viu o texto
-    inteiro e nao pode garantir nada sobre ele.
-
-    Ordem oposta a da guarda do arquivo de verdade, e de proposito: la a cegueira e condicao de
-    parada, porque invalida as guardas seguintes; aqui o que se quer e atribuir o mecanismo.
+    Cegueira vem antes de rotulo achado, na MESMA ordem da guarda do arquivo de verdade, e e por
+    isso que a ordem importa: varredura que perdeu o fio nao pode garantir nada sobre o texto, nem
+    que o rotulo que ela achou seja o unico que estava la. Se este auxiliar decidisse com ordem
+    propria, ele seria uma segunda implementacao da decisao, e a bateria passaria a provar o
+    comportamento de uma funcao que nao existe em producao.
     """
     varredura = varrer(texto)
+    if varredura.cega:
+        return Veredito(CEGA, "a varredura parou num estado impossivel para JavaScript valido")
     achados = sorted({r for _, conteudo in varredura.literais for r in rotulos if _palavra_inteira(r, conteudo)})
     if achados:
         return Veredito(ROTULO, f"rotulo escrito no codigo: {achados}")
-    if varredura.cega:
-        return Veredito(CEGA, "a varredura parou num estado impossivel para JavaScript valido")
     return Veredito(PASSA, "")
 
 
@@ -181,11 +179,14 @@ def guarda_reprova(texto: str, rotulos=ROTULOS_0_22) -> Veredito:
 # A terceira coluna e o mecanismo esperado, e nao um booleano, porque teste que reprova pelo motivo
 # errado conta como teste que nao reprova. A cena da primeira linha e a que o Auditor demonstrou
 # passando verde com violacao presente: a aspa dentro da regex abre uma pseudo-string, a paridade do
-# resto do arquivo inverte e o rotulo solto depois dela some da varredura. Ela entra nas duas ordens
-# justamente porque a ordem troca o mecanismo: com a regex ANTES, o rotulo some e so a
-# desincronizacao pega (CEGA); com a regex DEPOIS, o rotulo ainda e lido direto (ROTULO). Guardado
-# como booleano, bastava alguem mexer em varrer() e a ordem 1 passar a reprovar por rotulo lido para
-# a desincronizacao deixar de ser medida sem a tabela notar. Com o motivo escrito, isso fica vermelho.
+# resto do arquivo inverte e o rotulo solto depois dela some da varredura. Guardado como booleano,
+# bastava alguem mexer em varrer() e um caso passar a reprovar por outro mecanismo para a
+# desincronizacao deixar de ser medida sem a tabela notar. Com o motivo escrito, isso fica vermelho.
+#
+# O veredito segue a ordem da guarda real: cegueira antes de rotulo achado. Entao as duas ordens da
+# cena do Auditor dao CEGA, por motivos diferentes - numa o rotulo nem chega a ser lido, na outra e
+# lido e mesmo assim nao vale, porque varredura sem fio nao garante que era o unico. Quem afirma
+# ROTULO sao os casos que nao cegam.
 #
 # Os casos que DEVEM passar estao na tabela de proposito - bateria sem caso-que-passa so mede que a
 # guarda sabe dizer nao.
@@ -197,9 +198,12 @@ BATERIA = (
         CEGA,
     ),
     (
+        # O rotulo TAMBEM e legivel aqui, porque vem antes da dessincronizacao. O veredito ser
+        # cegueira e de proposito: a varredura perdeu o fio, e dai em diante ela nao pode afirmar
+        # que aquele era o unico rotulo do texto. Nao e descuido na tabela.
         "regex com aspa depois do rotulo (mesma cena, ordem trocada)",
         'const t = "Não apta";\nconst s = x.replace(/["]/g, "");\n',
-        ROTULO,
+        CEGA,
     ),
     (
         "regex com barra escapada dentro",
