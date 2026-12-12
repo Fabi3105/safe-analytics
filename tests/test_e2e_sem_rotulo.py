@@ -51,6 +51,13 @@ PERMITIDO = "Conforme"
 # hoje. Dois deles sao, de proposito, os casos que mais confundem varredura ingenua: `//` dentro de
 # string e aspas de um tipo dentro do outro.
 #
+# O QUE OS CANARIOS NAO PEGAM, dito aqui para ninguem contar com o que nao existe: eles so acusam
+# quebra que se PROPAGA ate eles. Uma regex com aspas em paridade par resincroniza dentro da propria
+# linha - as janelas deslocadas abrem e fecham ali mesmo, a paridade volta ao normal e o resto do
+# arquivo e lido certo -, entao os canarios continuam todos presentes e o piso nem se mexe. Um rotulo
+# escrito NAQUELA linha fica invisivel e a guarda passa verde. Esta medido, nao e hipotese: a cena
+# esta na bateria, com motivo esperado PASSA.
+#
 # MANUTENCAO: se algum destes literais sair do jornada.mjs, troque-o aqui no mesmo commit, por outro
 # da mesma regiao do arquivo. Lista desatualizada reprova, e e para reprovar mesmo.
 CANARIOS = (
@@ -82,10 +89,19 @@ def varrer(texto: str) -> Varredura:
     `cega` e o detector de desincronizacao, e ele nao tenta reconhecer regex nem nenhuma outra
     familia de token. Ele so nota que a leitura parou num estado impossivel em JavaScript valido:
     uma string que nunca fechou ate o fim do arquivo, ou uma string de aspa simples ou dupla com
-    quebra de linha crua dentro. Qualquer aspa perdida (numa regex, num caractere novo que ninguem
-    previu) cai num dos dois. O que `cega` NAO cobre: quebra que mantenha a paridade par e nao
-    atravesse linha. Essa fica para os canarios, que e por isso que eles sao a guarda primaria e
-    `cega` e so o segundo sinal.
+    quebra de linha crua dentro.
+
+    LIMITE, e nao cobertura: ha quebra que nao deixa nenhum dos dois rastros. Regex com aspas em
+    paridade PAR resincroniza dentro da propria linha, entao nao sobra string aberta nem quebra de
+    linha crua para `cega` notar, e nada se propaga para os canarios acusarem. Um rotulo escrito
+    naquela linha passa. Isso nao e remendavel com um terceiro sinal: varredura de JavaScript em
+    quarenta linhas de Python nao tokeniza a linguagem, e cada sinal novo so adia a familia seguinte.
+    O que fecharia de verdade e um tokenizador de JavaScript, que nao se justifica aqui.
+
+    Entao e isto que esta guarda e, e nada alem: rede contra ACIDENTE - alguem escreve um rotulo no
+    e2e sem perceber -, nao barreira contra quem queira passar por ela de proposito. A cena que
+    escapa esta inventariada na bateria com motivo esperado PASSA, para o limite ficar medido e nao
+    descrito.
     """
     achados: list[tuple[int, str]] = []
     cega = False
@@ -233,6 +249,19 @@ BATERIA = (
     (
         "rotulo so em comentario de bloco",
         '/* trata o caso Não apta */\nconst t = "ok";\n',
+        PASSA,
+    ),
+    (
+        # LACUNA DECLARADA: a cena que atravessa os dois sinais.
+        # A regex tem aspas em paridade PAR e resincroniza dentro da propria linha: as janelas
+        # deslocadas abrem e fecham ali mesmo, entao nao sobra string aberta para `cega` ver e nada
+        # se propaga para os canarios sumirem. O rotulo no meio cai fora de qualquer literal e some.
+        # Fica como PASSA de proposito, para o limite ser medido em vez de descrito: fechar isso
+        # exigiria um tokenizador de JavaScript de verdade, e esta guarda e rede contra acidente, nao
+        # contra adversario. Se um dia a varredura passar a pegar esta cena, este caso fica vermelho
+        # e quem mudou atualiza aqui de proposito, sabendo o que ganhou.
+        "regex com aspas em paridade par, resincronizando na linha: lacuna conhecida, NAO e detectado",
+        'const s = x.replace(/["]/g, "Não apta").replace(/["]/g, "");\n',
         PASSA,
     ),
     (
