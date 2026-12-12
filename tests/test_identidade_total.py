@@ -35,12 +35,15 @@ import pytest
 
 from safe_analytics.identidade import (
     AVISO_NAO_RECONHECIDO,
+    CAMPO_DE_DIVERGENCIA,
+    CAMPO_GRAVADO,
     CODIGO_NAO_RECONHECIDO,
     PIOR_CASO,
     codigo_de,
     conta_como,
     contar_por_codigo,
     nao_reconhecido,
+    para_documento,
 )
 from safe_analytics.rotulos_auditoria import ENUMS
 from safe_analytics.service import _normalizar_dossie
@@ -49,8 +52,35 @@ from test_dossie import criar, servico  # noqa: F401  (fixture)
 
 RAIZ = Path(__file__).resolve().parents[1]
 
-# Os campos de identidade que o passo 4 acrescentou ao dossie.
-CAMPOS_DE_IDENTIDADE = ("codigo", "decisao_codigo")
+# Os campos de identidade que o passo 4 acrescentou ao dossie: os nomes dos campos de CODIGO.
+#
+# DERIVADOS do mapa, e nao escritos a mao. A versao anterior desta guarda era a lista literal
+# ("codigo", "decisao_codigo") -- dois nomes --, e foi exatamente isso que deixou SEIS sitios do
+# modulo de entrega de fora: o documento lia `opinion["situacao"]`, `p["severidade"]`, `c["status"]`,
+# `fit["faixa"]`, `c["avaliacao"]` e `f["relevancia"]` -- os campos que carregam o ROTULO gravado --
+# e imprimia o texto limpo, como se tivesse entendido, enquanto a tela marcava o mesmo valor como
+# nao reconhecido. Lista a mao tambem deixaria enum novo de fora, calado.
+CAMPOS_DE_IDENTIDADE = tuple(sorted({campo_do_codigo for _, campo_do_codigo in CAMPO_GRAVADO.values()}))
+
+# E os nomes dos campos que carregam o ROTULO GRAVADO, por enum, tambem derivados. No modulo de
+# entrega, ler qualquer um deles com subscrito nu e proibido: tem de passar por
+# `identidade.para_documento`, que imprime o texto E o aviso quando a identidade nao foi reconhecida.
+CAMPO_BRUTO_POR_ENUM = {enum: rotulo for enum, (rotulo, _) in CAMPO_GRAVADO.items()}
+CAMPOS_BRUTOS = frozenset(CAMPO_BRUTO_POR_ENUM.values())
+
+# A unica leitura de campo bruto que o modulo de entrega pode fazer sem passar pela identidade, com
+# arquivo, linha de referencia e motivo. Nao e "deixa passar": e divida com endereco.
+#
+# `conciliacao.colunas[].status` e OUTRO ENUM -- o da conciliacao, com valores proprios (Conciliado,
+# Explicado por ..., Divergente) -- e nao e enum do passo 4. O backend ainda o entrega como texto
+# solto, sem codigo ao lado, entao nao ha identidade por onde passar; converte-lo e trabalho do
+# passo 6, junto com os outros rotulos legados da tela. O teste confere que a excecao continua sendo
+# exatamente uma.
+BRUTO_PERMITIDO_NA_ENTREGA = {
+    ("src/safe_analytics/audit_report.py", "status"):
+        "conciliacao.colunas[].status: enum proprio da conciliacao, entregue como texto solto sem "
+        "codigo ao lado; nao e enum do passo 4 e sua conversao e do passo 6",
+}
 
 # Inventario dos leitores. Cada linha diz o sitio e de onde vem a garantia de que o campo existe.
 #
@@ -155,6 +185,80 @@ def test_o_inventario_de_leitores_esta_escrito_e_os_arquivos_existem():
     fonte = (RAIZ / "src" / "safe_analytics" / "service.py").read_text(encoding="utf-8")
     assert "def _normalizar_dossie(" in fonte
     assert fonte.count("_normalizar_dossie(") >= 4, "o normalizador deixou de ser chamado nos tres caminhos de saida"
+
+
+def test_o_modulo_de_entrega_nao_le_campo_bruto_de_enum_sem_passar_pela_identidade():
+    """O documento nao pode saber menos que a tela, e esta guarda DERIVA do mapa, enum por enum.
+
+    Para cada um dos oito enums, o nome do campo que carrega o rotulo gravado e leitura proibida em
+    `audit_report.py` com subscrito nu: tem de passar por `identidade.para_documento`, que imprime o
+    texto gravado E o aviso quando a identidade nao foi reconhecida.
+
+    POR QUE DERIVADA. A guarda anterior afirmava, no proprio cabecalho deste arquivo, que "no modulo
+    que ENTREGA o documento a regra e mais dura: ali qualquer subscrito nu em campo de identidade
+    reprova" -- e a lista de campos era `("codigo", "decisao_codigo")`, dois nomes escritos a mao.
+    Ela era honesta quanto a PRESENCA da chave e cega quanto ao ROTULO: seis sitios imprimiam o texto
+    gravado sem aviso e nenhum teste reclamava. Derivada do mapa, enum novo entra na guarda sozinho.
+    """
+    # ANTES DE VARRER: a tabela de onde a guarda deriva tem de cobrir o mapa inteiro.
+    #
+    # Buraco achado mutando esta propria guarda POR EIXO: tirando a linha de um enum de
+    # `CAMPO_GRAVADO`, a guarda simplesmente deixava de conhecer aquele campo bruto e a varredura
+    # ficava verde -- os oito eixos passavam. Guarda que pode ser estreitada encolhendo a propria
+    # entrada nao e guarda derivada, e uma lista a mao com mais passos. Entao a completude da tabela
+    # e a primeira asercao, e ela nomeia o enum que faltou.
+    faltando = sorted(set(ENUMS) - set(CAMPO_GRAVADO))
+    sobrando = sorted(set(CAMPO_GRAVADO) - set(ENUMS))
+    assert not faltando and not sobrando, (
+        f"a tabela de campo gravado nao cobre o mapa: falta {faltando}, sobra {sobrando}. "
+        "Enum fora dela sai da varredura do modulo de entrega em silencio, que e exatamente o "
+        "defeito que esta guarda existe para fechar."
+    )
+    for enum, (rotulo, campo_do_codigo) in CAMPO_GRAVADO.items():
+        assert rotulo and campo_do_codigo, f"{enum}: campo vazio na tabela de campo gravado"
+        assert campo_do_codigo in CAMPOS_DE_IDENTIDADE, f"{enum}: campo de codigo {campo_do_codigo!r} desconhecido"
+
+    entrega = RAIZ / MODULO_DE_ENTREGA
+    fonte = entrega.read_text(encoding="utf-8")
+    arvore = ast.parse(fonte)
+
+    # Leitura de campo bruto fora de uma chamada a identidade. A arvore e percorrida de cima para
+    # baixo guardando em que chamada cada no esta, porque `para_documento(p, "severidade")` le o
+    # item, e nao o campo -- quem le o campo e a propria funcao de identidade.
+    permitido_dentro_de = {"para_documento", "codigo_de", "nao_reconhecido", "conta_como", "frase_de_contagem"}
+    fora = []
+
+    def visitar(no, dentro_de_identidade: bool) -> None:
+        if isinstance(no, ast.Call):
+            nome = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
+            dentro_de_identidade = dentro_de_identidade or nome in permitido_dentro_de
+        if (isinstance(no, ast.Subscript) and isinstance(no.slice, ast.Constant)
+                and no.slice.value in CAMPOS_BRUTOS and not isinstance(no.ctx, ast.Store)
+                and not dentro_de_identidade):
+            chave = (MODULO_DE_ENTREGA, no.slice.value)
+            if chave not in BRUTO_PERMITIDO_NA_ENTREGA:
+                donos = sorted(e for e, c in CAMPO_BRUTO_POR_ENUM.items() if c == no.slice.value)
+                fora.append(f"{MODULO_DE_ENTREGA}:{no.lineno} le [{no.slice.value!r}] cru (enum {donos})")
+        for filho in ast.iter_child_nodes(no):
+            visitar(filho, dentro_de_identidade)
+
+    visitar(arvore, False)
+    assert not fora, (
+        "o modulo que entrega o documento le campo bruto de enum sem passar pela identidade:\n"
+        + "\n".join(fora)
+        + "\n\nO documento nao pode saber menos que a tela: valor gravado que nenhuma tabela "
+          "reconhece tem de aparecer NO DOCUMENTO com o aviso. Use identidade.para_documento."
+    )
+    # A guarda tem de ter OLHADO: campo bruto nenhum lido e tao suspeito quanto campo lido cru.
+    usos = fonte.count("para_documento(")
+    assert usos >= len(CAMPO_GRAVADO), (
+        f"so {usos} uso(s) de para_documento no modulo de entrega, e o mapa tem {len(CAMPO_GRAVADO)} "
+        "enums. A guarda pode estar verde por o modulo ter deixado de imprimir enum."
+    )
+    # E a excecao declarada continua sendo exatamente uma, com motivo.
+    assert len(BRUTO_PERMITIDO_NA_ENTREGA) == 1, f"a lista de excecao mudou de tamanho: {BRUTO_PERMITIDO_NA_ENTREGA}"
+    for chave, motivo in BRUTO_PERMITIDO_NA_ENTREGA.items():
+        assert len(motivo) > 60, f"{chave}: motivo curto demais"
 
 
 def test_nenhum_subscrito_nu_novo_em_campo_de_identidade():
@@ -396,3 +500,292 @@ def test_o_dossie_congelado_de_0_22_continua_total():
     assert CODIGO_NAO_RECONHECIDO not in lido["reprodutibilidade"]["contagem_codigo"], (
         "algum valor da fixture congelada deixou de ser reconhecido"
     )
+
+
+# ---------------------------------------------------------------------------------------------
+# B1, rodada 2: o DOCUMENTO nao pode saber menos que a tela -- bateria POR EIXO
+# ---------------------------------------------------------------------------------------------
+#
+# A rodada 1 fechou a presenca da chave e o estouro. Ficou de pe o que o cliente LE: em seis dos
+# sete sitios de enum, o documento imprimia o texto gravado limpo, como se o tivesse entendido,
+# enquanto a tela marcava o mesmo valor. Um PDF dizendo "Situacao da analise: Apta com reservas"
+# para um veredito que o programa nao reconheceu, e que na tela sai em vermelho com o aviso ao lado.
+#
+# POR EIXO, e nao por interruptor: um caso por enum. A asercao e sobre o TEXTO RENDERIZADO do PDF e
+# do DOCX -- os bytes do arquivo entregue --, e nao sobre o dicionario. A promessa antiga valia para
+# o dicionario, que o teste media, e nao valia para a frase, que e o que o cliente le; medir o
+# dicionario de novo repetiria o mesmo erro com outra aritmetica.
+
+import re as _re
+import zipfile
+from xml.etree import ElementTree
+
+TEXTO_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+
+# Os oito enums que aparecem no documento, com o sitio que cada um ocupa. `decisao` so aparece
+# quando ha revisao registrada, entao o caso dele grava a revisao antes.
+EIXOS_DO_DOCUMENTO = (
+    ("situacao", "veredito da sintese"),
+    ("faixa", "linha da aptidao na tabela de indicadores"),
+    ("checklist", "coluna de situacao da tabela do checklist"),
+    ("severidade", "coluna de severidade da tabela de pontos"),
+    ("avaliacao", "coluna de avaliacao da tabela de criterios"),
+    ("relevancia", "coluna de relevancia da tabela de achados"),
+    ("reproducao", "coluna de situacao da tabela de reproducao"),
+    ("decisao", "linha de decisao da ficha de revisao"),
+)
+
+
+def _sem_espaco(texto: str) -> str:
+    """O texto sem espaco nenhum, para comparar sem depender de onde a pagina quebrou a linha.
+
+    Nao e frouxidao, e necessidade medida: a coluna "Sev." da tabela de pontos tem 1,2 cm, e o
+    reportlab quebra "Valor Traduzido (valor gravado nao reconhecido)" no meio da palavra, em
+    varias operacoes de desenho. Procurar a frase inteira no texto extraido falharia por causa da
+    quebra, e nao por causa do produto -- e teste que reprova pelo motivo errado conta como teste
+    que nao reprova. Comparando sem espaco, a quebra deixa de importar e a presenca continua medida.
+    """
+    return "".join(texto.split())
+
+
+def _texto_do_docx(caminho: Path) -> str:
+    with zipfile.ZipFile(caminho) as pacote:
+        arvore = ElementTree.fromstring(pacote.read("word/document.xml"))
+    return " ".join(no.text or "" for no in arvore.iter(TEXTO_W))
+
+
+# Um objeto de conteudo de PDF guarda o texto desenhado entre parenteses, antes dos operadores
+# Tj/TJ. A expressao abaixo pega um desses grupos respeitando a barra de escape.
+TEXTO_ENTRE_PARENTESES = _re.compile(rb"\((?:\\.|[^()\\])*\)", _re.S)
+FLUXO_DE_CONTEUDO = _re.compile(rb"stream\r?\n(.*?)endstream", _re.S)
+
+
+def _texto_do_pdf(caminho: Path) -> str:
+    """O texto legivel do PDF entregue, lido dos objetos de conteudo, sem biblioteca externa.
+
+    O projeto nao tem leitor de PDF nas dependencias e nao ganha dependencia por causa de teste --
+    e por isso a rodada anterior afirmava o PDF so pela assinatura `%PDF`. Isso nao serve aqui: o
+    achado desta rodada e sobre o que o cliente LE no documento, e afirmar o dicionario de novo
+    repetiria o mesmo erro com outra aritmetica.
+
+    A stdlib da conta: o reportlab escreve os fluxos em ASCII85 e depois flate, os dois com nome
+    declarado no proprio PDF. `base64.a85decode` mais `zlib.decompress` devolvem o objeto de
+    conteudo, e o texto desenhado esta entre parenteses dentro dele.
+    """
+    import base64
+    import zlib
+
+    pedacos = []
+    for fluxo in FLUXO_DE_CONTEUDO.findall(caminho.read_bytes()):
+        dados = fluxo.strip(b"\r\n")
+        if dados.endswith(b"~>"):
+            dados = dados[:-2]
+        try:
+            inflado = zlib.decompress(base64.a85decode(b"".join(dados.split())))
+        except Exception:
+            continue  # fonte embutida, imagem, ou fluxo que nao e conteudo de pagina
+        for texto in TEXTO_ENTRE_PARENTESES.findall(inflado):
+            pedacos.append(texto[1:-1])
+    bruto = b" ".join(pedacos)
+    # Dentro de uma string de PDF, caractere acentuado sai como escape OCTAL (`\343` para "a" com
+    # til) e os parenteses saem escapados. Sem desfazer os dois, procurar "valor gravado nao
+    # reconhecido" no texto do PDF nunca acha nada -- e o teste ficaria verde por nao enxergar.
+    bruto = _re.sub(rb"\\([0-7]{1,3})", lambda m: bytes([int(m.group(1), 8)]), bruto)
+    for escapado, cru in ((rb"\(", b"("), (rb"\)", b")"), (rb"\\", b"\\")):
+        bruto = bruto.replace(escapado, cru)
+    # O reportlab escreve estes textos em WinAnsi/latin-1, que e o que a fonte padrao usa.
+    return bruto.decode("latin-1", "replace")
+
+
+def test_a_bateria_por_eixo_cobre_os_oito_enums():
+    """Bateria por eixo que deixa um eixo de fora mede sete oitavos e afirma oito.
+
+    Mesmo buraco da tabela de derivacao, visto do lado da bateria: se um enum sair de
+    `EIXOS_DO_DOCUMENTO`, o caso dele simplesmente deixa de existir e a suite fica verde.
+    """
+    medidos = {enum for enum, _ in EIXOS_DO_DOCUMENTO}
+    assert medidos == set(ENUMS), (
+        f"a bateria por eixo cobre {sorted(medidos)} e o mapa tem {sorted(ENUMS)}. "
+        f"Eixo sem caso e eixo sem medida: falta {sorted(set(ENUMS) - medidos)}."
+    )
+    for enum, sitio in EIXOS_DO_DOCUMENTO:
+        assert len(sitio) > 15, f"{enum}: o sitio do documento nao esta descrito"
+
+
+@pytest.mark.parametrize("enum,sitio", EIXOS_DO_DOCUMENTO, ids=[e for e, _ in EIXOS_DO_DOCUMENTO])
+def test_o_documento_avisa_o_valor_nao_reconhecido_em_cada_eixo(dossie_gerado, tmp_path, enum, sitio):
+    """Um caso por enum: o TEXTO do PDF e do DOCX tem de trazer o aviso naquele eixo.
+
+    Motivo esperado, se falhar: o documento imprimiu o texto gravado como se tivesse entendido, e
+    quem recebe o documento nao tem como saber -- o dano do achado 2, naquele eixo.
+    """
+    service, analise, _ = dossie_gerado
+    gravado = service.vault.read_json(f"auditorias/{analise}")
+    estranho = "Valor Traduzido"
+    antigo = _dossie_de_cliente_antigo(gravado, enum, CAMPO_DO_ENUM[enum], estranho)
+    service.vault.write_json(f"auditorias/{analise}", antigo)
+    revisao_antes = service.vault.read_json(f"revisoes/{analise}")
+    if enum == "decisao":
+        service.vault.write_json(f"revisoes/{analise}", {
+            "revisor": "Auditor", "decisao": estranho, "comentario": "", "dossie_sha256": gravado["sha256"],
+            "registrado_em": "2026-01-01T00:00:00+00:00"})
+    try:
+        lido = service.get_dossier(analise)
+        assert nao_reconhecido(*( (lido["revisao"], "decisao", "decisao_codigo") if enum == "decisao"
+                                  else (_alvo_do_enum(lido, enum), enum, "codigo") )), (
+            f"{enum}: o valor plantado foi reconhecido; o caso mediria vazio"
+        )
+
+        destino = tmp_path / "entrega"
+        destino.mkdir()
+        service.export_dossier(analise, "pdf", str(destino), "dossie")
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        texto_pdf = _texto_do_pdf(destino / "dossie.pdf")
+        texto_docx = _texto_do_docx(destino / "dossie.docx")
+
+        for formato, texto in (("pdf", texto_pdf), ("docx", texto_docx)):
+            comprimido = _sem_espaco(texto)
+            assert _sem_espaco(estranho) in comprimido, (
+                f"{enum} ({sitio}): o {formato} nao traz nem o texto gravado {estranho!r}; a leitura "
+                "do documento pode estar cega e este caso estaria verde por nao ter olhado"
+            )
+            assert _sem_espaco(AVISO_NAO_RECONHECIDO) in comprimido, (
+                f"{enum} ({sitio}): o {formato} imprimiu o valor gravado SEM o aviso de nao "
+                f"reconhecido. O documento esta sabendo menos que a tela, que marca o mesmo valor."
+            )
+            # E o aviso tem de estar JUNTO do texto gravado, nao em outro lugar do documento: o
+            # par "texto gravado seguido do aviso" e o que `para_documento` produz, e e ele que
+            # tem de aparecer. Aviso em outra secao do documento nao avisa sobre este campo.
+            par = _sem_espaco(f"{estranho} ({AVISO_NAO_RECONHECIDO})")
+            assert par in comprimido, (
+                f"{enum} ({sitio}): o {formato} tem o texto gravado e o aviso, mas nao lado a lado. "
+                f"Esperava o par {par!r} em algum ponto do documento."
+            )
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", gravado)
+        if revisao_antes is None:
+            service.vault.delete(f"revisoes/{analise}")
+        else:
+            service.vault.write_json(f"revisoes/{analise}", revisao_antes)
+
+
+def test_a_frase_do_checklist_fecha_no_documento_entregue(dossie_gerado, tmp_path):
+    """A frase somava so as quatro chaves conhecidas: 19 de um checklist de 20, sem dizer de quantos.
+
+    Motivo esperado, se falhar: o total impresso nao fecha com o numero de itens, ou a chave da
+    marca existe no dicionario e nao e impressa -- o dano do achado 3.
+    """
+    service, analise, _ = dossie_gerado
+    gravado = service.vault.read_json(f"auditorias/{analise}")
+    antigo = _dossie_de_cliente_antigo(gravado, "checklist", CAMPO_DO_ENUM["checklist"], "Valor Traduzido")
+    service.vault.write_json(f"auditorias/{analise}", antigo)
+    try:
+        lido = service.get_dossier(analise)
+        total = len(lido["checklist"])
+        contagem = lido["parecer"]["checklist_codigo"]
+        assert contagem.get(CODIGO_NAO_RECONHECIDO) == 1, contagem
+        assert sum(contagem.values()) == total
+
+        destino = tmp_path / "entrega"
+        destino.mkdir()
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        texto = _texto_do_docx(destino / "dossie.docx")
+
+        frase = next((f for f in _re.findall(r"Checklist: [^.]+\.(?: \d+ com [^.]+\.)?", texto)), None)
+        assert frase, f"a frase do checklist nao saiu no documento. Texto: {texto[:400]!r}"
+        numeros = [int(n) for n in _re.findall(r"\d+", frase)]
+        assert total in numeros, (
+            f"a frase do checklist nao diz o TOTAL de itens ({total}): {frase!r}. Sem o total, "
+            "'19 conformes' num checklist de 20 nao tem com o que ser comparado."
+        )
+        assert AVISO_NAO_RECONHECIDO in frase, (
+            f"a frase do checklist nao nomeia o item nao reconhecido: {frase!r}. A chave da marca "
+            "existe no dicionario e tem de ser IMPRESSA -- nomear so no dicionario foi o defeito."
+        )
+        conhecidas = [contagem[c] for c in ("conforme", "atencao", "nao_conforme", "nao_aplicavel")]
+        assert sum(conhecidas) + contagem[CODIGO_NAO_RECONHECIDO] == total
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", gravado)
+
+
+def test_campo_gravado_divergente_do_derivado_aparece_nomeado_no_documento(dossie_gerado, tmp_path):
+    """Achado 4: campo gravado preso pelo sha256 nunca e substituido em silencio pelo derivado.
+
+    Motivo esperado, se falhar: a leitura descartou o gravado sem registro, e a tela e o documento
+    mostram um numero que nao e o que o revisor assinou.
+    """
+    service, analise, _ = dossie_gerado
+    gravado = service.vault.read_json(f"auditorias/{analise}")
+    revisao_antes = service.vault.read_json(f"revisoes/{analise}")
+    plantado = json.loads(json.dumps(gravado))
+    # Gravado discordando do que os itens dizem, sem tocar no campo sha256.
+    plantado["reprodutibilidade"]["contagem_codigo"] = {"reproduzido": 1, "divergente": 99, "fonte_alterada": 0, "com_erro": 0}
+    plantado["parecer"]["checklist_codigo"] = {"conforme": 3, "atencao": 0, "nao_conforme": 0, "nao_aplicavel": 0}
+    service.vault.write_json(f"auditorias/{analise}", plantado)
+    service.vault.write_json(f"revisoes/{analise}", {
+        "revisor": "Auditor", "decisao": "aprovado", "comentario": "", "dossie_sha256": gravado["sha256"],
+        "registrado_em": "2026-01-01T00:00:00+00:00"})
+    try:
+        lido = service.get_dossier(analise)
+
+        # 1. A divergencia esta NOMEADA, com o campo, o gravado e o derivado.
+        divergencias = lido.get(CAMPO_DE_DIVERGENCIA) or []
+        campos = sorted(d["campo"] for d in divergencias)
+        assert campos == ["parecer.checklist_codigo", "reprodutibilidade.contagem_codigo"], (
+            f"a divergencia entre gravado e derivado nao foi nomeada: {divergencias}"
+        )
+        for divergencia in divergencias:
+            assert divergencia["gravado"] != divergencia["derivado"]
+
+        # 2. O DOCUMENTO entregue a imprime -- nomear so no dicionario foi o defeito do achado 3.
+        destino = tmp_path / "entrega"
+        destino.mkdir()
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        texto = _texto_do_docx(destino / "dossie.docx")
+        for campo in campos:
+            assert campo in texto, (
+                f"o documento nao nomeia a divergencia do campo {campo}. O revisor assinou o "
+                f"conteudo gravado, e o documento mostra outro numero sem dizer."
+            )
+
+        # 3. A revisao continua presa ao sha256 do conteudo GRAVADO.
+        assert lido["revisao"] is not None, "a revisao deixou de valer para o dossie gravado"
+        assert lido["revisao"]["dossie_sha256"] == gravado["sha256"] == lido["sha256"]
+
+        # 4. E nada foi reescrito no cofre.
+        assert service.vault.read_json(f"auditorias/{analise}")["parecer"]["checklist_codigo"] == plantado["parecer"]["checklist_codigo"]
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", gravado)
+        if revisao_antes is None:
+            service.vault.delete(f"revisoes/{analise}")
+        else:
+            service.vault.write_json(f"revisoes/{analise}", revisao_antes)
+
+
+def test_sem_divergencia_o_campo_fica_vazio_e_o_documento_nao_inventa_aviso(dossie_gerado, tmp_path):
+    """Controle do achado 4: dossie coerente nao produz aviso nenhum.
+
+    Sem este caso, a guarda acima poderia estar verde por o aviso ser impresso sempre -- e aviso que
+    aparece sempre nao avisa nada.
+    """
+    service, analise, _ = dossie_gerado
+    lido = service.get_dossier(analise)
+    assert lido.get(CAMPO_DE_DIVERGENCIA) == []
+    destino = tmp_path / "entrega"
+    destino.mkdir()
+    service.export_dossier(analise, "docx", str(destino), "dossie")
+    texto = _texto_do_docx(destino / "dossie.docx")
+    assert "contagem_codigo" not in texto, "o documento inventou aviso de divergencia num dossie coerente"
+    assert AVISO_NAO_RECONHECIDO not in texto, "o documento inventou aviso de valor nao reconhecido"
+
+
+def _alvo_do_enum(dossie: dict, enum: str) -> dict:
+    """O item do dossie que carrega o valor daquele enum, para a bateria conferir o que plantou."""
+    if enum == "situacao":
+        return dossie["parecer"]
+    if enum == "faixa":
+        return dossie["aptidao"]
+    if enum == "reproducao":
+        return next(p for p in dossie["reprodutibilidade"]["paineis"] if p["status"] == "Valor Traduzido")
+    return {"checklist": dossie["checklist"], "severidade": dossie["pontos"],
+            "avaliacao": dossie["criterios_analise"], "relevancia": dossie["resultados"]}[enum][0]

@@ -118,10 +118,16 @@ def test_paragrafo_do_checklist_confere_com_a_propria_lista(servico):
 
     sintese = [texto for texto in (b[1] for b in blocks(dossie) if b[0] == "p") if texto.startswith("Checklist:")]
     assert len(sintese) == 1, f"esperava um paragrafo-sintese do checklist, achei {len(sintese)}"
+    # A frase traz as quatro contagens E o total, nessa ordem. O total nao e enfeite: sem ele, a
+    # frase dizia "19 conformes" num checklist de 20 e nao havia com o que comparar.
     numeros = [int(n) for n in re.findall(r"\d+", sintese[0])]
-    assert numeros == esperado, (
-        f"o paragrafo do checklist diz {numeros} e a lista do dossie tem {esperado} "
-        f"(ordem {codigos}). Paragrafo: {sintese[0]!r}"
+    assert numeros == [*esperado, len(dossie["checklist"])], (
+        f"o paragrafo do checklist diz {numeros} e a lista do dossie tem {esperado} com total "
+        f"{len(dossie['checklist'])} (ordem {codigos}). Paragrafo: {sintese[0]!r}"
+    )
+    assert sum(esperado) == len(dossie["checklist"]), (
+        "a soma das quatro contagens impressas nao fecha com o total impresso; se houver item com "
+        "valor nao reconhecido, a frase tem de dize-lo, e e isso que test_identidade_total.py cobra"
     )
 
 

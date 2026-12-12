@@ -39,15 +39,49 @@ mesmo: e o que diferencia divida inventariada de divida escondida.
 from __future__ import annotations
 
 import ast
+import re
+import subprocess
 from pathlib import Path
 from typing import NamedTuple
+
+import pytest
+
+# Um par nome="valor" dentro de uma tag, nas duas formas de aspa.
+_PAR_DE_ATRIBUTO = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 from safe_analytics.rotulos_auditoria import RELEVANCIA, REPRODUCAO, ROTULOS, SEVERIDADE, SITUACAO
 
 RAIZ = Path(__file__).resolve().parents[1]
 
 # As duas raizes do produto.
+# As duas portas por onde texto de um HTML chega aos olhos de quem usa o programa. Cada uma e
+# exercitada por caso proprio na bateria, e cada canario declara de qual porta ele e: porta sem
+# canario e sem caso fica aberta com a guarda verde, que e o defeito desta serie.
+PORTA_DE_NO = "texto de no"
+PORTA_DE_ATRIBUTO = "atributo exibido"
+PORTAS_DO_HTML = (PORTA_DE_NO, PORTA_DE_ATRIBUTO)
+
+# Atributos que o NAVEGADOR EXIBE ao usuario.
+#
+# LISTA A MAO, E DECLARADA COMO TAL. O HTML nao da como enumerar "o que o navegador mostra": nao ha
+# universo de onde derivar isso, diferente dos sufixos (que saem do `git ls-files`) e dos enums (que
+# saem do mapa). Entao esta lista NAO e completa e nao e apresentada como completa -- enumeracao
+# apresentada como completa sem pino e exatamente o defeito que esta rodada fecha, e fechar numa
+# camada para reabrir na de baixo nao vale.
+#
+# O que existe no lugar do pino: um caso de bateria por atributo desta lista, e
+# `test_atributo_exibido_fora_da_lista_e_lacuna_declarada`, que MEDE a lacuna afirmando que um
+# atributo exibido fora da lista (o `label` de <option>, que o navegador mostra) NAO e detectado
+# hoje. Lacuna medida e divida com endereco; lista sem pino apresentada como completa e silencio.
+ATRIBUTOS_EXIBIDOS = ("placeholder", "alt", "title", "aria-label", "value")
+
 RAIZES = ("src/safe_analytics", "frontend/src")
+
+# Arquivos varridos que ficam FORA das raizes, um por um. Os dois HTML de montagem vao para a tela
+# do cliente -- sao copiados verbatim para `src/safe_analytics/web/` no empacotamento --, estao fora
+# de `frontend/src` e nao estavam em lugar nenhum: nem varridos, nem no furo declarado. Rotulo num
+# `<title>` deles chega a aba do navegador do cliente.
+ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES = ("frontend/index.html", "frontend/painel.html")
 
 # O FURO DECLARADO, com contagem medida, e nao uma frase dizendo que as raizes cobrem tudo.
 #
@@ -58,15 +92,91 @@ RAIZES = ("src/safe_analytics", "frontend/src")
 #
 # Nenhuma destas linhas e "deixa passar": e divida com endereco. O caminho que sobra para pegar
 # rotulo escrito nelas e a revisao de codigo.
+# O FURO DECLARADO. Cada entrada tem padrao, CONTAGEM, justificativa e CONDICAO DE SAIDA -- o passo
+# que tira aquela linha daqui. Furo sem condicao de saida e divida escondida, e esta lista ja foi
+# apresentada como "o que esta fora, arquivo por arquivo" sem nada que a mantivesse completa. A
+# completude agora e verificada pela particao, abaixo, e nao prometida aqui.
 FURO_DECLARADO = (
-    ("launcher/*.cs", 2, "VAI PARA O CLIENTE (vira o SafeAnalytics.exe). Fora das raizes porque e C#, "
-                         "e a varredura le Python e JavaScript. Hoje sem nenhum rotulo."),
-    ("frontend/public/tutorial.html", 1, "VAI PARA O CLIENTE (tutorial aberto no navegador). HTML nao "
-                                        "esta nas raizes. Hoje sem nenhum rotulo."),
-    ("scripts/*.py", 10, "nao e entregue: ferramenta de desenvolvimento e de verificacao. Hoje sem "
-                         "nenhum rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa."),
-    ("frontend/e2e/jornada.mjs", 1, "tem guarda propria, mais forte, em tests/test_e2e_sem_rotulo.py: "
-                                    "la nenhum rotulo e permitido, nem um."),
+    ("launcher/*.cs", 2,
+     "VAI PARA O CLIENTE (vira o SafeAnalytics.exe). Fora do alcance porque e C#, e a varredura le "
+     "Python, JavaScript e HTML. Hoje sem nenhum rotulo.",
+     "passo 6: quando o catalogo existir, o texto do launcher sai do fonte e a varredura passa a "
+     "ler o catalogo em vez do .cs"),
+    ("frontend/public/tutorial.html", 1,
+     "VAI PARA O CLIENTE (tutorial aberto no navegador), e a varredura JA SABE ler HTML desde esta "
+     "rodada. Fica no furo por decisao de escopo, nao por limite tecnico: o tutorial e "
+     "deliberadamente so em portugues nesta rodada, com 13 imagens de tela em portugues, e varre-lo "
+     "exigiria decidir agora o que fazer com o tutorial traduzido.",
+     "passo 7: quando a traducao da interface entrar, o tutorial e traduzido junto e entra varrido"),
+    ("scripts/*.py", 10,
+     "nao e entregue ao cliente: ferramenta de desenvolvimento e de verificacao. Hoje sem nenhum "
+     "rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa.",
+     "sem previsao: scripts nao vao para o cliente, e o caminho que cobre isto e a revisao de codigo"),
+    ("frontend/e2e/jornada.mjs", 1,
+     "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
+     "nem um, e a guarda de premissa pega rename nao declarado.",
+     "nao sai: a guarda propria e mais forte do que esta varredura seria"),
+    ("tests/*.py", 45,
+     "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
+     "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente.",
+     "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
+    ("tests/fixtures/*.json", 2,
+     "o dossie congelado da 0.22 e a revisao congelada: sao DADO gravado, e os rotulos dentro deles "
+     "sao o formato de arquivo que tests/test_cofre_dossie.py prende de proposito.",
+     "nao sai: a fixture vale por ser byte a byte o que a 0.22 gravou"),
+    ("*.md", 5,
+     "documentacao do repositorio (README, CLAUDE, SECURITY, VALIDACAO, HASHES). Nao vai para o "
+     "cliente. Medido: nenhum dos cinco tem rotulo entre aspas hoje; VALIDACAO.md tem a palavra "
+     "'Alta' em prosa, que nao e literal e nao decide nada.",
+     "nao sai: documentacao cita rotulo para explicar, e e isso que se quer dela"),
+    ("brand/*.md", 1,
+     "guia de marca: documentacao de design, nao vai para o cliente.",
+     "nao sai: mesmo motivo da documentacao do repositorio"),
+    ("brand/*.svg", 2,
+     "os dois logotipos. SVG pode carregar <text>, e estes nao carregam: sao caminhos vetoriais.",
+     "passo 7: se o logotipo ganhar texto, ele entra varrido junto com a traducao da interface"),
+    ("frontend/src/styles.css", 1,
+     "folha de estilo: `content:` de CSS pode mostrar texto, e esta nao usa nenhum. Fica no furo "
+     "porque a varredura nao le CSS.",
+     "passo 7: se a interface traduzida precisar de texto em CSS, o leitor de CSS entra com ela"),
+    ("frontend/package.json", 1,
+     "manifesto de dependencias do npm: nome de pacote e script, nunca texto de tela.",
+     "nao sai: manifesto nao carrega texto para o leitor"),
+    ("frontend/package-lock.json", 1,
+     "travamento de versoes gerado pelo npm: nao e escrito a mao e nao carrega texto de tela.",
+     "nao sai: arquivo gerado"),
+    (".github/workflows/testes.yml", 1,
+     "configuracao do CI: nome de passo, nunca texto de tela.",
+     "nao sai: configuracao de CI nao vai para o cliente"),
+    ("pyproject.toml", 1,
+     "metadados do pacote: nome, versao e dependencias.",
+     "nao sai: metadados nao carregam texto de tela"),
+    ("scripts/teste_sandbox.ps1", 1,
+     "roteiro de PowerShell do teste em Windows Sandbox: nao e entregue.",
+     "sem previsao: mesmo motivo dos outros scripts"),
+    (".gitignore", 1,
+     "padroes de arquivo que o git ignora: nao e texto para leitor nenhum e nao vai para o cliente.",
+     "nao sai: nao e texto para leitor nenhum"),
+    (".githooks/pre-commit", 1,
+     "gancho de commit: duas linhas de shell que chamam o guarda de commit. Nao vai para o cliente.",
+     "nao sai: nao vai para o cliente"),
+    ("LICENSE", 1,
+     "a licenca MIT, em ingles, texto juridico que nao e texto de tela do programa.",
+     "nao sai: licenca nao se traduz nem se varre por rotulo de enum"),
+    # Os tres abaixo foram NOMEADOS pela particao quando ela entrou: eles nao estavam varridos nem
+    # declarados, e ninguem sabia. E o mecanismo funcionando -- a lista a mao nao os teria achado.
+    ("frontend/vite.config.js", 1,
+     "configuracao de compilacao da interface: decide entrada, saida e plugins, e nada dela chega a "
+     "tela. Esta fora de frontend/src de proposito.",
+     "nao sai: configuracao de compilacao nao carrega texto para o leitor"),
+    ("frontend/vite.painel.config.js", 1,
+     "a mesma configuracao de compilacao, para o painel exportado: entrada, saida e plugins.",
+     "nao sai: mesmo motivo"),
+    ("src/safe_analytics/rotulos_auditoria.py", 1,
+     "o MAPA de rotulos: o unico arquivo onde rotulo PODE morar, e varre-lo procurando rotulo reprovaria por "
+     "definicao. A exclusao tem guarda propria -- test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele "
+     "exige que ele contenha todos os 23 rotulos e que nao ganhe funcao, classe nem desvio.",
+     "nao sai: o passo 6 absorve o mapa no catalogo, e la a guarda muda de forma junto"),
 )
 
 # Os sufixos que a varredura LE, e a linguagem de cada um. Achado da busca adversarial: com a lista
@@ -74,9 +184,16 @@ FURO_DECLARADO = (
 # frontend/src para a varredura nem abrir o arquivo. Agora todo arquivo das raizes tem de cair numa
 # das duas listas, e tipo novo reprova pedindo decisao -- nao passa calado.
 SUFIXOS_LIDOS = {".py": "python", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js",
-                 ".ts": "js", ".tsx": "js", ".json": "js"}
-# Sufixos sem literal de string a ler. Declarados um por um, para tipo novo nao entrar por aqui.
-SUFIXOS_SEM_LITERAL = {".css", ".html", ".svg", ".png", ".jpg", ".ico", ".gz", ".woff", ".woff2", ".ttf", ".map", ".md"}
+                 ".ts": "js", ".tsx": "js", ".json": "js", ".html": "html"}
+# Sufixos que a varredura NAO le. Declarados um por um, para tipo novo nao entrar por aqui.
+# `.html` saiu desta lista nesta rodada: ele passou a ser lido, pelas duas portas.
+SUFIXOS_SEM_LITERAL = {".css", ".svg", ".png", ".jpg", ".ico", ".gz", ".woff", ".woff2", ".ttf", ".map", ".md",
+                       ".yml", ".toml", ".ps1", ".cs", ".gitignore", ""}
+
+# Sufixos que NAO PODEM carregar literal visivel: formato binario, onde nao existe texto para um
+# leitor achar. Declarados E CONTADOS, porque e esta lista que define o universo da particao: tudo o
+# mais que o `git ls-files` enumera tem de estar varrido ou no furo declarado.
+SUFIXOS_BINARIOS = {".png": 14, ".gz": 1}
 # Saidas de compilacao que moram dentro de src/safe_analytics e nao sao fonte deste repositorio.
 PASTAS_FORA = ("src/safe_analytics/web/", "src/safe_analytics/web_painel/", "/node_modules/", "__pycache__/")
 
@@ -110,6 +227,19 @@ CANARIOS = (
     ("frontend/src/api.js", "same-origin"),
     ("frontend/src/api.js", "/api/progresso/${token}"),
 )
+# Canarios dos HTML varridos, COM A PORTA declarada. Porta sem canario e porta aberta com a guarda
+# verde, entao a porta faz parte do canario -- nao basta "um canario neste arquivo".
+#
+# A porta 2 (atributo exibido) nao tem canario aqui porque nao ha o que ancorar: medido, os dois
+# arquivos nao tem nenhum atributo exibido hoje. Isso NAO esta escrito como dado em lugar nenhum --
+# `canarios_faltando` mede o arquivo no momento do teste e exige canario para toda porta que renda
+# literal. No dia em que alguem escrever um `alt` ou um `title` nesses arquivos, a exigencia aparece
+# sozinha e a guarda fica vermelha ate alguem escrever o canario.
+CANARIOS_DE_HTML = (
+    ("frontend/index.html", PORTA_DE_NO, "Safe Analytics"),
+    ("frontend/painel.html", PORTA_DE_NO, "Painel"),
+)
+
 # Pisos folgados de proposito (os arquivos tem bem mais): medem colapso da leitura, nao variacao.
 MINIMO_DE_ARQUIVOS = 40
 MINIMO_DE_LITERAIS = 3000
@@ -127,7 +257,7 @@ MINIMO_DE_LITERAIS = 3000
 # proprio. Sufixo lido que apareca em SUFIXOS_SEM_LITERAL reprova nomeando os arquivos que sairiam
 # da varredura. Sufixo lido sem arquivo nenhum hoje (`.ts`, `.tsx`, `.mjs`, `.cjs`, `.json`) nao
 # precisa de canario: ele nao apaga nada, e no dia em que ganhar arquivo o teste cobra o canario.
-PISO_POR_SUFIXO = {".py": 2000, ".jsx": 400, ".js": 60}
+PISO_POR_SUFIXO = {".py": 2000, ".jsx": 400, ".js": 60, ".html": 2}
 
 
 class Ocorrencia(NamedTuple):
@@ -165,7 +295,7 @@ PERMITIDOS = (
     # 1. HOMONIMOS: nove ocorrencias, medidas, nao estimadas.
     Permitido("src/safe_analytics/analysis.py", "Média", (83,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao do painel, nao severidade"),
-    Permitido("src/safe_analytics/audit_report.py", "Média", (218,), 1, HOMONIMO,
+    Permitido("src/safe_analytics/audit_report.py", "Média", (235,), 1, HOMONIMO,
               "homonimo: cabecalho da coluna da tabela descritiva do PDF"),
     Permitido("src/safe_analytics/evidence.py", "Média", (384,), 1, HOMONIMO,
               "homonimo: medida recomendada (Media ou Mediana), enum de outra coisa, catalogo do passo 6"),
@@ -273,6 +403,66 @@ def _literais_de_python(texto: str) -> tuple[list[tuple[int, str]], bool]:
     return achados, cega
 
 
+
+def _literais_de_html(texto: str, portas=PORTAS_DO_HTML) -> tuple[list[tuple[int, str]], bool]:
+    """O texto de um HTML que chega aos olhos do cliente, pelas duas portas.
+
+    PORTA 1, texto de no: o que esta ENTRE tags -- incluindo o conteudo de `<title>` e de
+    `<noscript>`, que nao e atributo e nao esta entre aspas. Era por aqui que o achado 6 entrava:
+    rotulo escrito num `<title>` chega a aba do navegador do cliente, e um leitor que so olhasse
+    valor entre aspas deixaria estes arquivos DENTRO do alcance e FORA da cena que motivou o achado.
+
+    PORTA 2, atributo exibido: o valor de `placeholder`, `alt`, `title`, `aria-label` e `value`, que
+    o navegador mostra. Atributo que o navegador NAO mostra (`href`, `src`, `content`, `id`, `type`)
+    nao e lido: ele nao e texto para o leitor, e inclui-lo faria a guarda gritar em URL e em nome de
+    arquivo -- guarda que grita no legitimo acaba desligada.
+
+    LIMITE, e nao cobertura: o leitor nao e um parser de HTML. Comentario e documentacao e nao e
+    lido; conteudo de `<script>` e de `<style>` entra como texto de no, o que da literal a mais e
+    nunca a menos. `cega` nota tag que nunca fecha e aspas de atributo que nunca fecham.
+    """
+    achados: list[tuple[int, str]] = []
+    cega = False
+    i, linha, fim = 0, 1, len(texto)
+    while i < fim:
+        if texto.startswith("<!--", i):
+            termino = texto.find("-->", i + 4)
+            if termino < 0:
+                return achados, True
+            linha += texto.count("\n", i, termino + 3)
+            i = termino + 3
+        elif texto[i] == "<":
+            termino = texto.find(">", i + 1)
+            if termino < 0:
+                return achados, True
+            if PORTA_DE_ATRIBUTO in portas:
+                dentro = texto[i + 1:termino]
+                for nome, valor in _atributos(dentro):
+                    if nome.lower() in ATRIBUTOS_EXIBIDOS:
+                        achados.append((linha, valor))
+            aspas_abertas = (texto.count('"', i, termino) % 2) or (texto.count("'", i, termino) % 2)
+            cega = cega or bool(aspas_abertas)
+            linha += texto.count("\n", i, termino + 1)
+            i = termino + 1
+        else:
+            termino = texto.find("<", i)
+            termino = fim if termino < 0 else termino
+            bruto = texto[i:termino]
+            if PORTA_DE_NO in portas and bruto.strip():
+                achados.append((linha, bruto.strip()))
+            linha += bruto.count("\n")
+            i = termino
+    return achados, cega
+
+
+def _atributos(dentro: str) -> list[tuple[str, str]]:
+    """Os pares nome-valor de uma tag, sem tentar ser um parser de HTML."""
+    pares = []
+    for nome, aspas_duplas, aspas_simples in _PAR_DE_ATRIBUTO.findall(dentro):
+        pares.append((nome, aspas_duplas or aspas_simples))
+    return pares
+
+
 def _literais_de_js(texto: str) -> tuple[list[tuple[int, str]], bool]:
     """Literais de string do JavaScript, fora de comentario de linha e de bloco.
 
@@ -328,7 +518,8 @@ def varrer(arquivos: dict[str, str]) -> Varredura:
     literais: list[tuple[str, int, str]] = []
     cega = False
     for nome, texto in arquivos.items():
-        leitor = _literais_de_python if SUFIXOS_LIDOS.get(Path(nome).suffix, "js") == "python" else _literais_de_js
+        leitor = {"python": _literais_de_python, "html": _literais_de_html}.get(
+        SUFIXOS_LIDOS.get(Path(nome).suffix, "js"), _literais_de_js)
         achados, perdeu = leitor(texto)
         literais += [(nome, linha, conteudo) for linha, conteudo in achados]
         cega = cega or perdeu
@@ -376,6 +567,14 @@ def guarda_reprova(arquivos: dict[str, str], *, canarios=CANARIOS, piso_arquivos
         return Veredito(CEGA, f"so {len(varredura.literais)} literal(is) lido(s), piso {piso_literais}")
     presentes = {(nome, conteudo) for nome, _, conteudo in varredura.literais}
     sumidos = [(nome, alvo) for nome, alvo in canarios if (nome, alvo) not in presentes]
+    # Canario de HTML tem porta, e ele e conferido NA PORTA: achar o literal pela outra porta nao
+    # prova que esta porta esta lendo.
+    for nome, porta, alvo in CANARIOS_DE_HTML:
+        if nome not in arquivos:
+            continue
+        achados, _ = _literais_de_html(arquivos[nome], portas=(porta,))
+        if alvo not in [conteudo for _, conteudo in achados]:
+            sumidos.append((nome, f"{alvo} (porta {porta})"))
     if sumidos:
         return Veredito(CEGA, f"canario(s) que a varredura devia achar e nao achou: {sumidos}")
 
@@ -430,7 +629,53 @@ def fontes_do_produto() -> dict[str, str]:
     for nome in _nas_raizes():
         if nome != MAPA and Path(nome).suffix in SUFIXOS_LIDOS:
             arquivos[nome] = (RAIZ / nome).read_text(encoding="utf-8")
+    for nome in ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES:
+        arquivos[nome] = (RAIZ / nome).read_text(encoding="utf-8")
     return arquivos
+
+
+def _universo() -> list[str]:
+    """Todo arquivo VERSIONADO, enumerado pelo proprio git.
+
+    O universo nao pode ser outra lista a mao um nivel acima -- seria mudar o defeito de lugar. Ele
+    sai de `git ls-files`, que se enumera sozinho e cresce com o repositorio: arquivo novo entra no
+    universo sem ninguem lembrar de acrescenta-lo, e a particao passa a cobra-lo no mesmo instante.
+    """
+    saida = subprocess.run(["git", "ls-files", "-z"], cwd=RAIZ, capture_output=True, check=True)
+    return sorted(nome for nome in saida.stdout.decode("utf-8").split("\0") if nome)
+
+
+def _arquivos_do_furo() -> dict[str, str]:
+    """Os arquivos que cada padrao do furo declarado cobre, por caminho relativo."""
+    cobertos: dict[str, str] = {}
+    for padrao, _, _, _ in FURO_DECLARADO:
+        for caminho in RAIZ.glob(padrao):
+            if caminho.is_file():
+                cobertos[caminho.relative_to(RAIZ).as_posix()] = padrao
+    return cobertos
+
+
+def canarios_faltando(arquivos: dict[str, str], canarios=CANARIOS_DE_HTML) -> list[str]:
+    """Para cada HTML varrido e cada porta, exige canario SE aquela porta rende literal.
+
+    O ramo e MEDIDO aqui, a partir do arquivo, e nao decidido por uma linha escrita em tabela: a
+    varredura le o arquivo com so aquela porta ligada e pergunta se saiu algo. Dado escrito por
+    arquivo ("este nao tem atributo exibido") voltaria a ser lista a mao, e continuaria dizendo que
+    nao tem no dia em que alguem escrevesse o atributo.
+
+    E a MESMA funcao que o teste dos arquivos de verdade e a bateria chamam, com conjuntos
+    diferentes: bateria com regra propria prova o comportamento de uma guarda que nao existe.
+    """
+    declarados = {(arquivo, porta) for arquivo, porta, _ in canarios}
+    faltando = []
+    for nome, texto in sorted(arquivos.items()):
+        if Path(nome).suffix != ".html":
+            continue
+        for porta in PORTAS_DO_HTML:
+            achados, _ = _literais_de_html(texto, portas=(porta,))
+            if achados and (nome, porta) not in declarados:
+                faltando.append(f"{nome}: a porta {porta!r} rende {len(achados)} literal(is) e nao tem canario")
+    return faltando
 
 
 # Bateria de falsificacao: entrada sintetica e o MOTIVO que a guarda tem de dar.
@@ -684,8 +929,16 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
 
 
 def _arquivos_por_sufixo() -> dict[str, list[str]]:
+    """Os arquivos do CONJUNTO VARRIDO por sufixo -- raizes mais os arquivos soltos.
+
+    Nao so as raizes: os dois HTML de montagem sao varridos e moram fora delas, e a regra de canario
+    e piso por sufixo tem de alcanca-los. Contar so as raizes deixaria `.html` como piso orfao e a
+    porta aberta de novo, agora um nivel acima.
+    """
     por_sufixo: dict[str, list[str]] = {}
     for nome in _nas_raizes():
+        por_sufixo.setdefault(Path(nome).suffix, []).append(nome)
+    for nome in ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES:
         por_sufixo.setdefault(Path(nome).suffix, []).append(nome)
     return por_sufixo
 
@@ -698,8 +951,11 @@ def test_todo_sufixo_lido_com_arquivo_nas_raizes_tem_canario_e_piso():
     arquivos era sustentado pelos `.py`.
     """
     por_sufixo = _arquivos_por_sufixo()
+    # As duas tabelas: `CANARIOS` para os leitores de Python e de JavaScript, `CANARIOS_DE_HTML`
+    # para o de HTML, que declara tambem a PORTA. Contar so a primeira deixaria `.html` parecendo
+    # sufixo sem canario -- e a porta aberta de novo, um nivel acima.
     canario_por_sufixo: dict[str, int] = {}
-    for nome, _ in CANARIOS:
+    for nome in [n for n, _ in CANARIOS] + [n for n, _, _ in CANARIOS_DE_HTML]:
         canario_por_sufixo[Path(nome).suffix] = canario_por_sufixo.get(Path(nome).suffix, 0) + 1
 
     sem_canario = sorted(sufixo for sufixo in SUFIXOS_LIDOS
@@ -740,30 +996,6 @@ def test_as_duas_listas_de_sufixo_sao_coerentes_e_o_canario_protege_cada_uma():
     assert not vazios, f"canario em sufixo sem arquivo nas raizes: {vazios}"
 
 
-def test_o_furo_declarado_esta_medido():
-    """O alcance declarado e o alcance medido: cada furo com contagem, e nenhum com rotulo hoje."""
-    assert FURO_DECLARADO, "o furo declarado nao pode ficar vazio sem revisar este teste"
-    for padrao, quantos, motivo in FURO_DECLARADO:
-        achados = sorted(c for c in RAIZ.glob(padrao) if c.is_file())
-        assert len(achados) == quantos, (
-            f"{padrao}: declarei {quantos} arquivo(s) e achei {len(achados)} "
-            f"({[c.name for c in achados]}). Contagem de furo que nao fecha e afirmacao mais larga "
-            "que o medido, que e o defeito que esta serie ja pagou duas vezes."
-        )
-        assert len(motivo) > 40, f"{padrao}: motivo curto demais"
-        # E nenhum deles pode ter rotulo hoje. O dia em que tiver, a decisao vem na hora.
-        for caminho in achados:
-            try:
-                texto = caminho.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
-                continue
-            presentes = sorted(r for r in ROTULOS if f'"{r}"' in texto or f"'{r}'" in texto)
-            assert not presentes, (
-                f"{caminho.relative_to(RAIZ).as_posix()} esta no furo declarado e passou a ter "
-                f"rotulo: {presentes}. O furo era 'hoje sem nenhum rotulo'; deixou de ser."
-            )
-
-
 def test_todo_tipo_de_arquivo_das_raizes_esta_classificado():
     """Tipo novo dentro das raizes nao pode passar sem ser lido nem sem ser declarado.
 
@@ -782,7 +1014,10 @@ def test_todo_tipo_de_arquivo_das_raizes_esta_classificado():
         "Deixar de fora e abrir uma porta em silencio."
     )
     lidos = fontes_do_produto()
-    assert set(lidos) == {nome for nome in nomes if nome != MAPA and Path(nome).suffix in SUFIXOS_LIDOS}
+    das_raizes = {nome for nome in nomes if nome != MAPA and Path(nome).suffix in SUFIXOS_LIDOS}
+    assert set(lidos) == das_raizes | set(ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES), (
+        "o conjunto varrido deixou de ser as raizes mais os arquivos soltos declarados"
+    )
 
 
 def test_o_inventario_de_excecao_e_exato_e_justificado():
@@ -884,5 +1119,286 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
     # E a guarda que cobra canario por sufixo tem de apontar o dedo para `.js`.
     por_sufixo = _arquivos_por_sufixo()
     canario_por_sufixo = {Path(nome).suffix for nome, _ in sem_canario_de_js}
+    # `canario_por_sufixo` aqui conta so `CANARIOS`, que e a tabela mutada; `.html` tem canario na
+    # outra tabela e nao faz parte desta cena. O que importa e que `.js` seja NOMEADO.
     sem_canario = sorted(s for s in SUFIXOS_LIDOS if por_sufixo.get(s) and s not in canario_por_sufixo)
-    assert sem_canario == [".js"], f"a guarda de canario-por-sufixo deixou de nomear o sufixo: {sem_canario}"
+    assert ".js" in sem_canario, f"a guarda de canario-por-sufixo deixou de nomear o sufixo: {sem_canario}"
+
+
+# =============================================================================================
+# ACHADO 6: a particao e TOTAL, e a totalidade e verificada -- nao prometida
+# =============================================================================================
+#
+# O furo declarado tinha contagem exata por padrao e um teste que conferia cada contagem. Nada
+# conferia que a LISTA estivesse completa, e o comentario dela dizia "aqui vai o que esta fora do
+# alcance desta varredura, arquivo por arquivo". `frontend/index.html` e `frontend/painel.html` vao
+# para a tela do cliente, estavam fora das raizes e nao estavam declarados: rotulo num `<title>`
+# deles chegava a aba do navegador e escapava da varredura E do inventario.
+#
+# Esta e a quinta vez nesta serie que a forma "lista escrita a mao apresentada como enumeracao
+# completa" produz um achado -- antes foram a tabela do cofre, `CAMPOS_DE_IDENTIDADE` com dois nomes
+# de campo, `SUFIXOS_LIDOS` e agora `FURO_DECLARADO`. Por isso a completude aqui NAO e outra lista um
+# nivel acima: ela sai do universo que se enumera sozinho, `git ls-files`.
+
+
+def test_a_particao_do_repositorio_e_total():
+    """EIXO 1 e 6: todo arquivo versionado esta varrido ou no furo, e nada esta nos dois.
+
+    Motivo esperado, se falhar: arquivo versionado que pode carregar literal visivel e que ninguem
+    varre nem declarou -- exatamente a posicao em que os dois HTML estavam.
+    """
+    universo = _universo()
+    assert len(universo) >= 150, f"so {len(universo)} arquivo(s) versionado(s); a enumeracao pode estar cega"
+
+    varridos = set(fontes_do_produto())
+    no_furo = set(_arquivos_do_furo())
+    binarios = {nome for nome in universo if Path(nome).suffix in SUFIXOS_BINARIOS}
+
+    # EIXO 6: nada pode estar nos dois conjuntos. Arquivo varrido E declarado como fora e uma
+    # contradicao que deixaria o furo parecer maior do que e.
+    nos_dois = sorted(varridos & no_furo)
+    assert not nos_dois, (
+        f"arquivo(s) ao mesmo tempo varrido(s) e no furo declarado: {nos_dois}. "
+        "A particao e exclusiva: ou a varredura le, ou o furo declara."
+    )
+
+    # EIXO 1: nada pode estar em nenhum dos dois.
+    fora = sorted(set(universo) - varridos - no_furo - binarios)
+    assert not fora, (
+        "arquivo(s) versionado(s) que ninguem varre e ninguem declarou:\n"
+        + "\n".join(f"  {nome}" for nome in fora)
+        + "\n\nOu ele entra varrido (se chega a tela do cliente), ou entra em FURO_DECLARADO com "
+          "contagem, justificativa e condicao de saida. Afirmacao de alcance mais larga que o medido "
+          "e o defeito que esta serie ja pagou tres vezes."
+    )
+    # E a particao tem de cobrir o universo inteiro, sem sobra escondida em arredondamento.
+    assert len(varridos | no_furo | binarios) == len(universo), (
+        f"a particao cobre {len(varridos | no_furo | binarios)} de {len(universo)} arquivos"
+    )
+
+
+def test_todo_sufixo_do_repositorio_esta_classificado():
+    """EIXO 2: sufixo novo no repositorio reprova nomeando o sufixo.
+
+    Sem este pino, o filtro de "pode carregar literal visivel" seria so a lista a mao mudada de
+    lugar: bastaria um tipo de arquivo novo para o universo encolher calado.
+    """
+    universo = _universo()
+    sufixos = {Path(nome).suffix for nome in universo}
+    conhecidos = set(SUFIXOS_LIDOS) | SUFIXOS_SEM_LITERAL | set(SUFIXOS_BINARIOS)
+    desconhecidos = sorted(sufixos - conhecidos)
+    assert not desconhecidos, (
+        f"sufixo(s) no repositorio que ninguem classificou: {desconhecidos}. "
+        f"Arquivos: { {s: [n for n in universo if Path(n).suffix == s][:3] for s in desconhecidos} }. "
+        "Ou o sufixo e lido (SUFIXOS_LIDOS), ou e texto que a varredura nao le (SUFIXOS_SEM_LITERAL), "
+        "ou e binario e fica fora do universo (SUFIXOS_BINARIOS)."
+    )
+    # A lista de binarios define o universo, entao a contagem dela e conferida uma por uma.
+    for sufixo, quantos in SUFIXOS_BINARIOS.items():
+        achados = [nome for nome in universo if Path(nome).suffix == sufixo]
+        assert len(achados) == quantos, (
+            f"{sufixo}: declarei {quantos} arquivo(s) binario(s) e achei {len(achados)}. "
+            "A contagem do binario define o universo da particao; errada, ela encolhe o universo."
+        )
+    assert not (set(SUFIXOS_LIDOS) & set(SUFIXOS_BINARIOS)), "sufixo lido e binario ao mesmo tempo"
+
+
+# Entradas do furo que CARREGAM rotulo de proposito, e por que. Declarado aqui em vez de virar
+# lista de pulos dentro do teste: lista de pulos que cresce e a forma que esta rodada fecha.
+#
+# A declaracao e conferida NOS DOIS SENTIDOS: quem diz carregar tem de carregar, e quem nao diz nao
+# pode carregar. Assim a marca nao serve para calar uma surpresa.
+FURO_QUE_CARREGA_ROTULO = {
+    "tests/*.py": "a suite e feita de material de teste, e tests/rotulos_0_22.py e o conjunto "
+                  "congelado, que existe para SER uma lista dos 23 rotulos",
+    "tests/fixtures/*.json": "dado gravado pela 0.22: os rotulos dentro dele sao o formato de "
+                             "arquivo que tests/test_cofre_dossie.py prende de proposito",
+    "src/safe_analytics/rotulos_auditoria.py": "o mapa: e o unico lugar onde rotulo pode morar",
+}
+
+
+def test_o_furo_declarado_tem_contagem_justificativa_e_condicao_de_saida():
+    """EIXO 3: entrada do furo cuja contagem mudou reprova nomeando o padrao.
+
+    E cada entrada tem CONDICAO DE SAIDA -- o passo que a tira de la. Furo sem condicao de saida e
+    divida escondida: o leitor nao tem como saber se aquilo e temporario ou permanente.
+    """
+    assert len(FURO_DECLARADO) >= 18, f"o furo encolheu para {len(FURO_DECLARADO)} entradas"
+    orfaos = sorted(set(FURO_QUE_CARREGA_ROTULO) - {p for p, _, _, _ in FURO_DECLARADO})
+    assert not orfaos, f"declaracao de 'carrega rotulo' para padrao que nao esta no furo: {orfaos}"
+    vistos = set()
+    for padrao, quantos, motivo, saida in FURO_DECLARADO:
+        achados = sorted(c for c in RAIZ.glob(padrao) if c.is_file())
+        assert len(achados) == quantos, (
+            f"{padrao}: declarei {quantos} arquivo(s) e achei {len(achados)} "
+            f"({[c.name for c in achados]}). Contagem de furo que nao fecha e afirmacao mais larga "
+            "que o medido."
+        )
+        assert len(motivo) > 40, f"{padrao}: motivo curto demais"
+        assert len(saida) > 20, f"{padrao}: sem condicao de saida escrita"
+        assert padrao not in vistos, f"{padrao}: padrao repetido no furo"
+        vistos.add(padrao)
+        if padrao in FURO_QUE_CARREGA_ROTULO:
+            assert len(FURO_QUE_CARREGA_ROTULO[padrao]) > 40, f"{padrao}: motivo de carregar rotulo curto demais"
+        # Rotulo no furo: conferido conforme a propria entrada declara, e nos dois sentidos.
+        carrega_de_proposito = padrao in FURO_QUE_CARREGA_ROTULO
+        com_rotulo = []
+        for caminho in achados:
+            try:
+                texto = caminho.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            if any(f'"{r}"' in texto or f"'{r}'" in texto for r in ROTULOS):
+                com_rotulo.append(caminho.relative_to(RAIZ).as_posix())
+        if carrega_de_proposito:
+            assert com_rotulo, (
+                f"{padrao} esta declarado como carregando rotulo de proposito "
+                f"({FURO_QUE_CARREGA_ROTULO[padrao]}) e nao carrega nenhum. A declaracao deixou de "
+                "descrever o repositorio, e marca que nao descreve nada serve para calar surpresa."
+            )
+        else:
+            assert not com_rotulo, (
+                f"{padrao} esta no furo declarado e passou a ter rotulo: {com_rotulo}. O furo dizia "
+                "'hoje sem nenhum rotulo'; deixou de dizer. Decida agora: ou o arquivo entra "
+                "varrido, ou a entrada passa a declarar que carrega rotulo, com o motivo."
+            )
+
+
+def test_as_duas_raizes_e_os_arquivos_soltos_estao_no_conjunto_varrido():
+    """EIXO 4: raiz tirada da varredura reprova nomeando a raiz.
+
+    Sem isto, encolher `RAIZES` apagaria dezenas de arquivos do alcance e a particao continuaria
+    fechando -- porque eles cairiam em "nem varrido nem declarado" so se alguem olhasse.
+    """
+    varridos = fontes_do_produto()
+    por_raiz = {raiz: [n for n in varridos if n.startswith(f"{raiz}/")] for raiz in RAIZES}
+    vazias = sorted(raiz for raiz, nomes in por_raiz.items() if not nomes)
+    assert not vazias, f"raiz sem nenhum arquivo varrido: {vazias}"
+    assert len(por_raiz["src/safe_analytics"]) >= 45, f"src/safe_analytics com so {len(por_raiz['src/safe_analytics'])} arquivos"
+    assert len(por_raiz["frontend/src"]) >= 10, f"frontend/src com so {len(por_raiz['frontend/src'])} arquivos"
+    for nome in ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES:
+        assert nome in varridos, f"{nome} saiu do conjunto varrido"
+        assert (RAIZ / nome).is_file(), f"{nome} nao existe"
+
+
+def test_canario_por_porta_nos_html_varridos():
+    """EIXO 5: canario tirado de um dos HTML reprova nomeando o arquivo e a porta.
+
+    O ramo e MEDIDO: a porta que rende literal exige canario, a que nao rende nao exige. Hoje a
+    porta de atributo exibido nao rende nada nos dois arquivos -- medido, nao declarado --, e no dia
+    em que alguem escrever um `alt` a exigencia aparece sozinha.
+    """
+    arquivos = fontes_do_produto()
+    assert not canarios_faltando(arquivos), canarios_faltando(arquivos)
+
+    # O ramo de cada porta, medido e reportado, para ficar conferivel em vez de descrito.
+    medido = {}
+    for nome in ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES:
+        for porta in PORTAS_DO_HTML:
+            achados, _ = _literais_de_html(arquivos[nome], portas=(porta,))
+            medido[(nome, porta)] = len(achados)
+    assert medido[("frontend/index.html", PORTA_DE_NO)] >= 1
+    assert medido[("frontend/painel.html", PORTA_DE_NO)] >= 1
+
+    # Tirar o canario de um arquivo reprova nomeando aquele arquivo e aquela porta.
+    for nome, porta, _ in CANARIOS_DE_HTML:
+        sem_ele = tuple(c for c in CANARIOS_DE_HTML if c[0] != nome)
+        faltando = canarios_faltando(arquivos, canarios=sem_ele)
+        assert any(nome in f and porta in f for f in faltando), (
+            f"tirar o canario de {nome} na porta {porta!r} nao reprovou nomeando os dois: {faltando}"
+        )
+
+
+def test_html_com_atributo_exibido_e_sem_canario_reprova():
+    """O ramo vira EXIGENCIA quando o fato muda, e nao so na descricao dele.
+
+    Mutacao pedida pelo dono: HTML sintetico com atributo exibido e sem canario tem de reprovar
+    nomeando o arquivo e a porta. E a prova de que o segundo ramo da regra -- "nao ha o que ancorar"
+    -- e medido do arquivo, e nao um dado escrito que continuaria valendo depois do fato mudar.
+    """
+    com_atributo = {"frontend/novo.html": '<html><body><img alt="Cuidado" src="x.png"></body></html>'}
+    faltando = canarios_faltando(com_atributo, canarios=())
+    assert any("frontend/novo.html" in f and PORTA_DE_ATRIBUTO in f for f in faltando), (
+        f"HTML com atributo exibido e sem canario nao reprovou nomeando a porta: {faltando}"
+    )
+    # E um HTML que so tem texto de no exige canario da porta 1, nao da porta 2.
+    so_texto = {"frontend/outro.html": "<html><head><title>Oi</title></head><body></body></html>"}
+    faltando = canarios_faltando(so_texto, canarios=())
+    assert any(PORTA_DE_NO in f for f in faltando), faltando
+    assert not any(PORTA_DE_ATRIBUTO in f for f in faltando), (
+        f"exigiu canario de porta 2 num arquivo que nao tem atributo exibido: {faltando}"
+    )
+
+
+def test_a_lista_de_atributos_exibidos_nao_e_vazia_e_cada_entrada_tem_caso():
+    """Mutacao pedida pelo dono: esvaziar a lista joga tudo no ramo do "nao ha o que ancorar".
+
+    Com a lista vazia, a porta de atributo nunca rende literal, nenhum arquivo exige canario dela, e
+    a regra fica verde por vacuidade. Entao a lista nao pode ser vazia, e cada entrada dela tem de
+    estar exercitada pela bateria por atributo.
+    """
+    assert ATRIBUTOS_EXIBIDOS, "a lista de atributos exibidos ficou vazia; a porta 2 nao le mais nada"
+    medidos = {atributo for atributo, _, _ in BATERIA_DE_ATRIBUTOS}
+    assert medidos == set(ATRIBUTOS_EXIBIDOS), (
+        f"a bateria por atributo cobre {sorted(medidos)} e a lista declara {sorted(ATRIBUTOS_EXIBIDOS)}. "
+        "Atributo sem caso e atributo sem medida."
+    )
+
+
+# Um caso por atributo da lista, e o que cada um tem de render. A lista e a mao, entao cada entrada
+# dela e exercitada: entrada sem caso seria enumeracao sem medida.
+BATERIA_DE_ATRIBUTOS = tuple(
+    (atributo, f'<input {atributo}="{SITUACAO["nao_apta"]}">', SITUACAO["nao_apta"])
+    for atributo in ("placeholder", "alt", "title", "aria-label", "value")
+)
+
+
+@pytest.mark.parametrize("atributo,html,esperado", BATERIA_DE_ATRIBUTOS, ids=[a for a, _, _ in BATERIA_DE_ATRIBUTOS])
+def test_a_porta_de_atributo_le_cada_atributo_da_lista(atributo, html, esperado):
+    """Porta 2, um caso por atributo: o valor exibido tem de ser lido."""
+    achados, cega = _literais_de_html(html, portas=(PORTA_DE_ATRIBUTO,))
+    assert not cega
+    assert esperado in [conteudo for _, conteudo in achados], (
+        f"{atributo}: a porta de atributo nao leu o valor exibido. Achados: {achados}"
+    )
+    # E a porta de no NAO le atributo: as duas portas sao distintas, nao uma com dois nomes.
+    de_no, _ = _literais_de_html(html, portas=(PORTA_DE_NO,))
+    assert esperado not in [conteudo for _, conteudo in de_no], (
+        f"{atributo}: a porta de texto de no leu valor de atributo; as portas se confundiram"
+    )
+
+
+def test_a_porta_de_no_le_title_e_noscript():
+    """Porta 1: o conteudo de <title> e de <noscript> nao e atributo e nao esta entre aspas.
+
+    Era por esta porta que o achado 6 entrava: um leitor que so olhasse valor entre aspas deixaria
+    os dois HTML DENTRO do alcance e FORA da cena que motivou o achado.
+    """
+    alvo = SITUACAO["nao_apta"]
+    for html in (f"<html><head><title>{alvo}</title></head></html>",
+                 f"<html><body><noscript>{alvo}</noscript></body></html>",
+                 f"<html><body><p>{alvo}</p></body></html>"):
+        achados, cega = _literais_de_html(html, portas=(PORTA_DE_NO,))
+        assert not cega
+        assert alvo in [conteudo for _, conteudo in achados], f"a porta de no nao leu: {html}"
+    # E a porta de atributo nao le texto de no.
+    achados, _ = _literais_de_html(f"<html><head><title>{alvo}</title></head></html>", portas=(PORTA_DE_ATRIBUTO,))
+    assert alvo not in [conteudo for _, conteudo in achados]
+
+
+def test_atributo_exibido_fora_da_lista_e_lacuna_declarada():
+    """LACUNA DECLARADA E MEDIDA: atributo exibido fora da lista NAO e detectado hoje.
+
+    O HTML nao da como enumerar "o que o navegador mostra", entao `ATRIBUTOS_EXIBIDOS` e lista a mao
+    e nao e apresentada como completa. O `label` de um `<option>` e exibido pelo navegador e nao esta
+    na lista: este caso afirma que ele passa, para a lacuna ficar MEDIDA em vez de descrita. Se um
+    dia a lista crescer e passar a peg a-lo, este caso fica vermelho e quem mudou atualiza aqui de
+    proposito, sabendo o que ganhou.
+    """
+    alvo = SITUACAO["nao_apta"]
+    html = f'<select><option label="{alvo}" value="x">Outro</option></select>'
+    achados, _ = _literais_de_html(html)
+    assert alvo not in [conteudo for _, conteudo in achados], (
+        "o `label` de <option> passou a ser detectado; atualize ATRIBUTOS_EXIBIDOS e este caso"
+    )
+    assert "label" not in ATRIBUTOS_EXIBIDOS

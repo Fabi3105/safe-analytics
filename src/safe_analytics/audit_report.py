@@ -19,7 +19,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
-from .identidade import AVISO_NAO_RECONHECIDO, conta_como, nao_reconhecido
+from .identidade import CAMPO_DE_DIVERGENCIA, conta_como, frase_de_contagem, para_documento
 from .rotulos_auditoria import DECISAO
 
 ACTIONS = {"mascarar": "Mascarada", "pseudonimizar": "Pseudonimizada", "remover": "Removida"}
@@ -79,33 +79,50 @@ def blocks(dossier: dict) -> list[tuple]:
     """Conteudo em ordem de leitura do auditor: conclusao, base, resultados e como reproduzir."""
     opinion, scope, fit = dossier["parecer"], dossier["escopo"], dossier["aptidao"]
     out: list[tuple] = [("h1", "1. Síntese para o auditor")]
-    out.append(("verdict", opinion["situacao"]))
+    # Todo campo de enum deste modulo sai por `para_documento`: o documento nao pode saber menos
+    # que a tela. Valor gravado que nenhuma tabela reconhece e impresso COM o aviso, e nao limpo,
+    # como se tivesse sido entendido.
+    out.append(("verdict", para_documento(opinion, "situacao")))
     out.append(("bullets", opinion["motivos"]))
     out.append(("table", [["Indicador", "Resultado"],
-                          ["Aptidão dos dados", f"{num(opinion['aptidao'], 1)} de 100 ({fit['faixa']})"],
+                          ["Aptidão dos dados", f"{num(opinion['aptidao'], 1)} de 100 ({para_documento(fit, 'faixa')})"],
                           ["Achados com relevância alta ou moderada", f"{opinion['achados_relevantes']} de {opinion['achados_total']}"],
                           ["Painéis reproduzidos a partir da fonte", f"{opinion['reproduzidos']} de {opinion['paineis']}"],
                           ["Trilha de auditoria", "Íntegra" if opinion["trilha_integra"] else "Alterada"]], [9, 8]))
     # Lido por codigo, nunca pela chave em portugues: o dicionario `checklist` existe so como
     # formato gravado no cofre, e `checklist_codigo` e o irmao que o programa le.
-    counts = opinion["checklist_codigo"]
-    out.append(("p", f"Checklist: {counts['conforme']} conformes, {counts['atencao']} em atenção, {counts['nao_conforme']} não conformes e {counts['nao_aplicavel']} não aplicáveis."))
+    #
+    # A frase sai por `frase_de_contagem`, que diz o TOTAL e imprime a chave da marca quando ela
+    # existe. A versao anterior somava so as quatro chaves conhecidas e nao dava o total: num
+    # checklist de 20 com um item nao reconhecido ela dizia 19, sem dizer 19 de que.
+    out.append(("p", "Checklist: " + frase_de_contagem(
+        opinion["checklist_codigo"], "checklist",
+        {"conforme": "conformes", "atencao": "em atenção", "nao_conforme": "não conformes", "nao_aplicavel": "não aplicáveis"},
+        len(dossier.get("checklist") or []))))
+    # Divergencia entre o que esta GRAVADO no cofre e o que foi recalculado na leitura. Fica na
+    # sintese, onde o auditor olha primeiro, porque e ela que diz que o numero mostrado nao e o que
+    # foi assinado. Nomear so no dicionario seria o mesmo erro da frase do checklist.
+    for divergencia in dossier.get(CAMPO_DE_DIVERGENCIA) or []:
+        out.append(("p", f"ATENÇÃO: o campo {divergencia['campo']} gravado no cofre não corresponde ao "
+                         f"recalculado a partir dos itens deste dossiê. Gravado: {divergencia['gravado']}. "
+                         f"Recalculado: {divergencia['derivado']}. A revisão do auditor está presa ao "
+                         f"conteúdo gravado; confira a origem do dossiê antes de usar estes números."))
     out.append(("p", "Esta síntese aplica critérios objetivos, descritos na seção 13. Ela apoia o julgamento do auditor e não substitui uma opinião de auditoria."))
     points = dossier.get("pontos", [])
     out.append(("h2", "Pontos de auditoria"))
     if points:
-        out.append(("table", [["Sev.", "Ponto", "Evidência", "Risco", "Recomendação"]] + [[p["severidade"], p["ponto"], p["evidencia"], p["risco"], p["recomendacao"]] for p in points], [1.2, 3.8, 4.4, 3.8, 3.8]))
+        out.append(("table", [["Sev.", "Ponto", "Evidência", "Risco", "Recomendação"]] + [[para_documento(p, "severidade"), p["ponto"], p["evidencia"], p["risco"], p["recomendacao"]] for p in points], [1.2, 3.8, 4.4, 3.8, 3.8]))
     else:
         out.append(("p", "Nenhum ponto em aberto."))
 
     out.append(("h1", "2. Checklist do auditor"))
-    out.append(("table", [["Área", "Pergunta", "Situação", "Evidência", "Seção"]] + [[c["area"], c["pergunta"], c["status"], c["evidencia"], c["secao"]] for c in dossier.get("checklist", [])], [2, 5.2, 2, 6.6, 1.2]))
+    out.append(("table", [["Área", "Pergunta", "Situação", "Evidência", "Seção"]] + [[c["area"], c["pergunta"], para_documento(c, "checklist"), c["evidencia"], c["secao"]] for c in dossier.get("checklist", [])], [2, 5.2, 2, 6.6, 1.2]))
 
     out.append(("h1", "3. Escopo e relevância da análise"))
     period = scope.get("periodo")
     out.append(("p", f"A análise cobre {num(scope['linhas'])} registros e {scope['colunas']} colunas" +
                 (f", de {period['inicio']} a {period['fim']} ({period['meses']} meses, pela coluna {period['coluna']})." if period else ", sem coluna de data para definir o período.")))
-    out.append(("table", [["Critério", "Resultado", "Avaliação", "Por que importa"]] + [[c["criterio"], c["resultado"], c["avaliacao"], c["porque"]] for c in dossier["criterios_analise"]], [3.6, 4.2, 2.2, 7]))
+    out.append(("table", [["Critério", "Resultado", "Avaliação", "Por que importa"]] + [[c["criterio"], c["resultado"], para_documento(c, "avaliacao"), c["porque"]] for c in dossier["criterios_analise"]], [3.6, 4.2, 2.2, 7]))
 
     out.append(("h1", "4. Linhagem e conciliação"))
     out.append(("h2", "Inventário das fontes"))
@@ -198,10 +215,10 @@ def blocks(dossier: dict) -> list[tuple]:
 
     out.append(("h1", "7. Relevância dos resultados"))
     findings = dossier["resultados"]
-    out.append(("table", [["Achado", "Foco", "Valor-p aj.", "Efeito", "Relevância"]] + [[f["titulo"], "Sim" if f["escolhido"] else "Não", p_value(f["p_ajustado"]), f"{f['efeito']['banda']} ({num(f['efeito']['valor'], 3)})", f["relevancia"]] for f in findings], [7.4, 1.2, 2.2, 3.6, 2.6]))
+    out.append(("table", [["Achado", "Foco", "Valor-p aj.", "Efeito", "Relevância"]] + [[f["titulo"], "Sim" if f["escolhido"] else "Não", p_value(f["p_ajustado"]), f"{f['efeito']['banda']} ({num(f['efeito']['valor'], 3)})", para_documento(f, "relevancia")] for f in findings], [7.4, 1.2, 2.2, 3.6, 2.6]))
     for index, item in enumerate(findings, start=1):
         out.append(("finding", f"7.{index} {item['titulo']}", [
-            ["Achado", item["achado"]], ["Relevância", f"{item['relevancia']} · {item['sustentacao']}"], ["Hipótese", item["hipotese"]], ["Método", item["metodo"]],
+            ["Achado", item["achado"]], ["Relevância", f"{para_documento(item, 'relevancia')} · {item['sustentacao']}"], ["Hipótese", item["hipotese"]], ["Método", item["metodo"]],
             ["Observações", f"{num(item['n'])}" + (f" de {num(item['n_total'])}" if item["n_total"] > item["n"] else "")], ["Estatística", _statistic(item)],
             ["Valor-p", f"{p_value(item['p'])} (ajustado: {p_value(item['p_ajustado'])})"], ["Tamanho de efeito", f"{item['efeito']['nome']}: {num(item['efeito']['valor'], 3)} ({item['efeito']['banda']})"],
             ["Intervalo de 95%", _interval(item)], ["Leitura", item["leitura"]], ["Ressalvas", " ".join(item["ressalvas"])],
@@ -229,7 +246,7 @@ def blocks(dossier: dict) -> list[tuple]:
     # Na coluna de situacao, painel com valor gravado nao reconhecido diz isso ao auditor em vez de
     # mostrar so o texto que veio do cofre como se tivesse sido entendido.
     out.append(("table", [["Painel", "Situação", "Linhas", "SHA-256"]]
-                       + [[r["titulo"], r["status"] + (f" ({AVISO_NAO_RECONHECIDO})" if nao_reconhecido(r, "reproducao") else ""),
+                       + [[r["titulo"], para_documento(r, "reproducao"),
                            num(r["linhas"]), (r["sha256"] or "–")[:16] + "…"] for r in reproduction["paineis"]], [8, 3, 1.6, 4.4]))
     # Cada divergencia explicada: causa provavel, tamanho da diferenca e como corrigir.
     #
@@ -265,7 +282,7 @@ def blocks(dossier: dict) -> list[tuple]:
     out.append(("h1", "12. Revisão do auditor"))
     review = dossier.get("revisao")
     if review:
-        out.append(("table", [["Campo", "Registro"], ["Revisor", review["revisor"]], ["Decisão", review["decisao"]], ["Data (UTC)", review["registrado_em"][:19].replace("T", " ")], ["Comentário", review["comentario"] or "–"], ["Hash do dossiê revisado", review["dossie_sha256"]]], [5, 12]))
+        out.append(("table", [["Campo", "Registro"], ["Revisor", review["revisor"]], ["Decisão", para_documento(review, "decisao")], ["Data (UTC)", review["registrado_em"][:19].replace("T", " ")], ["Comentário", review["comentario"] or "–"], ["Hash do dossiê revisado", review["dossie_sha256"]]], [5, 12]))
     else:
         # Ficha para assinar a mao: so exibicao, e as tres decisoes saem do mapa, para o documento
         # nao discordar do resto do programa se um rotulo for renomeado.

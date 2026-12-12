@@ -43,7 +43,7 @@ from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answe
 from . import valores
 from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
-from .identidade import CODIGO_NAO_RECONHECIDO, contar_por_codigo
+from .identidade import CAMPO_DE_DIVERGENCIA, CODIGO_NAO_RECONHECIDO, contar_por_codigo
 from .rotulos_auditoria import DECISAO, ENUMS, GRAVADOS_0_22
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
@@ -173,6 +173,18 @@ def _derivar(item, enum: str, campo: str, destino: str = "codigo") -> None:
     item[destino] = _codigo_de_rotulo(enum, item.get(campo)) or CODIGO_NAO_RECONHECIDO
 
 
+def _divergencia(campo: str, gravado, derivado) -> list[dict]:
+    """Uma linha de divergencia quando o campo GRAVADO discorda do recalculado. Vazio se concordam.
+
+    Campo ausente no dossie gravado nao e divergencia: dossie de antes do passo 4 simplesmente nao
+    tinha o campo, e derivar e o que o normalizador existe para fazer. Divergencia e o gravado
+    EXISTIR e dizer outra coisa.
+    """
+    if not isinstance(gravado, dict) or gravado == derivado:
+        return []
+    return [{"campo": campo, "gravado": gravado, "derivado": derivado}]
+
+
 def _normalizar_dossie(dossie: dict | None) -> dict | None:
     """Acrescenta os campos de identidade derivados EM MEMORIA, sem tocar no que esta gravado.
 
@@ -207,13 +219,23 @@ def _normalizar_dossie(dossie: dict | None) -> dict | None:
     for painel in reproducao.get("paineis") or []:
         _derivar(painel, "reproducao", "status")
     # Contagem derivada: a soma BATE com o numero de itens, sempre, porque valor nao reconhecido
-    # entra como chave propria em vez de nao ser contado por ninguem. Se o dossie gravado tiver
-    # valor que a tabela congelada nao conhece, a divergencia entre gravado e derivado aparece
-    # nomeada neste dicionario, e nao como um total que silenciosamente nao fecha.
+    # entra como chave propria em vez de nao ser contado por ninguem.
+    #
+    # `contagem_codigo` e `parecer.checklist_codigo` sao campos GRAVADOS, dentro dos bytes que o
+    # sha256 cobre e a que a revisao do auditor se prende. Recalcular sempre e correto -- o derivado
+    # tem de ser total e coerente com os itens --, mas DESCARTAR o gravado em silencio nao e: onde os
+    # dois discordam, a tela e o documento mostrariam um numero que nao e o que foi assinado. Entao
+    # recalcula e NOMEIA a divergencia; o documento a imprime.
+    divergencias = []
     if reproducao.get("paineis") is not None:
+        divergencias += _divergencia("reprodutibilidade.contagem_codigo", reproducao.get("contagem_codigo"),
+                                     contar_por_codigo(reproducao["paineis"], "reproducao"))
         reproducao["contagem_codigo"] = contar_por_codigo(reproducao["paineis"], "reproducao")
     if dossie.get("checklist") is not None:
+        divergencias += _divergencia("parecer.checklist_codigo", parecer.get("checklist_codigo"),
+                                     contar_por_codigo(dossie["checklist"], "checklist"))
         parecer["checklist_codigo"] = contar_por_codigo(dossie["checklist"], "checklist")
+    dossie[CAMPO_DE_DIVERGENCIA] = divergencias
     for chave in ("revisao", "revisao_anterior"):
         _derivar(dossie.get(chave), "decisao", "decisao", "decisao_codigo")
     return dossie
