@@ -43,6 +43,7 @@ from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answe
 from . import valores
 from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
+from .rotulos_auditoria import CHECKLIST, DECISAO, ENUMS, REPRODUCAO
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
@@ -129,6 +130,69 @@ class LevelCache:
         for name in vault.list("nivel"):
             if name.startswith(f"nivel/{analysis}_"):
                 vault.delete(name)
+
+
+# O UNICO mapa inverso rotulo -> codigo do backend. Em todo o resto, o caminho e codigo -> rotulo:
+# rotulo que volta a virar identidade e exatamente o defeito que o passo 4 fecha.
+#
+# Ele existe por dois motivos de transicao, e nenhum outro:
+#   1. dossie gravado ANTES do passo 4 nao tem campo `codigo`. Ele e lido como esta no cofre e
+#      ganha os campos derivados em MEMORIA (`_normalizar_dossie`), sem nenhum byte reescrito e sem
+#      recalcular o sha256 -- se o hash mudasse, a revisao do auditor presa a ele seria desligada.
+#   2. uma revisao pode chegar com o rotulo em vez do codigo, de cliente que nao foi atualizado.
+#
+# Dossie gerado a partir do passo 4 nao passa por aqui para nada: ele ja nasce com codigo.
+_CODIGO_POR_ROTULO = {nome: {rotulo: codigo for codigo, rotulo in enum.items()} for nome, enum in ENUMS.items()}
+
+
+def _codigo_de_rotulo(enum: str, texto) -> str | None:
+    """Codigo do enum a partir do codigo (passa reto) ou do rotulo antigo. `None` se nao reconhece."""
+    if not isinstance(texto, str):
+        return None
+    if texto in ENUMS[enum]:
+        return texto
+    return _CODIGO_POR_ROTULO[enum].get(texto)
+
+
+def _derivar(item, enum: str, campo: str, destino: str = "codigo") -> None:
+    """Preenche `destino` com o codigo do rotulo que esta em `campo`, se ainda nao houver codigo."""
+    if isinstance(item, dict) and not item.get(destino):
+        codigo = _codigo_de_rotulo(enum, item.get(campo))
+        if codigo:
+            item[destino] = codigo
+
+
+def _normalizar_dossie(dossie: dict | None) -> dict | None:
+    """Acrescenta os campos de identidade derivados EM MEMORIA, sem tocar no que esta gravado.
+
+    Dossie novo ja chega completo e nada aqui o altera. Dossie antigo ganha `codigo` em cada item de
+    enum e os irmaos `contagem_codigo` e `checklist_codigo`, para o resto do programa nunca ter de
+    comparar texto. Os dicionarios gravados (`contagem`, `parecer.checklist`) ficam como estao: eles
+    sao o formato do arquivo, e re-chavea-los desligaria toda revisao ja registrada.
+    """
+    if not dossie:
+        return dossie
+    parecer = dossie.get("parecer") or {}
+    _derivar(parecer, "situacao", "situacao")
+    for item in dossie.get("checklist") or []:
+        _derivar(item, "checklist", "status")
+    for ponto in dossie.get("pontos") or []:
+        _derivar(ponto, "severidade", "severidade")
+    for criterio in dossie.get("criterios_analise") or []:
+        _derivar(criterio, "avaliacao", "avaliacao")
+    for achado in dossie.get("resultados") or []:
+        _derivar(achado, "relevancia", "relevancia")
+    _derivar(dossie.get("aptidao"), "faixa", "faixa")
+    reproducao = dossie.get("reprodutibilidade") or {}
+    for painel in reproducao.get("paineis") or []:
+        _derivar(painel, "reproducao", "status")
+    if reproducao.get("paineis") is not None and not reproducao.get("contagem_codigo"):
+        reproducao["contagem_codigo"] = {codigo: sum(1 for p in reproducao["paineis"] if p.get("codigo") == codigo) for codigo in REPRODUCAO}
+    if dossie.get("checklist") is not None and not parecer.get("checklist_codigo"):
+        parecer["checklist_codigo"] = {codigo: sum(1 for i in dossie["checklist"] if i.get("codigo") == codigo) for codigo in CHECKLIST}
+    for chave in ("revisao", "revisao_anterior"):
+        _derivar(dossie.get(chave), "decisao", "decisao", "decisao_codigo")
+    return dossie
 
 
 class Service:
@@ -897,11 +961,12 @@ class Service:
         items = []
         for name in vault.list("analises"):
             doc = vault.read_json(name)
-            saved = vault.read_json(f"auditorias/{doc['id']}")
+            saved = _normalizar_dossie(vault.read_json(f"auditorias/{doc['id']}"))
             current = (doc.get("resultado") or {}).get("versao")
             items.append({
                 "id": doc["id"], "nome": doc["nome"], "empresa": (doc.get("identificacao") or {}).get("empresa", ""), "versao_dados": current,
-                "situacao": saved["parecer"]["situacao"] if saved else None, "gerado_em": saved["gerado_em"] if saved else None,
+                "situacao": saved["parecer"]["situacao"] if saved else None, "situacao_codigo": saved["parecer"].get("codigo") if saved else None,
+                "gerado_em": saved["gerado_em"] if saved else None,
                 "desatualizado": bool(saved) and saved["versao_dados"] != current, "precisa_senha": self._needs_secret(doc),
             })
         return {"integra": ok, "eventos": total, "primeiro_invalido": bad, "analises": items}
@@ -911,26 +976,35 @@ class Service:
         dossier = self.require_vault().read_json(f"auditorias/{analysis_id}")
         if dossier:
             review = self.require_vault().read_json(f"revisoes/{analysis_id}")
-            # O parecer vale so para o dossie exato que o revisor leu.
+            # O parecer vale so para o dossie exato que o revisor leu. O hash nao e recalculado:
+            # compara-se o que a revisao guardou com o campo gravado no dossie.
             dossier["revisao"] = review if review and review["dossie_sha256"] == dossier["sha256"] else None
             dossier["revisao_anterior"] = review if review and review["dossie_sha256"] != dossier["sha256"] else None
-        return dossier
+            # As opcoes de decisao sao vocabulario de tela, nao dado do dossie: entram na leitura,
+            # em memoria, para o JSX nunca precisar escrever rotulo nenhum.
+            dossier["revisao_opcoes"] = [{"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in DECISAO.items()]
+        return _normalizar_dossie(dossier)
 
     def save_review(self, analysis_id: str, revisor: str, decisao: str, comentario: str = "") -> dict:
         dossier = self.get_dossier(analysis_id)
         if not dossier:
             raise ValueError("Gere o dossiê antes de registrar a revisão.")
-        if decisao not in {"Aprovado", "Aprovado com ressalvas", "Reprovado"}:
+        # Aceita o codigo (como a tela manda) ou o rotulo antigo (cliente nao atualizado).
+        codigo = _codigo_de_rotulo("decisao", decisao)
+        if not codigo:
             raise ValueError("Decisão inválida.")
         name, note = str(revisor or "").strip()[:120], str(comentario or "").strip()[:4000]
         if not name:
             raise ValueError("Informe o nome do revisor.")
-        if decisao != "Aprovado" and not note:
+        if codigo != "aprovado" and not note:
             raise ValueError("Justifique a decisão no comentário.")
-        review = {"revisor": name, "decisao": decisao, "comentario": note, "registrado_em": _now().isoformat(), "dossie_sha256": dossier["sha256"]}
+        # Grava os dois: `decisao` continua sendo o rotulo, porque nenhum campo gravado muda de
+        # valor, e `decisao_codigo` e a identidade por onde o programa decide.
+        review = {"revisor": name, "decisao": DECISAO[codigo], "decisao_codigo": codigo, "comentario": note,
+                  "registrado_em": _now().isoformat(), "dossie_sha256": dossier["sha256"]}
         self.require_vault().write_json(f"revisoes/{analysis_id}", review)
         # A trilha guarda a decisao e o hash. O comentario fica so no cofre.
-        self.audit.append("revisao_registrada", analise=analysis_id, situacao=decisao, sha256=dossier["sha256"])
+        self.audit.append("revisao_registrada", analise=analysis_id, situacao=DECISAO[codigo], sha256=dossier["sha256"])
         return self.get_dossier(analysis_id)
 
     def generate_dossier(self, analysis_id: str) -> dict:

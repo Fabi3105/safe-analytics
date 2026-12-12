@@ -19,6 +19,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
+from .rotulos_auditoria import DECISAO
 
 ACTIONS = {"mascarar": "Mascarada", "pseudonimizar": "Pseudonimizada", "remover": "Removida"}
 
@@ -84,8 +85,10 @@ def blocks(dossier: dict) -> list[tuple]:
                           ["Achados com relevância alta ou moderada", f"{opinion['achados_relevantes']} de {opinion['achados_total']}"],
                           ["Painéis reproduzidos a partir da fonte", f"{opinion['reproduzidos']} de {opinion['paineis']}"],
                           ["Trilha de auditoria", "Íntegra" if opinion["trilha_integra"] else "Alterada"]], [9, 8]))
-    counts = opinion.get("checklist", {})
-    out.append(("p", f"Checklist: {counts.get('Conforme', 0)} conformes, {counts.get('Atenção', 0)} em atenção, {counts.get('Não conforme', 0)} não conformes e {counts.get('Não aplicável', 0)} não aplicáveis."))
+    # Lido por codigo, nunca pela chave em portugues: o dicionario `checklist` existe so como
+    # formato gravado no cofre, e `checklist_codigo` e o irmao que o programa le.
+    counts = opinion["checklist_codigo"]
+    out.append(("p", f"Checklist: {counts['conforme']} conformes, {counts['atencao']} em atenção, {counts['nao_conforme']} não conformes e {counts['nao_aplicavel']} não aplicáveis."))
     out.append(("p", "Esta síntese aplica critérios objetivos, descritos na seção 13. Ela apoia o julgamento do auditor e não substitui uma opinião de auditoria."))
     points = dossier.get("pontos", [])
     out.append(("h2", "Pontos de auditoria"))
@@ -226,7 +229,7 @@ def blocks(dossier: dict) -> list[tuple]:
     # Cada divergencia explicada: causa provavel, tamanho da diferenca e como corrigir.
     for r in reproduction["paineis"]:
         g = r.get("diagnostico")
-        if r["status"] == "Divergente" and g:
+        if r["codigo"] == "divergente" and g:
             out.append(("p", f"{r['titulo']}: {g['causa'].lower()}. {g['explicacao']} Linhas guardadas: {num(g['linhas_guardadas'])}; "
                              f"linhas agora: {num(g['linhas_agora'])}; linhas diferentes: {num(g['linhas_diferentes'])}. Como corrigir: {g['correcao']}"))
     out.append(("h2", "Consultas para reprodução"))
@@ -254,7 +257,10 @@ def blocks(dossier: dict) -> list[tuple]:
     if review:
         out.append(("table", [["Campo", "Registro"], ["Revisor", review["revisor"]], ["Decisão", review["decisao"]], ["Data (UTC)", review["registrado_em"][:19].replace("T", " ")], ["Comentário", review["comentario"] or "–"], ["Hash do dossiê revisado", review["dossie_sha256"]]], [5, 12]))
     else:
-        out.append(("table", [["Campo", "Registro"], ["Revisor", ""], ["Decisão", "( ) Aprovado   ( ) Aprovado com ressalvas   ( ) Reprovado"], ["Data", ""], ["Comentário", ""], ["Assinatura", ""]], [5, 12]))
+        # Ficha para assinar a mao: so exibicao, e as tres decisoes saem do mapa, para o documento
+        # nao discordar do resto do programa se um rotulo for renomeado.
+        opcoes = "   ".join(f"( ) {rotulo}" for rotulo in DECISAO.values())
+        out.append(("table", [["Campo", "Registro"], ["Revisor", ""], ["Decisão", opcoes], ["Data", ""], ["Comentário", ""], ["Assinatura", ""]], [5, 12]))
     if dossier.get("sha256"):
         out.append(("p", f"Hash deste dossiê: {dossier['sha256']}"))
 

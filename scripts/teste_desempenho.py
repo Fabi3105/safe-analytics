@@ -171,7 +171,7 @@ def main() -> int:
         inicio = time.time()
         dossie = servico.generate_dossier(doc["id"])
         tempos["dossie_cruzamento"] = (time.time() - inicio, LIMITES["dossie_cruzamento"] * milhoes)
-        if dossie["reprodutibilidade"]["contagem"]["Divergente"]:
+        if dossie["reprodutibilidade"]["contagem_codigo"]["divergente"]:
             falhas.append("dossie com painel divergente")
     finally:
         servico.shutdown()

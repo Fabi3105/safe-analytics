@@ -26,6 +26,14 @@ from .audit_checks import audit_points, build_checklist, integrity, manual_chang
 from .connectors import VIEW_NAME, Source
 from .insights import _monthly, _typical_months
 from .privacy import personal_columns
+from .rotulos_auditoria import AVALIACAO, FAIXA, RELEVANCIA, REPRODUCAO, SITUACAO
+
+# Chaves com que o dossie e GRAVADO no cofre, congeladas na versao 0.22. Escritas a mao, de
+# proposito, e nao tiradas de rotulos_auditoria: elas nao sao rotulo de exibicao, sao formato de
+# arquivo. O sha256 do dossie inteiro prende a revisao do auditor, entao re-chavear estes dois
+# dicionarios desligaria em silencio toda revisao ja registrada. tests/test_cofre_dossie.py cobra.
+CHAVE_GRAVADA_DE_CONTAGEM = {"reproduzido": "Reproduzido", "divergente": "Divergente", "fonte_alterada": "Fonte alterada", "com_erro": "Com erro"}
+CHAVE_GRAVADA_DE_CHECKLIST = {"conforme": "Conforme", "atencao": "Atenção", "nao_conforme": "Não conforme", "nao_aplicavel": "Não aplicável"}
 
 ALPHA = 0.05
 CONFIDENCE = 0.95
@@ -331,22 +339,27 @@ def evaluate_findings(source: Source, profile: dict, items: list[dict], chosen: 
             entry["p_ajustado"] = float(value)
     for entry in results:
         entry.update(_classify(entry))
-    order = {"Alta": 0, "Moderada": 1, "Baixa": 2, "Limitação": 3, "Não sustentada": 4}
-    return sorted(results, key=lambda e: (not e["escolhido"], order[e["relevancia"]]))
+    ordem = tuple(RELEVANCIA)  # a ordem de declaracao do enum e a ordem canonica da relevancia
+    return sorted(results, key=lambda e: (not e["escolhido"], ordem.index(e["codigo"])))
+
+
+def _relevancia(codigo: str, sustentacao: str) -> dict:
+    """`codigo` e a identidade; `relevancia` e o texto que o leitor ve, vindo do mapa."""
+    return {"sustentacao": sustentacao, "relevancia": RELEVANCIA[codigo], "codigo": codigo}
 
 
 def _classify(entry: dict) -> dict:
     band = entry["efeito"]["banda"]
-    by_band = {"Grande": "Alta", "Moderado": "Moderada", "Pequeno": "Baixa", "Desprezível": "Baixa"}
+    by_band = {"Grande": "alta", "Moderado": "moderada", "Pequeno": "baixa", "Desprezível": "baixa"}
     if entry.get("nao_avaliado"):
-        return {"sustentacao": "Não avaliado", "relevancia": "Não sustentada"}
+        return _relevancia("nao_sustentada", "Não avaliado")
     if entry["tipo"] == "cuidado":
-        return {"sustentacao": "Limitação dos dados", "relevancia": "Limitação"}
+        return _relevancia("limitacao", "Limitação dos dados")
     if entry["p_ajustado"] is None:
-        return {"sustentacao": "Descritivo", "relevancia": by_band[band]}
+        return _relevancia(by_band[band], "Descritivo")
     if entry["p_ajustado"] >= ALPHA:
-        return {"sustentacao": "Não significativo", "relevancia": "Não sustentada"}
-    return {"sustentacao": "Significativo", "relevancia": by_band[band]}
+        return _relevancia("nao_sustentada", "Não significativo")
+    return _relevancia(by_band[band], "Significativo")
 
 
 def describe_metrics(source: Source, profile: dict) -> list[dict]:
@@ -437,16 +450,20 @@ def check_reproducibility(source: Source, doc: dict) -> dict:
         after = run_panel(source, panel)
         diagnosis = None
         if after.get("erro") or before.get("erro"):
-            status = "Com erro"
+            codigo = "com_erro"
         elif _canonical(before.get("linhas", [])) == _canonical(after["linhas"]):
-            status = "Reproduzido"
+            codigo = "reproduzido"
         else:
-            status = "Fonte alterada" if not same_source else "Divergente"
+            codigo = "fonte_alterada" if not same_source else "divergente"
             if same_source:
                 diagnosis = _diagnose(source, panel, before, after)
-        rows.append({"id": panel["id"], "titulo": panel["titulo"], "sql": panel["sql"], "linhas": len(after.get("linhas", [])), "sha256": before.get("sha256"), "status": status, "diagnostico": diagnosis})
-    counts = {name: sum(1 for row in rows if row["status"] == name) for name in ("Reproduzido", "Divergente", "Fonte alterada", "Com erro")}
-    return {"fonte_inalterada": same_source, "paineis": rows, "contagem": counts, "total": len(rows)}
+        rows.append({"id": panel["id"], "titulo": panel["titulo"], "sql": panel["sql"], "linhas": len(after.get("linhas", [])), "sha256": before.get("sha256"),
+                     "status": REPRODUCAO[codigo], "codigo": codigo, "diagnostico": diagnosis})
+    # Contado por codigo; `contagem` e so o mesmo numero sob a chave gravada, para o cofre nao mudar
+    # de formato. Renomear o rotulo nao mexe nestes numeros, e e isso que torna a renomeacao inocua.
+    by_code = {codigo: sum(1 for row in rows if row["codigo"] == codigo) for codigo in REPRODUCAO}
+    counts = {chave: by_code[codigo] for codigo, chave in CHAVE_GRAVADA_DE_CONTAGEM.items()}
+    return {"fonte_inalterada": same_source, "paineis": rows, "contagem": counts, "contagem_codigo": by_code, "total": len(rows)}
 
 
 def divergence_text(row: dict) -> str:
@@ -474,7 +491,8 @@ def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
         coverage = min(item["taxa"] for item in joins)
         dimensions.append({"nome": "Cobertura do cruzamento", "nota": coverage * 100, "leitura": f"A pior ligação encontra correspondência em {coverage * 100:.1f}% das linhas.".replace(".", ",", 1)})
     score = sum(item["nota"] for item in dimensions) / len(dimensions)
-    return {"nota": score, "faixa": "Alta" if score >= 90 else "Adequada" if score >= 75 else "Baixa" if score >= 60 else "Insuficiente", "dimensoes": dimensions}
+    codigo = "alta" if score >= 90 else "adequada" if score >= 75 else "baixa" if score >= 60 else "insuficiente"
+    return {"nota": score, "faixa": FAIXA[codigo], "codigo": codigo, "dimensoes": dimensions}
 
 
 def _period(source: Source, profile: dict) -> dict | None:
@@ -490,46 +508,58 @@ def _period(source: Source, profile: dict) -> dict | None:
     return {"coluna": col["nome"], "inicio": low.isoformat(), "fim": high.isoformat(), "meses": months}
 
 
+def _criterion(criterio: str, resultado: str, codigo: str, porque: str) -> dict:
+    """`codigo` decide; `avaliacao` e o texto para o leitor."""
+    return {"criterio": criterio, "resultado": resultado, "avaliacao": AVALIACAO[codigo], "codigo": codigo, "porque": porque}
+
+
 def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findings: list[dict], summary: dict, joins: list[dict]) -> list[dict]:
     selected = [f for f in findings if f["escolhido"]] or findings
-    supported = [f for f in selected if f["relevancia"] in {"Alta", "Moderada"}]
+    supported = [f for f in selected if f["codigo"] in {"alta", "moderada"}]
     rows = profile["linhas"]
+    repro = summary["contagem_codigo"]
     criteria = [
-        {"criterio": "Volume de dados", "resultado": f"{rows:,} registros".replace(",", "."), "avaliacao": "Adequado" if rows >= 1000 else "Atenção" if rows >= 100 else "Insuficiente",
-         "porque": "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."},
-        {"criterio": "Abrangência temporal", "resultado": f"{period['meses']} {'mês' if period['meses'] == 1 else 'meses'}" if period else "Sem coluna de data",
-         "avaliacao": "Não aplicável" if not period else "Adequado" if period["meses"] >= 24 else "Atenção", "porque": "Dois anos permitem separar tendência de sazonalidade anual."},
-        {"criterio": "Aptidão dos dados", "resultado": f"{fit['nota']:.1f} de 100 ({fit['faixa']})".replace(".", ",", 1), "avaliacao": "Adequado" if fit["nota"] >= 75 else "Atenção" if fit["nota"] >= 60 else "Insuficiente",
-         "porque": "Resume completude, consistência, unicidade, validade e cobertura."},
-        {"criterio": "Sustentação dos achados", "resultado": f"{len(supported)} de {len(selected)} com relevância alta ou moderada", "avaliacao": "Adequado" if supported else "Atenção",
-         "porque": "Considera significância após correção e tamanho do efeito."},
-        {"criterio": "Reprodutibilidade", "resultado": f"{summary['contagem']['Reproduzido']} de {summary['total']} painéis reproduzidos",
-         "avaliacao": "Adequado" if summary["contagem"]["Reproduzido"] == summary["total"] else "Insuficiente" if summary["contagem"]["Divergente"] else "Atenção",
-         "porque": "Os resultados foram recalculados a partir da fonte e comparados aos registrados."},
+        _criterion("Volume de dados", f"{rows:,} registros".replace(",", "."), "adequado" if rows >= 1000 else "atencao" if rows >= 100 else "insuficiente",
+                   "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."),
+        _criterion("Abrangência temporal", f"{period['meses']} {'mês' if period['meses'] == 1 else 'meses'}" if period else "Sem coluna de data",
+                   "nao_aplicavel" if not period else "adequado" if period["meses"] >= 24 else "atencao", "Dois anos permitem separar tendência de sazonalidade anual."),
+        _criterion("Aptidão dos dados", f"{fit['nota']:.1f} de 100 ({fit['faixa']})".replace(".", ",", 1), "adequado" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "insuficiente",
+                   "Resume completude, consistência, unicidade, validade e cobertura."),
+        _criterion("Sustentação dos achados", f"{len(supported)} de {len(selected)} com relevância alta ou moderada", "adequado" if supported else "atencao",
+                   "Considera significância após correção e tamanho do efeito."),
+        _criterion("Reprodutibilidade", f"{repro['reproduzido']} de {summary['total']} painéis reproduzidos",
+                   "adequado" if repro["reproduzido"] == summary["total"] else "insuficiente" if repro["divergente"] else "atencao",
+                   "Os resultados foram recalculados a partir da fonte e comparados aos registrados."),
     ]
     if joins:
         worst = min(item["taxa"] for item in joins)
-        criteria.append({"criterio": "Cobertura do cruzamento", "resultado": f"{worst * 100:.1f}% na pior ligação".replace(".", ",", 1), "avaliacao": "Adequado" if worst >= 0.95 else "Atenção" if worst >= 0.7 else "Insuficiente",
-                         "porque": "Baixa cobertura pode gerar viés: as linhas sem par podem ser diferentes das demais."})
+        criteria.append(_criterion("Cobertura do cruzamento", f"{worst * 100:.1f}% na pior ligação".replace(".", ",", 1), "adequado" if worst >= 0.95 else "atencao" if worst >= 0.7 else "insuficiente",
+                                   "Baixa cobertura pode gerar viés: as linhas sem par podem ser diferentes das demais."))
     return criteria
+
+
+def _parecer(codigo: str, motivos: list[str]) -> dict:
+    """`codigo` e a identidade do parecer; `situacao` e o texto que o auditor le."""
+    return {"situacao": SITUACAO[codigo], "codigo": codigo, "motivos": motivos}
 
 
 def _opinion(criteria: list[dict], chain_ok: bool, summary: dict) -> dict:
     reasons = []
     if not chain_ok:
         reasons.append("A trilha de auditoria apresenta alteração.")
-    reasons += [divergence_text(row) for row in summary["paineis"] if row["status"] == "Divergente"]
-    reasons += [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["avaliacao"] == "Insuficiente" and item["criterio"] != "Reprodutibilidade"]
+    reasons += [divergence_text(row) for row in summary["paineis"] if row["codigo"] == "divergente"]
+    reasons += [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["codigo"] == "insuficiente" and item["criterio"] != "Reprodutibilidade"]
     if reasons:
-        return {"situacao": "Não apta", "motivos": reasons}
-    warnings = [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["avaliacao"] == "Atenção"]
+        return _parecer("nao_apta", reasons)
+    warnings = [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["codigo"] == "atencao"]
     if not summary["fonte_inalterada"]:
         warnings.append("A fonte mudou desde a última atualização da análise.")
-    if summary["contagem"]["Com erro"]:
-        warnings.append(f"{summary['contagem']['Com erro']} painel(éis) com erro de execução.")
+    com_erro = summary["contagem_codigo"]["com_erro"]
+    if com_erro:
+        warnings.append(f"{com_erro} painel(éis) com erro de execução.")
     if warnings:
-        return {"situacao": "Apta com ressalvas", "motivos": warnings}
-    return {"situacao": "Apta", "motivos": ["Todos os critérios objetivos foram atendidos."]}
+        return _parecer("apta_com_ressalvas", warnings)
+    return _parecer("apta", ["Todos os critérios objetivos foram atendidos."])
 
 
 CRITERIA_TEXT = [
@@ -575,8 +605,8 @@ def build_dossier(doc: dict, source: Source, events: list[dict], chain: tuple, j
         "gerado_em": datetime.now(timezone.utc).isoformat(), "versao_dados": result["versao"],
         "ambiente": {"safe_analytics": __version__, "python": platform.python_version(), "duckdb": duckdb.__version__, "scipy": scipy.__version__, "numpy": np.__version__},
         "identificacao": {"analise": doc["nome"], "empresa": identity.get("empresa", ""), "analista": identity.get("analista", ""), "cargo": identity.get("cargo", ""), "contato": identity.get("contato", "")},
-        "parecer": {**opinion, "aptidao": fit["nota"], "achados_relevantes": sum(1 for f in selected if f["relevancia"] in {"Alta", "Moderada"}), "achados_total": len(selected),
-                    "reproduzidos": reproduction["contagem"]["Reproduzido"], "paineis": reproduction["total"], "trilha_integra": chain_ok},
+        "parecer": {**opinion, "aptidao": fit["nota"], "achados_relevantes": sum(1 for f in selected if f["codigo"] in {"alta", "moderada"}), "achados_total": len(selected),
+                    "reproduzidos": reproduction["contagem_codigo"]["reproduzido"], "paineis": reproduction["total"], "trilha_integra": chain_ok},
         "escopo": {"linhas": profile["linhas"], "colunas": profile["colunas"], "periodo": period, "fonte_hash": result["fonte_hash"], "dados_de": result["atualizado_em"], "aproximado": bool(profile.get("estatisticas_aproximadas"))},
         "criterios_analise": criteria, "aptidao": fit,
         "tratamento": {"protecao": [{"coluna": k, "acao": v} for k, v in protected.items()], "higienizacao": {key: value for key, value in cleaning.items() if key != "colunas"},
@@ -592,14 +622,18 @@ def build_dossier(doc: dict, source: Source, events: list[dict], chain: tuple, j
     dossier["pontos"] = audit_points(checklist)
     # O parecer considera tambem os procedimentos de auditoria, e nao so os testes estatisticos.
     # A divergencia de reproducao ja entra no parecer com o nome do painel e a correcao.
-    blocking = [f"{item['pergunta']} {item['evidencia']}" for item in checklist if item["status"] == "Não conforme" and item["critico"] and item["area"] != "Reprodução"]
-    if reproduction["contagem"]["Divergente"] and dossier["parecer"]["situacao"] != "Não apta":
-        dossier["parecer"].update(situacao="Não apta", motivos=[divergence_text(row) for row in reproduction["paineis"] if row["status"] == "Divergente"])
-    attention = sum(1 for item in checklist if item["status"] == "Atenção")
+    blocking = [f"{item['pergunta']} {item['evidencia']}" for item in checklist if item["codigo"] == "nao_conforme" and item["critico"] and item["area"] != "Reprodução"]
+    if reproduction["contagem_codigo"]["divergente"] and dossier["parecer"]["codigo"] != "nao_apta":
+        dossier["parecer"].update(_parecer("nao_apta", [divergence_text(row) for row in reproduction["paineis"] if row["codigo"] == "divergente"]))
+    attention = sum(1 for item in checklist if item["codigo"] == "atencao")
     if blocking:
-        reasons = dossier["parecer"]["motivos"] if dossier["parecer"]["situacao"] == "Não apta" else []
-        dossier["parecer"].update(situacao="Não apta", motivos=list(dict.fromkeys([*reasons, *blocking])))
-    elif attention and dossier["parecer"]["situacao"] == "Apta":
-        dossier["parecer"].update(situacao="Apta com ressalvas", motivos=[f"{attention} item(ns) do checklist em atenção. Veja os pontos de auditoria."])
-    dossier["parecer"]["checklist"] = {name: sum(1 for item in checklist if item["status"] == name) for name in ("Conforme", "Atenção", "Não conforme", "Não aplicável")}
+        reasons = dossier["parecer"]["motivos"] if dossier["parecer"]["codigo"] == "nao_apta" else []
+        dossier["parecer"].update(_parecer("nao_apta", list(dict.fromkeys([*reasons, *blocking]))))
+    elif attention and dossier["parecer"]["codigo"] == "apta":
+        dossier["parecer"].update(_parecer("apta_com_ressalvas", [f"{attention} item(ns) do checklist em atenção. Veja os pontos de auditoria."]))
+    # Contado por codigo. `checklist` repete os mesmos numeros sob a chave gravada no cofre, que nao
+    # pode mudar; `checklist_codigo` e o irmao que o resto do programa le.
+    por_codigo = {codigo: sum(1 for item in checklist if item["codigo"] == codigo) for codigo in CHAVE_GRAVADA_DE_CHECKLIST}
+    dossier["parecer"]["checklist"] = {chave: por_codigo[codigo] for codigo, chave in CHAVE_GRAVADA_DE_CHECKLIST.items()}
+    dossier["parecer"]["checklist_codigo"] = por_codigo
     return dossier

@@ -411,7 +411,7 @@ def test_dossie_concilia_analise_preparada(servico, tmp_path):
     servico.update_preparation(doc["id"], preparo, "Regra de duplicatas combinada com o cliente")
     dossie = servico.generate_dossier(doc["id"])
     assert dossie["conciliacao"]["duplicatas_removidas"] == 100 and dossie["conciliacao"]["linhas_diferenca"] == 0
-    assert dossie["conciliacao"]["divergentes"] == 0 and dossie["parecer"]["situacao"] != "Não apta"
+    assert dossie["conciliacao"]["divergentes"] == 0 and dossie["parecer"]["codigo"] != "nao_apta"
     assert ("h2", "Preparação do analista") in [b[:2] for b in blocks(dossie)]
 
 

@@ -1,12 +1,16 @@
 """O teste de tela nao pode guardar conhecimento de redacao em portugues.
 
 Depois que o e2e passou a ser ancorado em `data-testid`, achar elemento ficou independente da
-redacao. Afirmar valor nao ficou: enquanto a API devolver o rotulo em portugues como identidade
-(`evidence.py:524,531,532`, e o ajuste em `evidence.py:596-603`), comparar a tela com a API e
-comparar duas strings em portugues. A regra que resta, e que este arquivo guarda, e que o e2e nao
-tenha um lado proprio dessa comparacao: todo valor esperado vem bruto da API ou do proprio DOM. Mapa
-de rotulo dentro do e2e esconderia a troca de rotulo por codigo do passo 4 em vez de deixa-la
-reprovar, e esconder e o defeito.
+redacao. Afirmar valor ficou independente no passo 4 do roteiro de i18n, quando a identidade passou
+a ser codigo: a tela expoe `data-situacao`, `data-status` e `data-decisao`, e o dossie traz `codigo`
+em cada campo de enum. A regra que este arquivo guarda e que o e2e nao tenha um lado proprio da
+comparacao: todo valor esperado vem bruto da API ou do proprio DOM. Mapa de rotulo dentro do e2e
+esconderia a troca de rotulo por codigo em vez de deixa-la reprovar, e esconder e o defeito.
+
+A divida inventariada do `"Conforme"` saiu daqui no mesmo commit que cumpriu a condicao de saida
+escrita no codigo: `data-status` na tela e `parecer.checklist_codigo` no dossie. Agora a conta da
+etapa `auditoria-ler` e feita por codigo e nao sobrou rotulo nenhum no e2e -- a lista de permitidos
+foi fechada em vez de alargada.
 
 Fronteira medida, nao suposta: o e2e pega transformacao de RENDERIZACAO (a tela mostrando diferente
 do que a API devolveu) e e cego a renomeacao de IDENTIDADE (trocar o rotulo dentro da API move os
@@ -21,22 +25,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import NamedTuple
 
+from safe_analytics.rotulos_auditoria import ROTULOS
 from rotulos_0_22 import ROTULOS_0_22
 
 RAIZ = Path(__file__).resolve().parents[1]
 JORNADA = RAIZ / "frontend" / "e2e" / "jornada.mjs"
-FONTES = ("evidence.py", "audit_checks.py", "service.py")
 
-# O unico rotulo que o e2e ainda escreve.
-#
-# Por que: hoje `checklist[].status` chega da API ja como o rotulo de exibicao, e a etapa
-# `auditoria-ler` precisa contar quantos itens estao conformes para conferir o cartao da tela contra
-# a API. Nao ha identidade estavel para contar por ela, entao o rotulo entra escrito, uma vez so.
-#
-# Condicao de saida: o passo 4 do roteiro de i18n acrescenta `codigo` aos enums; quando a tela expuser
-# `data-status` e o dossie trouxer `parecer.checklist_codigo`, a contagem passa a ser por codigo e
-# esta excecao sai junto com a linha. Qualquer segundo rotulo nao entra aqui sem decisao do dono.
-PERMITIDO = "Conforme"
+# A unica fonte dos rotulos, desde o passo 4: o mapa. Antes eram tres modulos de logica, porque o
+# rotulo vivia espalhado por eles; agora ele mora num lugar so, e acrescentar outro arquivo aqui
+# apenas alargaria onde um rotulo pode "existir" sem deixar a guarda mais forte.
+FONTES = ("rotulos_auditoria.py",)
 
 # Canarios: literais que a varredura TEM DE achar no jornada.mjs de verdade.
 #
@@ -265,7 +263,7 @@ BATERIA = (
         PASSA,
     ),
     (
-        # LACUNA DECLARADA, irma do PERMITIDO: inventariada, nao escondida.
+        # LACUNA DECLARADA: inventariada, nao escondida.
         # Rotulo partido em concatenacao escapa da guarda. Fica assim de proposito: fechar isso
         # exigiria avaliar expressao, e quem parte um rotulo ao meio para passar pela guarda nao
         # errou, burlou - e burla se resolve em revisao, nao em regex. Classificado como
@@ -324,33 +322,33 @@ def test_e2e_nao_guarda_rotulo_de_tela():
         "do e2e de proposito, troque o canario em CANARIOS no mesmo commit."
     )
 
-    # 1. Premissa do conjunto congelado: ele tem de descrever os rotulos que o produto usa hoje.
+    # 1. Premissa do conjunto congelado: cada entrada tem de ser VALOR DO MAPA de rotulos.
     #    Sem isto, a guarda 2 ficaria verde por vacuidade. E esta a guarda que pega renomeacao de
-    #    identidade, que o e2e, por construcao, nao pega.
-    fontes = {nome: (RAIZ / "src" / "safe_analytics" / nome).read_text(encoding="utf-8") for nome in FONTES}
-    ausentes = sorted(r for r in ROTULOS_0_22
-                      if not any(f'"{r}"' in t or f"'{r}'" in t for t in fontes.values()))
-    assert not ausentes, (
-        "rotulos de ROTULOS_0_22 que nao existem mais como literal em "
-        + ", ".join(FONTES)
-        + f": {ausentes}. Se foram renomeados de proposito, atualize tests/rotulos_0_22.py no mesmo commit."
+    #    identidade, que o e2e, por construcao, nao pega: renomear um rotulo no mapa move os dois
+    #    lados da comparacao do e2e juntos, e so aqui a mudanca aparece.
+    assert ROTULOS_0_22 == ROTULOS, (
+        "o conjunto congelado e o mapa de rotulos divergiram.\n"
+        f"  congelados que nao sao valor do mapa: {sorted(ROTULOS_0_22 - ROTULOS)}\n"
+        f"  valores do mapa que nao estao congelados: {sorted(ROTULOS - ROTULOS_0_22)}\n"
+        "Se um rotulo foi renomeado ou acrescentado de proposito, atualize tests/rotulos_0_22.py no "
+        "mesmo commit, decidindo em vez de ver o teste ficar verde sozinho."
     )
+    # E os rotulos tem de morar no modulo do mapa, como literal: e o que faz dele o unico lugar.
+    fonte_do_mapa = (RAIZ / "src" / "safe_analytics" / FONTES[0]).read_text(encoding="utf-8")
+    fora = sorted(r for r in ROTULOS_0_22 if f'"{r}"' not in fonte_do_mapa and f"'{r}'" not in fonte_do_mapa)
+    assert not fora, f"rotulos que nao aparecem como literal em {FONTES[0]}: {fora}"
 
-    # 2. Nenhum rotulo de exibicao escrito dentro do e2e, exceto o permitido.
+    # 2. Nenhum rotulo de exibicao escrito dentro do e2e. Sem excecao: a unica que havia saiu
+    #    quando a tela passou a expor `data-status` e o dossie a trazer `parecer.checklist_codigo`,
+    #    e a etapa `auditoria-ler` passou a contar por codigo.
     intrusos = [
         f"{JORNADA.name}:{linha}: {rotulo!r} em {conteudo[:80]!r}"
         for linha, conteudo in varredura.literais
         for rotulo in sorted(ROTULOS_0_22)
-        if rotulo != PERMITIDO and _palavra_inteira(rotulo, conteudo)
+        if _palavra_inteira(rotulo, conteudo)
     ]
     assert not intrusos, (
-        "o e2e passou a guardar rotulo de tela; o valor esperado tem de vir da API ou do DOM:\n"
+        "o e2e passou a guardar rotulo de tela; o valor esperado tem de vir da API ou do DOM, e "
+        "identidade se afirma por codigo (data-situacao, data-status, data-decisao):\n"
         + "\n".join(intrusos)
-    )
-
-    # 3. A excecao e exatamente uma, numa linha so: divida inventariada, nao porta aberta.
-    ocorrencias = [linha for linha, conteudo in varredura.literais if _palavra_inteira(PERMITIDO, conteudo)]
-    assert len(ocorrencias) == 1, (
-        f"{PERMITIDO!r} e a unica excecao e vale por uma ocorrencia so; achei {len(ocorrencias)} "
-        f"nas linhas {sorted(set(ocorrencias))}. Precisando de outra, decida com o dono antes."
     )

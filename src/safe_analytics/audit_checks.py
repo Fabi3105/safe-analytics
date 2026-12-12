@@ -19,6 +19,7 @@ from .analysis import default_panels, is_additive
 from .cleaning import numeric_text_sql
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
 from .negocio import STRAY_SHARE, complete_period
+from .rotulos_auditoria import CHECKLIST, SEVERIDADE
 
 MATERIALITY = 0.005
 MAX_HASH_BYTES = 5 * 1024**3
@@ -131,6 +132,12 @@ def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metric
     additive = [r for r in rows if r["soma_origem"] is not None and is_additive(r["coluna"])]
     principal = max(additive, key=lambda r: abs(r["soma_origem"]), default=None)
     materiality = abs(principal["soma_origem"]) * MATERIALITY if principal else None
+    # OUTRO ENUM, e nao o da reproducao: o `status` da conciliacao tem valores proprios
+    # (Conciliado, Explicado por correcao, Explicado por duplicatas, Divergente) e por coincidencia
+    # um deles se escreve igual a um rotulo de reproducao. Nao e enum do passo 4: o backend ainda o
+    # entrega como texto solto e quem o converte em codigo e o passo 6, junto com os outros rotulos
+    # legados da tela. Inventariado em tests/test_sem_rotulo_literal.py com arquivo, linha e motivo,
+    # para a excecao ser divida declarada e nao porta aberta.
     for row in rows:
         unexplained = row["origem_preenchidos"] - row["anulados"] - row["final_preenchidos"]
         row["diferenca_preenchidos"] = unexplained
@@ -376,8 +383,10 @@ def manual_changes(doc: dict) -> list[dict]:
 
 
 # Checklist
-def _item(area: str, question: str, status: str, evidence: str, section: str, critical: bool = False, risk: str = "", action: str = "") -> dict:
-    return {"area": area, "pergunta": question, "status": status, "evidencia": evidence, "secao": section, "critico": critical, "risco": risk, "recomendacao": action}
+def _item(area: str, question: str, codigo: str, evidence: str, section: str, critical: bool = False, risk: str = "", action: str = "") -> dict:
+    """`codigo` e a identidade do item; `status` e o texto que o auditor le, vindo do mapa."""
+    return {"area": area, "pergunta": question, "status": CHECKLIST[codigo], "codigo": codigo, "evidencia": evidence,
+            "secao": section, "critico": critical, "risco": risk, "recomendacao": action}
 
 
 def build_checklist(dossier: dict) -> list[dict]:
@@ -398,70 +407,76 @@ def build_checklist(dossier: dict) -> list[dict]:
     sensitive = [s["coluna"] for s in dossier["sensibilidade"] if s["leitura"] != "Estável"]
     manual = dossier["alteracoes_manuais"]
     fit = dossier["aptidao"]
-    not_supported = [f for f in selected if f["relevancia"] == "Não sustentada"]
+    not_supported = [f for f in selected if f["codigo"] == "nao_sustentada"]
     protected = dossier["tratamento"]["protecao"]
     rows: list[dict] = []
     scope_period = dossier["escopo"].get("periodo")
-    rows.append(_item("Escopo", "O período permite separar tendência de sazonalidade?", "Não aplicável" if not scope_period else "Conforme" if scope_period["meses"] >= 24 else "Atenção",
+    rows.append(_item("Escopo", "O período permite separar tendência de sazonalidade?", "nao_aplicavel" if not scope_period else "conforme" if scope_period["meses"] >= 24 else "atencao",
                       f"{scope_period['meses']} {'mês' if scope_period['meses'] == 1 else 'meses'}, de {scope_period['inicio']} a {scope_period['fim']}." if scope_period else "A base não tem coluna de data.", "3",
                       risk="Com menos de 24 meses, uma tendência pode ser só efeito sazonal.", action="Ampliar o período ou limitar as conclusões sobre tendência."))
-    rows.append(_item("Origem", "As fontes estão identificadas e com hash?", "Conforme" if files and not unhashed or not files else "Atenção",
+    rows.append(_item("Origem", "As fontes estão identificadas e com hash?", "conforme" if files and not unhashed or not files else "atencao",
                       f"{len(linhagem)} fonte(s), {len(files)} arquivo(s), {len(files) - unhashed} com SHA-256.", "4", risk="Sem hash, não se prova qual arquivo foi analisado.", action="Guardar os arquivos de origem e seus hashes."))
-    rows.append(_item("Origem", "Os dados foram lidos sem alterar a fonte?", "Conforme", "Leitura em motor isolado, somente leitura, sem acesso à rede.", "4"))
-    rows.append(_item("Conciliação", "As linhas fecham entre a origem e a base analisada?", "Conforme" if rec["linhas_diferenca"] == 0 else "Não conforme",
+    rows.append(_item("Origem", "Os dados foram lidos sem alterar a fonte?", "conforme", "Leitura em motor isolado, somente leitura, sem acesso à rede.", "4"))
+    rows.append(_item("Conciliação", "As linhas fecham entre a origem e a base analisada?", "conforme" if rec["linhas_diferenca"] == 0 else "nao_conforme",
                       f"Origem {rec['linhas_origem']}, retiradas pela limpeza e pelas correções {rec.get('linhas_retiradas', rec['duplicatas_removidas'])}, final {rec['linhas_final']}.", "4", True, "Perda ou criação de registros invalida os totais.", "Investigar a diferença antes de usar os resultados."))
-    rows.append(_item("Conciliação", "Os totais de controle fecham?", "Conforme" if not rec["divergentes"] else "Não conforme",
+    rows.append(_item("Conciliação", "Os totais de controle fecham?", "conforme" if not rec["divergentes"] else "nao_conforme",
                       f"{len(rec['colunas']) - rec['divergentes']} de {len(rec['colunas'])} colunas conciliadas.", "4", True, "Totais divergentes indicam erro de conversão ou carga.", "Rever a conversão das colunas divergentes."))
-    rows.append(_item("Integridade", "Há chave identificadora confiável?", "Conforme" if any(k["repetidos"] == 0 and not k["vazios"] for k in integ["chaves"]) else "Atenção",
+    rows.append(_item("Integridade", "Há chave identificadora confiável?", "conforme" if any(k["repetidos"] == 0 and not k["vazios"] for k in integ["chaves"]) else "atencao",
                       "; ".join(f"{k['coluna']}: {k['repetidos']} repetidos" for k in integ["chaves"]) or "Nenhum identificador sem máscara.", "5", risk="Sem chave, não se detecta dupla contagem.", action="Confirmar o que cada linha representa."))
     duplicates = integ["duplicadas_exatas"]
-    rows.append(_item("Integridade", "Há registros duplicados?", "Não aplicável" if duplicates is None else "Conforme" if not duplicates and not (business and business["linhas"]) else "Atenção",
+    rows.append(_item("Integridade", "Há registros duplicados?", "nao_aplicavel" if duplicates is None else "conforme" if not duplicates and not (business and business["linhas"]) else "atencao",
                       "Não calculado em base grande." if duplicates is None else f"{duplicates} duplicatas exatas" + (f" e {business['linhas']} iguais exceto pelo identificador." if business else "."), "5",
                       risk="Duplicatas inflam somas e contagens.", action="Confirmar com o negócio se são legítimas."))
     if integ["orfaos"]:
-        rows.append(_item("Integridade", "As ligações entre fontes estão completas?", "Atenção" if orphan else "Conforme", "; ".join(f"{o['ligacao']}: {o['sem_correspondencia']} sem par" for o in integ["orfaos"]), "5",
+        rows.append(_item("Integridade", "As ligações entre fontes estão completas?", "atencao" if orphan else "conforme", "; ".join(f"{o['ligacao']}: {o['sem_correspondencia']} sem par" for o in integ["orfaos"]), "5",
                           risk="Registros sem par podem enviesar análises por grupo.", action="Investigar os registros órfãos."))
     if period:
         gaps = period["meses_ausentes"] + period["meses_com_queda"]
         loose = period.get("datas_soltas") or 0
-        rows.append(_item("Completude", "A série temporal está completa?", "Atenção" if gaps or period["datas_futuras"] or loose else "Conforme",
+        rows.append(_item("Completude", "A série temporal está completa?", "atencao" if gaps or period["datas_futuras"] or loose else "conforme",
                           f"{period['meses_esperados']} meses esperados, {len(period['meses_ausentes'])} ausentes, {len(period['meses_com_queda'])} com queda acima de 50%, {period['datas_futuras']} datas futuras."
                           + (f" {loose} registro(s) com data isolada, longe do período principal ({', '.join(period['meses_soltos'][:5])}): provável erro de digitação." if loose else ""), "5",
                           risk="Lacunas podem simular quedas ou tendências.", action="Confirmar se os períodos foram carregados por completo."))
-    rows.append(_item("Completude", "Os vazios estão distribuídos sem viés?", "Atenção" if missing else "Conforme", f"Concentrados em: {', '.join(missing)}." if missing else "Sem concentração relevante nas colunas testadas.", "5",
+    rows.append(_item("Completude", "Os vazios estão distribuídos sem viés?", "atencao" if missing else "conforme", f"Concentrados em: {', '.join(missing)}." if missing else "Sem concentração relevante nas colunas testadas.", "5",
                       risk="Vazios concentrados distorcem comparações.", action="Entender a causa antes de comparar grupos."))
-    rows.append(_item("Qualidade", "A aptidão dos dados é suficiente?", "Conforme" if fit["nota"] >= 75 else "Atenção" if fit["nota"] >= 60 else "Não conforme", f"Nota {fit['nota']:.1f} de 100 ({fit['faixa']}).".replace(".", ",", 1), "5", True,
+    rows.append(_item("Qualidade", "A aptidão dos dados é suficiente?", "conforme" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "nao_conforme", f"Nota {fit['nota']:.1f} de 100 ({fit['faixa']}).".replace(".", ",", 1), "5", True,
                       "Dados de baixa qualidade não sustentam conclusões.", "Tratar as dimensões com menor nota."))
     if benford:
-        rows.append(_item("Risco", "Valores monetários seguem a Lei de Benford?", "Atenção" if off else "Conforme", f"Desvio em: {', '.join(off)}." if off else f"{len(benford)} coluna(s) sem não conformidade.", "5",
+        rows.append(_item("Risco", "Valores monetários seguem a Lei de Benford?", "atencao" if off else "conforme", f"Desvio em: {', '.join(off)}." if off else f"{len(benford)} coluna(s) sem não conformidade.", "5",
                           risk="Desvio pode indicar limites, arredondamento, erro ou manipulação. Não é prova.", action="Selecionar amostra e testar os dígitos com desvio."))
-    rows.append(_item("Tratamento", "As transformações estão documentadas?", "Conforme", f"{dossier['tratamento']['higienizacao'].get('valores_ajustados', 0)} valores ajustados, registrados por coluna.", "6"))
-    rows.append(_item("Privacidade", "Dados pessoais receberam decisão explícita?", "Conforme" if protected or not dossier["pessoais_sem_mascara"] else "Atenção",
+    rows.append(_item("Tratamento", "As transformações estão documentadas?", "conforme", f"{dossier['tratamento']['higienizacao'].get('valores_ajustados', 0)} valores ajustados, registrados por coluna.", "6"))
+    rows.append(_item("Privacidade", "Dados pessoais receberam decisão explícita?", "conforme" if protected or not dossier["pessoais_sem_mascara"] else "atencao",
                       f"{len(protected)} coluna(s) protegida(s), {len(dossier['pessoais_sem_mascara'])} possível(is) sem máscara.", "6", risk="Exposição indevida de dados pessoais (LGPD).", action="Justificar a base legal ou aplicar máscara."))
-    rows.append(_item("Método", "Os testes são adequados e corrigidos para múltiplas comparações?", "Conforme", "Testes não paramétricos quando cabível, correção de Benjamini-Hochberg e tamanho de efeito.", "7"))
-    rows.append(_item("Resultados", "Os achados escolhidos têm sustentação?", "Atenção" if not_supported else "Conforme", f"{opinion['achados_relevantes']} de {opinion['achados_total']} com relevância alta ou moderada; {len(not_supported)} não sustentados.", "7",
+    rows.append(_item("Método", "Os testes são adequados e corrigidos para múltiplas comparações?", "conforme", "Testes não paramétricos quando cabível, correção de Benjamini-Hochberg e tamanho de efeito.", "7"))
+    rows.append(_item("Resultados", "Os achados escolhidos têm sustentação?", "atencao" if not_supported else "conforme", f"{opinion['achados_relevantes']} de {opinion['achados_total']} com relevância alta ou moderada; {len(not_supported)} não sustentados.", "7",
                       risk="Conclusão sem evidência estatística.", action="Retirar ou qualificar os achados não sustentados."))
-    rows.append(_item("Resultados", "Os achados se repetem em metades independentes?", "Não aplicável" if not robust else "Atenção" if unstable else "Conforme", f"{len(robust) - len(unstable)} de {len(robust)} estáveis." if robust else "Sem achados replicáveis por este teste.", "8",
+    rows.append(_item("Resultados", "Os achados se repetem em metades independentes?", "nao_aplicavel" if not robust else "atencao" if unstable else "conforme", f"{len(robust) - len(unstable)} de {len(robust)} estáveis." if robust else "Sem achados replicáveis por este teste.", "8",
                       risk="Achado instável pode ser ruído.", action="Tratar como hipótese até confirmar com novos dados."))
-    rows.append(_item("Resultados", "Os resultados resistem aos valores extremos?", "Atenção" if sensitive else "Conforme", f"Sensíveis: {', '.join(sensitive)}." if sensitive else "Médias variam menos de 5% sem extremos.", "8",
+    rows.append(_item("Resultados", "Os resultados resistem aos valores extremos?", "atencao" if sensitive else "conforme", f"Sensíveis: {', '.join(sensitive)}." if sensitive else "Médias variam menos de 5% sem extremos.", "8",
                       risk="Médias podem ser puxadas por poucos registros.", action="Usar mediana e validar os extremos."))
-    count = repro["contagem"]
-    diverged = [p for p in repro["paineis"] if p["status"] == "Divergente"]
-    evidence = f"{count['Reproduzido']} de {repro['total']} reproduzidos; {count['Divergente']} divergentes; {count['Fonte alterada']} com fonte alterada."
+    count = repro["contagem_codigo"]
+    diverged = [p for p in repro["paineis"] if p["codigo"] == "divergente"]
+    evidence = f"{count['reproduzido']} de {repro['total']} reproduzidos; {count['divergente']} divergentes; {count['fonte_alterada']} com fonte alterada."
     if diverged:
         evidence += " " + " ".join(f"“{p['titulo']}”: {(p.get('diagnostico') or {}).get('causa', 'divergente').lower()}." for p in diverged)
     fixes = list(dict.fromkeys((p.get("diagnostico") or {}).get("correcao", "") for p in diverged))
-    rows.append(_item("Reprodução", "Os resultados são reproduzíveis a partir da fonte?", "Não conforme" if count["Divergente"] else "Conforme" if count["Reproduzido"] == repro["total"] else "Atenção",
+    rows.append(_item("Reprodução", "Os resultados são reproduzíveis a partir da fonte?", "nao_conforme" if count["divergente"] else "conforme" if count["reproduzido"] == repro["total"] else "atencao",
                       evidence, "9", True, "Resultado não reproduzível não é evidência válida.", " ".join(f for f in fixes if f) or "Atualizar a análise e investigar a divergência."))
-    rows.append(_item("Governança", "Consultas manuais estão identificadas?", "Atenção" if manual else "Conforme", f"{len(manual)} painel(éis) criados ou alterados manualmente.", "9", risk="Consulta manual pode introduzir erro ou viés.", action="Revisar a lógica de cada consulta manual."))
-    rows.append(_item("Governança", "A trilha de auditoria está íntegra?", "Conforme" if dossier["trilha"]["integra"] else "Não conforme", f"{dossier['trilha']['eventos_totais']} eventos na cadeia de hash.", "11", True, "Trilha alterada compromete a evidência.", "Não usar os resultados até esclarecer."))
-    rows.append(_item("Teste", "Há amostra para rastreio até o documento de origem?", "Conforme" if dossier["amostra"]["disponivel"] else "Atenção", dossier["amostra"].get("metodo") or dossier["amostra"].get("motivo"), "10",
+    rows.append(_item("Governança", "Consultas manuais estão identificadas?", "atencao" if manual else "conforme", f"{len(manual)} painel(éis) criados ou alterados manualmente.", "9", risk="Consulta manual pode introduzir erro ou viés.", action="Revisar a lógica de cada consulta manual."))
+    rows.append(_item("Governança", "A trilha de auditoria está íntegra?", "conforme" if dossier["trilha"]["integra"] else "nao_conforme", f"{dossier['trilha']['eventos_totais']} eventos na cadeia de hash.", "11", True, "Trilha alterada compromete a evidência.", "Não usar os resultados até esclarecer."))
+    rows.append(_item("Teste", "Há amostra para rastreio até o documento de origem?", "conforme" if dossier["amostra"]["disponivel"] else "atencao", dossier["amostra"].get("metodo") or dossier["amostra"].get("motivo"), "10",
                       risk="Sem rastreio, não se confirma que o dado reflete o evento real.", action="Comparar a amostra com os documentos de origem."))
     return rows
 
 
 def audit_points(checklist: list[dict]) -> list[dict]:
-    order = {"Alta": 0, "Média": 1}
-    points = [{"severidade": "Alta" if item["status"] == "Não conforme" else "Média", "area": item["area"], "ponto": item["pergunta"], "evidencia": item["evidencia"], "risco": item["risco"], "recomendacao": item["recomendacao"], "secao": item["secao"]}
-              for item in checklist if item["status"] in {"Não conforme", "Atenção"}]
-    return sorted(points, key=lambda p: order[p["severidade"]])
+    """Um ponto por item fora de conformidade. `codigo` e a severidade; `severidade` e o texto."""
+    ordem = tuple(SEVERIDADE)  # a ordem de declaracao do enum e a ordem canonica da severidade
+    points = []
+    for item in checklist:
+        if item["codigo"] not in {"nao_conforme", "atencao"}:
+            continue
+        codigo = "alta" if item["codigo"] == "nao_conforme" else "media"
+        points.append({"severidade": SEVERIDADE[codigo], "codigo": codigo, "area": item["area"], "ponto": item["pergunta"],
+                       "evidencia": item["evidencia"], "risco": item["risco"], "recomendacao": item["recomendacao"], "secao": item["secao"]})
+    return sorted(points, key=lambda p: ordem.index(p["codigo"]))
