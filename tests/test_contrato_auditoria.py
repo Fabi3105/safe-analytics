@@ -52,6 +52,7 @@ ANCORAS = (
     "function StatusLegado({ value })",
     'data-testid="parecer-situacao"',
     'data-testid="revisao-decisao"',
+    'data-testid="divergencia-do-cofre"',
 )
 # Pisos folgados de proposito: medem colapso da leitura, nao variacao normal da tela.
 MINIMO_DE_STATUS = 5
@@ -484,3 +485,85 @@ def test_o_componente_status_usa_o_pior_caso_e_nao_um_tom_generico():
     )
     # E ele tem de DIZER, nao so pintar.
     assert "AVISO_NAO_RECONHECIDO" in corpo, "o componente Status nao avisa que o valor nao foi reconhecido"
+
+
+# =============================================================================================
+# RODADA 5, ACHADO 2: a tela e o documento nao podem AFIRMAR VEREDITOS DIFERENTES
+# =============================================================================================
+#
+# Regressao medida que esta PR criou, e pior que "a tela sabe menos": o documento passou a imprimir o
+# rotulo do CODIGO e a tela continuou no rotulo GRAVADO, entao com o par discordante os dois diziam
+# coisas diferentes --
+#
+#   tela (parecer-situacao):  'Apta'
+#   documento (PDF/DOCX):     'Nao apta'  + a divergencia nomeada
+#
+# -- e nenhum dos dois dizia que o outro discorda. E o auditor que assina a revisao olhando a tela.
+#
+# A divergencia JA VINHA no payload (`divergencias_do_cofre`) e nao tinha leitor. O minimo que mata a
+# contradicao e a tela mostrar esse aviso NO MESMO LUGAR onde mostra a situacao, e e isso que esta
+# guarda prende: o campo tem de ser lido, dentro da secao do veredito, e condicionado a existir
+# divergencia (aviso que aparece sempre nao avisa nada).
+#
+# FORA desta guarda, por decisao de plano registrada: a classe inteira de campo bruto que atravessa
+# como payload e vira texto no JSX (`o.situacao`, `a.situacao`...) esta fora da derivacao do pino, que
+# e do grafo de importes de Python, e fora da varredura de literal, que procura rotulo ESCRITO e nao
+# rotulo LIDO. Guarda para essa classe e desenho do passo 6, que mexe em texto de tela.
+
+CAMPO_DA_DIVERGENCIA_NO_PAYLOAD = "divergencias_do_cofre"
+TESTID_DA_DIVERGENCIA = "divergencia-do-cofre"
+
+
+def _secao_do_veredito(texto: str) -> str:
+    """O trecho do JSX entre a abertura da secao do veredito e o seu fechamento.
+
+    E dentro DELE que o aviso tem de aparecer: aviso em outra aba nao avisa o auditor que esta
+    olhando o veredito e prestes a assinar.
+    """
+    inicio = texto.find('<section className={`verdict')
+    if inicio < 0:
+        return ""
+    fim = texto.find("</section>", inicio)
+    return texto[inicio:fim] if fim > inicio else ""
+
+
+def test_a_tela_mostra_a_divergencia_no_mesmo_lugar_do_veredito():
+    """EIXO: a tela nao pode mostrar veredito sem dizer que o conteudo gravado discorda.
+
+    Motivo esperado, se falhar: o leitor da divergencia saiu da secao do veredito, ou deixou de ser
+    condicional. Sem ele, a tela afirma 'Apta' enquanto o documento entregue afirma 'Nao apta' e
+    nomeia a divergencia -- dois artefatos da mesma entrega discordando, e o auditor assinando pela
+    tela.
+    """
+    secao = _secao_do_veredito(TEXTO)
+    assert secao, (
+        "nao achei a secao do veredito no JSX; esta guarda pode estar CEGA. Ancora: "
+        "`<section className={`verdict`."
+    )
+    assert 'data-testid="parecer-situacao"' in secao, (
+        "a secao que eu li nao e a do veredito: ela nao tem o `parecer-situacao`. Leitura perdeu o fio."
+    )
+    assert CAMPO_DA_DIVERGENCIA_NO_PAYLOAD in secao, (
+        f"a secao do veredito nao le `{CAMPO_DA_DIVERGENCIA_NO_PAYLOAD}` do payload. O campo chega a "
+        "tela e nao e mostrado, enquanto o documento entregue nomeia a divergencia: a tela afirma o "
+        "rotulo gravado e o documento afirma o rotulo do codigo, e os dois podem dizer vereditos "
+        "diferentes sem nenhum deles avisar. Mostre o aviso onde a situacao e mostrada."
+    )
+    assert f'data-testid="{TESTID_DA_DIVERGENCIA}"' in secao, (
+        f"o aviso da divergencia nao tem o data-testid {TESTID_DA_DIVERGENCIA!r}, entao o teste de "
+        "tela nao consegue afirma-lo sem escrever portugues nenhum."
+    )
+    # E e CONDICIONAL: aviso que aparece sempre nao avisa nada.
+    assert f"{CAMPO_DA_DIVERGENCIA_NO_PAYLOAD} || []).length > 0" in secao, (
+        "o aviso da divergencia nao esta condicionado a existir divergencia. Aviso que aparece em "
+        "todo dossie nao distingue o dossie que discorda do que fecha."
+    )
+    # E o aviso NAO imprime o valor gravado: isso seria mais um campo bruto do payload virando texto
+    # no JSX, que e a classe que o passo 6 resolve. O endereco do campo basta para parar a assinatura.
+    trecho = secao[secao.find(f'data-testid="{TESTID_DA_DIVERGENCIA}"'):]
+    for bruto in ("x.gravado", "x.derivado", ".gravado}", ".derivado}"):
+        assert bruto not in trecho, (
+            f"o aviso da divergencia imprime `{bruto}`, que e valor bruto do cofre virando texto no "
+            "JSX -- a classe que esta fora desta rodada por decisao de plano. O endereco do campo "
+            "basta aqui; o valor gravado e o recalculado estao na sintese do documento."
+        )

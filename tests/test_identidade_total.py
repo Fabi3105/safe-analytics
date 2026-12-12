@@ -102,7 +102,15 @@ LEITORES = (
     ("frontend/src/AuditPage.jsx", "classe do veredito e data-situacao", "normalizador", "desconhecido() cai no pior caso do enum"),
     ("frontend/src/AuditPage.jsx", "contagem do checklist no cartao", "normalizador", "dicionario sempre escrito pelo normalizador"),
     ("frontend/src/AuditPage.jsx", "decisao atual da revisao", "normalizador", "leitura opcional, so exibicao"),
+    ("frontend/src/AuditPage.jsx", "aviso de divergencia na secao do veredito", "normalizador", "lista vazia quando nao ha divergencia"),
 )
+
+# EXATO, nao piso. `>= 10` era a forma que o achado C mandou embora de `FURO_DECLARADO`, e ela tinha
+# ficado aqui: com piso, leitor novo entrava sem ninguem decidir e leitor que saisse nao reprovava.
+# O sentido inverso (leitor que existe no repositorio e nao esta nesta lista) continua coberto, para
+# Python, pelo pino derivado e pela particao de modulos; para `frontend/src` ele e trabalho do passo
+# 6, declarado no achado 2 de `tests/test_contrato_auditoria.py`.
+LEITORES_INVENTARIADOS = 11
 
 # Subscrito nu em campo de identidade SO e aceito onde o dicionario acabou de ser construido pela
 # geracao, na mesma funcao. Cada entrada e arquivo e motivo; linha nao, para a lista nao virar
@@ -190,7 +198,10 @@ VALORES_ESTRANHOS = ("Diverging", "Divergencia", "Divergente ", "divergente?")
 
 def test_o_inventario_de_leitores_esta_escrito_e_os_arquivos_existem():
     """Inventario que cita arquivo que nao existe nao inventaria nada."""
-    assert len(LEITORES) >= 10, f"o inventario encolheu para {len(LEITORES)} leitores"
+    assert len(LEITORES) == LEITORES_INVENTARIADOS, (
+        f"o inventario tem {len(LEITORES)} leitor(es) e esta escrito {LEITORES_INVENTARIADOS}. "
+        "Igualdade exata, nao piso: com piso, leitor novo entra sem ninguem decidir."
+    )
     for arquivo, sitio, garantia, mecanismo in LEITORES:
         assert (RAIZ / arquivo).is_file(), f"{arquivo} nao existe (sitio: {sitio})"
         assert garantia in {"normalizador", "geracao"}, f"{arquivo}/{sitio}: garantia {garantia!r} nao declarada"
@@ -1464,3 +1475,201 @@ def test_os_dois_mapas_congelados_da_trilha_sao_disjuntos():
     for campo, enum in ENUM_DA_TRILHA.items():
         assert enum in ENUMS, f"{campo}: enum {enum!r} nao existe no mapa"
         assert campo.endswith("_codigo"), f"{campo}: campo de codigo da trilha sem o sufixo declarado"
+
+
+# =============================================================================================
+# RODADA 5, ACHADO D (2a e ultima rodada): nenhuma PROFUNDIDADE do cofre chega como `repr`
+# =============================================================================================
+#
+# A rodada anterior fechou o primeiro nivel e deixou o resto aberto: `texto_do_cofre` desmontava o
+# dicionario de fora e imprimia cada valor com `str()`, entao valor ANINHADO voltava a sair como
+# `repr` de Python -- e SEM o aviso de corte, porque o `repr` cabia nos 60 caracteres. Medido no PDF
+# e no DOCX entregues:
+#
+#   Gravado: divergente: {'ACHADO AUTORAL <b>x</b>': 1, 'cliente': 'ACME-12345'}.
+#
+# As tres cenas da bateria ficavam verdes porque NENHUMA ANINHAVA: a asercao "a frase nao tem repr de
+# dicionario" era verdadeira exatamente no formato que o teste construia. Promessa medida so onde
+# vale -- a classe que esta serie ja pagou quatro vezes.
+#
+# Agora a desmontagem e recursiva e sem fundo, o teto vale para a FRASE INTEIRA, e o corte e nomeado
+# no nivel em que acontece. As tres cenas ganham versao ANINHADA, e entram o aninhamento fundo e o
+# valor que nao e dicionario nem lista.
+
+# Marcas de `repr` de recipiente de Python. Se alguma aparecer no documento, a forma do que o cliente
+# le voltou a ser escolhida pelo conteudo do cofre.
+MARCAS_DE_REPR = ("{'", '{"', "['", '["', "', '", '", "', "{}", "[]")
+
+# As cenas hostis, agora com a PROFUNDIDADE de cada uma declarada. `nivel` e o que a falha nomeia.
+CENAS_ANINHADAS = (
+    ("chave hostil aninhada", 2,
+     {"divergente": {"ACHADO AUTORAL DO ANALISTA <b>marcado</b> & cliente ACME-12345": 1}, "conforme": 1}),
+    ("chave longa aninhada", 2,
+     {"divergente": {"C" * 400: 1}, "conforme": 2}),
+    ("dicionario grande aninhado", 2,
+     {"divergente": {f"chave_{i}": i for i in range(200)}, "conforme": 1}),
+    ("lista aninhada", 2,
+     {"divergente": ["ACHADO AUTORAL DO ANALISTA", "cliente ACME-12345"], "conforme": 1}),
+    ("aninhamento fundo", 6,
+     {"a": {"b": {"c": {"d": {"e": {"f": "ACME-12345"}}}}}}),
+    # Esta cena existe pelo TETO DA FRASE: oito chaves cujos valores sao dicionarios de oito chaves
+    # passam de mil caracteres com teto so por valor, e viravam um paragrafo no documento do cliente.
+    ("dicionario de dicionarios", 2,
+     {f"k{i}": {f"j{j}": j for j in range(8)} for i in range(8)}),
+    ("valor que nao e dicionario nem lista", 1, {"divergente": 3.14159, "conforme": True}),
+)
+
+
+@pytest.mark.parametrize("cena,nivel,gravado", CENAS_ANINHADAS, ids=[c for c, _, _ in CENAS_ANINHADAS])
+def test_nenhuma_profundidade_do_cofre_chega_ao_documento_como_repr(dossie_gerado, tmp_path, cena, nivel, gravado):
+    """Um caso por cena aninhada: o documento entregue nao tem `repr` em NIVEL nenhum.
+
+    Motivo esperado, se falhar: a desmontagem voltou a ter fundo e, abaixo dele, a forma do que o
+    cliente le e escolhida pelo conteudo do cofre outra vez -- o achado D por uma porta que as cenas
+    planas nao abrem.
+    """
+    from safe_analytics.identidade import TETO_DA_FRASE
+
+    service, analise, _ = dossie_gerado
+    original = service.vault.read_json(f"auditorias/{analise}")
+    plantado = json.loads(json.dumps(original))
+    plantado["reprodutibilidade"]["contagem_codigo"] = gravado
+    service.vault.write_json(f"auditorias/{analise}", plantado)
+    try:
+        lido = service.get_dossier(analise)
+        divergencias = [d for d in (lido.get(CAMPO_DE_DIVERGENCIA) or [])
+                        if d["campo"] == "reprodutibilidade.contagem_codigo"]
+        assert len(divergencias) == 1, f"{cena} (nivel {nivel}): a divergencia nao foi nomeada"
+        frase = frase_de_divergencia(divergencias[0])
+
+        # 1. Forma decidida por nos, em QUALQUER nivel.
+        presentes = [marca for marca in MARCAS_DE_REPR if marca in frase]
+        assert not presentes, (
+            f"{cena}: `repr` de recipiente de Python na frase, no NIVEL {nivel} do valor gravado "
+            f"({presentes}). A desmontagem tem de ser recursiva: um nivel abaixo do fundo, a forma "
+            f"do que o cliente le volta a ser escolhida pelo conteudo do cofre.\n  frase: {frase[:300]!r}"
+        )
+        # 2. Tamanho decidido por nos, na FRASE INTEIRA.
+        assert len(frase) <= TETO_DA_FRASE, (
+            f"{cena} (nivel {nivel}): a frase tem {len(frase)} caracteres e o teto da frase inteira "
+            f"e {TETO_DA_FRASE}. Teto por valor nao segura dicionario de dicionarios."
+        )
+        # 3. E o DOCUMENTO entregue, nos dois formatos.
+        destino = tmp_path / "aninhado"
+        destino.mkdir()
+        service.export_dossier(analise, "pdf", str(destino), "dossie")
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        for formato, texto in (("pdf", _texto_do_pdf(destino / "dossie.pdf")),
+                               ("docx", _texto_do_docx(destino / "dossie.docx"))):
+            assert _sem_espaco("reprodutibilidade.contagem_codigo") in _sem_espaco(texto), (
+                f"{cena}: o {formato} nao nomeia a divergencia; a leitura do documento pode estar cega"
+            )
+            presentes = [marca for marca in MARCAS_DE_REPR if marca in texto]
+            assert not presentes, (
+                f"{cena}: `repr` de recipiente de Python no {formato} ENTREGUE, no nivel {nivel} "
+                f"({presentes}). O conteudo do cofre escolheu a forma do documento do cliente."
+            )
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", original)
+
+
+def test_o_corte_e_nomeado_no_nivel_em_que_acontece():
+    """O aviso de corte no nivel certo: resumo por tipo e tamanho abaixo do teto de niveis.
+
+    Sem este caso, a recursao poderia cortar em silencio no fundo -- e valor cortado sem aviso e um
+    valor que o leitor acredita estar inteiro, que e o mesmo dano do `repr`.
+    """
+    from safe_analytics.identidade import AVISO_DE_CORTE, TETO_DE_ITENS, TETO_DE_NIVEIS, texto_do_cofre
+
+    fundo = texto_do_cofre({"a": {"b": {"c": {"d": {"e": 1}}}}})
+    assert AVISO_DE_CORTE in fundo, f"o fundo cortou e nao disse: {fundo!r}"
+    assert "dicionario com 1 item(ns)" in fundo, (
+        f"abaixo do teto de {TETO_DE_NIVEIS} niveis o recipiente tem de sair resumido por tipo e "
+        f"tamanho, que tambem e forma nossa: {fundo!r}"
+    )
+    # Lista fundo: o mesmo, dito como lista.
+    assert "lista com 3 item(ns)" in texto_do_cofre({"a": {"b": {"c": [1, 2, 3]}}})
+    # Itens descartados por nivel, nomeando quantos sobraram.
+    muitos = texto_do_cofre({"fora": {f"k{i}": i for i in range(TETO_DE_ITENS + 4)}})
+    assert f"e mais 4 ({AVISO_DE_CORTE})" in muitos, f"o corte por itens no nivel de dentro nao foi dito: {muitos!r}"
+    # E valor que nao e dicionario, lista nem escalar nunca sai por `str()`, que para objeto e `repr`.
+    class Estranho:
+        pass
+
+    assert texto_do_cofre(Estranho()) == f"valor de tipo Estranho ({AVISO_DE_CORTE})"
+    # Controle: o que cabe e plano nao recebe aviso nenhum.
+    assert AVISO_DE_CORTE not in texto_do_cofre({"conforme": 3, "atencao": 0})
+
+
+# =============================================================================================
+# RODADA 5, ACHADO 3: "ausente" e "presente de outro tipo" nao sao a mesma coisa
+# =============================================================================================
+#
+# `service._divergencia` abria com `if not isinstance(gravado, dict) or gravado == derivado`, o que
+# junta num ramo so duas coisas que o comentario logo acima separa. Medido: `contagem_codigo`
+# gravada como TEXTO, LISTA ou NUMERO era descartada em silencio e substituida pelo recalculado --
+# campo gravado, preso pelo `sha256` a que a revisao do auditor se prende, desaparecendo sem nome. E
+# a classe do achado 4 outra vez, pela porta do tipo.
+
+# Uma forma gravada por caso, com o que se espera de cada uma e o motivo medido.
+FORMAS_GRAVADAS = (
+    ("texto", "numeros adulterados", True, "str"),
+    ("lista", [1, 2, 3], True, "list"),
+    ("numero", 7, True, "int"),
+    ("booleano", True, True, "bool"),
+    ("nulo", None, False, None),
+    ("ausente", "<<ausente>>", False, None),
+)
+
+
+@pytest.mark.parametrize("forma,gravado,nomeia,tipo", FORMAS_GRAVADAS, ids=[f for f, _, _, _ in FORMAS_GRAVADAS])
+def test_tipo_inesperado_em_campo_gravado_e_nomeado_e_ausencia_continua_ausencia(
+        dossie_gerado, tmp_path, forma, gravado, nomeia, tipo):
+    """Um caso por forma gravada: tipo inesperado e NOMEADO, com o tipo; ausencia nao inventa aviso.
+
+    Motivo esperado, se falhar: campo gravado presente e de outro tipo voltou a ser descartado em
+    silencio (a tela e o documento mostram um numero que nao esta nos bytes assinados), ou a
+    ausencia de verdade passou a produzir aviso -- e aviso que aparece sempre nao avisa nada.
+    """
+    service, analise, _ = dossie_gerado
+    original = service.vault.read_json(f"auditorias/{analise}")
+    plantado = json.loads(json.dumps(original))
+    if gravado == "<<ausente>>":
+        plantado["reprodutibilidade"].pop("contagem_codigo", None)
+    else:
+        plantado["reprodutibilidade"]["contagem_codigo"] = gravado
+    service.vault.write_json(f"auditorias/{analise}", plantado)
+    try:
+        lido = service.get_dossier(analise)
+        divergencias = [d for d in (lido.get(CAMPO_DE_DIVERGENCIA) or [])
+                        if d["campo"] == "reprodutibilidade.contagem_codigo"]
+        if not nomeia:
+            assert not divergencias, (
+                f"{forma}: a ausencia de verdade produziu divergencia ({divergencias}). Dossie de "
+                "antes do passo 4 simplesmente nao tinha o campo, e derivar e o que o normalizador "
+                "existe para fazer."
+            )
+            return
+        assert len(divergencias) == 1, (
+            f"{forma}: campo gravado PRESENTE e de outro tipo ({tipo}) foi descartado em silencio e "
+            "substituido pelo recalculado. A revisao do auditor esta presa aos bytes gravados, e a "
+            "tela e o documento passam a mostrar um numero que nao esta neles."
+        )
+        assert divergencias[0]["tipo_inesperado"] == tipo, (
+            f"{forma}: a divergencia nao diz o tipo gravado: {divergencias[0]}"
+        )
+        # E a derivacao continua total: a contagem recalculada esta de pe, nao estourou.
+        assert sum(lido["reprodutibilidade"]["contagem_codigo"].values()) == len(lido["reprodutibilidade"]["paineis"])
+
+        # E o DOCUMENTO entregue nomeia o campo E o tipo.
+        destino = tmp_path / f"tipo_{forma}"
+        destino.mkdir()
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        texto = _texto_do_docx(destino / "dossie.docx")
+        assert "reprodutibilidade.contagem_codigo" in texto, f"{forma}: o documento nao nomeia o campo"
+        assert f"tipo inesperado: {tipo}" in texto, (
+            f"{forma}: o documento nao diz que o tipo gravado e inesperado; o leitor nao distingue "
+            f"'veio vazio' de 'veio errado' olhando o valor. Texto: {texto[:200]!r}"
+        )
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", original)

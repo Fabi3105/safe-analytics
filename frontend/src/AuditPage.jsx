@@ -27,6 +27,20 @@ const MARCA = { good: "✓", critical: "▲", neutral: "–", warning: "●" };
 const NAO_RECONHECIDO = "valor_gravado_nao_reconhecido";
 const AVISO_NAO_RECONHECIDO = "valor gravado não reconhecido";
 
+// A divergencia entre o campo GRAVADO no cofre e o recalculado na leitura. Ela ja vinha no payload
+// (`divergencias_do_cofre`) e NAO TINHA LEITOR, e isso era pior que a tela saber menos: o documento
+// passou a imprimir o rotulo do CODIGO e a tela continuou no rotulo GRAVADO, entao os dois podiam
+// afirmar vereditos DIFERENTES -- tela "Apta", PDF "Nao apta" --, e e o auditor que assina a revisao
+// olhando a tela. Dois artefatos da mesma entrega discordando sem nenhum dos dois dizer que o outro
+// discorda nao pode sair.
+//
+// O MINIMO QUE MATA A CONTRADICAO, e nada alem: a tela mostra o aviso no mesmo lugar onde mostra a
+// situacao, e lista o ENDERECO de cada campo divergente. Nao imprime o valor gravado -- isso seria
+// mais um campo bruto do payload virando texto no JSX, que e a classe que o passo 6 resolve com
+// guarda propria --, e nao redesenha nada: o detalhe (gravado contra recalculado) esta na sintese do
+// documento, que e onde a frase montada com teto mora.
+const AVISO_DE_DIVERGENCIA = "O conteúdo gravado no cofre não corresponde ao recalculado na leitura. A revisão fica presa ao conteúdo gravado: confira a origem do dossiê, e veja a síntese do documento para o valor gravado e o recalculado de cada campo.";
+
 // O pior caso de cada enum. Codigo desconhecido conta como ele, nunca como o tom mais brando: um
 // ponto de severidade que ninguem sabe o que e continua sendo a pior noticia da tela, e um painel
 // que ninguem sabe o que e continua bloqueando. Espelha identidade.PIOR_CASO, conferido no Python.
@@ -133,6 +147,12 @@ function Summary({ d, onRefresh, busy, onOpenTab }) {
           {o.situacao}{desconhecido("situacao", o.codigo) ? ` (${AVISO_NAO_RECONHECIDO})` : ""}
         </strong>
         <ul>{o.motivos.map((item) => <li key={item}>{item}</li>)}</ul>
+        {(d.divergencias_do_cofre || []).length > 0 && (
+          <div className="notice critical" data-testid="divergencia-do-cofre">
+            <p><b>▲ {AVISO_DE_DIVERGENCIA}</b></p>
+            <ul>{d.divergencias_do_cofre.map((x) => <li key={x.campo}><code>{x.campo}</code></li>)}</ul>
+          </div>
+        )}
       </section>
       <Divergences d={d} onRefresh={onRefresh} busy={busy} onOpenTab={onOpenTab} />
       <div className="kpis">

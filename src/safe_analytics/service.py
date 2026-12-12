@@ -168,8 +168,21 @@ def _divergencia(campo: str, gravado, derivado) -> list[dict]:
     Campo ausente no dossie gravado nao e divergencia: dossie de antes do passo 4 simplesmente nao
     tinha o campo, e derivar e o que o normalizador existe para fazer. Divergencia e o gravado
     EXISTIR e dizer outra coisa.
+
+    AUSENTE E PRESENTE DE OUTRO TIPO NAO SAO A MESMA COISA, e juntar os dois num ramo so era um
+    defeito medido: `if not isinstance(gravado, dict)` fazia `contagem_codigo` gravada como TEXTO,
+    LISTA ou NUMERO ser descartada em silencio e substituida pelo recalculado. O campo existe, diz
+    outra coisa, e a tela e o documento mostravam um numero que nao e o que esta dentro dos bytes a
+    que a revisao do auditor se prende -- que e literalmente o dano que este normalizador existe
+    para fechar. So `None` e chave ausente sao ausencia; qualquer outra forma e nomeada, COM O TIPO,
+    porque o leitor nao tem como distinguir "veio vazio" de "veio errado" olhando o valor.
     """
-    if not isinstance(gravado, dict) or gravado == derivado:
+    if gravado is None:
+        return []
+    if not isinstance(gravado, dict):
+        return [{"campo": campo, "gravado": gravado, "derivado": derivado,
+                 "tipo_inesperado": type(gravado).__name__}]
+    if gravado == derivado:
         return []
     return [{"campo": campo, "gravado": gravado, "derivado": derivado}]
 

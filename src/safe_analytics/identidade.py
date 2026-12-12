@@ -320,9 +320,25 @@ def frase_de_contagem(contagem: dict[str, int], enum: str, nomes: dict[str, str]
 #
 # A regra: a frase e montada campo por campo, e tudo o que entra nela tem teto. Quando estoura, o
 # corte e NOMEADO -- texto cortado em silencio e um valor que o leitor acredita estar inteiro.
-TETO_DO_VALOR = 60  # caracteres de cada chave e de cada valor impresso
-TETO_DE_ITENS = 6  # quantos pares de um dicionario do cofre a frase mostra
+# E A DESMONTAGEM NAO TEM FUNDO, que foi o achado da rodada seguinte. A primeira versao desta regra
+# desmontava so o dicionario de PRIMEIRO NIVEL e imprimia cada valor com `str()`: valor ANINHADO
+# voltava a sair como `repr` de Python, e sem o aviso de corte, porque o `repr` cabia no teto de 60.
+# Medido no PDF e no DOCX entregues:
+#
+#   Gravado: divergente: {'ACHADO AUTORAL <b>x</b>': 1, 'cliente': 'ACME-12345'}.
+#
+# O tamanho estava fechado e a FORMA nao: um nivel abaixo, ela voltava a ser escolhida pelo conteudo
+# do cofre. As tres cenas da bateria ficavam verdes porque nenhuma delas aninhava -- a promessa
+# estava medida exatamente no formato em que valia, que e a classe que esta serie ja pagou.
+TETO_DO_VALOR = 60  # caracteres de cada escalar impresso (chave ou valor)
+TETO_DE_ITENS = 6  # itens de um dicionario ou de uma lista, POR NIVEL
+TETO_DE_NIVEIS = 3  # niveis desmontados antes de resumir por tipo e tamanho
+TETO_DA_FRASE = 700  # caracteres da FRASE INTEIRA que o documento imprime
 AVISO_DE_CORTE = "texto cortado"
+
+# Os tipos que tem texto proprio. Qualquer outra coisa sai pelo NOME DO TIPO, nunca por `str()`:
+# para objeto, `str()` cai no `repr`, e e exatamente o que nao pode chegar ao documento.
+ESCALARES = (str, int, float)
 
 
 def _no_teto(valor) -> tuple[str, bool]:
@@ -331,34 +347,74 @@ def _no_teto(valor) -> tuple[str, bool]:
     return (texto, False) if len(texto) <= TETO_DO_VALOR else (texto[:TETO_DO_VALOR], True)
 
 
-def texto_do_cofre(valor) -> str:
-    """Um valor lido do cofre, com forma e tamanho decididos por NOS, e corte nomeado.
-
-    Dicionario sai campo por campo (`chave: valor`), nunca por `str()` do dicionario: `repr` de
-    Python no documento de um cliente e forma que o conteudo escolhe, nao nos.
-    """
-    if isinstance(valor, dict):
-        partes, cortou = [], False
-        for chave, conteudo in list(valor.items())[:TETO_DE_ITENS]:
-            texto_da_chave, cortou_chave = _no_teto(chave)
-            texto_do_valor, cortou_valor = _no_teto(conteudo)
-            cortou = cortou or cortou_chave or cortou_valor
-            partes.append(f"{texto_da_chave}: {texto_do_valor}")
-        frase = "; ".join(partes) or "vazio"
-        sobrando = max(len(valor) - TETO_DE_ITENS, 0)
-        if sobrando:
-            return f"{frase}; e mais {sobrando} ({AVISO_DE_CORTE})"
-        return f"{frase} ({AVISO_DE_CORTE})" if cortou else frase
+def _escalar(valor) -> str:
+    """Um escalar no teto, com o corte NOMEADO ali mesmo onde aconteceu."""
     texto, cortou = _no_teto(valor)
     if not texto:
         return "vazio"
     return f"{texto} ({AVISO_DE_CORTE})" if cortou else texto
 
 
-def frase_de_divergencia(divergencia: dict) -> str:
-    """A frase que o documento imprime para uma divergencia, montada campo por campo e com teto."""
-    campo, _ = _no_teto(divergencia.get("campo"))
+def texto_do_cofre(valor, nivel: int = 0) -> str:
+    """Um valor lido do cofre, com forma e tamanho decididos por NOS em QUALQUER profundidade.
+
+    Dicionario e lista saem campo por campo (`chave: valor`), nunca por `str()` do recipiente, e a
+    desmontagem e RECURSIVA: nenhuma profundidade do cofre chega ao documento como `repr` de Python.
+    Abaixo de `TETO_DE_NIVEIS` o recipiente sai resumido por tipo e tamanho -- que tambem e forma
+    nossa --, e o corte e nomeado no NIVEL em que aconteceu, nao so no fim da frase.
+    """
+    if isinstance(valor, dict):
+        if nivel >= TETO_DE_NIVEIS:
+            return f"dicionario com {len(valor)} item(ns) ({AVISO_DE_CORTE})"
+        if not valor:
+            return "vazio"
+        corpo = "; ".join(f"{_escalar(chave)}: {texto_do_cofre(conteudo, nivel + 1)}"
+                          for chave, conteudo in list(valor.items())[:TETO_DE_ITENS])
+        sobrando = len(valor) - TETO_DE_ITENS
+        return f"{corpo}; e mais {sobrando} ({AVISO_DE_CORTE})" if sobrando > 0 else corpo
+    if isinstance(valor, (list, tuple)):
+        if nivel >= TETO_DE_NIVEIS:
+            return f"lista com {len(valor)} item(ns) ({AVISO_DE_CORTE})"
+        if not valor:
+            return "lista vazia"
+        corpo = f"lista de {len(valor)}: " + ", ".join(
+            texto_do_cofre(item, nivel + 1) for item in list(valor)[:TETO_DE_ITENS])
+        sobrando = len(valor) - TETO_DE_ITENS
+        return f"{corpo}; e mais {sobrando} ({AVISO_DE_CORTE})" if sobrando > 0 else corpo
+    if valor is None:
+        return "vazio"
+    if isinstance(valor, ESCALARES):
+        return _escalar(valor)
+    return f"valor de tipo {type(valor).__name__} ({AVISO_DE_CORTE})"
+
+
+def _frase_montada(campo: str, gravado: str, derivado: str) -> str:
+    """A frase, com os tres trechos ja no teto. A prosa e fixa: e ela que diz o que o leitor ve."""
     return (f"ATENÇÃO: o campo {campo} gravado no cofre não corresponde ao recalculado a partir dos "
-            f"itens deste dossiê. Gravado: {texto_do_cofre(divergencia.get('gravado'))}. "
-            f"Recalculado: {texto_do_cofre(divergencia.get('derivado'))}. A revisão do auditor está "
-            f"presa ao conteúdo gravado; confira a origem do dossiê antes de usar estes números.")
+            f"itens deste dossiê. Gravado: {gravado}. Recalculado: {derivado}. A revisão do auditor "
+            f"está presa ao conteúdo gravado; confira a origem do dossiê antes de usar estes números.")
+
+
+def frase_de_divergencia(divergencia: dict) -> str:
+    """A frase que o documento imprime para uma divergencia: campo por campo, com teto e sem `repr`.
+
+    O teto vale para a FRASE INTEIRA, e nao so por valor: com teto por valor, um dicionario de seis
+    chaves cujos valores sao dicionarios de seis chaves ainda produzia um paragrafo de milhares de
+    caracteres no documento do cliente. Quem cede e o conteudo do cofre, nunca a prosa que diz ao
+    leitor o que ele esta vendo.
+    """
+    campo = _escalar(divergencia.get("campo"))
+    gravado = texto_do_cofre(divergencia.get("gravado"))
+    # Tipo inesperado em campo gravado e NOMEADO com o tipo, porque "presente de outro tipo" e um
+    # estado diferente de "ausente" e o leitor nao tem como distinguir os dois pelo valor.
+    tipo = divergencia.get("tipo_inesperado")
+    if tipo:
+        gravado = f"{gravado} (tipo inesperado: {_escalar(tipo)})"
+    derivado = texto_do_cofre(divergencia.get("derivado"))
+    frase = _frase_montada(campo, gravado, derivado)
+    if len(frase) <= TETO_DA_FRASE:
+        return frase
+    marca = f" ({AVISO_DE_CORTE})"
+    folga = TETO_DA_FRASE - len(_frase_montada(campo, "", "")) - 2 * len(marca)
+    corte = max(folga // 2, TETO_DO_VALOR)
+    return _frase_montada(campo, gravado[:corte].rstrip() + marca, derivado[:corte].rstrip() + marca)

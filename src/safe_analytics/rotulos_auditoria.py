@@ -11,9 +11,20 @@ COMO USAR, e o que nao fazer aqui dentro:
 
   - sempre `CODIGO -> rotulo`. Quem precisa decidir compara codigo com codigo. Quem precisa
     escrever para o leitor pega o rotulo aqui.
-  - nao ha mapa inverso neste modulo, de proposito. Rotulo que volta a virar identidade e o defeito
-    de novo. O unico mapa inverso do backend fica em `service._codigo_de_rotulo`, que existe so para
-    ler dossie gravado antes do passo 4 e para aceitar decisao de revisao vinda de cliente antigo.
+  - os mapas de EXIBICAO deste modulo nao tem inverso, de proposito. Rotulo de exibicao que volta a
+    virar identidade e o defeito de novo, e e por isso que `SITUACAO`, `CHECKLIST` e as outras sete
+    tabelas vivas so se leem no sentido `CODIGO -> rotulo`.
+  - o unico mapa inverso do backend MORA AQUI, na secao congelada do fim do arquivo:
+    `GRAVADOS_0_22` e rotulo -> codigo, para os oito enums. Ele e congelado de proposito e nao
+    acompanha rename -- derivado do mapa vivo, renomear um rotulo fazia o dossie JA GRAVADO parar de
+    ser entendido. Esta frase negava a existencia dessa tabela aqui e apontava para `service`, o que
+    era errado por tres lados ao mesmo tempo depois de `81bbb7b`: a tabela entrou neste arquivo, a
+    funcao que a le saiu de `service`, e ela deixou de servir a dois motivos so.
+  - a funcao que consulta esse inverso e `identidade.codigo_de_rotulo`.
+    `service._codigo_de_rotulo` e so o nome reimportado, para quem ja o chamava. Quem a chama, e
+    quantos sao, nao fica escrito aqui: fato contavel em prosa solta foi um achado desta serie
+    (prosa afirmando numero sem nada que a sustente). O inventario dos chamadores e EXECUTAVEL, em
+    `tests/test_identidade_auditoria.py::test_os_chamadores_do_mapa_inverso_estao_inventariados`.
   - a ORDEM de declaracao de cada enum e a ordem canonica do campo, e ela e usada para ordenar
     (achado por relevancia em `evidence.evaluate_findings`, ponto por severidade em
     `audit_checks.audit_points`). Mudar a ordem das linhas muda a ordenacao do dossie.

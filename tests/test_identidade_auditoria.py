@@ -300,3 +300,118 @@ def test_a_tabela_congelada_aponta_para_todos_os_codigos_de_cada_enum():
             f"{nome}: a tabela congelada aponta para {sorted(set(tabela.values()))} e os codigos sao {sorted(ENUMS[nome])}"
         )
         assert len(tabela) == len(ENUMS[nome]), f"{nome}: rotulo gravado repetido ou faltando"
+
+
+# =============================================================================================
+# RODADA 5: a prosa do modulo do cofre passa a dizer o medido, e o fato contavel sai dela
+# =============================================================================================
+#
+# A docstring de `rotulos_auditoria.py` negava o mapa inverso que mora DENTRO dele (`GRAVADOS_0_22`,
+# que entrou no commit `81bbb7b` desta mesma PR), apontava a funcao para `service` quando ela mora
+# em `identidade` desde a rodada anterior, e dizia que ela "existe so para" dois motivos quando ha
+# quatro chamadores. E a classe do achado C -- prosa afirmando fato contavel sem nada que a sustente
+# -- e doi mais ali, porque e o modulo que define a verdade do cofre e e o primeiro lugar onde
+# alguem procura.
+#
+# O numero de chamadores saiu da prosa e virou ESTE inventario: fato contavel vem de onde um teste o
+# prende. Quem acrescentar chamador reprova aqui, com o nome da funcao, e decide na hora.
+
+# Os chamadores do mapa inverso rotulo -> codigo, por modulo e funcao que o chama. Exato, nao piso.
+CHAMADORES_DO_MAPA_INVERSO = {
+    ("src/safe_analytics/identidade.py", "derivar"):
+        "deriva o codigo do rotulo gravado em dossie de antes do passo 4",
+    ("src/safe_analytics/identidade.py", "texto_da_trilha"):
+        "resolve o rotulo de entrada antiga da trilha, que e append-only e nao se reescreve",
+    ("src/safe_analytics/identidade.py", "divergencia_do_par"):
+        "confere se o rotulo gravado resolve para o codigo gravado, e nomeia quando nao",
+    ("src/safe_analytics/service.py", "save_review"):
+        "aceita decisao de revisao vinda de cliente antigo, que manda o rotulo em vez do codigo",
+}
+
+# A frase falsa que foi corrigida. Ela nao pode voltar: o teste reprova se voltar, com o texto.
+FRASE_QUE_MENTIA = "nao ha mapa inverso neste modulo"
+
+
+def _chamadas_por_funcao(caminho, nomes: set[str]) -> set[tuple[str, str]]:
+    """Para cada funcao do modulo, se ela chama algum dos nomes dados. (arquivo, funcao)."""
+    import ast
+
+    achados: set[tuple[str, str]] = set()
+    arvore = ast.parse(caminho.read_text(encoding="utf-8"))
+    rel = caminho.as_posix().split("petrel/")[-1]
+    for no in ast.walk(arvore):
+        if not isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for dentro in ast.walk(no):
+            if isinstance(dentro, ast.Call):
+                chamada = dentro.func.id if isinstance(dentro.func, ast.Name) else getattr(dentro.func, "attr", "")
+                if chamada in nomes:
+                    achados.add((rel, no.name))
+    return achados
+
+
+def test_os_chamadores_do_mapa_inverso_estao_inventariados():
+    """EIXO: chamador novo do mapa inverso reprova NOMEANDO a funcao, e chamador que saiu tambem.
+
+    Motivo esperado, se falhar: o mapa inverso rotulo -> codigo ganhou (ou perdeu) um chamador. Ele e
+    o unico lugar do backend onde rotulo volta a virar identidade, e cada chamador novo e uma porta
+    nova para o defeito R1 -- entao o numero nao fica em prosa solta num comentario, fica aqui.
+    """
+    from pathlib import Path as _Path
+
+    raiz = _Path(__file__).resolve().parents[1]
+    nomes = {"codigo_de_rotulo", "_codigo_de_rotulo"}
+    medidos: set[tuple[str, str]] = set()
+    for modulo in sorted((raiz / "src" / "safe_analytics").glob("*.py")):
+        medidos |= {(f"src/safe_analytics/{modulo.name}", funcao)
+                    for _, funcao in _chamadas_por_funcao(modulo, nomes)}
+    escritos = set(CHAMADORES_DO_MAPA_INVERSO)
+    faltando = sorted(escritos - medidos)
+    sobrando = sorted(medidos - escritos)
+    assert not (faltando or sobrando), (
+        "o inventario dos chamadores do mapa inverso nao fecha.\n"
+        f"  declarado e nao achado: {faltando}\n"
+        f"  achado e nao declarado: {sobrando}\n"
+        "Cada chamador e uma porta onde rotulo volta a virar identidade. Declare o novo aqui, com o "
+        "motivo, no mesmo commit -- e nao em prosa solta, que foi o defeito que esta guarda fecha."
+    )
+    for chave, motivo in CHAMADORES_DO_MAPA_INVERSO.items():
+        assert len(motivo) > 40, f"{chave}: motivo curto demais"
+
+
+def test_a_prosa_do_modulo_do_cofre_diz_o_medido():
+    """EIXO: a docstring do modulo que define a verdade do cofre nao pode contradizer o modulo.
+
+    Motivo esperado, se falhar: a prosa voltou a negar o mapa inverso que mora ali, ou voltou a
+    apontar a funcao para `service`, ou voltou a cravar um numero de chamadores em prosa solta.
+    """
+    import re as _re
+    from pathlib import Path as _Path
+
+    raiz = _Path(__file__).resolve().parents[1]
+    modulo = raiz / "src" / "safe_analytics" / "rotulos_auditoria.py"
+    fonte = modulo.read_text(encoding="utf-8")
+    docstring = fonte.split('"""')[1]
+
+    assert FRASE_QUE_MENTIA not in docstring, (
+        f"a prosa voltou a dizer {FRASE_QUE_MENTIA!r}, e `GRAVADOS_0_22` -- rotulo -> codigo para os "
+        "oito enums -- mora neste mesmo arquivo. Prosa que nega o proprio modulo desorienta quem "
+        "procura o mecanismo, e este e o primeiro arquivo onde alguem procura."
+    )
+    assert "GRAVADOS_0_22" in docstring, (
+        "a prosa nao nomeia `GRAVADOS_0_22` como o mapa inverso que mora aqui. O leitor tem de saber "
+        "que ele existe e que e congelado, senao procura em outro modulo."
+    )
+    assert "identidade.codigo_de_rotulo" in docstring, (
+        "a prosa nao aponta para `identidade.codigo_de_rotulo`, que e onde a funcao mora. "
+        "`service._codigo_de_rotulo` e so o nome reimportado."
+    )
+    # E o fato contavel nao volta para a prosa: numero de chamadores escrito em palavra ou digito.
+    numeros = _re.findall(r"\b(um|dois|tres|quatro|cinco|seis|sete|oito|\d+)\s+chamador", docstring)
+    assert not numeros, (
+        f"a prosa voltou a cravar o numero de chamadores ({numeros}). Fato contavel vem de onde um "
+        "teste o prende: test_os_chamadores_do_mapa_inverso_estao_inventariados."
+    )
+    assert "test_os_chamadores_do_mapa_inverso_estao_inventariados" in docstring, (
+        "a prosa tirou o numero e nao disse onde ele e conferido; o leitor fica sem o inventario."
+    )

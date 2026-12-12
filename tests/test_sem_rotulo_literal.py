@@ -305,7 +305,7 @@ PERMITIDOS = (
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
     Permitido("frontend/src/App.jsx", "Baixa", (2149,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/AuditPage.jsx", "Média", (232, 234), 2, HOMONIMO,
+    Permitido("frontend/src/AuditPage.jsx", "Média", (252, 254), 2, HOMONIMO,
               "homonimo: cabecalho da coluna de media estatistica nas duas tabelas"),
     Permitido("frontend/src/Perguntas.jsx", "Média", (8,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao oferecida na pergunta"),
