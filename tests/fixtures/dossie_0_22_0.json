@@ -1,0 +1,1029 @@
+{
+ "gerado_em": "2026-12-12T03:28:27.072500+00:00",
+ "versao_dados": 2,
+ "ambiente": {
+  "safe_analytics": "0.22.0",
+  "python": "3.12.10",
+  "duckdb": "1.5.6",
+  "scipy": "1.18.1",
+  "numpy": "2.5.5"
+ },
+ "identificacao": {
+  "analise": "Auditada",
+  "empresa": "",
+  "analista": "",
+  "cargo": "",
+  "contato": ""
+ },
+ "parecer": {
+  "situacao": "Não apta",
+  "motivos": [
+   "O painel “Total de registros” deu um resultado diferente do guardado (resultado guardado desatualizado). Clique em Atualizar a análise, aqui no dossiê ou na tela da análise, e gere o dossiê de novo. Se a divergência continuar, revise o painel."
+  ],
+  "aptidao": 100.0,
+  "achados_relevantes": 1,
+  "achados_total": 1,
+  "reproduzidos": 6,
+  "paineis": 7,
+  "trilha_integra": true,
+  "checklist": {
+   "Conforme": 19,
+   "Atenção": 0,
+   "Não conforme": 1,
+   "Não aplicável": 0
+  }
+ },
+ "escopo": {
+  "linhas": 3000,
+  "colunas": 6,
+  "periodo": {
+   "coluna": "dia",
+   "inicio": "2023-01-01",
+   "fim": "2024-12-28",
+   "meses": 24
+  },
+  "fonte_hash": "74fe71c0f301c473d2e179860fc97477ffbddb20765fec0a755ad9e1f8bc4c36",
+  "dados_de": "2026-12-12T03:28:19.369940+00:00",
+  "aproximado": false
+ },
+ "criterios_analise": [
+  {
+   "criterio": "Volume de dados",
+   "resultado": "3.000 registros",
+   "avaliacao": "Adequado",
+   "porque": "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."
+  },
+  {
+   "criterio": "Abrangência temporal",
+   "resultado": "24 meses",
+   "avaliacao": "Adequado",
+   "porque": "Dois anos permitem separar tendência de sazonalidade anual."
+  },
+  {
+   "criterio": "Aptidão dos dados",
+   "resultado": "100,0 de 100 (Alta)",
+   "avaliacao": "Adequado",
+   "porque": "Resume completude, consistência, unicidade, validade e cobertura."
+  },
+  {
+   "criterio": "Sustentação dos achados",
+   "resultado": "1 de 1 com relevância alta ou moderada",
+   "avaliacao": "Adequado",
+   "porque": "Considera significância após correção e tamanho do efeito."
+  },
+  {
+   "criterio": "Reprodutibilidade",
+   "resultado": "6 de 7 painéis reproduzidos",
+   "avaliacao": "Insuficiente",
+   "porque": "Os resultados foram recalculados a partir da fonte e comparados aos registrados."
+  }
+ ],
+ "aptidao": {
+  "nota": 100.0,
+  "faixa": "Alta",
+  "dimensoes": [
+   {
+    "nome": "Completude",
+    "nota": 100.0,
+    "leitura": "Em média, 100,0% das células analisadas estão preenchidas."
+   },
+   {
+    "nome": "Consistência",
+    "nota": 100.0,
+    "leitura": "5 de 5 colunas sem apontamento grave."
+   },
+   {
+    "nome": "Unicidade",
+    "nota": 100.0,
+    "leitura": "0 linhas totalmente duplicadas."
+   },
+   {
+    "nome": "Validade",
+    "nota": 100.0,
+    "leitura": "0 valores inválidos ou de preenchimento foram tratados como ausentes."
+   }
+  ]
+ },
+ "tratamento": {
+  "protecao": [
+   {
+    "coluna": "nome_cliente",
+    "acao": "mascarar"
+   }
+  ],
+  "higienizacao": {
+   "opcoes": {
+    "padronizar_nomes": true,
+    "aparar_espacos": true,
+    "vazios_para_nulo": true,
+    "placeholders_para_nulo": true,
+    "corrigir_acentos": true,
+    "converter_tipos": true,
+    "tolerar_valores_invalidos": true,
+    "datas_sentinela_para_nulo": true,
+    "unificar_grafias": true,
+    "remover_linhas_vazias": true,
+    "remover_cabecalhos_repetidos": true,
+    "remover_duplicatas": false,
+    "remover_colunas_vazias": false,
+    "calcular_valor_total": true
+   },
+   "linhas_entrada": 3000,
+   "linhas_saida": 3000,
+   "duplicatas_removidas": 0,
+   "linhas_vazias_removidas": 0,
+   "cabecalhos_repetidos_removidos": 0,
+   "valores_ajustados": 0,
+   "valores_anulados": 0,
+   "colunas_convertidas": 4,
+   "acentos_corrigidos": 0,
+   "datas_sentinela": 0,
+   "grafias_unificadas": 0,
+   "grupos_de_grafias": 0,
+   "linhas_defeituosas": 0
+  },
+  "colunas": [
+   {
+    "original": "id",
+    "final": "id",
+    "tipo_original": "VARCHAR",
+    "tipo_final": "BIGINT",
+    "ajustados": 0,
+    "anulados": 0,
+    "observacao": "convertida para inteiro"
+   },
+   {
+    "original": "nome_cliente",
+    "final": "nome_cliente",
+    "tipo_original": "VARCHAR",
+    "tipo_final": "VARCHAR",
+    "ajustados": 0,
+    "anulados": 0,
+    "observacao": null
+   },
+   {
+    "original": "canal",
+    "final": "canal",
+    "tipo_original": "VARCHAR",
+    "tipo_final": "VARCHAR",
+    "ajustados": 0,
+    "anulados": 0,
+    "observacao": null
+   },
+   {
+    "original": "receita",
+    "final": "receita",
+    "tipo_original": "VARCHAR",
+    "tipo_final": "DECIMAL(38,2)",
+    "ajustados": 0,
+    "anulados": 0,
+    "observacao": "convertida para decimal"
+   },
+   {
+    "original": "custo",
+    "final": "custo",
+    "tipo_original": "VARCHAR",
+    "tipo_final": "DECIMAL(38,2)",
+    "ajustados": 0,
+    "anulados": 0,
+    "observacao": "convertida para decimal"
+   },
+   {
+    "original": "dia",
+    "final": "dia",
+    "tipo_original": "VARCHAR",
+    "tipo_final": "DATE",
+    "ajustados": 0,
+    "anulados": 0,
+    "observacao": "convertida para data (%Y-%m-%d)"
+   }
+  ],
+  "cruzamento": []
+ },
+ "resultados": [
+  {
+   "id": "84e9819f8160",
+   "tipo": "diferenca",
+   "tipo_nome": "Diferença entre grupos",
+   "titulo": "Custo muda bastante entre canal",
+   "achado": "A mediana em Web é 180,38, contra 59,94 em Loja (3,0 vezes). Canal explica 96,1% da variação.",
+   "colunas": [
+    "canal",
+    "custo"
+   ],
+   "metodo": "Kruskal-Wallis, com Mann-Whitney entre o maior e o menor grupo",
+   "hipotese": "H0: a distribuição de custo é igual em todos os grupos de canal.",
+   "n": 3000,
+   "n_total": 3000,
+   "estatistica": {
+    "nome": "H",
+    "valor": 2249.250525824788,
+    "gl": 1
+   },
+   "p": 0.0,
+   "p_ajustado": 1e-300,
+   "efeito": {
+    "nome": "ε² (variação explicada pelos postos)",
+    "valor": 0.7500001753333738,
+    "banda": "Grande",
+    "regua": "epsilon2"
+   },
+   "intervalo": {
+    "nivel": 0.95,
+    "inferior": 119.39500000000001,
+    "superior": 121.365125,
+    "unidade": "diferença de medianas (Web − Loja)"
+   },
+   "leitura": "Web tem mediana 180,38 e Loja, 59,94. A correlação bisserial entre esses dois grupos é 1,00.",
+   "ressalvas": [
+    "Associação entre grupos não prova causa.",
+    "Teste não paramétrico: não exige distribuição normal."
+   ],
+   "escolhido": true,
+   "sustentacao": "Significativo",
+   "relevancia": "Alta"
+  },
+  {
+   "id": "be422f60b649",
+   "tipo": "diferenca",
+   "tipo_nome": "Diferença entre grupos",
+   "titulo": "Receita muda bastante entre canal",
+   "achado": "A mediana em Web é 300,58, contra 99,80 em Loja (3,0 vezes). Canal explica 96,4% da variação.",
+   "colunas": [
+    "canal",
+    "receita"
+   ],
+   "metodo": "Kruskal-Wallis, com Mann-Whitney entre o maior e o menor grupo",
+   "hipotese": "H0: a distribuição de receita é igual em todos os grupos de canal.",
+   "n": 3000,
+   "n_total": 3000,
+   "estatistica": {
+    "nome": "H",
+    "valor": 2249.2504263579126,
+    "gl": 1
+   },
+   "p": 0.0,
+   "p_ajustado": 1e-300,
+   "efeito": {
+    "nome": "ε² (variação explicada pelos postos)",
+    "valor": 0.7500001421666931,
+    "banda": "Grande",
+    "regua": "epsilon2"
+   },
+   "intervalo": {
+    "nivel": 0.95,
+    "inferior": 199.0595,
+    "superior": 202.46099999999998,
+    "unidade": "diferença de medianas (Web − Loja)"
+   },
+   "leitura": "Web tem mediana 300,58 e Loja, 99,80. A correlação bisserial entre esses dois grupos é 1,00.",
+   "ressalvas": [
+    "Associação entre grupos não prova causa.",
+    "Teste não paramétrico: não exige distribuição normal."
+   ],
+   "escolhido": false,
+   "sustentacao": "Significativo",
+   "relevancia": "Alta"
+  }
+ ],
+ "descritivas": [
+  {
+   "coluna": "receita",
+   "n": 3000,
+   "vazios": 0,
+   "media": 200.10670666666644,
+   "ic_inferior": 196.45153692104486,
+   "ic_superior": 203.76187641228802,
+   "desvio": 102.10447482038552,
+   "q1": 99.80250000000001,
+   "mediana": 202.43,
+   "q3": 300.575,
+   "minimo": 19.27,
+   "maximo": 388.37,
+   "assimetria": 0.000682877037790194,
+   "curtose": -1.852722481192261,
+   "cv": 0.5102501386446233,
+   "medida_recomendada": "Média"
+  },
+  {
+   "coluna": "custo",
+   "n": 3000,
+   "vazios": 0,
+   "media": 120.00201666666631,
+   "ic_inferior": 117.80506131573239,
+   "ic_superior": 122.19897201760023,
+   "desvio": 61.370329676111204,
+   "q1": 59.9375,
+   "mediana": 123.04499999999999,
+   "q3": 180.3725,
+   "minimo": 6.24,
+   "maximo": 227.63,
+   "assimetria": -0.001777774179735746,
+   "curtose": -1.8434822505648223,
+   "cv": 0.5114108194246574,
+   "medida_recomendada": "Média"
+  }
+ ],
+ "reprodutibilidade": {
+  "fonte_inalterada": true,
+  "paineis": [
+   {
+    "id": "p_total",
+    "titulo": "Total de registros",
+    "sql": "SELECT count(*) AS valor FROM dados",
+    "linhas": 1,
+    "sha256": "4a9e039baee5c5a0a7320ced4dab378b97e10d7418feefc803796899b4f81ae7",
+    "status": "Divergente",
+    "diagnostico": {
+     "codigo": "desatualizado",
+     "causa": "Resultado guardado desatualizado",
+     "explicacao": "Recalculado agora, o painel dá sempre o mesmo resultado, mas diferente do que está guardado na análise. O resultado guardado veio de um cálculo anterior, feito antes de alguma mudança em colunas, período, higienização, painel ou versão do programa.",
+     "correcao": "Clique em Atualizar a análise, aqui no dossiê ou na tela da análise, e gere o dossiê de novo. Se a divergência continuar, revise o painel.",
+     "linhas_guardadas": 1,
+     "linhas_agora": 1,
+     "linhas_diferentes": 1
+    }
+   },
+   {
+    "id": "p_soma_0",
+    "titulo": "Soma de receita",
+    "sql": "SELECT sum(\"receita\") AS valor FROM dados",
+    "linhas": 1,
+    "sha256": "a002fb62c7bd6cf612c836d34994d74a1831bf047b51a8cf9836db393f967e28",
+    "status": "Reproduzido",
+    "diagnostico": null
+   },
+   {
+    "id": "p_soma_1",
+    "titulo": "Soma de custo",
+    "sql": "SELECT sum(\"custo\") AS valor FROM dados",
+    "linhas": 1,
+    "sha256": "2c83e99a83331b6778555675389588b4ce6bcb69721dc30835b1b1efd84581cf",
+    "status": "Reproduzido",
+    "diagnostico": null
+   },
+   {
+    "id": "f_84e9819f8160_0",
+    "titulo": "Mediana de custo por canal",
+    "sql": "SELECT \"canal\"::VARCHAR AS categoria, median(\"custo\") AS mediana FROM dados WHERE \"canal\" IS NOT NULL AND \"custo\" IS NOT NULL GROUP BY 1 HAVING count(*) >= 30 ORDER BY 2 DESC LIMIT 15",
+    "linhas": 2,
+    "sha256": "ed788a633c437be73bc66a41310af5123f912e9e7a8df9462a1cbab610c6f130",
+    "status": "Reproduzido",
+    "diagnostico": null
+   },
+   {
+    "id": "n_mensal",
+    "titulo": "Faturamento (R$) por mês (meses completos)",
+    "sql": "SELECT strftime(date_trunc('month', \"dia\"), '%Y-%m') AS periodo, sum(\"receita\") AS total FROM dados WHERE \"dia\" >= DATE '2023-01-01' AND \"dia\" < DATE '2025-01-01' AND \"receita\" IS NOT NULL GROUP BY 1 ORDER BY 1",
+    "linhas": 24,
+    "sha256": "06e3f555d28d4574894d3d4eef42455f1dc08d4756e776760adb16ecb53a8996",
+    "status": "Reproduzido",
+    "diagnostico": null
+   },
+   {
+    "id": "n_correlacao",
+    "titulo": "Correlação entre medidas: Spearman (-1 a 1)",
+    "sql": "WITH b AS (SELECT (\"receita\")::DOUBLE AS m0, (\"custo\")::DOUBLE AS m1 FROM dados WHERE \"dia\" >= DATE '2023-01-01' AND \"dia\" < DATE '2025-01-01' AND \"receita\" IS NOT NULL), p AS (SELECT 'Receita × Custo' AS par, corr(r1, r2) AS rho, count(*) AS registros FROM (SELECT rank() OVER (ORDER BY m0) + (count(*) OVER (PARTITION BY m0) - 1) / 2.0 AS r1, rank() OVER (ORDER BY m1) + (count(*) OVER (PARTITION BY m1) - 1) / 2.0 AS r2 FROM b WHERE isfinite(m0) AND isfinite(m1))) SELECT par, round(rho, 2) AS correlacao, CASE WHEN abs(rho) >= 0.5 THEN 'forte' WHEN abs(rho) >= 0.3 THEN 'moderada' WHEN abs(rho) >= 0.1 THEN 'fraca' ELSE 'muito fraca' END AS forca, registros FROM p WHERE isfinite(rho) AND registros >= 30 ORDER BY round(abs(rho), 6) DESC, par LIMIT 12",
+    "linhas": 1,
+    "sha256": "4626ecf43eb0501ed77e7d2be7ce57788505a3cea4f0324aed69a076ab788dbb",
+    "status": "Reproduzido",
+    "diagnostico": null
+   },
+   {
+    "id": "n_projecao",
+    "titulo": "Faturamento (R$): realizado e projeção dos próximos 3 meses",
+    "sql": "WITH m AS (SELECT date_trunc('month', \"dia\")::DATE AS mes, (sum(\"receita\"))::DOUBLE AS total FROM dados WHERE \"dia\" >= DATE '2023-01-01' AND \"dia\" < DATE '2025-01-01' AND \"receita\" IS NOT NULL GROUP BY 1), x AS (SELECT mes, total, row_number() OVER (ORDER BY mes) AS t FROM (SELECT * FROM m ORDER BY mes DESC LIMIT 12)), f AS (SELECT regr_slope(total, t) AS b, regr_intercept(total, t) AS a, count(*) AS n, avg(t) AS tm, regr_sxx(total, t) AS sxx, sqrt(greatest(regr_syy(total, t) - pow(regr_sxy(total, t), 2) / regr_sxx(total, t), 0) / (count(*) - 2)) AS s, max(t) AS tn, max(mes) AS ultimo FROM x), p AS (SELECT strftime(ultimo + to_months(k), '%Y-%m') AS periodo, a + b * (tn + k) AS y, 2.2281 * s * sqrt(1 + 1.0 / n + pow(tn + k - tm, 2) / sxx) AS e FROM f, (VALUES (1), (2), (3)) h(k)) SELECT strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS realizado, CASE WHEN t = (SELECT tn FROM f) THEN round(total, 2) END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL AS DOUBLE) AS maximo FROM x UNION ALL SELECT periodo, NULL, round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), round(greatest(y + e, 0), 2) FROM p ORDER BY 1",
+    "linhas": 15,
+    "sha256": "df1d853974aaf80cbd6a200c54e027b7a206dfd116ae4bf4f5e96f5411c3356e",
+    "status": "Reproduzido",
+    "diagnostico": null
+   }
+  ],
+  "contagem": {
+   "Reproduzido": 6,
+   "Divergente": 1,
+   "Fonte alterada": 0,
+   "Com erro": 0
+  },
+  "total": 7
+ },
+ "ressalvas": [
+  "Associação entre grupos não prova causa.",
+  "Teste não paramétrico: não exige distribuição normal.",
+  "Colunas protegidas não participam dos testes estatísticos."
+ ],
+ "trilha": {
+  "integra": true,
+  "eventos_totais": 4,
+  "primeiro_invalido": null,
+  "eventos": [
+   {
+    "seq": 1,
+    "quando": "2026-12-12T03:28:19.153310+00:00",
+    "evento": "Análise executada",
+    "detalhe": "3000 linhas, 6 colunas, dados v1",
+    "hash": "28ca542d798c8828e5cdc4b8b3e09d4be9fd916eba98cd3b1a66cdf2c76122ab"
+   },
+   {
+    "seq": 2,
+    "quando": "2026-12-12T03:28:19.246279+00:00",
+    "evento": "Foco definido",
+    "detalhe": "1 pontos de foco",
+    "hash": "3f0959b3da3c8db8b44d040302d95eeed2b777654edea55c07162f9061b68f10"
+   },
+   {
+    "seq": 3,
+    "quando": "2026-12-12T03:28:19.386397+00:00",
+    "evento": "Análise executada",
+    "detalhe": "3000 linhas, 6 colunas, dados v2",
+    "hash": "fb150b8bcbee79207d08696d1731626a82519e917d8fbd9216f92d116a45b5a4"
+   },
+   {
+    "seq": 4,
+    "quando": "2026-12-12T03:28:23.397628+00:00",
+    "evento": "Dossiê de auditoria gerado",
+    "detalhe": "dados v2, Apta",
+    "hash": "69bd1c4991f3c1fe0d1f3ffc778aa51a81b3ceaf501e1942a7f36ced2f62df61"
+   }
+  ]
+ },
+ "glossario": [
+  {
+   "termo": "Valor-p ajustado",
+   "definicao": "Probabilidade de observar um resultado tão extremo se não houvesse efeito, corrigida por Benjamini-Hochberg porque vários testes são feitos ao mesmo tempo. Considera-se significativo abaixo de 0,05."
+  },
+  {
+   "termo": "Tamanho de efeito",
+   "definicao": "Mede a importância prática. Em bases grandes, efeitos mínimos ficam significativos, por isso a relevância depende do efeito e não só do valor-p."
+  },
+  {
+   "termo": "Intervalo de confiança de 95%",
+   "definicao": "Faixa de valores compatíveis com os dados, considerando a variação amostral."
+  },
+  {
+   "termo": "ε² (Kruskal-Wallis)",
+   "definicao": "Pequeno a partir de 0,01, moderado de 0,06 e grande de 0,14."
+  },
+  {
+   "termo": "r e τ",
+   "definicao": "Pequeno a partir de 0,1, moderado de 0,3 e grande de 0,5, em valor absoluto."
+  },
+  {
+   "termo": "HHI normalizado",
+   "definicao": "Pequeno a partir de 0,05, moderado de 0,15 e grande de 0,25."
+  },
+  {
+   "termo": "Relevância",
+   "definicao": "Alta para efeito grande, moderada para efeito moderado e baixa para efeito pequeno. Testes não significativos ficam como não sustentados."
+  },
+  {
+   "termo": "Situação da análise",
+   "definicao": "Não apta se houver divergência, trilha alterada ou critério insuficiente. Apta com ressalvas se houver critério em atenção. Apta nos demais casos."
+  },
+  {
+   "termo": "Conciliação",
+   "definicao": "Compara linhas, preenchimento e somas da fonte bruta com a base analisada, por um cálculo independente da higienização."
+  },
+  {
+   "termo": "Materialidade de referência",
+   "definicao": "0,5% do maior total somável. É um ponto de partida: o auditor deve aplicar a materialidade definida para o trabalho."
+  },
+  {
+   "termo": "Lei de Benford",
+   "definicao": "Distribuição esperada do primeiro dígito em valores de várias ordens de grandeza. Pelo MAD de Nigrini: até 0,006 próxima, até 0,012 aceitável, até 0,015 marginal, acima disso não conformidade."
+  },
+  {
+   "termo": "V de Cramér",
+   "definicao": "Mede a associação entre estar vazio e pertencer a um grupo. A partir de 0,1, com valor-p abaixo de 0,05, os vazios são tratados como concentrados."
+  },
+  {
+   "termo": "Replicação em duas metades",
+   "definicao": "A base é dividida por hash. O achado é estável se a direção e a ordem dos grupos se repetem nas duas partes."
+  },
+  {
+   "termo": "Referências",
+   "definicao": "Conceitos inspirados em ISA 500 (evidência), ISA 520 (procedimentos analíticos), ISA 530 (amostragem) e nas dimensões de qualidade do DAMA-DMBOK. O dossiê não atesta conformidade a essas normas."
+  },
+  {
+   "termo": "População ou amostra",
+   "definicao": "Se a base contém todos os registros do período, ela é um censo: o valor-p indica se o padrão é distinguível de variação aleatória, e o tamanho de efeito é a principal medida."
+  }
+ ],
+ "linhagem": [
+  {
+   "fonte": "principal",
+   "tipo": "Arquivos",
+   "arquivos": [
+    {
+     "arquivo": "base.csv",
+     "bytes": 171067,
+     "modificado_em": "2026-12-12T03:28:15",
+     "sha256": "74fe71c0f301c473d2e179860fc97477ffbddb20765fec0a755ad9e1f8bc4c36"
+    }
+   ]
+  }
+ ],
+ "conciliacao": {
+  "linhas_origem": 3000,
+  "linhas_final": 3000,
+  "duplicatas_removidas": 0,
+  "linhas_vazias_removidas": 0,
+  "cabecalhos_repetidos_removidos": 0,
+  "linhas_excluidas_correcao": 0,
+  "linhas_retiradas": 0,
+  "linhas_diferenca": 0,
+  "colunas": [
+   {
+    "coluna": "id",
+    "origem_preenchidos": 3000,
+    "final_preenchidos": 3000,
+    "anulados": 0,
+    "soma_origem": null,
+    "soma_final": null,
+    "diferenca_preenchidos": 0,
+    "diferenca": null,
+    "status": "Conciliado"
+   },
+   {
+    "coluna": "nome_cliente",
+    "origem_preenchidos": 3000,
+    "final_preenchidos": 3000,
+    "anulados": 0,
+    "soma_origem": null,
+    "soma_final": null,
+    "diferenca_preenchidos": 0,
+    "diferenca": null,
+    "status": "Conciliado"
+   },
+   {
+    "coluna": "canal",
+    "origem_preenchidos": 3000,
+    "final_preenchidos": 3000,
+    "anulados": 0,
+    "soma_origem": null,
+    "soma_final": null,
+    "diferenca_preenchidos": 0,
+    "diferenca": null,
+    "status": "Conciliado"
+   },
+   {
+    "coluna": "receita",
+    "origem_preenchidos": 3000,
+    "final_preenchidos": 3000,
+    "anulados": 0,
+    "soma_origem": 600320.1199999993,
+    "soma_final": 600320.1199999993,
+    "diferenca_preenchidos": 0,
+    "diferenca": 0.0,
+    "status": "Conciliado"
+   },
+   {
+    "coluna": "custo",
+    "origem_preenchidos": 3000,
+    "final_preenchidos": 3000,
+    "anulados": 0,
+    "soma_origem": 360006.04999999894,
+    "soma_final": 360006.04999999894,
+    "diferenca_preenchidos": 0,
+    "diferenca": 0.0,
+    "status": "Conciliado"
+   },
+   {
+    "coluna": "dia",
+    "origem_preenchidos": 3000,
+    "final_preenchidos": 3000,
+    "anulados": 0,
+    "soma_origem": null,
+    "soma_final": null,
+    "diferenca_preenchidos": 0,
+    "diferenca": null,
+    "status": "Conciliado"
+   }
+  ],
+  "materialidade": 3001.6005999999966,
+  "materialidade_pct": 0.005,
+  "base_materialidade": "receita",
+  "divergentes": 0,
+  "linhas_defeituosas": 0
+ },
+ "integridade": {
+  "chaves": [
+   {
+    "coluna": "id",
+    "preenchidos": 3000,
+    "distintos": 3000,
+    "repetidos": 0,
+    "vazios": 0,
+    "leitura": "Candidata a chave única"
+   }
+  ],
+  "duplicadas_exatas": 0,
+  "duplicadas_negocio": {
+   "ignorando": [
+    "id"
+   ],
+   "linhas": 0,
+   "taxa": 0.0
+  },
+  "periodo": {
+   "coluna": "dia",
+   "meses_esperados": 24,
+   "meses_ausentes": [],
+   "meses_com_queda": [],
+   "datas_futuras": 0,
+   "datas_soltas": 0,
+   "meses_soltos": []
+  },
+  "negativos": [],
+  "vazios": [],
+  "benford": [
+   {
+    "coluna": "receita",
+    "aplicavel": false,
+    "leitura": "Não aplicável: os valores não cobrem ao menos duas ordens de grandeza."
+   },
+   {
+    "coluna": "custo",
+    "aplicavel": false,
+    "leitura": "Não aplicável: os valores não cobrem ao menos duas ordens de grandeza."
+   }
+  ],
+  "orfaos": []
+ },
+ "robustez": [
+  {
+   "id": "84e9819f8160",
+   "titulo": "Custo muda bastante entre canal",
+   "teste": "Replicação em duas metades",
+   "estavel": true,
+   "detalhe": "Ordem dos grupos nas duas metades: correlação de 1,00"
+  }
+ ],
+ "sensibilidade": [
+  {
+   "coluna": "receita",
+   "extremos": 0,
+   "media": 200.10670666666644,
+   "media_sem_extremos": 200.10670666666644,
+   "variacao": 0.0,
+   "leitura": "Estável"
+  },
+  {
+   "coluna": "custo",
+   "extremos": 0,
+   "media": 120.00201666666631,
+   "media_sem_extremos": 120.00201666666631,
+   "variacao": 0.0,
+   "leitura": "Estável"
+  }
+ ],
+ "amostra": {
+  "disponivel": true,
+  "coluna_chave": "id",
+  "coluna_valor": "receita",
+  "metodo": "5 maiores valores e 20 registros por hash com semente fixa.",
+  "itens": [
+   {
+    "registro": "1709",
+    "valor": 388.37,
+    "motivo": "Item-chave: maior valor"
+   },
+   {
+    "registro": "699",
+    "valor": 361.97,
+    "motivo": "Item-chave: maior valor"
+   },
+   {
+    "registro": "2895",
+    "valor": 352.98,
+    "motivo": "Item-chave: maior valor"
+   },
+   {
+    "registro": "421",
+    "valor": 351.97,
+    "motivo": "Item-chave: maior valor"
+   },
+   {
+    "registro": "2331",
+    "valor": 350.48,
+    "motivo": "Item-chave: maior valor"
+   },
+   {
+    "registro": "1761",
+    "valor": 334.81,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "738",
+    "valor": 89.29,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2927",
+    "valor": 284.43,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "584",
+    "valor": 91.35,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2342",
+    "valor": 91.56,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "215",
+    "valor": 300.18,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2725",
+    "valor": 303.92,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "167",
+    "valor": 309.71,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2796",
+    "valor": 77.43,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "1617",
+    "valor": 272.79,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "85",
+    "valor": 335.37,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "514",
+    "valor": 91.13,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "105",
+    "valor": 294.7,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2995",
+    "valor": 288.9,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "990",
+    "valor": 79.74,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "384",
+    "valor": 101.71,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2868",
+    "valor": 92.11,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "725",
+    "valor": 304.73,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2461",
+    "valor": 308.49,
+    "motivo": "Seleção por hash"
+   },
+   {
+    "registro": "2984",
+    "valor": 106.48,
+    "motivo": "Seleção por hash"
+   }
+  ]
+ },
+ "alteracoes_manuais": [],
+ "pessoais_sem_mascara": [],
+ "checklist": [
+  {
+   "area": "Escopo",
+   "pergunta": "O período permite separar tendência de sazonalidade?",
+   "status": "Conforme",
+   "evidencia": "24 meses, de 2023-01-01 a 2024-12-28.",
+   "secao": "3",
+   "critico": false,
+   "risco": "Com menos de 24 meses, uma tendência pode ser só efeito sazonal.",
+   "recomendacao": "Ampliar o período ou limitar as conclusões sobre tendência."
+  },
+  {
+   "area": "Origem",
+   "pergunta": "As fontes estão identificadas e com hash?",
+   "status": "Conforme",
+   "evidencia": "1 fonte(s), 1 arquivo(s), 1 com SHA-256.",
+   "secao": "4",
+   "critico": false,
+   "risco": "Sem hash, não se prova qual arquivo foi analisado.",
+   "recomendacao": "Guardar os arquivos de origem e seus hashes."
+  },
+  {
+   "area": "Origem",
+   "pergunta": "Os dados foram lidos sem alterar a fonte?",
+   "status": "Conforme",
+   "evidencia": "Leitura em motor isolado, somente leitura, sem acesso à rede.",
+   "secao": "4",
+   "critico": false,
+   "risco": "",
+   "recomendacao": ""
+  },
+  {
+   "area": "Conciliação",
+   "pergunta": "As linhas fecham entre a origem e a base analisada?",
+   "status": "Conforme",
+   "evidencia": "Origem 3000, retiradas pela limpeza e pelas correções 0, final 3000.",
+   "secao": "4",
+   "critico": true,
+   "risco": "Perda ou criação de registros invalida os totais.",
+   "recomendacao": "Investigar a diferença antes de usar os resultados."
+  },
+  {
+   "area": "Conciliação",
+   "pergunta": "Os totais de controle fecham?",
+   "status": "Conforme",
+   "evidencia": "6 de 6 colunas conciliadas.",
+   "secao": "4",
+   "critico": true,
+   "risco": "Totais divergentes indicam erro de conversão ou carga.",
+   "recomendacao": "Rever a conversão das colunas divergentes."
+  },
+  {
+   "area": "Integridade",
+   "pergunta": "Há chave identificadora confiável?",
+   "status": "Conforme",
+   "evidencia": "id: 0 repetidos",
+   "secao": "5",
+   "critico": false,
+   "risco": "Sem chave, não se detecta dupla contagem.",
+   "recomendacao": "Confirmar o que cada linha representa."
+  },
+  {
+   "area": "Integridade",
+   "pergunta": "Há registros duplicados?",
+   "status": "Conforme",
+   "evidencia": "0 duplicatas exatas e 0 iguais exceto pelo identificador.",
+   "secao": "5",
+   "critico": false,
+   "risco": "Duplicatas inflam somas e contagens.",
+   "recomendacao": "Confirmar com o negócio se são legítimas."
+  },
+  {
+   "area": "Completude",
+   "pergunta": "A série temporal está completa?",
+   "status": "Conforme",
+   "evidencia": "24 meses esperados, 0 ausentes, 0 com queda acima de 50%, 0 datas futuras.",
+   "secao": "5",
+   "critico": false,
+   "risco": "Lacunas podem simular quedas ou tendências.",
+   "recomendacao": "Confirmar se os períodos foram carregados por completo."
+  },
+  {
+   "area": "Completude",
+   "pergunta": "Os vazios estão distribuídos sem viés?",
+   "status": "Conforme",
+   "evidencia": "Sem concentração relevante nas colunas testadas.",
+   "secao": "5",
+   "critico": false,
+   "risco": "Vazios concentrados distorcem comparações.",
+   "recomendacao": "Entender a causa antes de comparar grupos."
+  },
+  {
+   "area": "Qualidade",
+   "pergunta": "A aptidão dos dados é suficiente?",
+   "status": "Conforme",
+   "evidencia": "Nota 100,0 de 100 (Alta).",
+   "secao": "5",
+   "critico": true,
+   "risco": "Dados de baixa qualidade não sustentam conclusões.",
+   "recomendacao": "Tratar as dimensões com menor nota."
+  },
+  {
+   "area": "Tratamento",
+   "pergunta": "As transformações estão documentadas?",
+   "status": "Conforme",
+   "evidencia": "0 valores ajustados, registrados por coluna.",
+   "secao": "6",
+   "critico": false,
+   "risco": "",
+   "recomendacao": ""
+  },
+  {
+   "area": "Privacidade",
+   "pergunta": "Dados pessoais receberam decisão explícita?",
+   "status": "Conforme",
+   "evidencia": "1 coluna(s) protegida(s), 0 possível(is) sem máscara.",
+   "secao": "6",
+   "critico": false,
+   "risco": "Exposição indevida de dados pessoais (LGPD).",
+   "recomendacao": "Justificar a base legal ou aplicar máscara."
+  },
+  {
+   "area": "Método",
+   "pergunta": "Os testes são adequados e corrigidos para múltiplas comparações?",
+   "status": "Conforme",
+   "evidencia": "Testes não paramétricos quando cabível, correção de Benjamini-Hochberg e tamanho de efeito.",
+   "secao": "7",
+   "critico": false,
+   "risco": "",
+   "recomendacao": ""
+  },
+  {
+   "area": "Resultados",
+   "pergunta": "Os achados escolhidos têm sustentação?",
+   "status": "Conforme",
+   "evidencia": "1 de 1 com relevância alta ou moderada; 0 não sustentados.",
+   "secao": "7",
+   "critico": false,
+   "risco": "Conclusão sem evidência estatística.",
+   "recomendacao": "Retirar ou qualificar os achados não sustentados."
+  },
+  {
+   "area": "Resultados",
+   "pergunta": "Os achados se repetem em metades independentes?",
+   "status": "Conforme",
+   "evidencia": "1 de 1 estáveis.",
+   "secao": "8",
+   "critico": false,
+   "risco": "Achado instável pode ser ruído.",
+   "recomendacao": "Tratar como hipótese até confirmar com novos dados."
+  },
+  {
+   "area": "Resultados",
+   "pergunta": "Os resultados resistem aos valores extremos?",
+   "status": "Conforme",
+   "evidencia": "Médias variam menos de 5% sem extremos.",
+   "secao": "8",
+   "critico": false,
+   "risco": "Médias podem ser puxadas por poucos registros.",
+   "recomendacao": "Usar mediana e validar os extremos."
+  },
+  {
+   "area": "Reprodução",
+   "pergunta": "Os resultados são reproduzíveis a partir da fonte?",
+   "status": "Não conforme",
+   "evidencia": "6 de 7 reproduzidos; 1 divergentes; 0 com fonte alterada. “Total de registros”: resultado guardado desatualizado.",
+   "secao": "9",
+   "critico": true,
+   "risco": "Resultado não reproduzível não é evidência válida.",
+   "recomendacao": "Clique em Atualizar a análise, aqui no dossiê ou na tela da análise, e gere o dossiê de novo. Se a divergência continuar, revise o painel."
+  },
+  {
+   "area": "Governança",
+   "pergunta": "Consultas manuais estão identificadas?",
+   "status": "Conforme",
+   "evidencia": "0 painel(éis) criados ou alterados manualmente.",
+   "secao": "9",
+   "critico": false,
+   "risco": "Consulta manual pode introduzir erro ou viés.",
+   "recomendacao": "Revisar a lógica de cada consulta manual."
+  },
+  {
+   "area": "Governança",
+   "pergunta": "A trilha de auditoria está íntegra?",
+   "status": "Conforme",
+   "evidencia": "4 eventos na cadeia de hash.",
+   "secao": "11",
+   "critico": true,
+   "risco": "Trilha alterada compromete a evidência.",
+   "recomendacao": "Não usar os resultados até esclarecer."
+  },
+  {
+   "area": "Teste",
+   "pergunta": "Há amostra para rastreio até o documento de origem?",
+   "status": "Conforme",
+   "evidencia": "5 maiores valores e 20 registros por hash com semente fixa.",
+   "secao": "10",
+   "critico": false,
+   "risco": "Sem rastreio, não se confirma que o dado reflete o evento real.",
+   "recomendacao": "Comparar a amostra com os documentos de origem."
+  }
+ ],
+ "pontos": [
+  {
+   "severidade": "Alta",
+   "area": "Reprodução",
+   "ponto": "Os resultados são reproduzíveis a partir da fonte?",
+   "evidencia": "6 de 7 reproduzidos; 1 divergentes; 0 com fonte alterada. “Total de registros”: resultado guardado desatualizado.",
+   "risco": "Resultado não reproduzível não é evidência válida.",
+   "recomendacao": "Clique em Atualizar a análise, aqui no dossiê ou na tela da análise, e gere o dossiê de novo. Se a divergência continuar, revise o painel.",
+   "secao": "9"
+  }
+ ],
+ "sha256": "b9d1806e4c225a5737d0f74bc80e7cf29f416c127ce4e20f199c07185a2bf65d"
+}
