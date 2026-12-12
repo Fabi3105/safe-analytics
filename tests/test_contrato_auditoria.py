@@ -7,10 +7,17 @@ roda no `pytest -q` e nao precisa de Node.
 
 O que ele cobra, e por que cada coisa:
 
-  1. `Status` recebe sempre o par `enun` + `codigo`, nunca um rotulo. O enum no meio e o ponto:
-     `severidade.alta` e ma noticia, `relevancia.alta` e boa e `faixa.alta` e outra coisa ainda.
-     Uma tabela unica de codigo para tom cruzaria os tres, e seria o defeito de identidade por texto
-     reescrito em CSS. Entao a comparacao e POR CAMPO, e e isto que o item 2 confere.
+  1. `Status` recebe sempre o par `enun` + `codigo`, nunca um rotulo, E o `enun` e o enum DAQUELE
+     CAMPO -- conferido contra o campo que aparece em `rotulo={x.<campo>}`. O enum no meio e o
+     ponto: `severidade.alta` e ma noticia, `relevancia.alta` e boa e `faixa.alta` e outra coisa
+     ainda.
+
+     Esta era a falha: a guarda lia `enun` e `rotulo` no MESMO casamento de expressao regular, com
+     os dois lado a lado, e nunca os comparava. Medido: trocar `enun="severidade"` por
+     `enun="relevancia"` mantendo `rotulo={p.severidade}` passava por 33 guardas verdes, e um ponto
+     de auditoria de severidade ALTA -- a pior noticia da tela -- era renderizado com o tom e a
+     marca de boa noticia (`tag good`, `✓`), porque `relevancia.alta` e `good`. `data-status`
+     continuava `alta`, entao o e2e tambem nao via.
   2. a tabela `TOM` do JSX cobre exatamente os oito enums do mapa Python, e cada um exatamente com
      os seus codigos. Enum novo no backend sem tom na tela reprova aqui; codigo inventado na tela
      tambem.
@@ -32,6 +39,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from safe_analytics.identidade import AVISO_NAO_RECONHECIDO, CODIGO_NAO_RECONHECIDO, PIOR_CASO
 from safe_analytics.rotulos_auditoria import CODIGOS, ENUMS, ROTULOS
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -51,6 +59,25 @@ MINIMO_DE_LEGADO = 8
 MINIMO_DE_LINHAS = 250
 
 TEXTO = JSX.read_text(encoding="utf-8") if JSX.is_file() else ""
+
+# De que CAMPO do dossie sai o rotulo de cada enum. E esta tabela que amarra `enun` ao campo, e e
+# por isso que trocar um pelo outro reprova.
+#
+# `status` aparece em dois enums (item de checklist e painel de reproducao) e o nome do campo, so,
+# nao desambigua. Isso nao e silencio: os codigos dos dois enums sao DISJUNTOS, entao trocar um pelo
+# outro faz todo codigo virar nao reconhecido, cair no pior caso e a tela escrever que o valor nao
+# foi reconhecido -- degrada alto, nao calado. `test_campo_ambiguo_so_e_aceito_entre_enums_disjuntos`
+# prende essa condicao, para a ambiguidade continuar segura em vez de continuar aceita.
+CAMPO_DO_ENUM = {
+    "situacao": ("situacao",),
+    "decisao": ("decisao",),
+    "checklist": ("status",),
+    "reproducao": ("status",),
+    "relevancia": ("relevancia",),
+    "avaliacao": ("avaliacao",),
+    "severidade": ("severidade",),
+    "faixa": ("faixa",),
+}
 
 USO_DE_STATUS = re.compile(r"<Status\s+([^>]*?)/>")
 USO_DE_LEGADO = re.compile(r"<StatusLegado\s+([^>]*?)/>")
@@ -96,12 +123,18 @@ def test_a_leitura_do_jsx_nao_esta_cega():
     )
 
 
-def test_status_recebe_codigo_com_o_enum_do_campo():
-    """Tom por campo: `codigo` sozinho nao diz se `alta` e boa ou ma noticia."""
+def conferir_status(texto: str) -> list[str]:
+    """Os erros de contrato dos usos de `<Status .../>` no texto dado. Vazio quando esta certo.
+
+    E a MESMA funcao que o teste dos arquivos de verdade e a bateria de falsificacao chamam. Se a
+    bateria conferisse com regra propria, ela estaria provando o comportamento de uma guarda que nao
+    existe em producao -- foi assim que a oitava violacao passou por 33 testes verdes.
+    """
     erros = []
-    for trecho in USO_DE_STATUS.findall(TEXTO):
-        atributos = dict(ATRIBUTO_TEXTO.findall(trecho)) | {nome: "{...}" for nome in ATRIBUTO_CHAVES.findall(trecho)}
-        enum = dict(ATRIBUTO_TEXTO.findall(trecho)).get("enun")
+    for trecho in USO_DE_STATUS.findall(texto):
+        textos = dict(ATRIBUTO_TEXTO.findall(trecho))
+        atributos = textos | {nome: "{...}" for nome in ATRIBUTO_CHAVES.findall(trecho)}
+        enum = textos.get("enun")
         if enum not in ENUMS:
             erros.append(f"<Status {trecho.strip()}> sem enun valido (achei {enum!r}); os validos sao {sorted(ENUMS)}")
             continue
@@ -111,10 +144,64 @@ def test_status_recebe_codigo_com_o_enum_do_campo():
         codigo = _expressao(trecho, "codigo") or ""
         if not re.fullmatch(r"[\w.?]*\bcodigo\b", codigo) and not re.fullmatch(r'"[\w]+"', codigo):
             erros.append(f"<Status {trecho.strip()}> recebe codigo derivado de outra coisa: {codigo!r}")
+        # A asercao que faltava: o `enun` tem de ser o enum DAQUELE campo.
+        rotulo = _expressao(trecho, "rotulo") or ""
+        campo = rotulo.rsplit(".", 1)[-1] if "." in rotulo else rotulo
+        if not campo:
+            erros.append(f"<Status {trecho.strip()}> nao diz de que campo vem o rotulo")
+        elif campo not in CAMPO_DO_ENUM[enum]:
+            donos = sorted(n for n, campos in CAMPO_DO_ENUM.items() if campo in campos) or ["nenhum enum"]
+            erros.append(
+                f"<Status enun={enum!r} rotulo={{{rotulo}}}>: o campo {campo!r} e de {donos}, nao de {enum!r}. "
+                f"Cruzar enum com campo faz o tom sair da tabela errada -- severidade alta "
+                f"renderizando como boa noticia foi o dano medido."
+            )
+    return erros
+
+
+def test_status_recebe_codigo_com_o_enum_do_campo():
+    """Tom por campo: `codigo` sozinho nao diz se `alta` e boa ou ma noticia."""
+    erros = conferir_status(TEXTO)
     assert not erros, "o componente de situacao voltou a decidir por texto:\n" + "\n".join(erros)
     assert "<Status value=" not in TEXTO and "<Status  value=" not in TEXTO, (
         "ha <Status value=...>: essa e a forma antiga, que decide o tom pelo rotulo"
     )
+
+
+def test_a_tabela_de_campos_cobre_os_oito_enums():
+    """Tabela de campos incompleta deixaria um enum fora da amarracao, sem ninguem notar."""
+    assert set(CAMPO_DO_ENUM) == set(ENUMS), f"a tabela de campos cobre {sorted(CAMPO_DO_ENUM)} e os enums sao {sorted(ENUMS)}"
+    for enum, campos in CAMPO_DO_ENUM.items():
+        assert campos, f"{enum}: sem campo declarado"
+
+
+def test_campo_ambiguo_so_e_aceito_entre_enums_disjuntos():
+    """Onde o nome do campo nao desambigua, os codigos tem de ser disjuntos -- senao e silencio.
+
+    `status` e campo de dois enums. A amarracao por nome de campo, so, aceitaria trocar um pelo
+    outro. Isso e seguro **porque** nenhum codigo de `checklist` existe em `reproducao`: a troca faz
+    todo valor virar nao reconhecido, cair no pior caso do enum e a tela escrever que nao
+    reconheceu. Se um dia os dois passarem a compartilhar um codigo, a troca volta a poder ser
+    silenciosa, e e este teste que avisa.
+    """
+    por_campo = {}
+    for enum, campos in CAMPO_DO_ENUM.items():
+        for campo in campos:
+            por_campo.setdefault(campo, []).append(enum)
+    ambiguos = {campo: enums for campo, enums in por_campo.items() if len(enums) > 1}
+    assert ambiguos == {"status": ["checklist", "reproducao"]}, f"a ambiguidade de campo mudou: {ambiguos}"
+    for campo, enums in ambiguos.items():
+        for um in enums:
+            for outro in enums:
+                if um == outro:
+                    continue
+                comuns = set(CODIGOS[um]) & set(CODIGOS[outro])
+                assert not comuns, (
+                    f"o campo {campo!r} e de {um!r} e de {outro!r}, e eles compartilham os codigos "
+                    f"{sorted(comuns)}. Trocar um enum pelo outro deixou de degradar alto: agora um "
+                    f"codigo compartilhado seria aceito como valido na tabela errada, em silencio. "
+                    f"Desambigue o campo nos dois sitios do JSX antes de seguir."
+                )
 
 
 def test_a_tabela_de_tom_cobre_os_oito_enums_codigo_por_codigo():
@@ -188,7 +275,212 @@ def test_os_atributos_de_identidade_recebem_o_campo_de_codigo():
                    for posicao in re.finditer(re.escape(f"{atributo}={{"), TEXTO)]
         assert achados, f"{atributo} nao aparece no JSX; o e2e nao tem como afirmar identidade"
         for expressao in achados:
-            assert expressao and re.fullmatch(r"[\w.?]*\b(codigo|\w+_codigo)\b", expressao or ""), (
-                f"{atributo}={{{expressao}}} nao e um campo de codigo. Derivar o atributo do rotulo "
-                "faria o e2e afirmar identidade em cima de texto traduzivel."
+            # A regra e por CONTEUDO, e nao por forma. A expressao pode ser um campo de codigo
+            # direto ou um condicional que troca o codigo pela marca de nao reconhecido -- o que ela
+            # nao pode e tocar num campo que carrega ROTULO, porque e isso que faria o e2e afirmar
+            # identidade em cima de texto traduzivel. A forma antiga (so `x.codigo`) rejeitava o
+            # condicional da marca, que e identidade tanto quanto o campo cru.
+            assert expressao, f"{atributo}={{}} vazio"
+            tem_codigo = bool(re.search(r"\.(codigo|\w+_codigo)\b", expressao)) or "NAO_RECONHECIDO" in expressao
+            de_rotulo = sorted({campo for campos in CAMPO_DO_ENUM.values() for campo in campos
+                                if re.search(rf"\.{campo}\b", expressao)})
+            assert tem_codigo and not de_rotulo, (
+                f"{atributo}={{{expressao}}} nao e identidade: campo(s) de rotulo citado(s) {de_rotulo}, "
+                f"campo de codigo presente: {tem_codigo}. Derivar o atributo do rotulo faria o e2e "
+                "afirmar identidade em cima de texto traduzivel."
             )
+
+
+# ---------------------------------------------------------------------------------------------
+# Bateria de falsificacao do contrato, e a mutacao DA GUARDA
+# ---------------------------------------------------------------------------------------------
+#
+# A guarda e escrita a mao, entao ela vale pelo que REPROVA. Os casos abaixo chamam
+# `conferir_status`, a mesma funcao que o teste dos arquivos de verdade chama, com trechos de JSX
+# sinteticos. O resultado esperado e o MOTIVO (qual par foi cruzado), nao um booleano.
+#
+# A oitava violacao -- `enun` trocado com o campo intacto -- e o primeiro caso, porque foi ela que
+# passou por 33 guardas verdes mostrando ponto de severidade alta como boa noticia.
+#
+# Os codigos `alta`, `baixa` e `media` existem em mais de um enum, e e ai que a troca se esconde:
+# o codigo continua valido na tabela errada, entao o tom sai sem nenhum sinal de que algo esta
+# errado. Por isso ha um caso por colisao, e nao so o caso da oitava violacao.
+COLISOES = {codigo: sorted(nome for nome, codigos in CODIGOS.items() if codigo in codigos)
+            for codigo in {c for codigos in CODIGOS.values() for c in codigos}}
+COLISOES = {codigo: enums for codigo, enums in COLISOES.items() if len(enums) > 1}
+
+BATERIA_DE_PARES = (
+    # (nome do caso, enun escrito, campo escrito, espera erro?)
+    ("a OITAVA violacao: ponto de auditoria renderizado com o enum da relevancia", "relevancia", "severidade", True),
+    ("o par certo do ponto de auditoria", "severidade", "severidade", False),
+    ("severidade lida como faixa (colisao em alta e baixa)", "faixa", "severidade", True),
+    ("relevancia lida como faixa (colisao em alta e baixa)", "faixa", "relevancia", True),
+    ("faixa lida como relevancia (colisao em alta e baixa)", "relevancia", "faixa", True),
+    ("faixa lida como severidade (colisao em alta)", "severidade", "faixa", True),
+    ("relevancia lida como severidade (colisao em alta)", "severidade", "relevancia", True),
+    ("avaliacao lida como faixa (colisao em insuficiente)", "faixa", "avaliacao", True),
+    ("faixa lida como avaliacao (colisao em insuficiente)", "avaliacao", "faixa", True),
+    ("avaliacao lida como checklist (colisao em atencao e nao_aplicavel)", "checklist", "avaliacao", True),
+    ("checklist lida como avaliacao (colisao em atencao e nao_aplicavel)", "avaliacao", "status", True),
+    ("enun que nao e enum nenhum", "inventado", "severidade", True),
+    ("rotulo sem campo nenhum", "severidade", "", True),
+)
+
+
+def _uso(enun: str, campo: str) -> str:
+    alvo = f"x.{campo}" if campo else '"texto solto"'
+    return f'<Status key="s" enun="{enun}" codigo={{x.codigo}} rotulo={{{alvo}}} />'
+
+
+def test_bateria_do_par_enum_e_campo():
+    """Cada cruzamento de enum com campo tem de reprovar, e o par certo tem de passar."""
+    erros = []
+    for nome, enun, campo, espera in BATERIA_DE_PARES:
+        achados = conferir_status(_uso(enun, campo))
+        if bool(achados) != espera:
+            erros.append(f"{nome}: esperado {'reprovar' if espera else 'passar'}, veio "
+                         f"{'reprovar' if achados else 'passar'} | {achados}")
+        elif espera and campo and enun in ENUMS:
+            # Reprovar pelo motivo certo: a mensagem tem de nomear o campo e o enum cruzados.
+            mensagem = " ".join(achados)
+            if campo not in mensagem or enun not in mensagem:
+                erros.append(f"{nome}: reprovou sem nomear o campo {campo!r} e o enum {enun!r}: {mensagem}")
+    assert not erros, "a bateria do par mede o cruzamento, e ele deixou de ser medido:\n" + "\n".join(erros)
+    assert len(BATERIA_DE_PARES) >= 11, f"a bateria do par encolheu para {len(BATERIA_DE_PARES)} casos"
+
+
+def test_toda_colisao_de_codigo_entre_enums_tem_caso_na_bateria():
+    """Colisao de codigo sem caso na bateria e exatamente onde a troca fica silenciosa.
+
+    `alta`, `baixa`, `media`, `atencao` e `nao_aplicavel` existem em mais de um enum. Para cada par
+    de enums que compartilha codigo, a bateria tem de ter pelo menos um caso cruzando os dois -- do
+    contrario a colisao fica sem medida e a troca volta a passar calada.
+    """
+    assert COLISOES, "nenhuma colisao de codigo; refaca este teste antes de apaga-lo"
+    pares_medidos = set()
+    for _, enun, campo, espera in BATERIA_DE_PARES:
+        if not espera or enun not in ENUMS or not campo:
+            continue
+        donos = [nome for nome, campos in CAMPO_DO_ENUM.items() if campo in campos]
+        for dono in donos:
+            pares_medidos.add(frozenset({enun, dono}))
+    faltando = []
+    for codigo, enums in COLISOES.items():
+        for um in enums:
+            for outro in enums:
+                if um != outro and frozenset({um, outro}) not in pares_medidos:
+                    faltando.append(f"{codigo!r}: {um} <-> {outro}")
+    assert not faltando, (
+        "colisao de codigo sem caso na bateria do par:\n" + "\n".join(sorted(set(faltando)))
+        + "\n\nAcrescente o caso em BATERIA_DE_PARES: e nessas colisoes que trocar o enum deixa o "
+          "codigo valido na tabela errada, e o tom sai sem nenhum sinal."
+    )
+
+
+def test_a_guarda_do_par_reprova_quando_desligada():
+    """Mutacao DA GUARDA: sem a asercao do par, a oitava violacao volta a passar.
+
+    Guarda nova desta rodada vem com a mutacao que a derruba, e nao so com a cena que ela pega. Aqui
+    a mutacao e a propria tabela de campos esvaziada para o enum do caso: se `conferir_status`
+    deixar de consultar `CAMPO_DO_ENUM`, este teste fica verde por nao medir nada -- e e por isso
+    que ele afirma tambem que a mensagem nomeia o campo.
+    """
+    cruzado = _uso("relevancia", "severidade")
+    assert conferir_status(cruzado), "a guarda do par nao esta pegando a oitava violacao"
+    import test_contrato_auditoria as guarda
+
+    original = guarda.CAMPO_DO_ENUM
+    try:
+        guarda.CAMPO_DO_ENUM = {nome: (nome,) for nome in ENUMS}  # tabela sem os apelidos declarados
+        assert guarda.conferir_status(cruzado), "nem com a tabela trivial a guarda pegaria"
+        # E com a tabela permissiva (todo campo vale para todo enum) ela para de pegar: e isso que
+        # mostra que quem decide e a tabela, e nao um acaso da expressao regular.
+        guarda.CAMPO_DO_ENUM = {nome: tuple(sorted({c for campos in original.values() for c in campos})) for nome in ENUMS}
+        assert not guarda.conferir_status(cruzado), (
+            "a guarda continuou reprovando com a tabela permissiva: ela nao esta decidindo pelo par, "
+            "e o verde dela nao prova nada sobre o cruzamento"
+        )
+    finally:
+        guarda.CAMPO_DO_ENUM = original
+
+
+def test_a_tela_espelha_a_marca_e_o_pior_caso_do_backend():
+    """A tela decide o tom do desconhecido; se o espelho do backend sair de sincronia, ela abranda.
+
+    `NAO_RECONHECIDO` e `PIOR_CASO` existem nos dois lados -- Python decide a identidade, JSX decide
+    o tom -- e os dois textos tem de ser os mesmos. Espelho fora de sincronia faria a tela cair no
+    tom generico, que e mais brando que o pior caso em severidade e em reproducao.
+    """
+    assert f'const NAO_RECONHECIDO = "{CODIGO_NAO_RECONHECIDO}";' in TEXTO, (
+        f"o JSX nao declara a marca com o mesmo texto do backend ({CODIGO_NAO_RECONHECIDO!r})"
+    )
+    bloco = TEXTO[TEXTO.index("const PIOR_CASO = {"):]
+    bloco = bloco[:bloco.index("};")]
+    na_tela = dict(re.findall(r"(\w+): \"(\w+)\"", bloco))
+    assert na_tela == PIOR_CASO, (
+        f"o pior caso na tela e {na_tela} e no backend e {PIOR_CASO}. Os dois decidem coisas "
+        "diferentes sobre o mesmo valor desconhecido, e divergir faz a tela abrandar."
+    )
+    # E a tela tem de DIZER, nao so pintar: o aviso aparece no fonte.
+    assert AVISO_NAO_RECONHECIDO in TEXTO, "a tela nao escreve que o valor gravado nao foi reconhecido"
+
+
+# Dos tons que a tela usa, qual e o mais grave. E a tabela `TOM` do JSX que decide o tom de cada
+# codigo, entao e ela a autoridade sobre "qual e o pior caso" -- e nao a ordem de declaracao do enum.
+GRAVIDADE_DO_TOM = {"good": 0, "neutral": 1, "warning": 2, "critical": 3}
+
+
+def test_o_pior_caso_declarado_e_de_fato_o_pior_tom_do_enum():
+    """Buraco achado mutando a propria guarda: `PIOR_CASO` podia apontar para o tom mais brando.
+
+    `test_o_pior_caso_de_cada_enum_existe_no_enum` so exigia que o codigo existisse no enum. Com
+    isso, trocar `PIOR_CASO["severidade"]` de `alta` para `media` passava com a suite verde -- e o
+    conserto de B1 inteiro perdia o sentido, porque desconhecido voltaria a cair num tom brando.
+
+    A autoridade sobre gravidade e a tabela `TOM` da tela: o pior caso de cada enum tem de ser um
+    codigo cujo tom e o mais grave que aquele enum usa.
+    """
+    bloco = TEXTO[TEXTO.index("const TOM = {"):]
+    bloco = bloco[:bloco.index("\n};")]
+    tons = {nome: dict(re.findall(r"(\w+): \"(\w+)\"", corpo))
+            for nome, corpo in re.findall(r"\n  (\w+): \{(.*?)\},", bloco)}
+    assert set(tons) == set(ENUMS), f"a leitura da tabela de tom perdeu enums: {sorted(tons)}"
+    erros = []
+    for enum, por_codigo in tons.items():
+        desconhecidos = sorted(set(por_codigo.values()) - set(GRAVIDADE_DO_TOM))
+        if desconhecidos:
+            erros.append(f"{enum}: tom nao classificado {desconhecidos}; acrescente a GRAVIDADE_DO_TOM")
+            continue
+        pior_tom = max(GRAVIDADE_DO_TOM[t] for t in por_codigo.values())
+        tom_do_pior_caso = por_codigo.get(PIOR_CASO[enum])
+        if tom_do_pior_caso is None:
+            erros.append(f"{enum}: o pior caso {PIOR_CASO[enum]!r} nao esta na tabela de tom")
+        elif GRAVIDADE_DO_TOM[tom_do_pior_caso] != pior_tom:
+            graves = sorted(c for c, t in por_codigo.items() if GRAVIDADE_DO_TOM[t] == pior_tom)
+            erros.append(
+                f"{enum}: o pior caso declarado e {PIOR_CASO[enum]!r}, com tom {tom_do_pior_caso!r}, "
+                f"mas o tom mais grave deste enum e o de {graves}. Valor gravado desconhecido cairia "
+                f"num tom mais brando do que o pior caso, que e exatamente o que B1 fechou."
+            )
+    assert not erros, "\n".join(erros)
+
+
+def test_o_componente_status_usa_o_pior_caso_e_nao_um_tom_generico():
+    """Buraco achado mutando a propria guarda: a tela podia voltar ao tom generico sem reprovar.
+
+    As guardas conferiam que `PIOR_CASO` existe na tela e espelha o backend -- e nenhuma conferia
+    que o componente o USA. Reverter `Status` para `TOM[enun][codigo] || "warning"` passava verde, e
+    com isso ponto de severidade desconhecida voltava a aparecer como atencao em vez de critico.
+    """
+    inicio = TEXTO.index("function Status({")
+    corpo = TEXTO[inicio:TEXTO.index("\n}", inicio)]
+    assert "PIOR_CASO[enun]" in corpo, (
+        "o componente Status nao usa PIOR_CASO: o tom do valor desconhecido voltou a sair de um "
+        f"padrao generico, mais brando que o pior caso. Corpo lido:\n{corpo}"
+    )
+    assert not re.search(r'\|\|\s*"(good|neutral|warning|critical)"', corpo), (
+        "o componente Status tem tom de reserva literal. O tom de reserva do desconhecido tem de ser "
+        "o pior caso do enum, nunca um tom escrito a mao."
+    )
+    # E ele tem de DIZER, nao so pintar.
+    assert "AVISO_NAO_RECONHECIDO" in corpo, "o componente Status nao avisa que o valor nao foi reconhecido"

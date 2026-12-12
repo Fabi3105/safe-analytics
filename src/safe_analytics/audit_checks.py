@@ -19,6 +19,7 @@ from .analysis import default_panels, is_additive
 from .cleaning import numeric_text_sql
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
 from .negocio import STRAY_SHARE, complete_period
+from .identidade import conta_como
 from .rotulos_auditoria import CHECKLIST, SEVERIDADE
 
 MATERIALITY = 0.005
@@ -455,7 +456,10 @@ def build_checklist(dossier: dict) -> list[dict]:
     rows.append(_item("Resultados", "Os resultados resistem aos valores extremos?", "atencao" if sensitive else "conforme", f"Sensíveis: {', '.join(sensitive)}." if sensitive else "Médias variam menos de 5% sem extremos.", "8",
                       risk="Médias podem ser puxadas por poucos registros.", action="Usar mediana e validar os extremos."))
     count = repro["contagem_codigo"]
-    diverged = [p for p in repro["paineis"] if p["codigo"] == "divergente"]
+    # `conta_como`, e nao subscrito nu: aqui o campo sempre existe porque a geracao acabou de
+    # escreve-lo, mas e a mesma linha de codigo esperando o mesmo dado, e ela nao pode ser a que
+    # volta a deixar desconhecido passar calado.
+    diverged = [p for p in repro["paineis"] if conta_como(p, "reproducao", "divergente")]
     evidence = f"{count['reproduzido']} de {repro['total']} reproduzidos; {count['divergente']} divergentes; {count['fonte_alterada']} com fonte alterada."
     if diverged:
         evidence += " " + " ".join(f"“{p['titulo']}”: {(p.get('diagnostico') or {}).get('causa', 'divergente').lower()}." for p in diverged)

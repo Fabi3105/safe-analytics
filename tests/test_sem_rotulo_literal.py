@@ -46,15 +46,28 @@ from safe_analytics.rotulos_auditoria import RELEVANCIA, REPRODUCAO, ROTULOS, SE
 
 RAIZ = Path(__file__).resolve().parents[1]
 
-# As duas raizes do produto. `scripts/` e `tests/` ficam fora de proposito: nao sao entregues ao
-# cliente, e o e2e ja tem a propria guarda em tests/test_e2e_sem_rotulo.py.
-#
-# LIMITE DECLARADO, e nao cobertura, medido na busca adversarial: rotulo escrito em `scripts/` passa
-# por esta varredura. O caminho que sobra para pegar isso e a revisao de codigo. As outras duas
-# cenas da mesma familia -- tipo de arquivo novo dentro das raizes, e subpasta nova -- estao
-# FECHADAS: subpasta e varrida por rglob, e sufixo nao classificado reprova em
-# test_todo_tipo_de_arquivo_das_raizes_esta_classificado.
+# As duas raizes do produto.
 RAIZES = ("src/safe_analytics", "frontend/src")
+
+# O FURO DECLARADO, com contagem medida, e nao uma frase dizendo que as raizes cobrem tudo.
+#
+# Afirmacao mais larga que o medido e o defeito que ja bloqueou a PR #9 duas vezes, entao aqui vai o
+# que esta FORA do alcance desta varredura, arquivo por arquivo, com quantos sao e se vao para o
+# cliente. `test_o_furo_declarado_esta_medido` confere a contagem e confere que nenhum deles tem
+# rotulo hoje -- o dia em que um tiver, o teste fica vermelho e a decisao e tomada na hora.
+#
+# Nenhuma destas linhas e "deixa passar": e divida com endereco. O caminho que sobra para pegar
+# rotulo escrito nelas e a revisao de codigo.
+FURO_DECLARADO = (
+    ("launcher/*.cs", 2, "VAI PARA O CLIENTE (vira o SafeAnalytics.exe). Fora das raizes porque e C#, "
+                         "e a varredura le Python e JavaScript. Hoje sem nenhum rotulo."),
+    ("frontend/public/tutorial.html", 1, "VAI PARA O CLIENTE (tutorial aberto no navegador). HTML nao "
+                                        "esta nas raizes. Hoje sem nenhum rotulo."),
+    ("scripts/*.py", 10, "nao e entregue: ferramenta de desenvolvimento e de verificacao. Hoje sem "
+                         "nenhum rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa."),
+    ("frontend/e2e/jornada.mjs", 1, "tem guarda propria, mais forte, em tests/test_e2e_sem_rotulo.py: "
+                                    "la nenhum rotulo e permitido, nem um."),
+)
 
 # Os sufixos que a varredura LE, e a linguagem de cada um. Achado da busca adversarial: com a lista
 # de padroes antiga (so .py, .js e .jsx), bastava escrever o rotulo num .ts ou num .mjs dentro de
@@ -91,10 +104,30 @@ CANARIOS = (
     ("frontend/src/App.jsx", "./LogoEditor.jsx"),
     ("frontend/src/App.jsx", "identidade"),
     ("frontend/src/AuditPage.jsx", "${(value * 100).toLocaleString(\"pt-BR\", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%"),
+    # `.js` era o sufixo desprotegido: os oito canarios acima moram em `.py` e em `.jsx`, e o piso
+    # de arquivos era sustentado pelos 51 `.py`. Com isso, declarar `.js` como sem literal apagava
+    # cinco arquivos de producao da varredura e uma violacao gravada em `api.js` passava calada.
+    ("frontend/src/api.js", "same-origin"),
+    ("frontend/src/api.js", "/api/progresso/${token}"),
 )
 # Pisos folgados de proposito (os arquivos tem bem mais): medem colapso da leitura, nao variacao.
 MINIMO_DE_ARQUIVOS = 40
 MINIMO_DE_LITERAIS = 3000
+
+# PISO POR SUFIXO, e e isto que fecha a porta que o Auditor mediu.
+#
+# O defeito: os nove canarios acima moram todos em `.py` e `.jsx`, e o piso de 40 arquivos e
+# sustentado pelos 51 `.py`. Entao declarar `.js` em SUFIXOS_SEM_LITERAL apagava 5 arquivos de
+# producao da varredura -- api.js, chartRules.js, malha.js, mapas.js, municipios.js -- e uma
+# violacao gravada em `frontend/src/api.js` passava EM SILENCIO: `guarda_reprova` devolvia PASSA e o
+# teste de classificacao ficava verde, porque o sufixo ESTAVA classificado. `.py` e `.jsx` estavam
+# protegidos por acidente, nao por desenho.
+#
+# A regra agora: todo sufixo de SUFIXOS_LIDOS que exista nas raizes tem canario proprio e piso
+# proprio. Sufixo lido que apareca em SUFIXOS_SEM_LITERAL reprova nomeando os arquivos que sairiam
+# da varredura. Sufixo lido sem arquivo nenhum hoje (`.ts`, `.tsx`, `.mjs`, `.cjs`, `.json`) nao
+# precisa de canario: ele nao apaga nada, e no dia em que ganhar arquivo o teste cobra o canario.
+PISO_POR_SUFIXO = {".py": 2000, ".jsx": 400, ".js": 60}
 
 
 class Ocorrencia(NamedTuple):
@@ -132,7 +165,7 @@ PERMITIDOS = (
     # 1. HOMONIMOS: nove ocorrencias, medidas, nao estimadas.
     Permitido("src/safe_analytics/analysis.py", "Média", (83,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao do painel, nao severidade"),
-    Permitido("src/safe_analytics/audit_report.py", "Média", (217,), 1, HOMONIMO,
+    Permitido("src/safe_analytics/audit_report.py", "Média", (218,), 1, HOMONIMO,
               "homonimo: cabecalho da coluna da tabela descritiva do PDF"),
     Permitido("src/safe_analytics/evidence.py", "Média", (384,), 1, HOMONIMO,
               "homonimo: medida recomendada (Media ou Mediana), enum de outra coisa, catalogo do passo 6"),
@@ -142,7 +175,7 @@ PERMITIDOS = (
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
     Permitido("frontend/src/App.jsx", "Baixa", (2149,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/AuditPage.jsx", "Média", (198, 200), 2, HOMONIMO,
+    Permitido("frontend/src/AuditPage.jsx", "Média", (232, 234), 2, HOMONIMO,
               "homonimo: cabecalho da coluna de media estatistica nas duas tabelas"),
     Permitido("frontend/src/Perguntas.jsx", "Média", (8,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao oferecida na pergunta"),
@@ -164,7 +197,7 @@ PERMITIDOS = (
     Permitido("src/safe_analytics/evidence.py", "Não aplicável", (36,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
     # 3. OUTRO ENUM: o status da conciliacao, que o passo 6 converte junto com os rotulos legados.
-    Permitido("src/safe_analytics/audit_checks.py", "Divergente", (146, 158, 162), 3, OUTRO_ENUM,
+    Permitido("src/safe_analytics/audit_checks.py", "Divergente", (147, 159, 163), 3, OUTRO_ENUM,
               "status da conciliacao: enum proprio, com valores Conciliado / Explicado por ... / Divergente"),
 )
 
@@ -650,6 +683,87 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
     )
 
 
+def _arquivos_por_sufixo() -> dict[str, list[str]]:
+    por_sufixo: dict[str, list[str]] = {}
+    for nome in _nas_raizes():
+        por_sufixo.setdefault(Path(nome).suffix, []).append(nome)
+    return por_sufixo
+
+
+def test_todo_sufixo_lido_com_arquivo_nas_raizes_tem_canario_e_piso():
+    """Canario por sufixo: sufixo sem canario proprio e porta aberta, e ela foi medida.
+
+    Sem isto, declarar `.js` em SUFIXOS_SEM_LITERAL apagava 5 arquivos de producao da varredura e a
+    violacao plantada passava calada, porque os canarios moravam todos em `.py` e `.jsx` e o piso de
+    arquivos era sustentado pelos `.py`.
+    """
+    por_sufixo = _arquivos_por_sufixo()
+    canario_por_sufixo: dict[str, int] = {}
+    for nome, _ in CANARIOS:
+        canario_por_sufixo[Path(nome).suffix] = canario_por_sufixo.get(Path(nome).suffix, 0) + 1
+
+    sem_canario = sorted(sufixo for sufixo in SUFIXOS_LIDOS
+                         if por_sufixo.get(sufixo) and not canario_por_sufixo.get(sufixo))
+    assert not sem_canario, (
+        f"sufixo lido com arquivo nas raizes e sem canario proprio: {sem_canario}. "
+        f"Arquivos que sairiam da varredura sem ninguem notar: "
+        f"{ {s: por_sufixo[s] for s in sem_canario} }. Acrescente um canario em CANARIOS para cada um."
+    )
+    sem_piso = sorted(sufixo for sufixo in SUFIXOS_LIDOS if por_sufixo.get(sufixo) and sufixo not in PISO_POR_SUFIXO)
+    assert not sem_piso, f"sufixo lido com arquivo nas raizes e sem piso proprio: {sem_piso}"
+    # E os pisos declarados tem de corresponder a sufixo que existe: piso orfao nao mede nada.
+    orfaos = sorted(sufixo for sufixo in PISO_POR_SUFIXO if not por_sufixo.get(sufixo))
+    assert not orfaos, f"piso declarado para sufixo que nao existe nas raizes: {orfaos}"
+
+
+def test_as_duas_listas_de_sufixo_sao_coerentes_e_o_canario_protege_cada_uma():
+    """A porta de escape fechada, e fechada pelo canario -- nao por contar aspas.
+
+    O defeito media-se assim: `.js` declarado em `SUFIXOS_SEM_LITERAL` apagava cinco arquivos de
+    producao da varredura e a violacao gravada em `frontend/src/api.js` passava em SILENCIO, porque
+    o sufixo ESTAVA classificado e nenhum canario morava num `.js`.
+
+    O que fecha nao e uma regra sobre "carregar literal" (CSS tem aspas e nao decide nada): e o
+    canario. Com canario em `.js`, mover o sufixo para a lista errada tira o arquivo do canario da
+    varredura, o canario some e `guarda_reprova` responde CEGA em vez de PASSA. Este teste prende a
+    coerencia que faz isso funcionar; o caso 21 da bateria mede o resultado.
+    """
+    # Nenhum sufixo nas duas listas: a classificacao tem de ser uma decisao, nao duas.
+    nas_duas = sorted(set(SUFIXOS_LIDOS) & SUFIXOS_SEM_LITERAL)
+    assert not nas_duas, f"sufixo declarado nas duas listas: {nas_duas}"
+    # Todo canario mora em sufixo LIDO: canario em sufixo nao lido nunca seria achado.
+    fora = sorted({Path(nome).suffix for nome, _ in CANARIOS} - set(SUFIXOS_LIDOS))
+    assert not fora, f"canario em sufixo que a varredura nao le: {fora}"
+    # E todo sufixo com canario tem de ter arquivo de verdade nas raizes.
+    por_sufixo = _arquivos_por_sufixo()
+    vazios = sorted({Path(nome).suffix for nome, _ in CANARIOS} - set(por_sufixo))
+    assert not vazios, f"canario em sufixo sem arquivo nas raizes: {vazios}"
+
+
+def test_o_furo_declarado_esta_medido():
+    """O alcance declarado e o alcance medido: cada furo com contagem, e nenhum com rotulo hoje."""
+    assert FURO_DECLARADO, "o furo declarado nao pode ficar vazio sem revisar este teste"
+    for padrao, quantos, motivo in FURO_DECLARADO:
+        achados = sorted(c for c in RAIZ.glob(padrao) if c.is_file())
+        assert len(achados) == quantos, (
+            f"{padrao}: declarei {quantos} arquivo(s) e achei {len(achados)} "
+            f"({[c.name for c in achados]}). Contagem de furo que nao fecha e afirmacao mais larga "
+            "que o medido, que e o defeito que esta serie ja pagou duas vezes."
+        )
+        assert len(motivo) > 40, f"{padrao}: motivo curto demais"
+        # E nenhum deles pode ter rotulo hoje. O dia em que tiver, a decisao vem na hora.
+        for caminho in achados:
+            try:
+                texto = caminho.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            presentes = sorted(r for r in ROTULOS if f'"{r}"' in texto or f"'{r}'" in texto)
+            assert not presentes, (
+                f"{caminho.relative_to(RAIZ).as_posix()} esta no furo declarado e passou a ter "
+                f"rotulo: {presentes}. O furo era 'hoje sem nenhum rotulo'; deixou de ser."
+            )
+
+
 def test_todo_tipo_de_arquivo_das_raizes_esta_classificado():
     """Tipo novo dentro das raizes nao pode passar sem ser lido nem sem ser declarado.
 
@@ -712,3 +826,63 @@ def test_a_mensagem_de_falha_do_e2e_nao_mostra_nome_de_usuario():
     fonte = (RAIZ / "scripts" / "e2e.py").read_text(encoding="utf-8")
     impressoes = [linha.strip() for linha in fonte.splitlines() if "e2e-falha.png" in linha and "print(" in linha]
     assert impressoes and all("caminho_curto(" in linha for linha in impressoes), impressoes
+
+
+def test_declarar_sufixo_de_producao_como_sem_literal_reprova():
+    """Caso 21 da bateria: a porta de escape que o Auditor mediu, agora fechada e medida.
+
+    Entrada: `.js` movido de `SUFIXOS_LIDOS` para `SUFIXOS_SEM_LITERAL`, e uma violacao gravada num
+    arquivo `.js` de producao -- a cena exata do achado, em que `guarda_reprova` devolvia PASSA e o
+    teste de classificacao ficava verde, porque o sufixo estava classificado.
+
+    Motivo esperado: CEGA. Nao "rotulo": a varredura deixou de LER cinco arquivos de producao, e
+    quando ela para de olhar a resposta honesta e "nao posso garantir nada", nunca "passou". E o
+    canario em `.js` que produz esse motivo, e e por isso que ele existe.
+    """
+    reais = fontes_do_produto()
+    alvo = "frontend/src/api.js"
+    assert alvo in reais, "o arquivo do canario de .js saiu das raizes; conserte o canario"
+
+    com_violacao = dict(reais)
+    com_violacao[alvo] = reais[alvo] + f'\nexport const bloqueia = (p) => p.status === "{DIVERGENTE}";\n'
+    assert guarda_reprova(com_violacao).motivo == ROTULO, "a violacao plantada em .js tem de ser pega"
+
+    # Agora a porta: `.js` declarado como sem literal apaga os cinco arquivos da varredura.
+    sem_js = {nome: texto for nome, texto in com_violacao.items() if not nome.endswith(".js")}
+    apagados = sorted(set(com_violacao) - set(sem_js))
+    assert len(apagados) == 5, f"esperava apagar 5 arquivos .js de producao, apaguei {apagados}"
+    veredito = guarda_reprova(sem_js)
+    assert veredito.motivo == CEGA, (
+        f"declarar .js como sem literal deu motivo {veredito.motivo!r} em vez de cegueira. "
+        f"Era isso que passava em silencio: {veredito.detalhe}"
+    )
+    assert "api.js" in veredito.detalhe, f"a cegueira tem de nomear o canario que sumiu: {veredito.detalhe}"
+
+
+def test_mutacao_da_guarda_do_canario_por_sufixo():
+    """Mutacao DA GUARDA: sem o canario em `.js`, a porta reabre -- e o teste do canario acusa.
+
+    Guarda nova desta rodada vem com a mutacao que a derruba. Aqui a mutacao e tirar o canario de
+    `.js` da lista: a guarda de canario-por-sufixo tem de ficar vermelha nomeando o sufixo, e a
+    varredura tem de voltar a responder PASSA para a cena do achado -- que e a prova de que o
+    canario e quem fecha a porta, e nao outra coisa.
+    """
+    reais = fontes_do_produto()
+    alvo = "frontend/src/api.js"
+    com_violacao = dict(reais)
+    com_violacao[alvo] = reais[alvo] + f'\nexport const bloqueia = (p) => p.status === "{DIVERGENTE}";\n'
+    sem_js = {nome: texto for nome, texto in com_violacao.items() if not nome.endswith(".js")}
+
+    sem_canario_de_js = tuple(c for c in CANARIOS if not c[0].endswith(".js"))
+    assert len(sem_canario_de_js) == len(CANARIOS) - 2, "a lista de canarios de .js mudou de tamanho"
+    veredito = guarda_reprova(sem_js, canarios=sem_canario_de_js)
+    assert veredito.motivo == PASSA, (
+        "sem o canario de .js a varredura DEVERIA voltar a passar em silencio, e nao passou: "
+        f"{veredito.motivo!r}. Se outro sinal passou a pegar a cena, otimo -- mas entao este teste "
+        "precisa ser reescrito para medir o sinal novo, senao ele deixou de medir o canario."
+    )
+    # E a guarda que cobra canario por sufixo tem de apontar o dedo para `.js`.
+    por_sufixo = _arquivos_por_sufixo()
+    canario_por_sufixo = {Path(nome).suffix for nome, _ in sem_canario_de_js}
+    sem_canario = sorted(s for s in SUFIXOS_LIDOS if por_sufixo.get(s) and s not in canario_por_sufixo)
+    assert sem_canario == [".js"], f"a guarda de canario-por-sufixo deixou de nomear o sufixo: {sem_canario}"

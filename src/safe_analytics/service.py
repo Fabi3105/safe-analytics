@@ -43,7 +43,8 @@ from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answe
 from . import valores
 from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
-from .rotulos_auditoria import CHECKLIST, DECISAO, ENUMS, GRAVADOS_0_22, REPRODUCAO
+from .identidade import CODIGO_NAO_RECONHECIDO, contar_por_codigo
+from .rotulos_auditoria import DECISAO, ENUMS, GRAVADOS_0_22
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
@@ -158,11 +159,18 @@ def _codigo_de_rotulo(enum: str, texto) -> str | None:
 
 
 def _derivar(item, enum: str, campo: str, destino: str = "codigo") -> None:
-    """Preenche `destino` com o codigo do rotulo que esta em `campo`, se ainda nao houver codigo."""
-    if isinstance(item, dict) and not item.get(destino):
-        codigo = _codigo_de_rotulo(enum, item.get(campo))
-        if codigo:
-            item[destino] = codigo
+    """Escreve `destino` SEMPRE: o codigo do rotulo gravado, ou a marca de nao reconhecido.
+
+    O `if codigo:` que estava aqui deixava a chave AUSENTE quando a tabela congelada nao reconhecia
+    o valor gravado, e isso fazia o PDF e o DOCX estourarem `KeyError`, a contagem derivada cair em
+    silencio e o bloco de divergencia desaparecer da tela. Campo de identidade e total: ou e um
+    codigo valido, ou e a marca declarada. Nunca ausente, nunca `None`.
+    """
+    if not isinstance(item, dict):
+        return
+    if item.get(destino) in ENUMS[enum]:
+        return  # dossie novo ja nasce com codigo valido; nada a derivar
+    item[destino] = _codigo_de_rotulo(enum, item.get(campo)) or CODIGO_NAO_RECONHECIDO
 
 
 def _normalizar_dossie(dossie: dict | None) -> dict | None:
@@ -172,6 +180,15 @@ def _normalizar_dossie(dossie: dict | None) -> dict | None:
     enum e os irmaos `contagem_codigo` e `checklist_codigo`, para o resto do programa nunca ter de
     comparar texto. Os dicionarios gravados (`contagem`, `parecer.checklist`) ficam como estao: eles
     sao o formato do arquivo, e re-chavea-los desligaria toda revisao ja registrada.
+
+    ESTE E O UNICO LUGAR DE ONDE VEM A GARANTIA DE PRESENCA dos campos de identidade, e por isso
+    todo dossie que sai do `Service` passa por aqui: `get_dossier`, `audit_overview` e tambem
+    `generate_dossier`, que normaliza DEPOIS de gravar para nao mexer no byte gravado. O inventario
+    dos leitores desses campos, com a garantia de cada um, esta em
+    `tests/test_identidade_total.py`.
+
+    Totalidade, e nao "preenche se der": valor gravado que nenhuma tabela reconhece recebe a marca
+    `CODIGO_NAO_RECONHECIDO`. Chave ausente faria o documento estourar e a tela calar.
     """
     if not dossie:
         return dossie
@@ -189,10 +206,14 @@ def _normalizar_dossie(dossie: dict | None) -> dict | None:
     reproducao = dossie.get("reprodutibilidade") or {}
     for painel in reproducao.get("paineis") or []:
         _derivar(painel, "reproducao", "status")
-    if reproducao.get("paineis") is not None and not reproducao.get("contagem_codigo"):
-        reproducao["contagem_codigo"] = {codigo: sum(1 for p in reproducao["paineis"] if p.get("codigo") == codigo) for codigo in REPRODUCAO}
-    if dossie.get("checklist") is not None and not parecer.get("checklist_codigo"):
-        parecer["checklist_codigo"] = {codigo: sum(1 for i in dossie["checklist"] if i.get("codigo") == codigo) for codigo in CHECKLIST}
+    # Contagem derivada: a soma BATE com o numero de itens, sempre, porque valor nao reconhecido
+    # entra como chave propria em vez de nao ser contado por ninguem. Se o dossie gravado tiver
+    # valor que a tabela congelada nao conhece, a divergencia entre gravado e derivado aparece
+    # nomeada neste dicionario, e nao como um total que silenciosamente nao fecha.
+    if reproducao.get("paineis") is not None:
+        reproducao["contagem_codigo"] = contar_por_codigo(reproducao["paineis"], "reproducao")
+    if dossie.get("checklist") is not None:
+        parecer["checklist_codigo"] = contar_por_codigo(dossie["checklist"], "checklist")
     for chave in ("revisao", "revisao_anterior"):
         _derivar(dossie.get(chave), "decisao", "decisao", "decisao_codigo")
     return dossie
@@ -1036,7 +1057,9 @@ class Service:
             dossier["sha256"] = digest
             self.require_vault().write_json(f"auditorias/{analysis_id}", dossier)
             self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao=dossier["parecer"]["situacao"], versao_dados=dossier["versao_dados"], versao=__version__)
-            return dossier
+            # Normaliza DEPOIS de gravar e de calcular o hash: o byte gravado nao muda, e quem
+            # recebe o dossie recebe a mesma garantia de presenca que `get_dossier` da.
+            return _normalizar_dossie(dossier)
 
     def export_dossier(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
                        confirmado: bool = False, sobrescrever: bool = False) -> dict:

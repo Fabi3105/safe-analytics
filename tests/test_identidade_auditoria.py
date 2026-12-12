@@ -244,17 +244,23 @@ def test_o_mapa_de_rotulos_nao_tem_codigo_repetido_nem_rotulo_vazio():
     assert len(ROTULOS) == 23, f"o conjunto de rotulos mudou de tamanho: {len(ROTULOS)}"
 
 
-def test_renomear_rotulo_nao_cega_a_leitura_do_dossie_ja_gravado(monkeypatch):
-    """Achado da mutacao de rotulo, e o teste que impede a volta.
+def test_rename_em_tempo_de_execucao_nao_cega_a_leitura_do_dossie_ja_gravado(monkeypatch):
+    """Renomear o mapa EM TEMPO DE EXECUCAO nao muda o que o dossie gravado significa.
 
-    A tabela que traduz rotulo antigo em codigo era a INVERSA do mapa vivo. Com isso, renomear um
-    rotulo de exibicao fazia o dossie JA GRAVADO parar de ser entendido: um painel gravado como
-    "Divergente" deixava de virar `divergente`, a contagem caia para zero, o painel parava de
-    bloquear o parecer na tela e o paragrafo de diagnostico sumia de um PDF reexportado daquele
-    dossie antigo -- em silencio, que e exatamente o defeito que o passo 4 existe para matar.
+    ALCANCE DESTE TESTE, dito com precisao porque a versao anterior prometia mais do que alcancava.
+    Ele troca o texto do mapa com `monkeypatch.setitem` DEPOIS do import, entao ele mede uma coisa
+    so: que a leitura do dossie gravado nao consulta o mapa vivo no momento do acesso.
 
-    A tabela passou a ser congelada (`GRAVADOS_0_22`), porque ela descreve ARQUIVO JA ESCRITO, e
-    arquivo escrito nao muda de ideia quando alguem reescreve a redacao da tela.
+    Ele NAO alcanca a regressao de verdade -- a tabela trocada por uma derivacao do mapa --, porque
+    essa derivacao e avaliada no IMPORT e um `monkeypatch` posterior nao toca num dicionario ja
+    construido. Com a derivacao no lugar da tabela, esta funcao ficava verde. Medido.
+
+    Quem alcanca a forma de import e `tests/test_tabela_do_cofre.py`:
+    `test_a_tabela_do_cofre_e_literal_escrita_a_mao_e_isso_e_procedencia` le o texto-fonte com `ast`
+    e reprova qualquer coisa que nao seja literal escrito a mao, e
+    `test_a_tabela_do_cofre_confere_chave_por_chave_com_a_testemunha_que_nao_se_move` compara par por
+    par com uma testemunha independente. Este teste fica porque o alcance que ele tem e real; o que
+    mudou foi a promessa.
     """
     antes = _normalizar_dossie(congelado())
     for enum, codigo in MUTACAO:
@@ -276,8 +282,16 @@ def test_renomear_rotulo_nao_cega_a_leitura_do_dossie_ja_gravado(monkeypatch):
     assert len(paragrafos) == len(titulos) and titulos
 
 
-def test_a_tabela_congelada_cobre_os_oito_enums_e_nao_e_a_inversa_do_mapa():
-    """A tabela congelada tem de estar inteira, e tem de ser independente do mapa de exibicao."""
+def test_a_tabela_congelada_aponta_para_todos_os_codigos_de_cada_enum():
+    """A tabela congelada esta inteira: nenhum codigo de enum sem rotulo gravado que o alcance.
+
+    O nome anterior deste teste dizia "e nao e a inversa do mapa", e ele NAO verificava isso: tres
+    asercoes sobre nomes, conjunto de valores e quantidade, todas invariantes a permutacao e todas
+    satisfeitas por uma derivacao programatica do mapa. Medido: a derivacao passava.
+
+    O que ele verifica de verdade e completude por codigo, e e isso que o nome diz agora. Quem
+    verifica chave por chave e procedencia e `tests/test_tabela_do_cofre.py`.
+    """
     from safe_analytics.rotulos_auditoria import GRAVADOS_0_22
 
     assert set(GRAVADOS_0_22) == set(ENUMS), f"a tabela congelada cobre {sorted(GRAVADOS_0_22)} e o mapa {sorted(ENUMS)}"

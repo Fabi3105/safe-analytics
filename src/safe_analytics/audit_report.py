@@ -19,6 +19,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
+from .identidade import AVISO_NAO_RECONHECIDO, conta_como, nao_reconhecido
 from .rotulos_auditoria import DECISAO
 
 ACTIONS = {"mascarar": "Mascarada", "pseudonimizar": "Pseudonimizada", "remover": "Removida"}
@@ -225,11 +226,20 @@ def blocks(dossier: dict) -> list[tuple]:
         out.append(("table", [["Painel", "Origem"]] + [[m["titulo"], m["origem"]] for m in dossier["alteracoes_manuais"]], [11, 6]))
     reproduction = dossier["reprodutibilidade"]
     out.append(("p", ("A fonte é a mesma da última atualização. " if reproduction["fonte_inalterada"] else "A fonte mudou desde a última atualização. ") + "Cada painel foi recalculado e comparado ao resultado registrado."))
-    out.append(("table", [["Painel", "Situação", "Linhas", "SHA-256"]] + [[r["titulo"], r["status"], num(r["linhas"]), (r["sha256"] or "–")[:16] + "…"] for r in reproduction["paineis"]], [8, 3, 1.6, 4.4]))
+    # Na coluna de situacao, painel com valor gravado nao reconhecido diz isso ao auditor em vez de
+    # mostrar so o texto que veio do cofre como se tivesse sido entendido.
+    out.append(("table", [["Painel", "Situação", "Linhas", "SHA-256"]]
+                       + [[r["titulo"], r["status"] + (f" ({AVISO_NAO_RECONHECIDO})" if nao_reconhecido(r, "reproducao") else ""),
+                           num(r["linhas"]), (r["sha256"] or "–")[:16] + "…"] for r in reproduction["paineis"]], [8, 3, 1.6, 4.4]))
     # Cada divergencia explicada: causa provavel, tamanho da diferenca e como corrigir.
+    #
+    # `conta_como` em vez de subscrito nu, por dois motivos medidos: o subscrito estourava
+    # `KeyError` e tirava do auditor a reexportacao do dossie, e painel cujo valor gravado nao foi
+    # reconhecido conta como divergente -- o pior caso do enum --, entao o paragrafo continua
+    # entrando em vez de o documento sair calado sobre um painel que ninguem sabe o que e.
     for r in reproduction["paineis"]:
         g = r.get("diagnostico")
-        if r["codigo"] == "divergente" and g:
+        if conta_como(r, "reproducao", "divergente") and g:
             out.append(("p", f"{r['titulo']}: {g['causa'].lower()}. {g['explicacao']} Linhas guardadas: {num(g['linhas_guardadas'])}; "
                              f"linhas agora: {num(g['linhas_agora'])}; linhas diferentes: {num(g['linhas_diferentes'])}. Como corrigir: {g['correcao']}"))
     out.append(("h2", "Consultas para reprodução"))

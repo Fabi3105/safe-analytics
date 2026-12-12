@@ -22,6 +22,22 @@ const TOM = {
 };
 const MARCA = { good: "✓", critical: "▲", neutral: "–", warning: "●" };
 
+// Valor GRAVADO que nenhuma tabela reconheceu. Espelha identidade.CODIGO_NAO_RECONHECIDO no
+// backend, e tests/test_contrato_auditoria.py confere os dois textos contra o Python.
+const NAO_RECONHECIDO = "valor_gravado_nao_reconhecido";
+const AVISO_NAO_RECONHECIDO = "valor gravado não reconhecido";
+
+// O pior caso de cada enum. Codigo desconhecido conta como ele, nunca como o tom mais brando: um
+// ponto de severidade que ninguem sabe o que e continua sendo a pior noticia da tela, e um painel
+// que ninguem sabe o que e continua bloqueando. Espelha identidade.PIOR_CASO, conferido no Python.
+const PIOR_CASO = {
+  situacao: "nao_apta", decisao: "reprovado", checklist: "nao_conforme", reproducao: "divergente",
+  relevancia: "nao_sustentada", avaliacao: "insuficiente", severidade: "alta", faixa: "insuficiente",
+};
+
+// TOM e o registro dos codigos validos de cada enum, entao e ele que responde "este codigo e dali?".
+const desconhecido = (enun, codigo) => !Object.prototype.hasOwnProperty.call(TOM[enun], codigo);
+
 // LEGADO: classificacoes que o backend ainda entrega como texto solto ou booleano
 // (robustez.estavel, trilha.integra, conciliacao, leitura de chaves, de vazios e de Benford).
 // Nenhuma delas e enum do dossie, e nenhuma pode ser, porque o valor nao vem com codigo. Sao
@@ -35,9 +51,19 @@ const ACTIONS = { mascarar: "Mascarada", pseudonimizar: "Pseudonimizada", remove
 
 // Identidade e `codigo`; `rotulo` e so o texto que o auditor le, e vem do dossie. `data-status`
 // expoe o codigo para o teste de tela afirmar valor sem escrever portugues nenhum.
+//
+// Codigo que nao e daquele enum NAO cai no tom de alerta generico: cai no tom do PIOR CASO do enum,
+// e a tela escreve que o valor gravado nao foi reconhecido. O tom generico era mais brando que o
+// pior caso em severidade e em reproducao -- ponto grave aparecendo como atencao -- e calar sobre
+// dado estranho e a unica resposta que um dossie de auditoria nao admite.
 function Status({ enun, codigo, rotulo }) {
-  const tom = TOM[enun][codigo] || "warning";
-  return <span className={`tag ${tom}`} data-status={codigo}>{MARCA[tom]} {rotulo}</span>;
+  const estranho = desconhecido(enun, codigo);
+  const tom = TOM[enun][estranho ? PIOR_CASO[enun] : codigo];
+  return (
+    <span className={`tag ${tom}`} data-status={estranho ? NAO_RECONHECIDO : codigo} title={estranho ? `${AVISO_NAO_RECONHECIDO}: ${codigo ?? "campo ausente"}` : undefined}>
+      {MARCA[tom]} {rotulo}{estranho ? ` (${AVISO_NAO_RECONHECIDO})` : ""}
+    </span>
+  );
 }
 
 function StatusLegado({ value }) {
@@ -66,7 +92,10 @@ function Block({ title, intro, children }) {
 
 // Explica cada painel que nao repetiu o resultado: o que houve, o tamanho da diferenca e como corrigir.
 function Divergences({ d, onRefresh, busy, onOpenTab }) {
-  const rows = d.reprodutibilidade.paineis.filter((p) => p.codigo === "divergente");
+  // Painel cujo valor gravado nao foi reconhecido entra TAMBEM: desconhecido conta como divergente,
+  // que e o pior caso do enum. Filtrar so por `codigo === "divergente"` fazia o bloco inteiro --
+  // causa provavel, tamanho da diferenca e como corrigir -- desaparecer da tela em silencio.
+  const rows = d.reprodutibilidade.paineis.filter((p) => p.codigo === "divergente" || desconhecido("reproducao", p.codigo));
   if (!rows.length) return null;
   const stale = rows.some((p) => (p.diagnostico?.codigo || "desatualizado") === "desatualizado");
   return (
@@ -75,7 +104,7 @@ function Divergences({ d, onRefresh, busy, onOpenTab }) {
         const g = p.diagnostico || {};
         return (
           <div key={p.id} className="notice critical divergence">
-            <p><b>{p.titulo}</b> · {g.causa || p.status}</p>
+            <p><b>{p.titulo}</b> · {g.causa || p.status}{desconhecido("reproducao", p.codigo) ? ` · ${AVISO_NAO_RECONHECIDO}` : ""}</p>
             {g.explicacao && <p>{g.explicacao}</p>}
             {g.linhas_guardadas !== undefined && <p className="muted small">Linhas guardadas: {fmt(g.linhas_guardadas)} · linhas agora: {fmt(g.linhas_agora)} · linhas diferentes: {fmt(g.linhas_diferentes)}</p>}
             {g.correcao && <p><b>Como corrigir:</b> {g.correcao}</p>}
@@ -93,11 +122,16 @@ function Divergences({ d, onRefresh, busy, onOpenTab }) {
 function Summary({ d, onRefresh, busy, onOpenTab }) {
   const o = d.parecer;
   const c = o.checklist_codigo;
+  // Parecer com codigo nao reconhecido vale pelo pior caso, e a classe do veredito segue o pior
+  // caso: `mid` seria mais brando que `bad` e esconderia um dossie que ninguem sabe se presta.
+  const parecer = desconhecido("situacao", o.codigo) ? PIOR_CASO.situacao : o.codigo;
   return (
     <>
-      <section className={`verdict ${o.codigo === "apta" ? "ok" : o.codigo === "nao_apta" ? "bad" : "mid"}`}>
+      <section className={`verdict ${parecer === "apta" ? "ok" : parecer === "nao_apta" ? "bad" : "mid"}`}>
         <span>Situação da análise</span>
-        <strong data-testid="parecer-situacao" data-situacao={o.codigo}>{o.situacao}</strong>
+        <strong data-testid="parecer-situacao" data-situacao={desconhecido("situacao", o.codigo) ? NAO_RECONHECIDO : o.codigo}>
+          {o.situacao}{desconhecido("situacao", o.codigo) ? ` (${AVISO_NAO_RECONHECIDO})` : ""}
+        </strong>
         <ul>{o.motivos.map((item) => <li key={item}>{item}</li>)}</ul>
       </section>
       <Divergences d={d} onRefresh={onRefresh} busy={busy} onOpenTab={onOpenTab} />
