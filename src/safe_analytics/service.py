@@ -43,6 +43,16 @@ from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answe
 from . import valores
 from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
+from .identidade import (
+    CAMPO_DE_DIVERGENCIA,
+    CODIGO_NAO_RECONHECIDO,
+    codigo_de,
+    codigo_de_rotulo as _codigo_de_rotulo,
+    contar_por_codigo,
+    derivar as _derivar,
+    divergencia_do_par,
+)
+from .rotulos_auditoria import DECISAO
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source
@@ -129,6 +139,112 @@ class LevelCache:
         for name in vault.list("nivel"):
             if name.startswith(f"nivel/{analysis}_"):
                 vault.delete(name)
+
+
+# O UNICO mapa inverso rotulo -> codigo do backend. Em todo o resto, o caminho e codigo -> rotulo:
+# rotulo que volta a virar identidade e exatamente o defeito que o passo 4 fecha.
+#
+# Ele existe por dois motivos de transicao, e nenhum outro:
+#   1. dossie gravado ANTES do passo 4 nao tem campo `codigo`. Ele e lido como esta no cofre e
+#      ganha os campos derivados em MEMORIA (`_normalizar_dossie`), sem nenhum byte reescrito e sem
+#      recalcular o sha256 -- se o hash mudasse, a revisao do auditor presa a ele seria desligada.
+#   2. uma revisao pode chegar com o rotulo em vez do codigo, de cliente que nao foi atualizado.
+#
+# Dossie gerado a partir do passo 4 nao passa por aqui para nada: ele ja nasce com codigo.
+# A tabela e CONGELADA (rotulos como a 0.22 os gravou), e nao a inversa do mapa vivo: invertendo o
+# mapa, renomear um rotulo de exibicao fazia o dossie ja gravado parar de ser entendido -- a
+# contagem de painel divergente caia para zero e o diagnostico sumia do PDF, em silencio. Ver a
+# secao congelada de rotulos_auditoria.py.
+#
+# A FUNCAO MORA EM `identidade.py` desde a rodada 3, e aqui fica so o nome importado. Ela saiu
+# daqui porque passou a ter um segundo chamador: quem CONFERE o par (rotulo, codigo) tem de usar
+# a mesma tabela inversa de quem o DERIVA, e duas tabelas inversas -- ainda que iguais no dia em
+# que sao escritas -- e a forma do defeito que esta serie ja pagou.
+
+
+def _divergencia(campo: str, gravado, derivado) -> list[dict]:
+    """Uma linha de divergencia quando o campo GRAVADO discorda do recalculado. Vazio se concordam.
+
+    Campo ausente no dossie gravado nao e divergencia: dossie de antes do passo 4 simplesmente nao
+    tinha o campo, e derivar e o que o normalizador existe para fazer. Divergencia e o gravado
+    EXISTIR e dizer outra coisa.
+    """
+    if not isinstance(gravado, dict) or gravado == derivado:
+        return []
+    return [{"campo": campo, "gravado": gravado, "derivado": derivado}]
+
+
+def _sitios_de_identidade(dossie: dict):
+    """Cada `(caminho, item, enum)` de identidade do dossie. UMA lista, e os dois mecanismos a usam.
+
+    Derivar o codigo e conferir o par (rotulo, codigo) percorrem exatamente os mesmos sitios. Duas
+    listas, ainda que iguais no dia em que sao escritas, deixariam um sitio derivado e nao conferido
+    -- ou o contrario -- sem nada ficar vermelho. O `caminho` e o que o documento imprime quando
+    nomeia a divergencia, entao ele e o endereco do campo no dossie, com indice.
+    """
+    yield "parecer", dossie.get("parecer") or {}, "situacao"
+    for posicao, item in enumerate(dossie.get("checklist") or []):
+        yield f"checklist[{posicao}]", item, "checklist"
+    for posicao, ponto in enumerate(dossie.get("pontos") or []):
+        yield f"pontos[{posicao}]", ponto, "severidade"
+    for posicao, criterio in enumerate(dossie.get("criterios_analise") or []):
+        yield f"criterios_analise[{posicao}]", criterio, "avaliacao"
+    for posicao, achado in enumerate(dossie.get("resultados") or []):
+        yield f"resultados[{posicao}]", achado, "relevancia"
+    yield "aptidao", dossie.get("aptidao"), "faixa"
+    for posicao, painel in enumerate((dossie.get("reprodutibilidade") or {}).get("paineis") or []):
+        yield f"reprodutibilidade.paineis[{posicao}]", painel, "reproducao"
+    for chave in ("revisao", "revisao_anterior"):
+        yield chave, dossie.get(chave), "decisao"
+
+
+def _normalizar_dossie(dossie: dict | None) -> dict | None:
+    """Acrescenta os campos de identidade derivados EM MEMORIA, sem tocar no que esta gravado.
+
+    Dossie novo ja chega completo e nada aqui o altera. Dossie antigo ganha `codigo` em cada item de
+    enum e os irmaos `contagem_codigo` e `checklist_codigo`, para o resto do programa nunca ter de
+    comparar texto. Os dicionarios gravados (`contagem`, `parecer.checklist`) ficam como estao: eles
+    sao o formato do arquivo, e re-chavea-los desligaria toda revisao ja registrada.
+
+    ESTE E O UNICO LUGAR DE ONDE VEM A GARANTIA DE PRESENCA dos campos de identidade, e por isso
+    todo dossie que sai do `Service` passa por aqui: `get_dossier`, `audit_overview` e tambem
+    `generate_dossier`, que normaliza DEPOIS de gravar para nao mexer no byte gravado. O inventario
+    dos leitores desses campos, com a garantia de cada um, esta em
+    `tests/test_identidade_total.py`.
+
+    Totalidade, e nao "preenche se der": valor gravado que nenhuma tabela reconhece recebe a marca
+    `CODIGO_NAO_RECONHECIDO`. Chave ausente faria o documento estourar e a tela calar.
+    """
+    if not dossie:
+        return dossie
+    parecer = dossie.get("parecer") or {}
+    reproducao = dossie.get("reprodutibilidade") or {}
+    for _, item, enum in _sitios_de_identidade(dossie):
+        _derivar(item, enum)
+    # Contagem derivada: a soma BATE com o numero de itens, sempre, porque valor nao reconhecido
+    # entra como chave propria em vez de nao ser contado por ninguem.
+    #
+    # `contagem_codigo` e `parecer.checklist_codigo` sao campos GRAVADOS, dentro dos bytes que o
+    # sha256 cobre e a que a revisao do auditor se prende. Recalcular sempre e correto -- o derivado
+    # tem de ser total e coerente com os itens --, mas DESCARTAR o gravado em silencio nao e: onde os
+    # dois discordam, a tela e o documento mostrariam um numero que nao e o que foi assinado. Entao
+    # recalcula e NOMEIA a divergencia; o documento a imprime.
+    divergencias = []
+    if reproducao.get("paineis") is not None:
+        divergencias += _divergencia("reprodutibilidade.contagem_codigo", reproducao.get("contagem_codigo"),
+                                     contar_por_codigo(reproducao["paineis"], "reproducao"))
+        reproducao["contagem_codigo"] = contar_por_codigo(reproducao["paineis"], "reproducao")
+    if dossie.get("checklist") is not None:
+        divergencias += _divergencia("parecer.checklist_codigo", parecer.get("checklist_codigo"),
+                                     contar_por_codigo(dossie["checklist"], "checklist"))
+        parecer["checklist_codigo"] = contar_por_codigo(dossie["checklist"], "checklist")
+    # E o par (rotulo, codigo) de cada sitio, pela MESMA lista que derivou: com o codigo valido o
+    # rotulo gravado nunca era consultado, entao rotulo que nenhuma tabela conhece saia LIMPO no
+    # documento. Agora a apresentacao vem do codigo e a discordancia e nomeada aqui.
+    for caminho, item, enum in _sitios_de_identidade(dossie):
+        divergencias += divergencia_do_par(caminho, item, enum)
+    dossie[CAMPO_DE_DIVERGENCIA] = divergencias
+    return dossie
 
 
 class Service:
@@ -897,11 +1013,12 @@ class Service:
         items = []
         for name in vault.list("analises"):
             doc = vault.read_json(name)
-            saved = vault.read_json(f"auditorias/{doc['id']}")
+            saved = _normalizar_dossie(vault.read_json(f"auditorias/{doc['id']}"))
             current = (doc.get("resultado") or {}).get("versao")
             items.append({
                 "id": doc["id"], "nome": doc["nome"], "empresa": (doc.get("identificacao") or {}).get("empresa", ""), "versao_dados": current,
-                "situacao": saved["parecer"]["situacao"] if saved else None, "gerado_em": saved["gerado_em"] if saved else None,
+                "situacao": saved["parecer"]["situacao"] if saved else None, "situacao_codigo": saved["parecer"].get("codigo") if saved else None,
+                "gerado_em": saved["gerado_em"] if saved else None,
                 "desatualizado": bool(saved) and saved["versao_dados"] != current, "precisa_senha": self._needs_secret(doc),
             })
         return {"integra": ok, "eventos": total, "primeiro_invalido": bad, "analises": items}
@@ -911,26 +1028,35 @@ class Service:
         dossier = self.require_vault().read_json(f"auditorias/{analysis_id}")
         if dossier:
             review = self.require_vault().read_json(f"revisoes/{analysis_id}")
-            # O parecer vale so para o dossie exato que o revisor leu.
+            # O parecer vale so para o dossie exato que o revisor leu. O hash nao e recalculado:
+            # compara-se o que a revisao guardou com o campo gravado no dossie.
             dossier["revisao"] = review if review and review["dossie_sha256"] == dossier["sha256"] else None
             dossier["revisao_anterior"] = review if review and review["dossie_sha256"] != dossier["sha256"] else None
-        return dossier
+            # As opcoes de decisao sao vocabulario de tela, nao dado do dossie: entram na leitura,
+            # em memoria, para o JSX nunca precisar escrever rotulo nenhum.
+            dossier["revisao_opcoes"] = [{"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in DECISAO.items()]
+        return _normalizar_dossie(dossier)
 
     def save_review(self, analysis_id: str, revisor: str, decisao: str, comentario: str = "") -> dict:
         dossier = self.get_dossier(analysis_id)
         if not dossier:
             raise ValueError("Gere o dossiê antes de registrar a revisão.")
-        if decisao not in {"Aprovado", "Aprovado com ressalvas", "Reprovado"}:
+        # Aceita o codigo (como a tela manda) ou o rotulo antigo (cliente nao atualizado).
+        codigo = _codigo_de_rotulo("decisao", decisao)
+        if not codigo:
             raise ValueError("Decisão inválida.")
         name, note = str(revisor or "").strip()[:120], str(comentario or "").strip()[:4000]
         if not name:
             raise ValueError("Informe o nome do revisor.")
-        if decisao != "Aprovado" and not note:
+        if codigo != "aprovado" and not note:
             raise ValueError("Justifique a decisão no comentário.")
-        review = {"revisor": name, "decisao": decisao, "comentario": note, "registrado_em": _now().isoformat(), "dossie_sha256": dossier["sha256"]}
+        # Grava os dois: `decisao` continua sendo o rotulo, porque nenhum campo gravado muda de
+        # valor, e `decisao_codigo` e a identidade por onde o programa decide.
+        review = {"revisor": name, "decisao": DECISAO[codigo], "decisao_codigo": codigo, "comentario": note,
+                  "registrado_em": _now().isoformat(), "dossie_sha256": dossier["sha256"]}
         self.require_vault().write_json(f"revisoes/{analysis_id}", review)
         # A trilha guarda a decisao e o hash. O comentario fica so no cofre.
-        self.audit.append("revisao_registrada", analise=analysis_id, situacao=decisao, sha256=dossier["sha256"])
+        self.audit.append("revisao_registrada", analise=analysis_id, decisao_codigo=codigo, sha256=dossier["sha256"])
         return self.get_dossier(analysis_id)
 
     def generate_dossier(self, analysis_id: str) -> dict:
@@ -958,8 +1084,12 @@ class Service:
             digest = hashlib.sha256(json.dumps(dossier, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
             dossier["sha256"] = digest
             self.require_vault().write_json(f"auditorias/{analysis_id}", dossier)
-            self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao=dossier["parecer"]["situacao"], versao_dados=dossier["versao_dados"], versao=__version__)
-            return dossier
+            # A trilha grava o CODIGO, nunca o rotulo: o rotulo logado era congelado no instante do
+            # evento e a secao 11 do documento o imprimia cru, sem identidade e sem traducao.
+            self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao_codigo=codigo_de(dossier["parecer"], "situacao"), versao_dados=dossier["versao_dados"], versao=__version__)
+            # Normaliza DEPOIS de gravar e de calcular o hash: o byte gravado nao muda, e quem
+            # recebe o dossie recebe a mesma garantia de presenca que `get_dossier` da.
+            return _normalizar_dossie(dossier)
 
     def export_dossier(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
                        confirmado: bool = False, sobrescrever: bool = False) -> dict:
