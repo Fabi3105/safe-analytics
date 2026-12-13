@@ -553,12 +553,16 @@ PADRAO_DE_CAMINHO_DE_MAQUINA = (
 # nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
 # nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
 FURO_DO_NOME_NU_DE_PASTA = (
-    "nome nu de pasta de workspace que nao e o desta arvore nem esta sob `orca/workspaces` nao e "
-    "detectado: qualquer palavra pode ser nome de pasta, e um padrao que tentasse adivinhar isso "
-    "acusaria o repositorio inteiro. O que cobre o caso que importa e a derivacao da pasta de "
-    "trabalho, e o que cobre o resto e o portao de commit, que roda por arquivo preparado antes de o "
-    "commit existir. Condicao de saida: nao sai -- a deteccao generica desse eixo nao existe, e a "
-    "revisao de codigo e o caminho que resta."
+    "nome nu de pasta que nao e o desta arvore nem esta sob a raiz de workspaces nao e detectado: "
+    "qualquer palavra pode ser nome de pasta. MEDIDO, e nao suposto: um padrao generico de caminho "
+    "absoluto com letra de unidade (`[A-Za-z]:[\\/]...`) casa hoje em 12 arquivos versionados, e a "
+    "maioria e legitima -- `C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do "
+    "campo de pasta na tela, os caminhos sinteticos do classificador de destino, e o caminho de "
+    "exemplo do pacote do Power Query. Padrao que grita no legitimo acaba desligado, que e o mesmo "
+    "motivo de `.venv` estar fora. O que cobre o caso que importa e a derivacao da pasta de "
+    "trabalho; o que cobre o resto e o portao de commit, que roda por arquivo preparado antes de o "
+    "commit existir, e a revisao de codigo. Condicao de saida: nao sai -- a deteccao generica desse "
+    "eixo nao existe sem reprovar o legitimo."
 )
 
 # As ocorrencias LEGITIMAS, com CONTAGEM EXATA e motivo. Mesma forma do furo declarado: linha nova
@@ -578,9 +582,9 @@ CAMINHO_DE_MAQUINA_DECLARADO = {
         "Toolbox nao. Anteriores a esta rodada, sem nome de maquina nem de usuario real.",
     ),
     "tests/test_identidade_auditoria.py": (
-        8,
-        "este arquivo DEFINE o padrao congelado e MEDE as duas pontas dele: a frase do furo "
-        "declarado, mais os sete casos positivos -- caminho de usuario Windows, de usuario Linux, as "
+        7,
+        "este arquivo DEFINE o padrao congelado e MEDE as duas pontas dele: os sete casos positivos "
+        "-- caminho de usuario Windows, de usuario Linux, as "
         "duas formas de caminho completo de pasta de workspace, o caso do furo, e os dois que "
         "afirmam que o permitido vale SO no arquivo declarado. Varrer o proprio definidor procurando "
         "o que ele define reprovaria por definicao, e tirar os casos positivos deixaria a guarda "
@@ -753,6 +757,63 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
     )
     assert set(do_portao) <= {"nome de maquina", "pasta de workspace"}, (
         f"rotulo derivado que esta guarda nao conhece: {sorted(set(do_portao) - {chr(0)})}"
+    )
+
+
+def test_os_dois_portoes_concordam_sobre_quais_arquivos_tambem():
+    """EIXO: nenhum arquivo versionado pode ser reprovado pelo portao e invisivel a esta varredura.
+
+    O teste que compara os dois padroes byte a byte nao pega esta porta, porque o padrao e o MESMO; o
+    que divergia era o CONJUNTO DE ARQUIVOS sobre o qual cada um rodava. Medido antes desta rodada:
+    `scripts/teste_sandbox.ps1` carrega duas linhas que o portao de commit reprova, e a varredura --
+    que lia so `.py` -- nunca o via. A suite ficava verde em cima de um arquivo que o portao bloqueia,
+    e o proximo commit que tocasse aquele arquivo seria barrado sem saida declarada: a pessoa
+    descobre isso no meio de outro trabalho, e o reflexo e desligar o portao.
+
+    Divergencia entre as duas portas e porta aberta NOS DOIS SENTIDOS: aqui ela bloqueava o legitimo,
+    e na direcao oposta ela passaria o ilegitimo.
+
+    Motivo esperado, se falhar: um arquivo versionado passou a ser reprovado pelo portao sem estar
+    declarado aqui -- ou seja, ou o conteudo sai, ou ele entra na lista com motivo e contagem.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import CAMINHO_DE_MAQUINA_PERMITIDO, check_content
+
+    raiz = _Path(__file__).resolve().parents[1]
+    universo = _universo_de_texto()
+    reprovados: dict[str, str] = {}
+    for nome in universo:
+        try:
+            bruto = (raiz / nome).read_bytes()
+        except OSError:
+            continue
+        # O portao com o caminho REAL: e assim que ele roda no gancho, arquivo por arquivo.
+        veredito = check_content(bruto, nome, raiz)
+        if veredito is not None:
+            reprovados[nome] = veredito
+
+    nao_declarados = {nome: v for nome, v in reprovados.items()
+                      if nome not in CAMINHO_DE_MAQUINA_PERMITIDO}
+    assert not nao_declarados, (
+        "arquivo versionado que o PORTAO DE COMMIT reprova e que esta varredura nao declara:\n"
+        + "\n".join(f"  {nome}: {veredito}" for nome, veredito in sorted(nao_declarados.items()))
+        + "\n\nOs dois portoes tem de concordar sobre QUAIS ARQUIVOS, e nao so sobre qual padrao. "
+          "Enquanto nao concordam, a suite fica verde em cima de um arquivo que o commit bloqueia, e "
+          "quem tocar nele descobre no meio de outro trabalho -- e desliga o portao."
+    )
+    # E o outro sentido: arquivo permitido no portao tem de estar DENTRO do universo que a varredura
+    # olha, senao a permissao vale sobre algo que ninguem conta.
+    fora_do_universo = sorted(set(CAMINHO_DE_MAQUINA_PERMITIDO) - set(universo))
+    assert not fora_do_universo, (
+        f"arquivo permitido no portao que a varredura nem olha: {fora_do_universo}. A permissao "
+        "existe para ser contada, e contagem sobre arquivo invisivel nao prende nada."
+    )
+    # E a guarda tem de ter OLHADO: o universo inclui os tipos que nao sao `.py`, que e onde a
+    # divergencia morava.
+    assert any(not nome.endswith(".py") for nome in CAMINHO_DE_MAQUINA_PERMITIDO), (
+        "nenhum arquivo que nao e .py esta na lista de permitidos; a divergencia que esta guarda "
+        "fecha era exatamente num `.ps1`, e sem ele o cruzamento nao mede o caso que aconteceu"
     )
 
 
