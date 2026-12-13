@@ -97,7 +97,7 @@ def test_analise_completa_por_municipio(tmp_path, fontes):
         assert not [p for p in doc["paineis"] if (doc["resultado"]["paineis"].get(p["id"]) or {}).get("erro")]
         dossie = servico.generate_dossier(doc["id"])
         assert dossie["tratamento"]["cruzamento"][0]["direita"] == "municipio"
-        assert dossie["reprodutibilidade"]["contagem"]["Divergente"] == 0
+        assert dossie["reprodutibilidade"]["contagem_codigo"]["divergente"] == 0
     finally:
         servico.shutdown()
 
@@ -194,7 +194,7 @@ def test_base_cruzada_fica_guardada_no_cofre(tmp_path, fontes, monkeypatch):
         servico._close_ready()
         dossie = servico.generate_dossier(doc["id"])
         assert contagem["resumos"] == 3, "o dossie reaproveita a base guardada"
-        assert dossie["reprodutibilidade"]["contagem"]["Divergente"] == 0
+        assert dossie["reprodutibilidade"]["contagem_codigo"]["divergente"] == 0
         # Fonte alterada: a base guardada nao vale mais.
         caminho = fontes["emprego"]
         with open(caminho, "a", encoding="utf-8") as arquivo:

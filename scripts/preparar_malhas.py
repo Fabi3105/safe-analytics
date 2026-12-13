@@ -2,8 +2,12 @@
 
 Uso:  .venv\\Scripts\\python.exe scripts\\preparar_malhas.py [pasta das malhas] [csv de populacao do IBGE]
 
-Os nomes dos municipios vem da tabela de populacao do IBGE (D:\\Banco-de-dados\\11_Populacao_Municipios__IBGE).
-A origem e a API de malhas do IBGE (qualidade minima), guardada em D:\\Banco-de-dados\\13_Malhas_Territoriais__IBGE.
+Os dois argumentos sao PASTAS LOCAIS de quem roda, e por isso nao aparecem escritas aqui: a
+primeira e a pasta das malhas do IBGE (API de malhas v3, qualidade minima) e a segunda e o csv da
+tabela de populacao do IBGE, de onde saem os nomes dos municipios. Sem argumento, as duas saem de
+`SAFE_ANALYTICS_DADOS` (ver `scripts/pastas_locais.py`); sem a variavel, o script PARA com a
+mensagem dizendo o que passar. Caminho absoluto de maquina nao entra num repositorio que vai a
+publico, e estas linhas carregavam dois desde a 0.18.0.
 As coordenadas ficam com 3 casas decimais (cerca de 100 m), em inteiros com diferenca entre pontos
 seguidos, e o arquivo vai comprimido. O programa le o resultado sem nenhuma chamada externa.
 """
@@ -15,6 +19,8 @@ import gzip
 import json
 import sys
 from pathlib import Path
+
+from pastas_locais import PastaNaoInformada, dentro_da_raiz
 
 ROOT = Path(__file__).resolve().parents[1]
 SCALE = 1000
@@ -50,9 +56,22 @@ def names(path: Path) -> dict[str, str]:
         return {row["codigo_ibge"]: f"{row['municipio']} - {row['uf']}" for row in csv.DictReader(handle, delimiter=";")}
 
 
+# As duas pastas que este script le, por nome, DENTRO da raiz dos dados locais. O nome da pasta e
+# descritivo e nao e caminho de maquina; a raiz vem de argumento ou da variavel de ambiente.
+PASTA_DAS_MALHAS = "13_Malhas_Territoriais__IBGE"
+PASTA_DA_POPULACAO = "11_Populacao_Municipios__IBGE"
+CSV_DA_POPULACAO = "populacao_municipios.csv"
+
+
 def main() -> int:
-    folder = Path(sys.argv[1] if len(sys.argv) > 1 else r"D:\Banco-de-dados\13_Malhas_Territoriais__IBGE")
-    population = Path(sys.argv[2] if len(sys.argv) > 2 else r"D:\Banco-de-dados\11_Populacao_Municipios__IBGE\populacao_municipios.csv")
+    try:
+        folder = dentro_da_raiz(PASTA_DAS_MALHAS, sys.argv[1] if len(sys.argv) > 1 else None)
+        population = (Path(sys.argv[2]) if len(sys.argv) > 2
+                      else dentro_da_raiz(PASTA_DA_POPULACAO) / CSV_DA_POPULACAO)
+    except PastaNaoInformada as erro:
+        print(f"preparar_malhas: {erro}", file=sys.stderr)
+        print("Uso:  preparar_malhas.py [pasta das malhas] [csv de populacao do IBGE]", file=sys.stderr)
+        return 2
     result = {"escala": SCALE, "fonte": "IBGE, API de malhas v3, qualidade minima", "uf": compact(folder / "brasil_UF.json"),
               "municipio": compact(folder / "brasil_municipio.json")}
     known = names(population)

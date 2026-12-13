@@ -96,7 +96,7 @@ A nota média de todos os comentários é 3,72. O primeiro teste mostrou três a
 
 ## Dez bases públicas de setores diferentes (versão 0.12)
 
-As bases ficam em `D:\Banco-de-dados`, uma pasta por base, com `ORIGEM.txt` (fonte, link e licença) e `COMO_TESTAR.txt` (passo a passo e números esperados). Cada número do programa foi comparado com o valor publicado ou com uma consulta direta ao arquivo bruto, escrita fora das regras do programa.
+As bases ficam na pasta apontada por `SAFE_ANALYTICS_DADOS` (ver `scripts/pastas_locais.py`), uma pasta por base, com `ORIGEM.txt` (fonte, link e licença) e `COMO_TESTAR.txt` (passo a passo e números esperados). Cada número do programa foi comparado com o valor publicado ou com uma consulta direta ao arquivo bruto, escrita fora das regras do programa.
 
 | Setor | Base | Programa | Referência |
 |---|---|---|---|

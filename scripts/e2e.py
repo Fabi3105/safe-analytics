@@ -15,6 +15,20 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def caminho_curto(caminho: Path) -> str:
+    """Caminho para mostrar na tela, sem o nome de usuario da maquina.
+
+    A pasta de trabalho do e2e e criada dentro da pasta temporaria do sistema, e no Windows ela fica
+    debaixo do perfil do usuario. Imprimir o caminho absoluto da falha jogava o nome de quem rodou na
+    saida do terminal -- mesma classe de vazamento que a saida do produto nao admite. Aqui so sai o
+    trecho relativo a pasta temporaria; se o arquivo estiver fora dela, sai so o nome.
+    """
+    try:
+        return caminho.resolve().relative_to(Path(tempfile.gettempdir()).resolve()).as_posix()
+    except ValueError:
+        return caminho.name
 sys.path.insert(0, str(ROOT / "scripts"))
 from teste_pacote_limpo import sinteticos  # noqa: E402
 
@@ -50,7 +64,7 @@ def main() -> int:
     expected = 18
     approved = not failed and len(result["etapas"]) == expected and not result["erros_de_tela"] and not result["pedidos_externos"]
     if not approved and (work / "e2e-falha.png").exists():
-        print("imagem da falha:", work / "e2e-falha.png")
+        print("imagem da falha (dentro da pasta temporaria do sistema):", caminho_curto(work / "e2e-falha.png"))
     else:
         shutil.rmtree(work, ignore_errors=True)
     print("RESULTADO:", "APROVADO" if approved else "REPROVADO")

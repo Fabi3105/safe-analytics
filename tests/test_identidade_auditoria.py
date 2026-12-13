@@ -1,0 +1,1126 @@
+"""Identidade de auditoria e o codigo; rotulo e so texto. O teste que mede isso e a mutacao.
+
+"Todos os testes passam" mede o proxy. O que mede o passo 4 do roteiro de i18n e trocar o TEXTO de
+dois rotulos no mapa e exigir que nada mude: o parecer, os pontos, as contagens, a ordenacao e o
+paragrafo de diagnostico do PDF e do Word continuam exatamente os mesmos. Antes do passo 4 essa
+troca mudava o parecer -- um painel divergente deixava de bloquear -- e nenhum teste ficava vermelho.
+
+Aqui tambem fica a prova de que ler o cofre nao o reescreve: o dossie congelado da versao 0.22.0,
+que nao tem campo `codigo` nenhum, e lido pelo codigo novo, ganha os derivados EM MEMORIA e sai com
+o mesmo `sha256`, com o mesmo JSON e com a revisao antiga ainda valendo como atual.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+
+from safe_analytics import service as servico_mod
+from safe_analytics.audit_report import blocks
+from safe_analytics.rotulos_auditoria import CHECKLIST, ENUMS, REPRODUCAO, ROTULOS
+from safe_analytics.service import _normalizar_dossie
+from test_cofre_dossie import DOSSIE_CONGELADO, REVISAO_CONGELADA, congelado
+from test_dossie import criar, servico  # noqa: F401  (fixture)
+
+# Os dois rotulos cujo TEXTO a mutacao troca. Um deles e "Divergente", porque e o que decidia se o
+# painel bloqueava o parecer e se o paragrafo de diagnostico entrava no documento entregue.
+MUTACAO = (("reproducao", "divergente"), ("checklist", "nao_conforme"))
+TEXTO_MUTANTE = "ROTULO TROCADO {}"
+
+
+def _identidade(dossie: dict) -> dict:
+    """Tudo o que e decisao no dossie, sem nenhum rotulo: e isto que a troca de texto nao pode mexer."""
+    return {
+        "parecer": dossie["parecer"]["codigo"],
+        "motivos": dossie["parecer"]["motivos"],
+        "checklist_codigo": dossie["parecer"]["checklist_codigo"],
+        "checklist_gravado": dossie["parecer"]["checklist"],
+        "checklist": [(item["area"], item["pergunta"], item["codigo"], item["critico"]) for item in dossie["checklist"]],
+        "pontos": [(ponto["codigo"], ponto["ponto"], ponto["evidencia"]) for ponto in dossie["pontos"]],
+        "contagem_codigo": dossie["reprodutibilidade"]["contagem_codigo"],
+        "contagem_gravada": dossie["reprodutibilidade"]["contagem"],
+        "paineis": [(p["id"], p["codigo"], (p.get("diagnostico") or {}).get("codigo")) for p in dossie["reprodutibilidade"]["paineis"]],
+        "resultados": [(achado["id"], achado["codigo"]) for achado in dossie["resultados"]],
+        "criterios": [(item["criterio"], item["codigo"]) for item in dossie["criterios_analise"]],
+        "aptidao": dossie["aptidao"]["codigo"],
+        "achados_relevantes": dossie["parecer"]["achados_relevantes"],
+        "reproduzidos": dossie["parecer"]["reproduzidos"],
+    }
+
+
+def _paragrafos_de_diagnostico(dossie: dict) -> list[str]:
+    titulos = [p["titulo"] for p in dossie["reprodutibilidade"]["paineis"] if p.get("diagnostico")]
+    return [bloco[1] for bloco in blocks(dossie) if bloco[0] == "p" and any(titulo in bloco[1] for titulo in titulos)]
+
+
+def _plano(valor, prefixo: str = "") -> dict:
+    """Todo campo folha do dossie, por caminho: serve para comparar dois dossies campo a campo."""
+    if isinstance(valor, dict):
+        return {chave: item for nome, dentro in valor.items() for chave, item in _plano(dentro, f"{prefixo}{nome}.").items()}
+    if isinstance(valor, list):
+        return {chave: item for i, dentro in enumerate(valor) for chave, item in _plano(dentro, f"{prefixo}{i}.").items()}
+    return {prefixo.rstrip("."): valor}
+
+
+def _adulterar(service, doc_id: str) -> None:
+    salvo = service.vault.read_json(f"analises/{doc_id}")
+    salvo["resultado"]["paineis"]["p_total"]["linhas"] = [[1]]
+    service.vault.write_json(f"analises/{doc_id}", salvo)
+
+
+def test_trocar_a_redacao_de_dois_rotulos_nao_muda_nada(servico, monkeypatch):
+    """A mutacao que mede o passo 4: texto novo, comportamento igual ao ultimo detalhe."""
+    service, fonte = servico
+    doc = criar(service, fonte)
+    _adulterar(service, doc["id"])
+    antes = service.generate_dossier(doc["id"])
+    assert antes["parecer"]["codigo"] == "nao_apta", "sem painel divergente a mutacao mediria vazio"
+    assert _paragrafos_de_diagnostico(antes), "o paragrafo de diagnostico precisa existir ANTES da troca"
+    identidade_antes = _identidade(antes)
+
+    for enum, codigo in MUTACAO:
+        monkeypatch.setitem(ENUMS[enum], codigo, TEXTO_MUTANTE.format(codigo))
+    depois = service.generate_dossier(doc["id"])
+
+    # A mutacao tem de ter pegado: senao este teste nao mediria nada.
+    assert depois["reprodutibilidade"]["paineis"] != antes["reprodutibilidade"]["paineis"]
+    mutantes = {TEXTO_MUTANTE.format(codigo) for _, codigo in MUTACAO}
+    assert mutantes & {p["status"] for p in depois["reprodutibilidade"]["paineis"]} | {i["status"] for i in depois["checklist"]}
+
+    assert _identidade(depois) == identidade_antes, "trocar o texto de um rotulo mudou o comportamento do dossie"
+    assert len(_paragrafos_de_diagnostico(depois)) == len(_paragrafos_de_diagnostico(antes))
+    # O paragrafo continua trazendo a correcao, que e o que o auditor usa.
+    diagnostico = next(p["diagnostico"] for p in depois["reprodutibilidade"]["paineis"] if p.get("diagnostico"))
+    assert any(diagnostico["correcao"] in texto for texto in _paragrafos_de_diagnostico(depois))
+
+
+def test_a_ordem_dos_achados_e_dos_pontos_sai_do_codigo(servico):
+    """Ordenar por rotulo quebraria em qualquer idioma; a ordem vem da declaracao do enum."""
+    service, fonte = servico
+    doc = criar(service, fonte)
+    _adulterar(service, doc["id"])
+    dossie = service.generate_dossier(doc["id"])
+
+    ordem_relevancia = tuple(ENUMS["relevancia"])
+    escolhidos = [achado["escolhido"] for achado in dossie["resultados"]]
+    assert escolhidos == sorted(escolhidos, reverse=True), "achado escolhido tem de vir antes"
+    posicoes = [ordem_relevancia.index(achado["codigo"]) for achado in dossie["resultados"] if achado["escolhido"]] or \
+               [ordem_relevancia.index(achado["codigo"]) for achado in dossie["resultados"]]
+    assert posicoes == sorted(posicoes), f"relevancia fora de ordem: {posicoes}"
+
+    ordem_severidade = tuple(ENUMS["severidade"])
+    graus = [ordem_severidade.index(ponto["codigo"]) for ponto in dossie["pontos"]]
+    assert graus == sorted(graus), f"severidade fora de ordem: {graus}"
+
+
+def test_todo_campo_de_enum_do_dossie_novo_tem_codigo_e_rotulo_do_mapa(servico):
+    """Nenhum campo de enum sai do dossie sem codigo, e todo rotulo sai do mapa."""
+    service, fonte = servico
+    doc = criar(service, fonte)
+    _adulterar(service, doc["id"])
+    dossie = service.generate_dossier(doc["id"])
+    pares = [
+        ("situacao", dossie["parecer"]["codigo"], dossie["parecer"]["situacao"]),
+        ("faixa", dossie["aptidao"]["codigo"], dossie["aptidao"]["faixa"]),
+        *[("checklist", item["codigo"], item["status"]) for item in dossie["checklist"]],
+        *[("severidade", ponto["codigo"], ponto["severidade"]) for ponto in dossie["pontos"]],
+        *[("avaliacao", item["codigo"], item["avaliacao"]) for item in dossie["criterios_analise"]],
+        *[("relevancia", achado["codigo"], achado["relevancia"]) for achado in dossie["resultados"]],
+        *[("reproducao", painel["codigo"], painel["status"]) for painel in dossie["reprodutibilidade"]["paineis"]],
+    ]
+    assert pares
+    erros = [f"{enum}: codigo {codigo!r} com rotulo {rotulo!r}" for enum, codigo, rotulo in pares
+             if ENUMS[enum].get(codigo) != rotulo]
+    assert not erros, "campo de enum com codigo e rotulo que nao se correspondem no mapa:\n" + "\n".join(erros)
+
+
+def test_ler_o_dossie_congelado_nao_reescreve_nem_um_byte():
+    """Aceite (c): derivado em memoria, `sha256` intocado, JSON do arquivo igual ao do disco."""
+    bruto = DOSSIE_CONGELADO.read_text(encoding="utf-8")
+    gravado = json.loads(bruto)
+    lido = _normalizar_dossie(copy.deepcopy(gravado))
+
+    assert lido["sha256"] == gravado["sha256"], "o normalizador nao pode recalcular o hash"
+    assert DOSSIE_CONGELADO.read_text(encoding="utf-8") == bruto, "a leitura mexeu no arquivo"
+
+    # O que o normalizador acrescentou: so campo novo. Nenhum campo que ja estava gravado pode ter
+    # mudado de valor, e nenhum pode ter desaparecido -- o dossie e a evidencia do auditor.
+    antes, depois = _plano(gravado), _plano(lido)
+    mudados = {chave: (valor, depois.get(chave)) for chave, valor in antes.items() if depois.get(chave) != valor}
+    assert not mudados, f"o normalizador alterou campo ja gravado: {mudados}"
+    acrescentados = sorted(set(depois) - set(antes))
+    assert acrescentados, "o normalizador nao acrescentou nada e os testes abaixo mediriam vazio"
+
+
+def test_o_dossie_congelado_ganha_os_derivados_em_memoria():
+    """Aceite (c): `codigo` por painel, `contagem_codigo` e `checklist_codigo` aparecem na leitura."""
+    gravado = congelado()
+    assert "contagem_codigo" not in gravado["reprodutibilidade"], "a fixture nao e mais a de antes do passo 4"
+    assert "checklist_codigo" not in gravado["parecer"]
+    lido = _normalizar_dossie(gravado)
+
+    assert lido["parecer"]["codigo"] == "nao_apta"
+    assert lido["reprodutibilidade"]["contagem_codigo"] == {
+        "reproduzido": lido["reprodutibilidade"]["contagem"]["Reproduzido"],
+        "divergente": lido["reprodutibilidade"]["contagem"]["Divergente"],
+        "fonte_alterada": lido["reprodutibilidade"]["contagem"]["Fonte alterada"],
+        "com_erro": lido["reprodutibilidade"]["contagem"]["Com erro"],
+    }
+    assert sum(lido["parecer"]["checklist_codigo"].values()) == len(lido["checklist"])
+    assert set(lido["parecer"]["checklist_codigo"]) == set(CHECKLIST)
+    assert all(painel["codigo"] in REPRODUCAO for painel in lido["reprodutibilidade"]["paineis"])
+    assert all(item["codigo"] in CHECKLIST for item in lido["checklist"])
+    assert all(ponto["codigo"] in ENUMS["severidade"] for ponto in lido["pontos"])
+    assert all(item["codigo"] in ENUMS["avaliacao"] for item in lido["criterios_analise"])
+    assert all(achado["codigo"] in ENUMS["relevancia"] for achado in lido["resultados"])
+    assert lido["aptidao"]["codigo"] in ENUMS["faixa"]
+
+
+def test_o_pdf_do_dossie_congelado_ainda_sai_com_o_diagnostico():
+    """O caminho de entrega le o dossie antigo normalizado, e o paragrafo continua la."""
+    lido = _normalizar_dossie(congelado())
+    conteudo = blocks(lido)
+    titulos = [p["titulo"] for p in lido["reprodutibilidade"]["paineis"] if p.get("diagnostico")]
+    assert titulos
+    paragrafos = [b[1] for b in conteudo if b[0] == "p" and any(titulo in b[1] for titulo in titulos)]
+    assert len(paragrafos) == len(titulos), f"diagnostico do dossie congelado nao saiu: {paragrafos}"
+    sintese = [b[1] for b in conteudo if b[0] == "p" and b[1].startswith("Checklist:")]
+    assert len(sintese) == 1 and "0 conformes" not in sintese[0], sintese
+
+
+def test_revisao_gravada_com_rotulo_antigo_continua_atual():
+    """Aceite (e): o parecer do auditor sobrevive, porque o hash nao foi recalculado."""
+    revisao = json.loads(REVISAO_CONGELADA.read_text(encoding="utf-8"))
+    assert "decisao_codigo" not in revisao, "a revisao congelada deixou de ser a de antes do passo 4"
+    dossie = congelado()
+    assert revisao["dossie_sha256"] == dossie["sha256"]
+    dossie["revisao"] = revisao
+    lido = _normalizar_dossie(dossie)
+    assert lido["revisao"]["decisao_codigo"] == "aprovado_com_ressalvas"
+    assert lido["revisao"]["decisao"] == ENUMS["decisao"]["aprovado_com_ressalvas"]
+
+
+@pytest.mark.parametrize("entrada,esperado", [
+    ("aprovado", "aprovado"),
+    ("Aprovado", "aprovado"),
+    ("Aprovado com ressalvas", "aprovado_com_ressalvas"),
+    ("reprovado", "reprovado"),
+    ("", None),
+    ("Aprovado   ", None),
+    (None, None),
+    ("qualquer coisa", None),
+])
+def test_decisao_de_revisao_aceita_codigo_ou_rotulo_antigo(entrada, esperado):
+    """Cliente antigo manda rotulo, a tela manda codigo; tudo o mais e decisao invalida."""
+    assert servico_mod._codigo_de_rotulo("decisao", entrada) == esperado
+
+
+def test_revisao_grava_rotulo_e_codigo(servico):
+    service, fonte = servico
+    doc = criar(service, fonte)
+    service.generate_dossier(doc["id"])
+    with pytest.raises(ValueError, match="Decisão inválida"):
+        service.save_review(doc["id"], "Auditor", "sim, pode")
+    with pytest.raises(ValueError, match="Justifique"):
+        service.save_review(doc["id"], "Auditor", "reprovado", "")
+    revisado = service.save_review(doc["id"], "Auditor", "aprovado_com_ressalvas", "comentario")
+    assert revisado["revisao"]["decisao_codigo"] == "aprovado_com_ressalvas"
+    assert revisado["revisao"]["decisao"] == ENUMS["decisao"]["aprovado_com_ressalvas"]
+    # Cliente antigo, mandando o rotulo: grava o mesmo par.
+    pelo_rotulo = service.save_review(doc["id"], "Auditor", ENUMS["decisao"]["reprovado"], "comentario")
+    assert pelo_rotulo["revisao"]["decisao_codigo"] == "reprovado"
+
+
+def test_o_mapa_de_rotulos_nao_tem_codigo_repetido_nem_rotulo_vazio():
+    """O mapa e o unico lugar dos rotulos, entao ele tem de estar inteiro."""
+    assert len(ENUMS) == 8, f"a tabela de enums mudou de tamanho: {sorted(ENUMS)}"
+    for nome, enum in ENUMS.items():
+        assert enum, nome
+        for codigo, rotulo in enum.items():
+            assert codigo == codigo.lower() and " " not in codigo, f"{nome}.{codigo}: codigo tem de ser estavel e sem espaco"
+            assert rotulo.strip() == rotulo and rotulo, f"{nome}.{codigo}: rotulo vazio ou com espaco sobrando"
+    assert len(ROTULOS) == 23, f"o conjunto de rotulos mudou de tamanho: {len(ROTULOS)}"
+
+
+def test_rename_em_tempo_de_execucao_nao_cega_a_leitura_do_dossie_ja_gravado(monkeypatch):
+    """Renomear o mapa EM TEMPO DE EXECUCAO nao muda o que o dossie gravado significa.
+
+    ALCANCE DESTE TESTE, dito com precisao porque a versao anterior prometia mais do que alcancava.
+    Ele troca o texto do mapa com `monkeypatch.setitem` DEPOIS do import, entao ele mede uma coisa
+    so: que a leitura do dossie gravado nao consulta o mapa vivo no momento do acesso.
+
+    Ele NAO alcanca a regressao de verdade -- a tabela trocada por uma derivacao do mapa --, porque
+    essa derivacao e avaliada no IMPORT e um `monkeypatch` posterior nao toca num dicionario ja
+    construido. Com a derivacao no lugar da tabela, esta funcao ficava verde. Medido.
+
+    Quem alcanca a forma de import e `tests/test_tabela_do_cofre.py`:
+    `test_a_tabela_do_cofre_e_literal_escrita_a_mao_e_isso_e_procedencia` le o texto-fonte com `ast`
+    e reprova qualquer coisa que nao seja literal escrito a mao, e
+    `test_a_tabela_do_cofre_confere_chave_por_chave_com_a_testemunha_que_nao_se_move` compara par por
+    par com uma testemunha independente. Este teste fica porque o alcance que ele tem e real; o que
+    mudou foi a promessa.
+    """
+    antes = _normalizar_dossie(congelado())
+    for enum, codigo in MUTACAO:
+        monkeypatch.setitem(ENUMS[enum], codigo, TEXTO_MUTANTE.format(codigo))
+    depois = _normalizar_dossie(congelado())
+
+    assert depois["reprodutibilidade"]["contagem_codigo"] == antes["reprodutibilidade"]["contagem_codigo"]
+    assert depois["reprodutibilidade"]["contagem_codigo"]["divergente"] >= 1, (
+        "o painel divergente do dossie gravado deixou de ser reconhecido depois de renomear o rotulo"
+    )
+    assert depois["parecer"]["codigo"] == antes["parecer"]["codigo"] == "nao_apta"
+    assert depois["parecer"]["checklist_codigo"] == antes["parecer"]["checklist_codigo"]
+    assert [p["codigo"] for p in depois["reprodutibilidade"]["paineis"]] == [p["codigo"] for p in antes["reprodutibilidade"]["paineis"]]
+    assert [i["codigo"] for i in depois["checklist"]] == [i["codigo"] for i in antes["checklist"]]
+    assert [p["codigo"] for p in depois["pontos"]] == [p["codigo"] for p in antes["pontos"]]
+    # E o PDF daquele dossie antigo continua saindo com o diagnostico.
+    titulos = [p["titulo"] for p in depois["reprodutibilidade"]["paineis"] if p.get("diagnostico")]
+    paragrafos = [b[1] for b in blocks(depois) if b[0] == "p" and any(titulo in b[1] for titulo in titulos)]
+    assert len(paragrafos) == len(titulos) and titulos
+
+
+def test_a_tabela_congelada_aponta_para_todos_os_codigos_de_cada_enum():
+    """A tabela congelada esta inteira: nenhum codigo de enum sem rotulo gravado que o alcance.
+
+    O nome anterior deste teste dizia "e nao e a inversa do mapa", e ele NAO verificava isso: tres
+    asercoes sobre nomes, conjunto de valores e quantidade, todas invariantes a permutacao e todas
+    satisfeitas por uma derivacao programatica do mapa. Medido: a derivacao passava.
+
+    O que ele verifica de verdade e completude por codigo, e e isso que o nome diz agora. Quem
+    verifica chave por chave e procedencia e `tests/test_tabela_do_cofre.py`.
+    """
+    from safe_analytics.rotulos_auditoria import GRAVADOS_0_22
+
+    assert set(GRAVADOS_0_22) == set(ENUMS), f"a tabela congelada cobre {sorted(GRAVADOS_0_22)} e o mapa {sorted(ENUMS)}"
+    for nome, tabela in GRAVADOS_0_22.items():
+        assert set(tabela.values()) == set(ENUMS[nome]), (
+            f"{nome}: a tabela congelada aponta para {sorted(set(tabela.values()))} e os codigos sao {sorted(ENUMS[nome])}"
+        )
+        assert len(tabela) == len(ENUMS[nome]), f"{nome}: rotulo gravado repetido ou faltando"
+
+
+# =============================================================================================
+# RODADA 5: a prosa do modulo do cofre passa a dizer o medido, e o fato contavel sai dela
+# =============================================================================================
+#
+# A docstring de `rotulos_auditoria.py` negava o mapa inverso que mora DENTRO dele (`GRAVADOS_0_22`,
+# que entrou no commit `81bbb7b` desta mesma PR), apontava a funcao para `service` quando ela mora
+# em `identidade` desde a rodada anterior, e dizia que ela "existe so para" dois motivos quando ha
+# quatro chamadores. E a classe do achado C -- prosa afirmando fato contavel sem nada que a sustente
+# -- e doi mais ali, porque e o modulo que define a verdade do cofre e e o primeiro lugar onde
+# alguem procura.
+#
+# O numero de chamadores saiu da prosa e virou ESTE inventario: fato contavel vem de onde um teste o
+# prende. Quem acrescentar chamador reprova aqui, com o nome da funcao, e decide na hora.
+
+# Os chamadores do mapa inverso rotulo -> codigo, por modulo e funcao que o chama. Exato, nao piso.
+CHAMADORES_DO_MAPA_INVERSO = {
+    ("src/safe_analytics/identidade.py", "codigo_de_rotulo"):
+        "o unico lugar que le a tabela congelada `GRAVADOS_0_22` direto; os outros passam por ele. "
+        "Apareceu quando a varredura passou a olhar a tabela e nao so o nome da funcao",
+    ("src/safe_analytics/identidade.py", "derivar"):
+        "deriva o codigo do rotulo gravado em dossie de antes do passo 4",
+    ("src/safe_analytics/identidade.py", "texto_da_trilha"):
+        "resolve o rotulo de entrada antiga da trilha, que e append-only e nao se reescreve",
+    ("src/safe_analytics/identidade.py", "divergencia_do_par"):
+        "confere se o rotulo gravado resolve para o codigo gravado, e nomeia quando nao",
+    ("src/safe_analytics/service.py", "save_review"):
+        "aceita decisao de revisao vinda de cliente antigo, que manda o rotulo em vez do codigo",
+}
+
+# A frase falsa que foi corrigida. Ela nao pode voltar: o teste reprova se voltar, com o texto.
+FRASE_QUE_MENTIA = "nao ha mapa inverso neste modulo"
+
+
+# Os nomes BASE do mapa inverso: a funcao que o consulta, o apelido reimportado em `service`, e a
+# PROPRIA TABELA congelada.
+#
+# `GRAVADOS_0_22` entra porque o inventario se chama "os chamadores do MAPA INVERSO" e media
+# "chamadas a dois nomes de funcao dentro de FunctionDef". Quem importa a tabela e faz
+# `GRAVADOS_0_22[enum].get(texto)` abre a mesma porta R1 sem passar pela funcao, e passava calado.
+NOMES_BASE = frozenset({"codigo_de_rotulo", "_codigo_de_rotulo", "GRAVADOS_0_22"})
+
+# AS FORMAS DE CHAMADA, uma por uma, com o que a varredura faz com cada uma. MEDIDO, nao prometido:
+# `test_as_formas_de_chamada_que_a_varredura_ve_e_as_que_nao_ve` constroi um modulo sintetico por
+# forma e afirma `ve`.
+#
+# POR QUE ESTA TABELA EXISTE. A versao anterior desta guarda cobrava igualdade exata, nos dois
+# sentidos, sobre uma varredura que entrava SO em `FunctionDef` e casava SO o texto do identificador:
+# sete das dez formas abaixo passavam caladas. Igualdade exata sobre varredura cega e PRECISAO FALSA,
+# e e a quinta vez que essa forma aparece nesta serie -- numero exato tem de ter alcance medido.
+# Seis das sete foram fechadas; a que sobra esta declarada aqui, com caso executavel afirmando que
+# ela NAO e detectada. Lacuna medida e divida com endereco; numero exato sobre varredura cega, nao.
+FORMAS_DE_CHAMADA = (
+    ("importe com alias", True,
+     "from .identidade import codigo_de_rotulo as _x\ndef f(e, t):\n    return _x(e, t)\n"),
+    ("modulo com alias", True,
+     "from . import identidade as _i\ndef f(e, t):\n    return _i.codigo_de_rotulo(e, t)\n"),
+    ("funcao aninhada", True,
+     "from .identidade import codigo_de_rotulo\ndef fora():\n    def dentro(e, t):\n        return codigo_de_rotulo(e, t)\n    return dentro\n"),
+    ("compreensao de lista", True,
+     "from .identidade import codigo_de_rotulo\ndef f(itens):\n    return [codigo_de_rotulo('situacao', i) for i in itens]\n"),
+    ("reexportacao sob outro nome", True,
+     "from .identidade import codigo_de_rotulo as _cr\n_resolver = _cr\ndef f(e, t):\n    return _resolver(e, t)\n"),
+    ("nivel de modulo", True,
+     "from .identidade import codigo_de_rotulo\nPADRAO = codigo_de_rotulo('situacao', 'Apta')\n"),
+    ("corpo de classe", True,
+     "from .identidade import codigo_de_rotulo\nclass C:\n    PADRAO = codigo_de_rotulo('situacao', 'Apta')\n"),
+    ("lambda em nivel de modulo", True,
+     "from .identidade import codigo_de_rotulo\nresolver = lambda e, t: codigo_de_rotulo(e, t)\n"),
+    ("uso direto da tabela congelada", True,
+     "from .rotulos_auditoria import GRAVADOS_0_22\ndef f(e, t):\n    return GRAVADOS_0_22[e].get(t)\n"),
+    # A UNICA que fica de fora, e ela fica declarada. `getattr` com nome montado em tempo de
+    # execucao nao e resolvivel por `ast` sem interpretar o programa, e varredura que tentasse
+    # adivinhar nome dinamico passaria a gritar no legitimo.
+    ("getattr com nome dinamico", False,
+     "from . import identidade as _i\ndef f(e, t):\n    nome = 'codigo' + '_de_rotulo'\n    return getattr(_i, nome)(e, t)\n"),
+)
+
+# O furo, com contagem e condicao de saida, no formato que este repositorio ja usa para furo.
+FORMAS_QUE_A_VARREDURA_NAO_VE = {
+    "getattr com nome dinamico":
+        "nome montado em tempo de execucao nao e resolvivel por `ast` sem interpretar o programa, e "
+        "varredura que tentasse adivinhar nome dinamico passaria a reprovar no legitimo. O caminho "
+        "que cobre isto e a revisao de codigo.",
+}
+
+
+def _nomes_vigiados(fonte: str) -> set[str]:
+    """Os nomes que, NAQUELE modulo, apontam para o mapa inverso: os base e os apelidos deles.
+
+    Resolve `import ... as`, atribuicao de nome (`_r = _cr`) e cadeia de atribuicoes, por ponto
+    fixo. A varredura anterior casava o texto do identificador, entao apelido passava calado.
+    """
+    import ast
+
+    arvore = ast.parse(fonte)
+    nomes = set(NOMES_BASE)
+    for _ in range(5):  # ponto fixo, para cadeia de apelidos
+        antes = set(nomes)
+        for no in ast.walk(arvore):
+            if isinstance(no, (ast.Import, ast.ImportFrom)):
+                for alias in no.names:
+                    if alias.name.split(".")[-1] in nomes and alias.asname:
+                        nomes.add(alias.asname)
+            elif isinstance(no, ast.Assign) and isinstance(no.value, ast.Name) and no.value.id in nomes:
+                nomes.update(alvo.id for alvo in no.targets if isinstance(alvo, ast.Name))
+        if nomes == antes:
+            break
+    return nomes
+
+
+def _escopos_que_usam_o_mapa_inverso(fonte: str) -> set[str]:
+    """Os ESCOPOS do modulo que usam o mapa inverso, e nao so as funcoes.
+
+    A versao anterior entrava so em `ast.FunctionDef`, entao uso em nivel de modulo, em corpo de
+    classe e em `lambda` solta nao era olhado -- tres das sete formas que passavam caladas. Aqui o
+    modulo inteiro e percorrido e cada uso e atribuido ao escopo que o contem: o nome da funcao,
+    `<modulo>`, `<classe X>` ou `<lambda>`.
+
+    Importe NAO e uso: o `alias` de um `ImportFrom` nao e um `ast.Name`, e a definicao da tabela em
+    `rotulos_auditoria.py` e um alvo de atribuicao (`Store`), nao uma leitura.
+    """
+    import ast
+
+    nomes = _nomes_vigiados(fonte)
+    achados: set[str] = set()
+
+    def usa(no) -> bool:
+        if isinstance(no, ast.Name):
+            return no.id in nomes and isinstance(no.ctx, ast.Load)
+        return isinstance(no, ast.Attribute) and no.attr in nomes
+
+    def visitar(no, escopo: str) -> None:
+        for filho in ast.iter_child_nodes(no):
+            if isinstance(filho, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visitar(filho, filho.name)
+            elif isinstance(filho, ast.ClassDef):
+                visitar(filho, f"<classe {filho.name}>")
+            elif isinstance(filho, ast.Lambda):
+                visitar(filho, escopo if escopo != "<modulo>" else "<lambda>")
+            else:
+                if usa(filho):
+                    achados.add(escopo)
+                visitar(filho, escopo)
+
+    visitar(ast.parse(fonte), "<modulo>")
+    return achados
+
+
+def test_os_chamadores_do_mapa_inverso_estao_inventariados():
+    """EIXO: chamador novo do mapa inverso reprova NOMEANDO a funcao, e chamador que saiu tambem.
+
+    Motivo esperado, se falhar: o mapa inverso rotulo -> codigo ganhou (ou perdeu) um chamador. Ele e
+    o unico lugar do backend onde rotulo volta a virar identidade, e cada chamador novo e uma porta
+    nova para o defeito R1 -- entao o numero nao fica em prosa solta num comentario, fica aqui.
+    """
+    from pathlib import Path as _Path
+
+    raiz = _Path(__file__).resolve().parents[1]
+    medidos: set[tuple[str, str]] = set()
+    for modulo in sorted((raiz / "src" / "safe_analytics").glob("*.py")):
+        # O nome do arquivo sai de `relative_to(raiz)`, nunca de cortar texto num nome de pasta.
+        # A versao anterior cortava texto no nome da pasta de worktree da maquina de quem
+        # construiu, e este repositorio vai a publico. Em qualquer checkout com outro nome de pasta
+        # aquela linha devolvia o caminho ABSOLUTO inteiro, entao era codigo morto que mentia, e o
+        # portao de segredo nao tinha padrao para ela.
+        nome = modulo.relative_to(raiz).as_posix()
+        medidos |= {(nome, escopo)
+                    for escopo in _escopos_que_usam_o_mapa_inverso(modulo.read_text(encoding="utf-8"))}
+    escritos = set(CHAMADORES_DO_MAPA_INVERSO)
+    faltando = sorted(escritos - medidos)
+    sobrando = sorted(medidos - escritos)
+    assert not (faltando or sobrando), (
+        "o inventario dos chamadores do mapa inverso nao fecha.\n"
+        f"  declarado e nao achado: {faltando}\n"
+        f"  achado e nao declarado: {sobrando}\n"
+        "Cada chamador e uma porta onde rotulo volta a virar identidade. Declare o novo aqui, com o "
+        "motivo, no mesmo commit -- e nao em prosa solta, que foi o defeito que esta guarda fecha."
+    )
+    for chave, motivo in CHAMADORES_DO_MAPA_INVERSO.items():
+        assert len(motivo) > 40, f"{chave}: motivo curto demais"
+
+
+def test_as_formas_de_chamada_que_a_varredura_ve_e_as_que_nao_ve():
+    """EIXO: o ALCANCE da varredura e medido forma por forma, e nao prometido pela igualdade exata.
+
+    Motivo esperado, se falhar: uma forma de chamada mudou de status -- passou a ser vista, ou deixou
+    de ser. Nos dois sentidos reprova: forma que a tabela diz que e vista e nao e torna a igualdade
+    exata do inventario uma precisao falsa; forma que a tabela diz que NAO e vista e passou a ser
+    pode simplesmente entrar no inventario, mas a tabela deixou de descrever o mecanismo.
+
+    Esta e a parte que faltava. A igualdade exata do inventario era cobrada sobre uma varredura que
+    entrava so em `FunctionDef` e casava so o texto do identificador: sete de dez formas passavam
+    caladas. Seis foram fechadas; a setima esta declarada, com motivo e condicao de saida, e este
+    caso afirma que ela de fato NAO e detectada -- lacuna medida, nao lacuna prometida.
+    """
+    vistas, cegas = [], []
+    for forma, esperado, fonte in FORMAS_DE_CHAMADA:
+        escopos = _escopos_que_usam_o_mapa_inverso(fonte)
+        if bool(escopos) != esperado:
+            (vistas if esperado else cegas).append((forma, sorted(escopos)))
+    assert not vistas, (
+        "forma de chamada declarada como VISTA que a varredura nao ve: "
+        + ", ".join(f"{forma} (escopos: {escopos})" for forma, escopos in vistas)
+        + ". Igualdade exata sobre varredura cega e precisao falsa: ou a varredura passa a ver a "
+          "forma, ou ela entra em FORMAS_QUE_A_VARREDURA_NAO_VE com motivo e condicao de saida."
+    )
+    assert not cegas, (
+        "forma de chamada declarada como NAO VISTA que a varredura passou a ver: "
+        + ", ".join(f"{forma} (escopos: {escopos})" for forma, escopos in cegas)
+        + ". Isso e bom, e a tabela tem de acompanhar: mova a forma para `ve=True` e tire-a do furo, "
+          "senao a tabela deixa de descrever o mecanismo e volta a ser promessa."
+    )
+    # E a declaracao do furo fecha com a tabela, nos dois sentidos.
+    nao_vistas = {forma for forma, esperado, _ in FORMAS_DE_CHAMADA if not esperado}
+    assert nao_vistas == set(FORMAS_QUE_A_VARREDURA_NAO_VE), (
+        f"o furo declarado diz {sorted(FORMAS_QUE_A_VARREDURA_NAO_VE)} e a tabela medida diz "
+        f"{sorted(nao_vistas)}. Furo que nao descreve a medida serve para calar surpresa."
+    )
+    for forma, motivo in FORMAS_QUE_A_VARREDURA_NAO_VE.items():
+        assert len(motivo) > 80, f"{forma}: motivo curto demais para um furo declarado"
+    assert len(FORMAS_DE_CHAMADA) >= 10, f"a tabela de formas encolheu para {len(FORMAS_DE_CHAMADA)}"
+    # A varredura tem de ter OLHADO: forma nenhuma detectada e tao suspeito quanto todas.
+    assert sum(1 for _, esperado, _ in FORMAS_DE_CHAMADA if esperado) >= 9
+
+
+# O padrao CONGELADO de caminho de maquina, e ele mora aqui E em `scripts/guard_commit.py`, que roda
+# no gancho de commit. Os dois sao conferidos byte a byte um contra o outro em
+# `test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao`, porque padrao duplicado que divergisse
+# deixaria o gancho passar o que a suite reprova.
+#
+# `.venv` NAO entra: `.venv\\Scripts\\python.exe` e caminho RELATIVO e e o jeito padrao de invocar o
+# interpretador do projeto, escrito nas linhas de uso de quatro scripts. Padrao que grita no legitimo
+# acaba desligado.
+#
+# E O LITERAL DE NOME DE PASTA SAIU, com o motivo medido. Ele era `[\/]<nome>[\/]|<nome>/` para uma
+# pasta de workspace de uma maquina -- isto e, um nome de maquina dentro do padrao que existe para
+# manter esses nomes fora de um repositorio publico. Para ficar, ele precisaria de um motivo escrito
+# que justificasse exatamente a coisa que o padrao proibe, e esse motivo nao existe: a forma de
+# caminho COMPLETO do mesmo vazamento ja e pega genericamente por `orca[\/]+workspaces`, e a forma de
+# nome NU passou a ser coberta pela derivacao da pasta de trabalho (ver abaixo). O que sobra depois
+# dessas duas e furo declarado, medido em
+# `test_o_furo_do_nome_nu_de_pasta_esta_declarado_e_medido`.
+PADRAO_DE_CAMINHO_DE_MAQUINA = (
+    r"[A-Za-z]:[\\/]+Users[\\/]|/home/[a-z]|/Users/[A-Za-z]|"
+    r"orca[\\/]+workspaces"
+)
+
+# Nome nu de pasta que a varredura NAO ve, com motivo e condicao de saida. Qualquer palavra pode ser
+# nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
+# nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
+FURO_DO_NOME_NU_DE_PASTA = (
+    "nome NU de pasta, SEM letra de unidade, nao e detectado por nada: nem pelo padrao congelado nem "
+    "pela sonda do inventario. Qualquer palavra pode ser nome de pasta, e `split('umapasta/')` ou "
+    "`Path('umapasta') / 'dados'` sao indistinguiveis de codigo legitimo. MEDIDO no head final, com "
+    "a arvore conferida limpa: a sonda de caminho absoluto com letra de unidade casa em 9 arquivos "
+    "versionados, 21 linhas, TODAS legitimas e todas declaradas em `CAMINHO_ABSOLUTO_LEGITIMO` -- "
+    "`C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do campo de pasta na tela, os "
+    "caminhos sinteticos do classificador de destino e da rota de pasta, e o caminho de exemplo do "
+    "pacote do Power Query. Padrao generico sobre isso gritaria no legitimo e acabaria desligado, que "
+    "e o mesmo motivo de `.venv` estar fora do congelado. "
+    "O FURO ENCOLHEU e o texto diz o tamanho de agora: caminho COM letra de unidade passou a ter "
+    "pino -- o inventario acima reprova qualquer um novo, declarado ou nao, em qualquer arquivo "
+    "versionado. O que sobra sem testemunha nenhuma e so a forma sem letra de unidade. "
+    "Condicao de saida: nao sai -- a deteccao generica de nome nu nao existe sem reprovar o legitimo."
+)
+
+# As ocorrencias LEGITIMAS, com CONTAGEM EXATA e motivo. Mesma forma do furo declarado: linha nova
+# que case o padrao em qualquer um dos dois arquivos reprova nomeando o arquivo e a contagem.
+CAMINHO_DE_MAQUINA_DECLARADO = {
+    "scripts/teste_sandbox.ps1": (
+        2,
+        "o caminho da area de trabalho DENTRO do Windows Sandbox. `WDAGUtilityAccount` e a conta fixa "
+        "que o Sandbox cria sozinho em qualquer maquina -- nao e usuario desta nem de nenhuma outra, "
+        "e o roteiro precisa do caminho literal para copiar o pacote e disparar o teste lá dentro. "
+        "Este arquivo era INVISIVEL a varredura ate esta rodada, porque ela lia so `.py`.",
+    ),
+    "tests/test_entregas.py": (
+        3,
+        "caminhos SINTETICOS do classificador de destino: o usuario 'A' nao existe em maquina "
+        "nenhuma, e a tabela existe para medir que OneDrive, Dropbox e Box contam como nuvem e "
+        "Toolbox nao. Anteriores a esta rodada, sem nome de maquina nem de usuario real.",
+    ),
+    "tests/test_identidade_auditoria.py": (
+        7,
+        "este arquivo DEFINE o padrao congelado e MEDE as duas pontas dele: os sete casos positivos "
+        "-- caminho de usuario Windows, de usuario Linux, as "
+        "duas formas de caminho completo de pasta de workspace, o caso do furo, e os dois que "
+        "afirmam que o permitido vale SO no arquivo declarado. Varrer o proprio definidor procurando "
+        "o que ele define reprovaria por definicao, e tirar os casos positivos deixaria a guarda "
+        "verde sem nunca ter provado que pega o que promete. O que este arquivo NAO carrega, e nao "
+        "pode: nome de maquina nem nome de pasta -- a parte derivada nunca e escrita.",
+    ),
+}
+
+
+def _universo_de_texto() -> list[str]:
+    """Todo arquivo VERSIONADO que pode carregar texto, derivado como a particao da rodada 5.
+
+    A varredura lia `raiz.rglob("*.py")`. A arvore versionada tem, fora de `.py`, 39 arquivos --
+    `.jsx`, `.js`, `.md`, `.json`, `.html`, `.yml`, `.ps1`, `.toml`, `.mjs`, `.css`, `.svg`, `.cs` e
+    tres sem sufixo -- e caminho de usuario em qualquer um deles nao era visto por ninguem. Medido: o
+    roteiro de Windows Sandbox (`scripts/teste_sandbox.ps1`) carrega duas linhas que casam o padrao e
+    era invisivel.
+    #
+    O universo nao e outra lista a mao: ele sai de `git ls-files`, como a particao total que este
+    repositorio construiu na rodada 5 para a varredura de rotulo, menos os sufixos declarados como
+    binarios ali. Arquivo novo de qualquer tipo entra no universo sem ninguem lembrar de
+    acrescenta-lo.
+    """
+    import subprocess
+    from pathlib import Path as _Path
+
+    from test_sem_rotulo_literal import SUFIXOS_BINARIOS
+
+    raiz = _Path(__file__).resolve().parents[1]
+    saida = subprocess.run(["git", "ls-files", "-z"], cwd=raiz, capture_output=True, check=True)
+    versionados = sorted(nome for nome in saida.stdout.decode("utf-8").split("\0") if nome)
+    return [nome for nome in versionados if _Path(nome).suffix not in SUFIXOS_BINARIOS]
+
+
+def test_nenhum_caminho_de_maquina_nos_testes_nem_no_produto():
+    """EIXO: nome de pasta de workspace, caminho de usuario ou nome de maquina reprova, com arquivo.
+
+    Motivo esperado, se falhar: um arquivo versionado passou a carregar caminho de usuario, o nome
+    desta maquina ou o nome da pasta em que esta arvore esta. Este repositorio vai a publico, e
+    `tests/test_identidade_auditoria.py` chegou a carregar o nome da pasta de worktree de quem
+    construiu sem o portao de segredo ter padrao para isso -- e o portao passou.
+
+    DUAS VERIFICACOES, lado a lado, porque elas tem naturezas diferentes:
+
+      - o padrao CONGELADO, que e igual byte a byte ao do portao de commit;
+      - os padroes DERIVADOS de quem roda (nome da maquina, nome da pasta de trabalho), que nao
+        podem morar num padrao congelado porque escrever o nome seria cometer o vazamento dentro da
+        guarda que o proibe. Eles vem de `guard_commit`, que e o mesmo lugar de onde o portao os
+        tira -- uma implementacao, dois chamadores, e a suite confere que as duas portas usam a
+        mesma.
+
+    A declaracao e conferida NOS DOIS SENTIDOS, com contagem: arquivo que diz carregar o padrao tem
+    de carregar exatamente aquele numero de linhas, e arquivo que nao diz nao pode carregar nenhuma.
+    Assim a marca nao serve para calar uma surpresa.
+
+    A falha nomeia ARQUIVO E LINHA e **nao** o conteudo da linha: imprimir o trecho casado poria o
+    nome da maquina no log do CI, que e publico. O endereco basta para quem vai consertar.
+    """
+    import re as _re
+    from pathlib import Path as _Path
+
+    from guard_commit import motivos_de_inaplicavel, padroes_derivados
+
+    raiz = _Path(__file__).resolve().parents[1]
+    congelado = _re.compile(PADRAO_DE_CAMINHO_DE_MAQUINA, _re.I)
+    derivados = padroes_derivados(raiz)
+    universo = _universo_de_texto()
+    assert len(universo) >= 140, f"so {len(universo)} arquivo(s) no universo; a varredura pode estar cega"
+    assert sum(1 for n in universo if not n.endswith(".py")) >= 30, (
+        "o universo perdeu os arquivos que nao sao .py, que e exatamente o que esta rodada abriu"
+    )
+
+    por_arquivo: dict[str, list[str]] = {}
+    for nome in universo:
+        try:
+            conteudo = (raiz / nome).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue  # arquivo que nao e texto utf-8 nao carrega caminho legivel
+        linhas = []
+        for numero, linha in enumerate(conteudo.splitlines(), start=1):
+            if congelado.search(linha):
+                linhas.append(f"linha {numero} (padrao congelado)")
+            else:
+                bruta = linha.encode("utf-8")
+                casou = [rotulo for rotulo, padrao in derivados.items() if padrao.search(bruta)]
+                if casou:
+                    linhas.append(f"linha {numero} ({', '.join(sorted(casou))})")
+        if linhas:
+            por_arquivo[nome] = linhas
+    assert len(por_arquivo) < 20, "a varredura pode estar cega ou o padrao largo demais"
+    # E os derivados que NAO entraram ficam ditos, com o motivo, em vez de sumirem calados.
+    inaplicaveis = motivos_de_inaplicavel(raiz)
+    for rotulo, motivo in inaplicaveis.items():
+        assert len(motivo) > 40, f"{rotulo}: declarado inaplicavel sem motivo escrito"
+
+    nao_declarados = {rel: linhas for rel, linhas in por_arquivo.items()
+                      if rel not in CAMINHO_DE_MAQUINA_DECLARADO}
+    assert not nao_declarados, (
+        "caminho de maquina em arquivo versionado que ninguem declarou:\n"
+        + "\n".join(f"  {rel}\n      " + "\n      ".join(linhas) for rel, linhas in sorted(nao_declarados.items()))
+        + "\n\nNome de pasta de workspace, caminho de usuario e nome de maquina nao entram num "
+          "repositorio que vai a publico. Derive caminho de `relative_to` da raiz, nunca cortando "
+          "texto num nome de pasta local."
+    )
+    erradas = {}
+    for rel, (quantas, motivo) in CAMINHO_DE_MAQUINA_DECLARADO.items():
+        medidas = len(por_arquivo.get(rel, []))
+        if medidas != quantas:
+            erradas[rel] = (medidas, quantas)
+        assert len(motivo) > 80, f"{rel}: motivo curto demais"
+    assert not erradas, (
+        "contagem de caminho de maquina declarado que nao fecha (medido, escrito): "
+        + ", ".join(f"{rel}: medido {m}, escrito {e}" for rel, (m, e) in sorted(erradas.items()))
+        + ". Linha nova que case o padrao e decisao para tomar na hora, nao numero para atualizar."
+    )
+
+
+def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
+    """O gancho de commit tem de reprovar o que esta guarda reprova, senao o padrao mora em dois.
+
+    Motivo esperado, se falhar: `scripts/guard_commit.py` perdeu o padrao de caminho de maquina, ou
+    os dois divergiram. O portao do commit e o que pega a linha ANTES de ela entrar; esta guarda e o
+    que pega depois. Divergentes, o commit passa o que a suite reprova -- que foi exatamente o que
+    aconteceu com o nome de pasta de worktree desta rodada.
+    """
+    from guard_commit import SECRET_PATTERNS, check_content
+
+    assert "caminho de maquina" in SECRET_PATTERNS, (
+        "o portao de commit nao tem padrao de caminho de maquina. Ele deixou entrar um corte por "
+        "nome de pasta local, e e ele que roda antes de o commit existir."
+    )
+    assert SECRET_PATTERNS["caminho de maquina"].pattern.decode("utf-8") == PADRAO_DE_CAMINHO_DE_MAQUINA, (
+        "o padrao do portao de commit divergiu do desta guarda. Padrao em dois lugares que discordam "
+        "deixa uma das duas portas aberta."
+    )
+    # E as duas listas de permitido nao podem divergir: o portao diz QUAIS arquivos podem carregar
+    # o padrao, esta guarda diz QUANTAS linhas em cada um. Lista so num dos dois lugares deixaria a
+    # contagem sem quem a prendesse, ou o commit do proprio padrao impossivel.
+    from guard_commit import CAMINHO_DE_MAQUINA_PERMITIDO
+
+    assert CAMINHO_DE_MAQUINA_PERMITIDO == set(CAMINHO_DE_MAQUINA_DECLARADO), (
+        f"o portao permite {sorted(CAMINHO_DE_MAQUINA_PERMITIDO)} e esta guarda declara "
+        f"{sorted(CAMINHO_DE_MAQUINA_DECLARADO)}. Arquivo permitido no portao e nao declarado aqui "
+        "carrega o padrao sem contagem que o prenda; o contrario torna o commit dele impossivel."
+    )
+    # E o permitido vale SO no arquivo declarado: o mesmo conteudo em outro arquivo reprova.
+    assert check_content(b'x = "/home/joao/dados"', "tests/test_identidade_auditoria.py") is None
+    assert check_content(b'x = "/home/joao/dados"', "src/safe_analytics/service.py") == "caminho de maquina"
+
+    # E as duas pontas do CONGELADO, medidas: o que tem de reprovar reprova, o que e legitimo passa.
+    # O caso que media o literal de nome de pasta passou a medir a FORMA e nao o nome: a forma de
+    # caminho completo do mesmo vazamento, que e generica.
+    assert check_content(rb"C:\Users\Maria\dados") == "caminho de maquina"
+    assert check_content(b"/home/joao/projeto") == "caminho de maquina"
+    assert check_content(rb"D:\orca\workspaces\projeto\pasta") == "caminho de maquina"
+    assert check_content(b'rel = caminho.split("/orca/workspaces/x/")[-1]') == "caminho de maquina"
+    assert check_content(rb"Uso:  .venv\Scripts\python.exe scripts\e2e.py") is None
+    assert check_content(b"caminho = Path(__file__).resolve().parents[1]") is None
+
+    # E OS DERIVADOS vem do MESMO lugar nas duas portas. Sem isto a parte derivada moraria numa porta
+    # so: na suite (e o gancho deixaria entrar) ou no gancho (e conteudo pre-existente passaria).
+    from pathlib import Path as _Path
+
+    from guard_commit import padroes_derivados
+
+    raiz = _Path(__file__).resolve().parents[1]
+    do_portao = padroes_derivados(raiz)
+    assert do_portao is not None and isinstance(do_portao, dict), (
+        "o portao deixou de expor os padroes derivados, entao a suite nao tem como usar os mesmos"
+    )
+    assert set(do_portao) <= {"nome de maquina", "pasta de workspace"}, (
+        f"rotulo derivado que esta guarda nao conhece: {sorted(set(do_portao) - {chr(0)})}"
+    )
+
+
+# ------------------------------------------------------------------------------------------------
+# O INVENTARIO DA SONDA LARGA: caminho absoluto com letra de unidade, contado arquivo por arquivo
+# ------------------------------------------------------------------------------------------------
+#
+# O furo do eixo de nome nu de pasta era prosa: "a maioria das ocorrencias e legitima". Agora e
+# MEDIDA, na mesma forma que `CAMINHO_DE_MAQUINA_DECLARADO` ja usa -- contagem exata por arquivo,
+# motivo escrito em cada um, e zero nao declaradas.
+#
+# A sonda e mais larga que o padrao do portao DE PROPOSITO, e ela nao entra no portao: as ocorrencias
+# abaixo sao todas legitimas, e padrao que grita no legitimo acaba desligado. O que esta tabela faz e
+# outra coisa -- ela prende o INVENTARIO, para caminho absoluto novo em qualquer arquivo versionado
+# mudar uma contagem e reprovar nomeando o arquivo.
+#
+# ASSIMETRIA ENTRE AS DUAS PORTAS, e a condicao que a torna aceitavel, dita junto porque sem ela a
+# frase seria mais larga que o medido: para ESTE eixo a suite pega mais que o portao de commit --
+# caminho com letra de unidade passa pelo gancho e e a suite que o reprova depois. Isso so e
+# inofensivo PORQUE `main` e alcancada apenas por PR, e toda PR roda a suite no CI.
+#
+# A condicao nao esta garantida: este repositorio NAO tem protecao de branch em `main`. Enquanto nao
+# tiver, um push direto em `main` pula a suite inteira, e ai a porta mais larga e justamente a que
+# nao roda. A divida de protecao de branch e do coordenador com o dono e ainda nao foi decidida; no
+# dia em que a resposta for "nao", esta assimetria deixa de ser inofensiva e o inventario precisa de
+# outra casa.
+#
+# Antes do item 6 desta rodada havia SETE linhas que eram estrutura local de verdade, em tres
+# arquivos: `scripts/preparar_malhas.py` (docstring e os dois defaults de `sys.argv`),
+# `scripts/validar_estudos.py` (duas constantes de modulo) e `VALIDACAO.md` (a raiz, em prosa). As
+# tres saíram: a pasta passa a vir de argumento ou de `SAFE_ANALYTICS_DADOS`, e a ausencia dela e
+# erro nomeado. Hoje sao ZERO reais contra as legitimas abaixo.
+SONDA_DE_CAMINHO_ABSOLUTO = r"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}"
+
+CAMINHO_ABSOLUTO_LEGITIMO = {
+    "frontend/src/App.jsx": (
+        1,
+        "texto de EXEMPLO do campo de pasta na tela (`placeholder`): mostra ao usuario a forma de um "
+        "caminho local e de um caminho de rede. Nao e caminho de maquina nenhuma.",
+    ),
+    "scripts/build_portable.py": (
+        2,
+        "caminhos do PROPRIO WINDOWS: o compilador C# do .NET Framework e a pasta `System32`. Sao "
+        "iguais em qualquer maquina Windows e o empacotamento precisa deles por caminho absoluto.",
+    ),
+    "scripts/teste_pacote_limpo.py": (
+        2,
+        "um exemplo de pasta com espaco e acento na docstring, que e o que o teste existe para "
+        "exercitar, e a reserva `C:\\Windows` quando a variavel `SystemRoot` nao vem do ambiente.",
+    ),
+    "scripts/teste_sandbox.ps1": (
+        2,
+        "a area de trabalho DENTRO do Windows Sandbox: `WDAGUtilityAccount` e a conta que o Sandbox "
+        "cria sozinho em qualquer maquina, e o roteiro precisa do caminho literal para copiar o "
+        "pacote e disparar o teste la dentro.",
+    ),
+    "src/safe_analytics/exportacao.py": (
+        1,
+        "caminho de EXEMPLO dentro da consulta Power Query que o programa gera: o cliente troca pelo "
+        "caminho dele ao abrir no Power BI. Nao e pasta de maquina nenhuma.",
+    ),
+    "tests/test_entregas.py": (
+        4,
+        "caminhos SINTETICOS do classificador de destino: o usuario 'A' nao existe em maquina "
+        "nenhuma, e a tabela existe para medir que OneDrive, Dropbox, Box e Meu Drive contam como "
+        "nuvem, que Toolbox nao conta, e que caminho de rede conta como rede.",
+    ),
+    "tests/test_exportacao.py": (
+        1,
+        "a asercao sobre o caminho de exemplo da consulta Power Query: ela cita o mesmo texto que "
+        "`exportacao.py` gera, e tirar a citacao deixaria a asercao sem o que afirmar.",
+    ),
+    "tests/test_identidade_auditoria.py": (
+        6,
+        "este arquivo DEFINE a sonda e os casos positivos do padrao congelado: a expressao da sonda, "
+        "o motivo desta tabela e o de `teste_pacote_limpo`, que citam `C:\\Windows`, e os tres casos que afirmam que caminho de "
+        "usuario e caminho completo de workspace reprovam. Varrer o definidor procurando o que ele "
+        "define reprovaria por definicao.",
+    ),
+    "tests/test_plataforma.py": (
+        2,
+        "caminhos SINTETICOS da rota que escolhe pasta: o teste manda um caminho e confere que a API "
+        "devolve o mesmo, sem tocar em disco. Nao e pasta de maquina nenhuma.",
+    ),
+}
+
+
+def test_o_inventario_de_caminho_absoluto_esta_medido_arquivo_por_arquivo():
+    """EIXO: caminho absoluto novo em arquivo versionado muda uma contagem e reprova NOMEANDO.
+
+    Motivo esperado, se falhar: ou apareceu caminho absoluto em arquivo que nao declara nenhum -- e
+    aí a pergunta e se ele e estrutura local de quem desenvolve, que nao entra num repositorio
+    publico --, ou uma contagem declarada deixou de fechar.
+
+    Este e o pino que faltava ao eixo de nome nu de pasta. Ele NAO e regra nova no portao: a sonda e
+    mais larga que o padrao do portao de proposito, porque as ocorrencias que ela acha hoje sao todas
+    legitimas e padrao que grita no legitimo acaba desligado. O que ele prende e o INVENTARIO.
+    """
+    import re as _re
+    from pathlib import Path as _Path
+
+    raiz = _Path(__file__).resolve().parents[1]
+    sonda = _re.compile(SONDA_DE_CAMINHO_ABSOLUTO, _re.I)
+    por_arquivo: dict[str, int] = {}
+    for nome in _universo_de_texto():
+        try:
+            conteudo = (raiz / nome).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        quantas = sum(1 for linha in conteudo.splitlines() if sonda.search(linha))
+        if quantas:
+            por_arquivo[nome] = quantas
+
+    # A SONDA TEM DE TER OLHADO. Sonda cega acha zero, e zero nao declarado passa vazio -- que e o
+    # modo de falhar desta familia inteira, e o motivo de esta asercao vir primeiro.
+    total = sum(por_arquivo.values())
+    assert total >= 15, (
+        f"a sonda achou so {total} linha(s) em {len(por_arquivo)} arquivo(s). Ela pode estar cega, e "
+        "contagem zero passaria vazia por nao ter olhado."
+    )
+
+    nao_declarados = {nome: q for nome, q in por_arquivo.items()
+                      if nome not in CAMINHO_ABSOLUTO_LEGITIMO}
+    assert not nao_declarados, (
+        "caminho absoluto com letra de unidade em arquivo versionado que ninguem declarou:\n"
+        + "\n".join(f"  {nome}: {q} linha(s)" for nome, q in sorted(nao_declarados.items()))
+        + "\n\nSe for estrutura local de quem desenvolve, ela nao entra num repositorio que vai a "
+          "publico: a pasta vem de argumento ou de variavel de ambiente, e a ausencia dela e erro "
+          "nomeado (ver `scripts/pastas_locais.py`). Se for legitimo, declare aqui com motivo."
+    )
+    erradas = {}
+    for nome, (quantas, motivo) in CAMINHO_ABSOLUTO_LEGITIMO.items():
+        medidas = por_arquivo.get(nome, 0)
+        if medidas != quantas:
+            erradas[nome] = (medidas, quantas)
+        assert len(motivo) > 80, f"{nome}: motivo curto demais para uma ocorrencia declarada"
+    assert not erradas, (
+        "contagem de caminho absoluto declarado que nao fecha (medido, escrito): "
+        + ", ".join(f"{nome}: medido {m}, escrito {e}" for nome, (m, e) in sorted(erradas.items()))
+        + ". Linha nova e decisao para tomar na hora, nao numero para atualizar."
+    )
+    # E os tres arquivos que carregavam estrutura local de verdade continuam sem nenhuma.
+    for limpo in ("scripts/preparar_malhas.py", "scripts/validar_estudos.py", "VALIDACAO.md"):
+        assert limpo not in por_arquivo, (
+            f"{limpo} voltou a carregar caminho absoluto. A pasta vem de argumento ou de "
+            "`SAFE_ANALYTICS_DADOS`, e default local de volta e o defeito que o item 6 fechou."
+        )
+
+
+def test_os_dois_portoes_concordam_sobre_quais_arquivos_tambem():
+    """EIXO: nenhum arquivo versionado pode ser reprovado pelo portao e invisivel a esta varredura.
+
+    O teste que compara os dois padroes byte a byte nao pega esta porta, porque o padrao e o MESMO; o
+    que divergia era o CONJUNTO DE ARQUIVOS sobre o qual cada um rodava. Medido antes desta rodada:
+    `scripts/teste_sandbox.ps1` carrega duas linhas que o portao de commit reprova, e a varredura --
+    que lia so `.py` -- nunca o via. A suite ficava verde em cima de um arquivo que o portao bloqueia,
+    e o proximo commit que tocasse aquele arquivo seria barrado sem saida declarada: a pessoa
+    descobre isso no meio de outro trabalho, e o reflexo e desligar o portao.
+
+    Divergencia entre as duas portas e porta aberta NOS DOIS SENTIDOS: aqui ela bloqueava o legitimo,
+    e na direcao oposta ela passaria o ilegitimo.
+
+    Motivo esperado, se falhar: um arquivo versionado passou a ser reprovado pelo portao sem estar
+    declarado aqui -- ou seja, ou o conteudo sai, ou ele entra na lista com motivo e contagem.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import CAMINHO_DE_MAQUINA_PERMITIDO, check_content
+
+    raiz = _Path(__file__).resolve().parents[1]
+    universo = _universo_de_texto()
+    reprovados: dict[str, str] = {}
+    for nome in universo:
+        try:
+            bruto = (raiz / nome).read_bytes()
+        except OSError:
+            continue
+        # O portao com o caminho REAL: e assim que ele roda no gancho, arquivo por arquivo.
+        veredito = check_content(bruto, nome, raiz)
+        if veredito is not None:
+            reprovados[nome] = veredito
+
+    nao_declarados = {nome: v for nome, v in reprovados.items()
+                      if nome not in CAMINHO_DE_MAQUINA_PERMITIDO}
+    assert not nao_declarados, (
+        "arquivo versionado que o PORTAO DE COMMIT reprova e que esta varredura nao declara:\n"
+        + "\n".join(f"  {nome}: {veredito}" for nome, veredito in sorted(nao_declarados.items()))
+        + "\n\nOs dois portoes tem de concordar sobre QUAIS ARQUIVOS, e nao so sobre qual padrao. "
+          "Enquanto nao concordam, a suite fica verde em cima de um arquivo que o commit bloqueia, e "
+          "quem tocar nele descobre no meio de outro trabalho -- e desliga o portao."
+    )
+    # E o outro sentido: arquivo permitido no portao tem de estar DENTRO do universo que a varredura
+    # olha, senao a permissao vale sobre algo que ninguem conta.
+    fora_do_universo = sorted(set(CAMINHO_DE_MAQUINA_PERMITIDO) - set(universo))
+    assert not fora_do_universo, (
+        f"arquivo permitido no portao que a varredura nem olha: {fora_do_universo}. A permissao "
+        "existe para ser contada, e contagem sobre arquivo invisivel nao prende nada."
+    )
+    # E a guarda tem de ter OLHADO: o universo inclui os tipos que nao sao `.py`, que e onde a
+    # divergencia morava.
+    assert any(not nome.endswith(".py") for nome in CAMINHO_DE_MAQUINA_PERMITIDO), (
+        "nenhum arquivo que nao e .py esta na lista de permitidos; a divergencia que esta guarda "
+        "fecha era exatamente num `.ps1`, e sem ele o cruzamento nao mede o caso que aconteceu"
+    )
+
+
+def test_a_verificacao_derivada_pega_o_nome_de_quem_roda():
+    """EIXO: nome da maquina e nome da pasta de trabalho, derivados, reprovam em arquivo versionado.
+
+    Motivo esperado, se falhar: a verificacao derivada saiu, ou deixou de ser usada por uma das duas
+    portas. A docstring e a mensagem de falha da varredura prometem "nome de maquina" desde que o
+    padrao existe, e o padrao congelado nunca teve isso: o nome desta maquina entrava em qualquer
+    arquivo versionado e as duas portas passavam caladas.
+
+    O nome NUNCA e escrito: ele e derivado aqui, usado em memoria e descartado. Escreve-lo seria
+    cometer o vazamento dentro da guarda que o proibe, num repositorio que vai a publico -- e e por
+    isso que esta parte nao cabe no padrao congelado que o portao compara byte a byte.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import check_content, nome_da_maquina, nome_da_pasta_de_trabalho, padroes_derivados
+
+    raiz = _Path(__file__).resolve().parents[1]
+    derivados = padroes_derivados(raiz)
+    maquina, motivo_maquina = nome_da_maquina()
+    pasta, motivo_pasta = nome_da_pasta_de_trabalho(raiz)
+
+    # A guarda tem de ter OLHADO: nenhum dos dois derivado e tao suspeito quanto os dois.
+    assert derivados or (motivo_maquina and motivo_pasta), (
+        "nenhum padrao derivado entrou e nenhum motivo foi declarado: a verificacao esta cega"
+    )
+
+    for rotulo, nome in (("nome de maquina", maquina), ("pasta de workspace", pasta)):
+        if nome is None:
+            continue  # inaplicavel nesta maquina, com o motivo medido no caso de baixo
+        # Arquivo sintetico CARREGANDO o nome derivado: reprova, e reprova com o rotulo certo.
+        com = f'ALVO = "{nome}"\n'.encode("utf-8")
+        assert check_content(com, "", raiz) == rotulo, (
+            f"{rotulo}: conteudo carregando o nome derivado passou pelo portao"
+        )
+        # O MESMO conteudo sem o nome: passa. Guarda que reprova tudo nao reprova nada.
+        sem = com.replace(nome.encode("utf-8"), b"nome-que-nao-e-de-ninguem")
+        assert check_content(sem, "", raiz) is None, (
+            f"{rotulo}: o conteudo sem o nome derivado tambem reprovou; o padrao esta largo demais"
+        )
+        # E fronteira de palavra: o nome colado dentro de outra palavra NAO conta.
+        colado = f'x = "prefixo{nome}sufixo"\n'.encode("utf-8")
+        assert check_content(colado, "", raiz) is None, (
+            f"{rotulo}: o padrao derivado casou o nome dentro de outra palavra, sem fronteira"
+        )
+        # E o permitido do padrao congelado NAO alcanca o derivado: nem nos definidores.
+        assert check_content(com, "tests/test_identidade_auditoria.py", raiz) == rotulo, (
+            f"{rotulo}: o permitido do congelado passou a valer para o derivado"
+        )
+
+
+def test_o_ramo_de_nome_generico_demais_esta_declarado_e_medido():
+    """O que acontece quando o nome derivado e generico demais: INAPLICAVEL, com o motivo nomeado.
+
+    A escolha entre "inaplicavel" e "acusa" e deliberada e fica presa aqui. Uma maquina chamada
+    `test` ou `dev` faria a busca acusar o repositorio inteiro, e guarda que grita no legitimo acaba
+    desligada -- e o mesmo principio que deixou `.venv` fora do padrao congelado. Entao nome generico
+    demais nao e procurado, e a verificacao DIZ que nao esta sendo aplicada.
+
+    Motivo esperado, se falhar: o ramo mudou de comportamento sem a escolha ser revista -- passou a
+    acusar, ou passou a calar sem dizer.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import GENERICOS_DEMAIS, MINIMO_DO_NOME, _procuravel, motivos_de_inaplicavel
+
+    # Nome curto, nome generico, nome vazio e nome com caractere estranho: nenhum e procurado, e
+    # cada um diz por que.
+    for entrada, pedaco in (("pc", "minimo"), ("desktop", "genericos"), ("", "nao foi possivel"),
+                            ("nome com espaco", "caractere")):
+        nome, motivo = _procuravel(entrada)
+        assert nome is None, f"{entrada!r} foi aceito como procuravel; ele acusaria o legitimo"
+        assert pedaco in motivo, f"{entrada!r}: o motivo nao diz o que esta errado: {motivo!r}"
+        assert len(motivo) > 40, f"{entrada!r}: motivo curto demais"
+
+    # E um nome que PASSA o crivo e de fato procurado -- senao o crivo reprovaria tudo.
+    nome, motivo = _procuravel("maquina-de-alguem")
+    assert nome == "maquina-de-alguem" and motivo == "", f"nome legitimo recusado: {motivo!r}"
+    assert len(GENERICOS_DEMAIS) >= 20 and MINIMO_DO_NOME >= 5, (
+        "a lista de genericos ou o minimo encolheu; o crivo pode ter deixado de crivar"
+    )
+
+    # E quando um derivado nao entra, o motivo esta disponivel para a varredura dizer -- em vez de o
+    # eixo sumir calado, que e a classe de defeito desta rodada.
+    motivos = motivos_de_inaplicavel(_Path(__file__).resolve().parents[1])
+    for rotulo, motivo in motivos.items():
+        assert len(motivo) > 40, f"{rotulo}: inaplicavel sem motivo escrito"
+
+
+def test_o_furo_do_nome_nu_de_pasta_esta_declarado_e_medido():
+    """O furo que sobra depois da derivacao: nome NU de pasta que nao e o desta arvore.
+
+    Qualquer palavra pode ser nome de pasta, entao o eixo e genuinamente indetectavel em geral. O que
+    a derivacao cobre e o nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que
+    vaza. O resto e furo, e este caso afirma que ele NAO e detectado -- lacuna medida, nao prometida.
+
+    Motivo esperado, se falhar: ou a deteccao generica desse eixo apareceu (bom: tire o furo e mova a
+    cena para os casos positivos), ou o furo deixou de descrever a medida.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import check_content
+
+    raiz = _Path(__file__).resolve().parents[1]
+    # Nome nu de pasta que nao e o desta arvore nem de maquina nenhuma: NAO detectado.
+    assert check_content(b'rel = caminho.split("uma-pasta-qualquer/")[-1]', "", raiz) is None, (
+        "o nome nu de pasta desconhecido passou a ser detectado. Se a deteccao generica existe agora, "
+        "o furo declarado tem de sair e esta cena vira caso positivo."
+    )
+    # E a forma de CAMINHO COMPLETO do mesmo vazamento continua pega, genericamente.
+    assert check_content(rb"C:\orca\workspaces\uma-pasta-qualquer\x", "", raiz) == "caminho de maquina"
+    # O furo tem motivo e condicao de saida escritos.
+    assert len(FURO_DO_NOME_NU_DE_PASTA) > 200, "o furo do nome nu esta sem motivo escrito"
+    assert "ondicao de saida" in FURO_DO_NOME_NU_DE_PASTA, "o furo esta sem condicao de saida"
+    # E o literal de nome de pasta NAO voltou ao padrao congelado: ele era um nome de maquina dentro
+    # do padrao que existe para manter esses nomes fora de um repositorio publico.
+    assert "workspaces" in PADRAO_DE_CAMINHO_DE_MAQUINA, "a forma generica do caminho completo saiu"
+    assert PADRAO_DE_CAMINHO_DE_MAQUINA.count("|") == 3, (
+        f"o padrao congelado mudou de tamanho: {PADRAO_DE_CAMINHO_DE_MAQUINA!r}. Alternativa nova "
+        "nele tem de ser GENERICA -- nome proprio de maquina ou de pasta nao entra em padrao escrito."
+    )
+
+
+def test_a_prosa_do_modulo_do_cofre_diz_o_medido():
+    """EIXO: a docstring do modulo que define a verdade do cofre nao pode contradizer o modulo.
+
+    Motivo esperado, se falhar: a prosa voltou a negar o mapa inverso que mora ali, ou voltou a
+    apontar a funcao para `service`, ou voltou a cravar um numero de chamadores em prosa solta.
+    """
+    import re as _re
+    from pathlib import Path as _Path
+
+    raiz = _Path(__file__).resolve().parents[1]
+    modulo = raiz / "src" / "safe_analytics" / "rotulos_auditoria.py"
+    fonte = modulo.read_text(encoding="utf-8")
+    docstring = fonte.split('"""')[1]
+
+    assert FRASE_QUE_MENTIA not in docstring, (
+        f"a prosa voltou a dizer {FRASE_QUE_MENTIA!r}, e `GRAVADOS_0_22` -- rotulo -> codigo para os "
+        "oito enums -- mora neste mesmo arquivo. Prosa que nega o proprio modulo desorienta quem "
+        "procura o mecanismo, e este e o primeiro arquivo onde alguem procura."
+    )
+    assert "GRAVADOS_0_22" in docstring, (
+        "a prosa nao nomeia `GRAVADOS_0_22` como o mapa inverso que mora aqui. O leitor tem de saber "
+        "que ele existe e que e congelado, senao procura em outro modulo."
+    )
+    assert "identidade.codigo_de_rotulo" in docstring, (
+        "a prosa nao aponta para `identidade.codigo_de_rotulo`, que e onde a funcao mora. "
+        "`service._codigo_de_rotulo` e so o nome reimportado."
+    )
+    # E o fato contavel nao volta para a prosa: numero de chamadores escrito em palavra ou digito.
+    numeros = _re.findall(r"\b(um|dois|tres|quatro|cinco|seis|sete|oito|\d+)\s+chamador", docstring)
+    assert not numeros, (
+        f"a prosa voltou a cravar o numero de chamadores ({numeros}). Fato contavel vem de onde um "
+        "teste o prende: test_os_chamadores_do_mapa_inverso_estao_inventariados."
+    )
+    assert "test_os_chamadores_do_mapa_inverso_estao_inventariados" in docstring, (
+        "a prosa tirou o numero e nao disse onde ele e conferido; o leitor fica sem o inventario."
+    )

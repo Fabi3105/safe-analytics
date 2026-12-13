@@ -7,6 +7,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .identidade import texto_da_trilha
+
 GENESIS = "0" * 64
 
 
@@ -45,8 +47,12 @@ def _describe(details: dict) -> str:
         parts.append(f"{details['pontos']} pontos de foco")
     if "quantidade" in details:
         parts.append(f"{details['quantidade']} painéis")
-    if "situacao" in details:
-        parts.append(str(details["situacao"]))
+    # Identidade de enum PASSA PELA IDENTIDADE, tambem aqui. Este detalhe vai para a secao 11 do
+    # PDF e do DOCX entregues (`audit_report`, tabela da trilha), entao `str()` do rotulo gravado
+    # era o documento imprimindo texto de enum que nenhuma guarda havia olhado -- o nono sitio.
+    identidade = texto_da_trilha(details)
+    if identidade:
+        parts.append(identidade)
     return ", ".join(parts) or "–"
 
 

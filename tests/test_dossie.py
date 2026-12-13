@@ -47,10 +47,10 @@ def test_dossie_completo_e_sem_dado_pessoal(servico):
     doc = criar(service, fonte)
     service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
     dossie = service.generate_dossier(doc["id"])
-    assert dossie["parecer"]["situacao"] in {"Apta", "Apta com ressalvas"} and dossie["parecer"]["trilha_integra"]
-    assert dossie["reprodutibilidade"]["contagem"]["Reproduzido"] == dossie["reprodutibilidade"]["total"]
+    assert dossie["parecer"]["codigo"] in {"apta", "apta_com_ressalvas"} and dossie["parecer"]["trilha_integra"]
+    assert dossie["reprodutibilidade"]["contagem_codigo"]["reproduzido"] == dossie["reprodutibilidade"]["total"]
     grupos = next(f for f in dossie["resultados"] if f["tipo"] == "diferenca" and "canal" in f["colunas"] and "receita" in f["colunas"])
-    assert grupos["sustentacao"] == "Significativo" and grupos["relevancia"] == "Alta" and grupos["efeito"]["banda"] == "Grande"
+    assert grupos["sustentacao"] == "Significativo" and grupos["codigo"] == "alta" and grupos["efeito"]["banda"] == "Grande"
     assert grupos["intervalo"]["inferior"] > 150 and grupos["intervalo"]["superior"] < 250
     assert grupos["p_ajustado"] is not None and grupos["metodo"].startswith("Kruskal")
     assert {d["coluna"] for d in dossie["descritivas"]} >= {"receita", "custo"}
@@ -78,12 +78,12 @@ def test_sem_efeito_real_nao_e_sustentado(tmp_path):
         perfil = profile_source(source)
         item = {"id": "x", "tipo": "diferenca", "tipo_nome": "D", "titulo": "t", "por_que": "p", "colunas": ["canal", "receita"]}
         achado = evaluate_findings(source, perfil, [item], ["x"])[0]
-    assert achado["relevancia"] == "Não sustentada" and achado["sustentacao"] == "Não significativo"
+    assert achado["codigo"] == "nao_sustentada" and achado["sustentacao"] == "Não significativo"
 
 
 def test_efeito_minusculo_em_base_grande_nao_vira_alta():
     entrada = {"tipo": "diferenca", "p_ajustado": 1e-20, "efeito": {"banda": "Desprezível"}}
-    assert _classify(entrada)["relevancia"] == "Baixa"
+    assert _classify(entrada)["codigo"] == "baixa"
 
 
 def test_multiplas_comparacoes_sao_corrigidas(tmp_path):
@@ -108,8 +108,8 @@ def test_detecta_fonte_alterada(servico):
     with fonte.open("a", encoding="utf-8") as handle:
         handle.write(f"\n99999;{NOME}X;Web;9000.00;1.00;2024-06-10")
     dossie = service.generate_dossier(doc["id"])
-    assert not dossie["reprodutibilidade"]["fonte_inalterada"] and dossie["reprodutibilidade"]["contagem"]["Fonte alterada"] > 0
-    assert dossie["parecer"]["situacao"] == "Apta com ressalvas"
+    assert not dossie["reprodutibilidade"]["fonte_inalterada"] and dossie["reprodutibilidade"]["contagem_codigo"]["fonte_alterada"] > 0
+    assert dossie["parecer"]["codigo"] == "apta_com_ressalvas"
 
 
 def test_resultado_adulterado_e_nao_apto(servico):
@@ -119,9 +119,9 @@ def test_resultado_adulterado_e_nao_apto(servico):
     salvo["resultado"]["paineis"]["p_total"]["linhas"] = [[1]]
     service.vault.write_json(f"analises/{doc['id']}", salvo)
     dossie = service.generate_dossier(doc["id"])
-    assert dossie["reprodutibilidade"]["contagem"]["Divergente"] == 1 and dossie["parecer"]["situacao"] == "Não apta"
+    assert dossie["reprodutibilidade"]["contagem_codigo"]["divergente"] == 1 and dossie["parecer"]["codigo"] == "nao_apta"
     # O dossie diz qual painel, a causa provavel e como corrigir, sem repetir o motivo.
-    linha = next(p for p in dossie["reprodutibilidade"]["paineis"] if p["status"] == "Divergente")
+    linha = next(p for p in dossie["reprodutibilidade"]["paineis"] if p["codigo"] == "divergente")
     assert linha["diagnostico"]["codigo"] == "desatualizado" and linha["diagnostico"]["linhas_diferentes"] == 1
     assert any(linha["titulo"] in motivo and "Atualizar a análise" in motivo for motivo in dossie["parecer"]["motivos"])
     assert len(dossie["parecer"]["motivos"]) == len(set(dossie["parecer"]["motivos"]))
@@ -129,7 +129,7 @@ def test_resultado_adulterado_e_nao_apto(servico):
     assert linha["titulo"] in ponto["evidencia"] and "Atualizar a análise" in ponto["recomendacao"]
     # A correcao indicada resolve: atualizar recalcula o resultado guardado.
     service.refresh(doc["id"])
-    assert service.generate_dossier(doc["id"])["reprodutibilidade"]["contagem"]["Divergente"] == 0
+    assert service.generate_dossier(doc["id"])["reprodutibilidade"]["contagem_codigo"]["divergente"] == 0
 
 
 def test_painel_cortado_no_limite_e_explicado(servico):
@@ -141,7 +141,7 @@ def test_painel_cortado_no_limite_e_explicado(servico):
     salvo["resultado"]["paineis"]["p_linhas"]["truncado"] = True
     service.vault.write_json(f"analises/{doc['id']}", salvo)
     linha = next(p for p in service.generate_dossier(doc["id"])["reprodutibilidade"]["paineis"] if p["id"] == "p_linhas")
-    assert linha["status"] == "Divergente" and linha["diagnostico"]["codigo"] == "corte" and "GROUP BY" in linha["diagnostico"]["correcao"]
+    assert linha["codigo"] == "divergente" and linha["diagnostico"]["codigo"] == "corte" and "GROUP BY" in linha["diagnostico"]["correcao"]
 
 
 def test_trilha_alterada_e_nao_apta(servico):
@@ -149,7 +149,7 @@ def test_trilha_alterada_e_nao_apta(servico):
     doc = criar(service, fonte)
     caminho = service.audit.path
     caminho.write_text(caminho.read_text(encoding="utf-8").replace('"linhas": 3000', '"linhas": 1'), encoding="utf-8")
-    assert service.generate_dossier(doc["id"])["parecer"]["situacao"] == "Não apta"
+    assert service.generate_dossier(doc["id"])["parecer"]["codigo"] == "nao_apta"
 
 
 def test_conciliacao_fecha_com_fonte(tmp_path):
@@ -233,12 +233,12 @@ def test_revisao_vale_para_o_dossie_lido(servico):
     service, fonte = servico
     doc = criar(service, fonte)
     with pytest.raises(ValueError, match="Gere"):
-        service.save_review(doc["id"], "Auditor", "Aprovado")
+        service.save_review(doc["id"], "Auditor", "aprovado")
     service.generate_dossier(doc["id"])
     with pytest.raises(ValueError, match="Justifique"):
-        service.save_review(doc["id"], "Auditor", "Reprovado", "")
-    revisado = service.save_review(doc["id"], "Auditor Senior", "Aprovado com ressalvas", "COMENTARIO_RESERVADO")
-    assert revisado["revisao"]["decisao"] == "Aprovado com ressalvas"
+        service.save_review(doc["id"], "Auditor", "reprovado", "")
+    revisado = service.save_review(doc["id"], "Auditor Senior", "aprovado_com_ressalvas", "COMENTARIO_RESERVADO")
+    assert revisado["revisao"]["decisao_codigo"] == "aprovado_com_ressalvas"
     assert "COMENTARIO_RESERVADO" not in service.audit.path.read_text(encoding="utf-8")
     novo = service.generate_dossier(doc["id"])
     assert service.get_dossier(doc["id"])["revisao"] is None and service.get_dossier(doc["id"])["revisao_anterior"]["revisor"] == "Auditor Senior"

@@ -7,9 +7,11 @@
 // medido e nao suposto: este arquivo pega transformacao de RENDERIZACAO, ou seja, a tela mostrando
 // diferente do que a API devolveu. Ele NAO pega renomeacao de IDENTIDADE: trocar o rotulo dentro da
 // API move os dois lados da comparacao juntos, e o e2e segue verde. Quem pega renomeacao e
-// tests/test_e2e_sem_rotulo.py, pela guarda de premissa. Identidade independente de idioma so existe
-// a partir do passo 4, com data-situacao na tela e codigo no dossie; ate la o unico rotulo escrito
-// aqui e o Conforme do checklist, em auditoria-ler. Promessa em comentario nao vale: o que garante
+// tests/test_e2e_sem_rotulo.py, pela guarda de premissa.
+// Desde o passo 4 do roteiro de i18n a identidade e independente de idioma: a tela expoe
+// data-situacao, data-status e data-decisao com o CODIGO, e o dossie traz codigo em cada campo de
+// enum. Entao nao ha mais nenhum rotulo em portugues escrito neste arquivo -- a divida inventariada
+// do Conforme saiu junto com a linha que a exigia. Promessa em comentario nao vale: o que garante
 // e o teste, e e ele que tem canario para nao ficar cego.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -381,12 +383,16 @@ try {
     // O valor esperado vem bruto da API: nada e traduzido nem normalizado aqui.
     const { dossie } = await apiGet(`/api/auditoria/${analiseId}`);
     if (!dossie) throw new Error("a API nao devolveu o dossie");
-    const naTela = (await page.getByTestId("parecer-situacao").innerText()).trim();
+    const parecer = page.getByTestId("parecer-situacao");
+    const naTela = (await parecer.innerText()).trim();
     if (naTela !== dossie.parecer.situacao) throw new Error(`parecer na tela "${naTela}" e na API "${dossie.parecer.situacao}"`);
-    // Divida inventariada, e o unico rotulo escrito neste arquivo: hoje o status do checklist e o
-    // proprio rotulo em portugues, entao nao ha como contar o conforme sem escreve-lo. Sai no passo 4,
-    // quando a tela tiver data-status e o dossie trouxer parecer.checklist_codigo.
-    const conformes = dossie.checklist.filter((item) => item.status === "Conforme").length;
+    // Identidade, e nao redacao: o atributo tem de ser o codigo que a API devolveu. Esta asercao
+    // sobrevive a traducao da tela, e e ela que quebra se alguem derivar o atributo do rotulo.
+    const codigoNaTela = await parecer.getAttribute("data-situacao");
+    if (codigoNaTela !== dossie.parecer.codigo) throw new Error(`codigo na tela "${codigoNaTela}" e na API "${dossie.parecer.codigo}"`);
+    // Contado por codigo, nao por rotulo: nenhum portugues escrito aqui.
+    const conformes = dossie.checklist.filter((item) => item.codigo === "conforme").length;
+    if (conformes !== dossie.parecer.checklist_codigo.conforme) throw new Error("a API conta conformes diferente do proprio checklist");
     const checklist = (await page.getByTestId("checklist-conforme").innerText()).trim();
     if (checklist !== `${conformes} de ${dossie.checklist.length}`) throw new Error(`checklist na tela "${checklist}" e na API "${conformes} de ${dossie.checklist.length}"`);
     const pontos = await page.getByTestId("ponto").count();
@@ -398,19 +404,23 @@ try {
     await page.getByTestId("auditoria-aba-revisao").click();
     await page.getByTestId("revisao-revisor").fill(REVISOR);
     // O valor esperado sai do proprio DOM: escolhe a primeira opcao e le o value dela, sem escrever
-    // nenhum rotulo aqui. Hoje a opcao nao tem atributo value, entao o value e o texto; o passo 4 separa os dois.
+    // nenhum rotulo aqui. Desde o passo 4 o value e o CODIGO e o texto da opcao e o rotulo, entao os
+    // dois lados ficam separados e esta etapa afirma identidade, nao redacao.
     const decisao = page.getByTestId("revisao-decisao");
     await decisao.selectOption({ index: 0 });
     const escolhida = await decisao.inputValue();
+    const rotuloEscolhido = (await decisao.locator(`option[value="${escolhida}"]`).innerText()).trim();
     await page.getByTestId("revisao-registrar").click();
     const atual = page.getByTestId("revisao-atual");
     await atual.waitFor();
     const { dossie } = await apiGet(`/api/auditoria/${analiseId}`);
     if (!dossie?.revisao) throw new Error("a API nao marcou a revisao como atual");
-    if (dossie.revisao.decisao !== escolhida) throw new Error(`decisao na API "${dossie.revisao.decisao}" e escolhida na tela "${escolhida}"`);
+    if (dossie.revisao.decisao_codigo !== escolhida) throw new Error(`decisao na API "${dossie.revisao.decisao_codigo}" e escolhida na tela "${escolhida}"`);
+    if (dossie.revisao.decisao !== rotuloEscolhido) throw new Error(`rotulo na API "${dossie.revisao.decisao}" e na opcao "${rotuloEscolhido}"`);
+    if ((await atual.getAttribute("data-decisao")) !== escolhida) throw new Error("o aviso de revisao atual nao expoe o codigo escolhido");
     if (dossie.revisao.revisor !== REVISOR) throw new Error(`revisor gravado: ${dossie.revisao.revisor}`);
     const lido = await atual.innerText();
-    if (!lido.includes(escolhida) || !lido.includes(REVISOR)) throw new Error(`revisao na tela: ${lido.slice(0, 120)}`);
+    if (!lido.includes(dossie.revisao.decisao) || !lido.includes(REVISOR)) throw new Error(`revisao na tela: ${lido.slice(0, 120)}`);
   });
 } catch (error) {
   await page.screenshot({ path: path.join(work, "e2e-falha.png"), fullPage: true }).catch(() => {});
