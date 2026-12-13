@@ -108,9 +108,11 @@ FURO_DECLARADO = (
      "deliberadamente so em portugues nesta rodada, com 13 imagens de tela em portugues, e varre-lo "
      "exigiria decidir agora o que fazer com o tutorial traduzido.",
      "passo 7: quando a traducao da interface entrar, o tutorial e traduzido junto e entra varrido"),
-    ("scripts/*.py", 10,
+    ("scripts/*.py", 11,
      "nao e entregue ao cliente: ferramenta de desenvolvimento e de verificacao. Hoje sem nenhum "
-     "rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa.",
+     "rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa. O 11o entrou na rodada 7: "
+     "`pastas_locais.py`, que resolve pasta local por argumento ou variavel de ambiente para nenhum "
+     "caminho de maquina morar em arquivo versionado.",
      "sem previsao: scripts nao vao para o cliente, e o caminho que cobre isto e a revisao de codigo"),
     ("frontend/e2e/jornada.mjs", 1,
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
@@ -1152,9 +1154,9 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 # medido E o escrito. Eles sao os numeros que a prosa narra; arquivo novo no repositorio muda um
 # deles, e atualizar a linha e o passo que mantem a prosa e o medido no mesmo lugar.
 PARTICAO_MEDIDA = {
-    "universo": 161,   # git ls-files, tudo que esta versionado
+    "universo": 162,   # git ls-files, tudo que esta versionado
     "varridos": 65,    # o que a varredura abre e le
-    "furo": 81,        # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 82,        # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 21  # padroes em FURO_DECLARADO, nao arquivos

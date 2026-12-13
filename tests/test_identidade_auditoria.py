@@ -760,6 +760,141 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
     )
 
 
+# ------------------------------------------------------------------------------------------------
+# O INVENTARIO DA SONDA LARGA: caminho absoluto com letra de unidade, contado arquivo por arquivo
+# ------------------------------------------------------------------------------------------------
+#
+# O furo do eixo de nome nu de pasta era prosa: "a maioria das ocorrencias e legitima". Agora e
+# MEDIDA, na mesma forma que `CAMINHO_DE_MAQUINA_DECLARADO` ja usa -- contagem exata por arquivo,
+# motivo escrito em cada um, e zero nao declaradas.
+#
+# A sonda e mais larga que o padrao do portao DE PROPOSITO, e ela nao entra no portao: as ocorrencias
+# abaixo sao todas legitimas, e padrao que grita no legitimo acaba desligado. O que esta tabela faz e
+# outra coisa -- ela prende o INVENTARIO, para caminho absoluto novo em qualquer arquivo versionado
+# mudar uma contagem e reprovar nomeando o arquivo.
+#
+# Antes do item 6 desta rodada havia SETE linhas que eram estrutura local de verdade, em tres
+# arquivos: `scripts/preparar_malhas.py` (docstring e os dois defaults de `sys.argv`),
+# `scripts/validar_estudos.py` (duas constantes de modulo) e `VALIDACAO.md` (a raiz, em prosa). As
+# tres saíram: a pasta passa a vir de argumento ou de `SAFE_ANALYTICS_DADOS`, e a ausencia dela e
+# erro nomeado. Hoje sao ZERO reais contra as legitimas abaixo.
+SONDA_DE_CAMINHO_ABSOLUTO = r"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}"
+
+CAMINHO_ABSOLUTO_LEGITIMO = {
+    "frontend/src/App.jsx": (
+        1,
+        "texto de EXEMPLO do campo de pasta na tela (`placeholder`): mostra ao usuario a forma de um "
+        "caminho local e de um caminho de rede. Nao e caminho de maquina nenhuma.",
+    ),
+    "scripts/build_portable.py": (
+        2,
+        "caminhos do PROPRIO WINDOWS: o compilador C# do .NET Framework e a pasta `System32`. Sao "
+        "iguais em qualquer maquina Windows e o empacotamento precisa deles por caminho absoluto.",
+    ),
+    "scripts/teste_pacote_limpo.py": (
+        2,
+        "um exemplo de pasta com espaco e acento na docstring, que e o que o teste existe para "
+        "exercitar, e a reserva `C:\\Windows` quando a variavel `SystemRoot` nao vem do ambiente.",
+    ),
+    "scripts/teste_sandbox.ps1": (
+        2,
+        "a area de trabalho DENTRO do Windows Sandbox: `WDAGUtilityAccount` e a conta que o Sandbox "
+        "cria sozinho em qualquer maquina, e o roteiro precisa do caminho literal para copiar o "
+        "pacote e disparar o teste la dentro.",
+    ),
+    "src/safe_analytics/exportacao.py": (
+        1,
+        "caminho de EXEMPLO dentro da consulta Power Query que o programa gera: o cliente troca pelo "
+        "caminho dele ao abrir no Power BI. Nao e pasta de maquina nenhuma.",
+    ),
+    "tests/test_entregas.py": (
+        4,
+        "caminhos SINTETICOS do classificador de destino: o usuario 'A' nao existe em maquina "
+        "nenhuma, e a tabela existe para medir que OneDrive, Dropbox, Box e Meu Drive contam como "
+        "nuvem, que Toolbox nao conta, e que caminho de rede conta como rede.",
+    ),
+    "tests/test_exportacao.py": (
+        1,
+        "a asercao sobre o caminho de exemplo da consulta Power Query: ela cita o mesmo texto que "
+        "`exportacao.py` gera, e tirar a citacao deixaria a asercao sem o que afirmar.",
+    ),
+    "tests/test_identidade_auditoria.py": (
+        6,
+        "este arquivo DEFINE a sonda e os casos positivos do padrao congelado: a expressao da sonda, "
+        "o motivo desta tabela e o de `teste_pacote_limpo`, que citam `C:\\Windows`, e os tres casos que afirmam que caminho de "
+        "usuario e caminho completo de workspace reprovam. Varrer o definidor procurando o que ele "
+        "define reprovaria por definicao.",
+    ),
+    "tests/test_plataforma.py": (
+        2,
+        "caminhos SINTETICOS da rota que escolhe pasta: o teste manda um caminho e confere que a API "
+        "devolve o mesmo, sem tocar em disco. Nao e pasta de maquina nenhuma.",
+    ),
+}
+
+
+def test_o_inventario_de_caminho_absoluto_esta_medido_arquivo_por_arquivo():
+    """EIXO: caminho absoluto novo em arquivo versionado muda uma contagem e reprova NOMEANDO.
+
+    Motivo esperado, se falhar: ou apareceu caminho absoluto em arquivo que nao declara nenhum -- e
+    aí a pergunta e se ele e estrutura local de quem desenvolve, que nao entra num repositorio
+    publico --, ou uma contagem declarada deixou de fechar.
+
+    Este e o pino que faltava ao eixo de nome nu de pasta. Ele NAO e regra nova no portao: a sonda e
+    mais larga que o padrao do portao de proposito, porque as ocorrencias que ela acha hoje sao todas
+    legitimas e padrao que grita no legitimo acaba desligado. O que ele prende e o INVENTARIO.
+    """
+    import re as _re
+    from pathlib import Path as _Path
+
+    raiz = _Path(__file__).resolve().parents[1]
+    sonda = _re.compile(SONDA_DE_CAMINHO_ABSOLUTO, _re.I)
+    por_arquivo: dict[str, int] = {}
+    for nome in _universo_de_texto():
+        try:
+            conteudo = (raiz / nome).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        quantas = sum(1 for linha in conteudo.splitlines() if sonda.search(linha))
+        if quantas:
+            por_arquivo[nome] = quantas
+
+    # A SONDA TEM DE TER OLHADO. Sonda cega acha zero, e zero nao declarado passa vazio -- que e o
+    # modo de falhar desta familia inteira, e o motivo de esta asercao vir primeiro.
+    total = sum(por_arquivo.values())
+    assert total >= 15, (
+        f"a sonda achou so {total} linha(s) em {len(por_arquivo)} arquivo(s). Ela pode estar cega, e "
+        "contagem zero passaria vazia por nao ter olhado."
+    )
+
+    nao_declarados = {nome: q for nome, q in por_arquivo.items()
+                      if nome not in CAMINHO_ABSOLUTO_LEGITIMO}
+    assert not nao_declarados, (
+        "caminho absoluto com letra de unidade em arquivo versionado que ninguem declarou:\n"
+        + "\n".join(f"  {nome}: {q} linha(s)" for nome, q in sorted(nao_declarados.items()))
+        + "\n\nSe for estrutura local de quem desenvolve, ela nao entra num repositorio que vai a "
+          "publico: a pasta vem de argumento ou de variavel de ambiente, e a ausencia dela e erro "
+          "nomeado (ver `scripts/pastas_locais.py`). Se for legitimo, declare aqui com motivo."
+    )
+    erradas = {}
+    for nome, (quantas, motivo) in CAMINHO_ABSOLUTO_LEGITIMO.items():
+        medidas = por_arquivo.get(nome, 0)
+        if medidas != quantas:
+            erradas[nome] = (medidas, quantas)
+        assert len(motivo) > 80, f"{nome}: motivo curto demais para uma ocorrencia declarada"
+    assert not erradas, (
+        "contagem de caminho absoluto declarado que nao fecha (medido, escrito): "
+        + ", ".join(f"{nome}: medido {m}, escrito {e}" for nome, (m, e) in sorted(erradas.items()))
+        + ". Linha nova e decisao para tomar na hora, nao numero para atualizar."
+    )
+    # E os tres arquivos que carregavam estrutura local de verdade continuam sem nenhuma.
+    for limpo in ("scripts/preparar_malhas.py", "scripts/validar_estudos.py", "VALIDACAO.md"):
+        assert limpo not in por_arquivo, (
+            f"{limpo} voltou a carregar caminho absoluto. A pasta vem de argumento ou de "
+            "`SAFE_ANALYTICS_DADOS`, e default local de volta e o defeito que o item 6 fechou."
+        )
+
+
 def test_os_dois_portoes_concordam_sobre_quais_arquivos_tambem():
     """EIXO: nenhum arquivo versionado pode ser reprovado pelo portao e invisivel a esta varredura.
 
