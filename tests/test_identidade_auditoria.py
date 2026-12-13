@@ -527,74 +527,154 @@ def test_as_formas_de_chamada_que_a_varredura_ve_e_as_que_nao_ve():
     assert sum(1 for _, esperado, _ in FORMAS_DE_CHAMADA if esperado) >= 9
 
 
-# O padrao de caminho de maquina, e ele mora aqui E em `scripts/guard_commit.py`, que roda no
-# gancho de commit. Os dois sao conferidos um contra o outro em
+# O padrao CONGELADO de caminho de maquina, e ele mora aqui E em `scripts/guard_commit.py`, que roda
+# no gancho de commit. Os dois sao conferidos byte a byte um contra o outro em
 # `test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao`, porque padrao duplicado que divergisse
 # deixaria o gancho passar o que a suite reprova.
 #
 # `.venv` NAO entra: `.venv\\Scripts\\python.exe` e caminho RELATIVO e e o jeito padrao de invocar o
 # interpretador do projeto, escrito nas linhas de uso de quatro scripts. Padrao que grita no legitimo
 # acaba desligado.
+#
+# E O LITERAL DE NOME DE PASTA SAIU, com o motivo medido. Ele era `[\/]<nome>[\/]|<nome>/` para uma
+# pasta de workspace de uma maquina -- isto e, um nome de maquina dentro do padrao que existe para
+# manter esses nomes fora de um repositorio publico. Para ficar, ele precisaria de um motivo escrito
+# que justificasse exatamente a coisa que o padrao proibe, e esse motivo nao existe: a forma de
+# caminho COMPLETO do mesmo vazamento ja e pega genericamente por `orca[\/]+workspaces`, e a forma de
+# nome NU passou a ser coberta pela derivacao da pasta de trabalho (ver abaixo). O que sobra depois
+# dessas duas e furo declarado, medido em
+# `test_o_furo_do_nome_nu_de_pasta_esta_declarado_e_medido`.
 PADRAO_DE_CAMINHO_DE_MAQUINA = (
     r"[A-Za-z]:[\\/]+Users[\\/]|/home/[a-z]|/Users/[A-Za-z]|"
-    r"orca[\\/]+workspaces|[\\/]petrel[\\/]|petrel/"
+    r"orca[\\/]+workspaces"
+)
+
+# Nome nu de pasta que a varredura NAO ve, com motivo e condicao de saida. Qualquer palavra pode ser
+# nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
+# nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
+FURO_DO_NOME_NU_DE_PASTA = (
+    "nome nu de pasta de workspace que nao e o desta arvore nem esta sob `orca/workspaces` nao e "
+    "detectado: qualquer palavra pode ser nome de pasta, e um padrao que tentasse adivinhar isso "
+    "acusaria o repositorio inteiro. O que cobre o caso que importa e a derivacao da pasta de "
+    "trabalho, e o que cobre o resto e o portao de commit, que roda por arquivo preparado antes de o "
+    "commit existir. Condicao de saida: nao sai -- a deteccao generica desse eixo nao existe, e a "
+    "revisao de codigo e o caminho que resta."
 )
 
 # As ocorrencias LEGITIMAS, com CONTAGEM EXATA e motivo. Mesma forma do furo declarado: linha nova
 # que case o padrao em qualquer um dos dois arquivos reprova nomeando o arquivo e a contagem.
 CAMINHO_DE_MAQUINA_DECLARADO = {
+    "scripts/teste_sandbox.ps1": (
+        2,
+        "o caminho da area de trabalho DENTRO do Windows Sandbox. `WDAGUtilityAccount` e a conta fixa "
+        "que o Sandbox cria sozinho em qualquer maquina -- nao e usuario desta nem de nenhuma outra, "
+        "e o roteiro precisa do caminho literal para copiar o pacote e disparar o teste lá dentro. "
+        "Este arquivo era INVISIVEL a varredura ate esta rodada, porque ela lia so `.py`.",
+    ),
     "tests/test_entregas.py": (
         3,
         "caminhos SINTETICOS do classificador de destino: o usuario 'A' nao existe em maquina "
         "nenhuma, e a tabela existe para medir que OneDrive, Dropbox e Box contam como nuvem e "
         "Toolbox nao. Anteriores a esta rodada, sem nome de maquina nem de usuario real.",
     ),
-    "scripts/guard_commit.py": (
-        1,
-        "o portao de commit e o OUTRO definidor do padrao, e a linha que casa e a propria expressao "
-        "regular dele. Os dois definidores sao conferidos um contra o outro, e varrer o definidor "
-        "procurando o que ele define reprovaria por definicao.",
-    ),
     "tests/test_identidade_auditoria.py": (
-        6,
-        "este arquivo DEFINE o padrao e MEDE as duas pontas dele: a expressao regular, mais os "
-        "cinco casos positivos -- o corte por nome de pasta, o caminho de usuario Windows, o de "
-        "usuario Linux, e os dois que afirmam que o permitido vale SO no arquivo declarado (mesmo "
-        "conteudo passa no definidor e reprova em `service.py`). Varrer o proprio definidor "
-        "procurando o que ele define reprovaria por definicao, e tirar os casos positivos deixaria "
-        "a guarda verde sem nunca ter provado que pega o que promete.",
+        8,
+        "este arquivo DEFINE o padrao congelado e MEDE as duas pontas dele: a frase do furo "
+        "declarado, mais os sete casos positivos -- caminho de usuario Windows, de usuario Linux, as "
+        "duas formas de caminho completo de pasta de workspace, o caso do furo, e os dois que "
+        "afirmam que o permitido vale SO no arquivo declarado. Varrer o proprio definidor procurando "
+        "o que ele define reprovaria por definicao, e tirar os casos positivos deixaria a guarda "
+        "verde sem nunca ter provado que pega o que promete. O que este arquivo NAO carrega, e nao "
+        "pode: nome de maquina nem nome de pasta -- a parte derivada nunca e escrita.",
     ),
 }
+
+
+def _universo_de_texto() -> list[str]:
+    """Todo arquivo VERSIONADO que pode carregar texto, derivado como a particao da rodada 5.
+
+    A varredura lia `raiz.rglob("*.py")`. A arvore versionada tem, fora de `.py`, 39 arquivos --
+    `.jsx`, `.js`, `.md`, `.json`, `.html`, `.yml`, `.ps1`, `.toml`, `.mjs`, `.css`, `.svg`, `.cs` e
+    tres sem sufixo -- e caminho de usuario em qualquer um deles nao era visto por ninguem. Medido: o
+    roteiro de Windows Sandbox (`scripts/teste_sandbox.ps1`) carrega duas linhas que casam o padrao e
+    era invisivel.
+    #
+    O universo nao e outra lista a mao: ele sai de `git ls-files`, como a particao total que este
+    repositorio construiu na rodada 5 para a varredura de rotulo, menos os sufixos declarados como
+    binarios ali. Arquivo novo de qualquer tipo entra no universo sem ninguem lembrar de
+    acrescenta-lo.
+    """
+    import subprocess
+    from pathlib import Path as _Path
+
+    from test_sem_rotulo_literal import SUFIXOS_BINARIOS
+
+    raiz = _Path(__file__).resolve().parents[1]
+    saida = subprocess.run(["git", "ls-files", "-z"], cwd=raiz, capture_output=True, check=True)
+    versionados = sorted(nome for nome in saida.stdout.decode("utf-8").split("\0") if nome)
+    return [nome for nome in versionados if _Path(nome).suffix not in SUFIXOS_BINARIOS]
 
 
 def test_nenhum_caminho_de_maquina_nos_testes_nem_no_produto():
     """EIXO: nome de pasta de workspace, caminho de usuario ou nome de maquina reprova, com arquivo.
 
-    Motivo esperado, se falhar: um arquivo versionado passou a derivar caminho cortando texto num
-    nome de pasta local, ou a carregar caminho de usuario. Este repositorio vai a publico, e
+    Motivo esperado, se falhar: um arquivo versionado passou a carregar caminho de usuario, o nome
+    desta maquina ou o nome da pasta em que esta arvore esta. Este repositorio vai a publico, e
     `tests/test_identidade_auditoria.py` chegou a carregar o nome da pasta de worktree de quem
     construiu sem o portao de segredo ter padrao para isso -- e o portao passou.
+
+    DUAS VERIFICACOES, lado a lado, porque elas tem naturezas diferentes:
+
+      - o padrao CONGELADO, que e igual byte a byte ao do portao de commit;
+      - os padroes DERIVADOS de quem roda (nome da maquina, nome da pasta de trabalho), que nao
+        podem morar num padrao congelado porque escrever o nome seria cometer o vazamento dentro da
+        guarda que o proibe. Eles vem de `guard_commit`, que e o mesmo lugar de onde o portao os
+        tira -- uma implementacao, dois chamadores, e a suite confere que as duas portas usam a
+        mesma.
 
     A declaracao e conferida NOS DOIS SENTIDOS, com contagem: arquivo que diz carregar o padrao tem
     de carregar exatamente aquele numero de linhas, e arquivo que nao diz nao pode carregar nenhuma.
     Assim a marca nao serve para calar uma surpresa.
+
+    A falha nomeia ARQUIVO E LINHA e **nao** o conteudo da linha: imprimir o trecho casado poria o
+    nome da maquina no log do CI, que e publico. O endereco basta para quem vai consertar.
     """
     import re as _re
     from pathlib import Path as _Path
 
+    from guard_commit import motivos_de_inaplicavel, padroes_derivados
+
     raiz = _Path(__file__).resolve().parents[1]
-    padrao = _re.compile(PADRAO_DE_CAMINHO_DE_MAQUINA, _re.I)
+    congelado = _re.compile(PADRAO_DE_CAMINHO_DE_MAQUINA, _re.I)
+    derivados = padroes_derivados(raiz)
+    universo = _universo_de_texto()
+    assert len(universo) >= 140, f"so {len(universo)} arquivo(s) no universo; a varredura pode estar cega"
+    assert sum(1 for n in universo if not n.endswith(".py")) >= 30, (
+        "o universo perdeu os arquivos que nao sao .py, que e exatamente o que esta rodada abriu"
+    )
+
     por_arquivo: dict[str, list[str]] = {}
-    for caminho in sorted(raiz.rglob("*.py")):
-        rel = caminho.relative_to(raiz).as_posix()
-        if rel.startswith((".venv/", "build/", "frontend/node_modules/")) or "__pycache__" in rel:
-            continue
-        linhas = [f"{numero}: {linha.strip()[:100]}"
-                  for numero, linha in enumerate(caminho.read_text(encoding="utf-8").splitlines(), start=1)
-                  if padrao.search(linha)]
+    for nome in universo:
+        try:
+            conteudo = (raiz / nome).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue  # arquivo que nao e texto utf-8 nao carrega caminho legivel
+        linhas = []
+        for numero, linha in enumerate(conteudo.splitlines(), start=1):
+            if congelado.search(linha):
+                linhas.append(f"linha {numero} (padrao congelado)")
+            else:
+                bruta = linha.encode("utf-8")
+                casou = [rotulo for rotulo, padrao in derivados.items() if padrao.search(bruta)]
+                if casou:
+                    linhas.append(f"linha {numero} ({', '.join(sorted(casou))})")
         if linhas:
-            por_arquivo[rel] = linhas
+            por_arquivo[nome] = linhas
     assert len(por_arquivo) < 20, "a varredura pode estar cega ou o padrao largo demais"
+    # E os derivados que NAO entraram ficam ditos, com o motivo, em vez de sumirem calados.
+    inaplicaveis = motivos_de_inaplicavel(raiz)
+    for rotulo, motivo in inaplicaveis.items():
+        assert len(motivo) > 40, f"{rotulo}: declarado inaplicavel sem motivo escrito"
 
     nao_declarados = {rel: linhas for rel, linhas in por_arquivo.items()
                       if rel not in CAMINHO_DE_MAQUINA_DECLARADO}
@@ -647,15 +727,155 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
         "carrega o padrao sem contagem que o prenda; o contrario torna o commit dele impossivel."
     )
     # E o permitido vale SO no arquivo declarado: o mesmo conteudo em outro arquivo reprova.
-    assert check_content(b'x = "/home/joao/dados"', "scripts/guard_commit.py") is None
+    assert check_content(b'x = "/home/joao/dados"', "tests/test_identidade_auditoria.py") is None
     assert check_content(b'x = "/home/joao/dados"', "src/safe_analytics/service.py") == "caminho de maquina"
 
-    # E as duas pontas, medidas: o que tem de reprovar reprova, o que e legitimo passa.
-    assert check_content(b'rel = caminho.as_posix().split("petrel/")[-1]') == "caminho de maquina"
+    # E as duas pontas do CONGELADO, medidas: o que tem de reprovar reprova, o que e legitimo passa.
+    # O caso que media o literal de nome de pasta passou a medir a FORMA e nao o nome: a forma de
+    # caminho completo do mesmo vazamento, que e generica.
     assert check_content(rb"C:\Users\Maria\dados") == "caminho de maquina"
     assert check_content(b"/home/joao/projeto") == "caminho de maquina"
+    assert check_content(rb"D:\orca\workspaces\projeto\pasta") == "caminho de maquina"
+    assert check_content(b'rel = caminho.split("/orca/workspaces/x/")[-1]') == "caminho de maquina"
     assert check_content(rb"Uso:  .venv\Scripts\python.exe scripts\e2e.py") is None
     assert check_content(b"caminho = Path(__file__).resolve().parents[1]") is None
+
+    # E OS DERIVADOS vem do MESMO lugar nas duas portas. Sem isto a parte derivada moraria numa porta
+    # so: na suite (e o gancho deixaria entrar) ou no gancho (e conteudo pre-existente passaria).
+    from pathlib import Path as _Path
+
+    from guard_commit import padroes_derivados
+
+    raiz = _Path(__file__).resolve().parents[1]
+    do_portao = padroes_derivados(raiz)
+    assert do_portao is not None and isinstance(do_portao, dict), (
+        "o portao deixou de expor os padroes derivados, entao a suite nao tem como usar os mesmos"
+    )
+    assert set(do_portao) <= {"nome de maquina", "pasta de workspace"}, (
+        f"rotulo derivado que esta guarda nao conhece: {sorted(set(do_portao) - {chr(0)})}"
+    )
+
+
+def test_a_verificacao_derivada_pega_o_nome_de_quem_roda():
+    """EIXO: nome da maquina e nome da pasta de trabalho, derivados, reprovam em arquivo versionado.
+
+    Motivo esperado, se falhar: a verificacao derivada saiu, ou deixou de ser usada por uma das duas
+    portas. A docstring e a mensagem de falha da varredura prometem "nome de maquina" desde que o
+    padrao existe, e o padrao congelado nunca teve isso: o nome desta maquina entrava em qualquer
+    arquivo versionado e as duas portas passavam caladas.
+
+    O nome NUNCA e escrito: ele e derivado aqui, usado em memoria e descartado. Escreve-lo seria
+    cometer o vazamento dentro da guarda que o proibe, num repositorio que vai a publico -- e e por
+    isso que esta parte nao cabe no padrao congelado que o portao compara byte a byte.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import check_content, nome_da_maquina, nome_da_pasta_de_trabalho, padroes_derivados
+
+    raiz = _Path(__file__).resolve().parents[1]
+    derivados = padroes_derivados(raiz)
+    maquina, motivo_maquina = nome_da_maquina()
+    pasta, motivo_pasta = nome_da_pasta_de_trabalho(raiz)
+
+    # A guarda tem de ter OLHADO: nenhum dos dois derivado e tao suspeito quanto os dois.
+    assert derivados or (motivo_maquina and motivo_pasta), (
+        "nenhum padrao derivado entrou e nenhum motivo foi declarado: a verificacao esta cega"
+    )
+
+    for rotulo, nome in (("nome de maquina", maquina), ("pasta de workspace", pasta)):
+        if nome is None:
+            continue  # inaplicavel nesta maquina, com o motivo medido no caso de baixo
+        # Arquivo sintetico CARREGANDO o nome derivado: reprova, e reprova com o rotulo certo.
+        com = f'ALVO = "{nome}"\n'.encode("utf-8")
+        assert check_content(com, "", raiz) == rotulo, (
+            f"{rotulo}: conteudo carregando o nome derivado passou pelo portao"
+        )
+        # O MESMO conteudo sem o nome: passa. Guarda que reprova tudo nao reprova nada.
+        sem = com.replace(nome.encode("utf-8"), b"nome-que-nao-e-de-ninguem")
+        assert check_content(sem, "", raiz) is None, (
+            f"{rotulo}: o conteudo sem o nome derivado tambem reprovou; o padrao esta largo demais"
+        )
+        # E fronteira de palavra: o nome colado dentro de outra palavra NAO conta.
+        colado = f'x = "prefixo{nome}sufixo"\n'.encode("utf-8")
+        assert check_content(colado, "", raiz) is None, (
+            f"{rotulo}: o padrao derivado casou o nome dentro de outra palavra, sem fronteira"
+        )
+        # E o permitido do padrao congelado NAO alcanca o derivado: nem nos definidores.
+        assert check_content(com, "tests/test_identidade_auditoria.py", raiz) == rotulo, (
+            f"{rotulo}: o permitido do congelado passou a valer para o derivado"
+        )
+
+
+def test_o_ramo_de_nome_generico_demais_esta_declarado_e_medido():
+    """O que acontece quando o nome derivado e generico demais: INAPLICAVEL, com o motivo nomeado.
+
+    A escolha entre "inaplicavel" e "acusa" e deliberada e fica presa aqui. Uma maquina chamada
+    `test` ou `dev` faria a busca acusar o repositorio inteiro, e guarda que grita no legitimo acaba
+    desligada -- e o mesmo principio que deixou `.venv` fora do padrao congelado. Entao nome generico
+    demais nao e procurado, e a verificacao DIZ que nao esta sendo aplicada.
+
+    Motivo esperado, se falhar: o ramo mudou de comportamento sem a escolha ser revista -- passou a
+    acusar, ou passou a calar sem dizer.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import GENERICOS_DEMAIS, MINIMO_DO_NOME, _procuravel, motivos_de_inaplicavel
+
+    # Nome curto, nome generico, nome vazio e nome com caractere estranho: nenhum e procurado, e
+    # cada um diz por que.
+    for entrada, pedaco in (("pc", "minimo"), ("desktop", "genericos"), ("", "nao foi possivel"),
+                            ("nome com espaco", "caractere")):
+        nome, motivo = _procuravel(entrada)
+        assert nome is None, f"{entrada!r} foi aceito como procuravel; ele acusaria o legitimo"
+        assert pedaco in motivo, f"{entrada!r}: o motivo nao diz o que esta errado: {motivo!r}"
+        assert len(motivo) > 40, f"{entrada!r}: motivo curto demais"
+
+    # E um nome que PASSA o crivo e de fato procurado -- senao o crivo reprovaria tudo.
+    nome, motivo = _procuravel("maquina-de-alguem")
+    assert nome == "maquina-de-alguem" and motivo == "", f"nome legitimo recusado: {motivo!r}"
+    assert len(GENERICOS_DEMAIS) >= 20 and MINIMO_DO_NOME >= 5, (
+        "a lista de genericos ou o minimo encolheu; o crivo pode ter deixado de crivar"
+    )
+
+    # E quando um derivado nao entra, o motivo esta disponivel para a varredura dizer -- em vez de o
+    # eixo sumir calado, que e a classe de defeito desta rodada.
+    motivos = motivos_de_inaplicavel(_Path(__file__).resolve().parents[1])
+    for rotulo, motivo in motivos.items():
+        assert len(motivo) > 40, f"{rotulo}: inaplicavel sem motivo escrito"
+
+
+def test_o_furo_do_nome_nu_de_pasta_esta_declarado_e_medido():
+    """O furo que sobra depois da derivacao: nome NU de pasta que nao e o desta arvore.
+
+    Qualquer palavra pode ser nome de pasta, entao o eixo e genuinamente indetectavel em geral. O que
+    a derivacao cobre e o nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que
+    vaza. O resto e furo, e este caso afirma que ele NAO e detectado -- lacuna medida, nao prometida.
+
+    Motivo esperado, se falhar: ou a deteccao generica desse eixo apareceu (bom: tire o furo e mova a
+    cena para os casos positivos), ou o furo deixou de descrever a medida.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import check_content
+
+    raiz = _Path(__file__).resolve().parents[1]
+    # Nome nu de pasta que nao e o desta arvore nem de maquina nenhuma: NAO detectado.
+    assert check_content(b'rel = caminho.split("uma-pasta-qualquer/")[-1]', "", raiz) is None, (
+        "o nome nu de pasta desconhecido passou a ser detectado. Se a deteccao generica existe agora, "
+        "o furo declarado tem de sair e esta cena vira caso positivo."
+    )
+    # E a forma de CAMINHO COMPLETO do mesmo vazamento continua pega, genericamente.
+    assert check_content(rb"C:\orca\workspaces\uma-pasta-qualquer\x", "", raiz) == "caminho de maquina"
+    # O furo tem motivo e condicao de saida escritos.
+    assert len(FURO_DO_NOME_NU_DE_PASTA) > 200, "o furo do nome nu esta sem motivo escrito"
+    assert "ondicao de saida" in FURO_DO_NOME_NU_DE_PASTA, "o furo esta sem condicao de saida"
+    # E o literal de nome de pasta NAO voltou ao padrao congelado: ele era um nome de maquina dentro
+    # do padrao que existe para manter esses nomes fora de um repositorio publico.
+    assert "workspaces" in PADRAO_DE_CAMINHO_DE_MAQUINA, "a forma generica do caminho completo saiu"
+    assert PADRAO_DE_CAMINHO_DE_MAQUINA.count("|") == 3, (
+        f"o padrao congelado mudou de tamanho: {PADRAO_DE_CAMINHO_DE_MAQUINA!r}. Alternativa nova "
+        "nele tem de ser GENERICA -- nome proprio de maquina ou de pasta nao entra em padrao escrito."
+    )
 
 
 def test_a_prosa_do_modulo_do_cofre_diz_o_medido():
