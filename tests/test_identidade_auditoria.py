@@ -553,16 +553,19 @@ PADRAO_DE_CAMINHO_DE_MAQUINA = (
 # nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
 # nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
 FURO_DO_NOME_NU_DE_PASTA = (
-    "nome nu de pasta que nao e o desta arvore nem esta sob a raiz de workspaces nao e detectado: "
-    "qualquer palavra pode ser nome de pasta. MEDIDO, e nao suposto: um padrao generico de caminho "
-    "absoluto com letra de unidade (`[A-Za-z]:[\\/]...`) casa hoje em 12 arquivos versionados, e a "
-    "maioria e legitima -- `C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do "
-    "campo de pasta na tela, os caminhos sinteticos do classificador de destino, e o caminho de "
-    "exemplo do pacote do Power Query. Padrao que grita no legitimo acaba desligado, que e o mesmo "
-    "motivo de `.venv` estar fora. O que cobre o caso que importa e a derivacao da pasta de "
-    "trabalho; o que cobre o resto e o portao de commit, que roda por arquivo preparado antes de o "
-    "commit existir, e a revisao de codigo. Condicao de saida: nao sai -- a deteccao generica desse "
-    "eixo nao existe sem reprovar o legitimo."
+    "nome NU de pasta, SEM letra de unidade, nao e detectado por nada: nem pelo padrao congelado nem "
+    "pela sonda do inventario. Qualquer palavra pode ser nome de pasta, e `split('umapasta/')` ou "
+    "`Path('umapasta') / 'dados'` sao indistinguiveis de codigo legitimo. MEDIDO no head final, com "
+    "a arvore conferida limpa: a sonda de caminho absoluto com letra de unidade casa em 9 arquivos "
+    "versionados, 21 linhas, TODAS legitimas e todas declaradas em `CAMINHO_ABSOLUTO_LEGITIMO` -- "
+    "`C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do campo de pasta na tela, os "
+    "caminhos sinteticos do classificador de destino e da rota de pasta, e o caminho de exemplo do "
+    "pacote do Power Query. Padrao generico sobre isso gritaria no legitimo e acabaria desligado, que "
+    "e o mesmo motivo de `.venv` estar fora do congelado. "
+    "O FURO ENCOLHEU e o texto diz o tamanho de agora: caminho COM letra de unidade passou a ter "
+    "pino -- o inventario acima reprova qualquer um novo, declarado ou nao, em qualquer arquivo "
+    "versionado. O que sobra sem testemunha nenhuma e so a forma sem letra de unidade. "
+    "Condicao de saida: nao sai -- a deteccao generica de nome nu nao existe sem reprovar o legitimo."
 )
 
 # As ocorrencias LEGITIMAS, com CONTAGEM EXATA e motivo. Mesma forma do furo declarado: linha nova
@@ -772,6 +775,17 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
 # abaixo sao todas legitimas, e padrao que grita no legitimo acaba desligado. O que esta tabela faz e
 # outra coisa -- ela prende o INVENTARIO, para caminho absoluto novo em qualquer arquivo versionado
 # mudar uma contagem e reprovar nomeando o arquivo.
+#
+# ASSIMETRIA ENTRE AS DUAS PORTAS, e a condicao que a torna aceitavel, dita junto porque sem ela a
+# frase seria mais larga que o medido: para ESTE eixo a suite pega mais que o portao de commit --
+# caminho com letra de unidade passa pelo gancho e e a suite que o reprova depois. Isso so e
+# inofensivo PORQUE `main` e alcancada apenas por PR, e toda PR roda a suite no CI.
+#
+# A condicao nao esta garantida: este repositorio NAO tem protecao de branch em `main`. Enquanto nao
+# tiver, um push direto em `main` pula a suite inteira, e ai a porta mais larga e justamente a que
+# nao roda. A divida de protecao de branch e do coordenador com o dono e ainda nao foi decidida; no
+# dia em que a resposta for "nao", esta assimetria deixa de ser inofensiva e o inventario precisa de
+# outra casa.
 #
 # Antes do item 6 desta rodada havia SETE linhas que eram estrutura local de verdade, em tres
 # arquivos: `scripts/preparar_malhas.py` (docstring e os dois defaults de `sys.argv`),
