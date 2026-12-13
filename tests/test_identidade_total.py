@@ -1801,6 +1801,36 @@ def test_o_documento_entregue_nao_afirma_corte_no_numero_recalculado(dossie_gera
         service.vault.write_json(f"auditorias/{analise}", original)
 
 
+def test_o_orcamento_do_teto_conta_o_sufixo_de_tipo():
+    """O sufixo entra no orcamento como parte FIXA, senao a frase estoura o teto por causa dele.
+
+    Motivo esperado, se falhar: `(tipo inesperado: X)` saiu do orcamento e a frase passa do teto em
+    exatamente o tamanho do sufixo. Com o sufixo montado depois do corte -- que e o conserto do item
+    2 -- ele deixa de ser cortado, e por isso TEM de ser descontado antes de dividir o que sobra.
+
+    ALCANCE, dito: este caso e no nivel da funcao, e nao pelo caminho do produto, porque o estado
+    que satura o orcamento e INALCANCAVEL pelo cofre. O `derivado` e sempre o que NOS recalculamos
+    (`contar_por_codigo`, uns 70 caracteres), e `tipo_inesperado` so existe quando o gravado NAO e
+    dicionario -- entao "os dois lados longos" com sufixo nao sai de `_normalizar_dossie`. A
+    aritmetica do orcamento fica medida aqui em vez de ficar sem testemunha nenhuma.
+    """
+    from safe_analytics.identidade import TETO_DA_FRASE
+
+    longo = {f"chave_longa_numero_{i}": "V" * 120 for i in range(8)}
+    frase = frase_de_divergencia({"campo": "reprodutibilidade.contagem_codigo",
+                                  "gravado": longo, "derivado": longo, "tipo_inesperado": "list"})
+    assert len(frase) <= TETO_DA_FRASE, (
+        f"a frase tem {len(frase)} caracteres e o teto e {TETO_DA_FRASE}: o sufixo de tipo nao esta "
+        f"no orcamento do corte, e a frase estoura em {len(frase) - TETO_DA_FRASE} caracteres -- o "
+        "tamanho do sufixo. Quem cede e o conteudo do cofre, nunca a afirmacao sobre ele."
+    )
+    assert "(tipo inesperado: list)" in frase, "o sufixo caiu junto com o conteudo"
+    # E a cena de fato satura: sem saturar, ela mediria folga e nao o orcamento.
+    assert len(frase) > TETO_DA_FRASE - 40, (
+        f"a cena nao satura o orcamento ({len(frase)} de {TETO_DA_FRASE}); ela mediria folga"
+    )
+
+
 # Uma forma gravada por caso, com conteudo longo, e `estoura` dizendo se aquela forma CONSEGUE
 # estourar o teto da frase. Medido, nao suposto: `texto_do_cofre` prende escalar em `TETO_DO_VALOR`
 # (60), entao `str`, `int`, `float` e `bool` chegam a frase com ~76 caracteres e o teto nunca dispara
