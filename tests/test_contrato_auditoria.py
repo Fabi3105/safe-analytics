@@ -500,10 +500,21 @@ def test_o_componente_status_usa_o_pior_caso_e_nao_um_tom_generico():
 #
 # -- e nenhum dos dois dizia que o outro discorda. E o auditor que assina a revisao olhando a tela.
 #
-# A divergencia JA VINHA no payload (`divergencias_do_cofre`) e nao tinha leitor. O minimo que mata a
-# contradicao e a tela mostrar esse aviso NO MESMO LUGAR onde mostra a situacao, e e isso que esta
+# A divergencia JA VINHA no payload (`divergencias_do_cofre`) e nao tinha leitor. O minimo que mata o
+# SILENCIO e a tela mostrar esse aviso NO MESMO LUGAR onde mostra a situacao, e e isso que esta
 # guarda prende: o campo tem de ser lido, dentro da secao do veredito, e condicionado a existir
 # divergencia (aviso que aparece sempre nao avisa nada).
+#
+# E O QUE ESTE AVISO NAO FAZ, dito aqui porque foi afirmado mais largo uma vez e medido depois: ele
+# mata o silencio, NAO A CONTRADICAO. `<strong data-testid="parecer-situacao">` continua imprimindo
+# `{o.situacao}`, o rotulo GRAVADO, entao a tela segue mostrando "Apta" em letra grande enquanto o
+# PDF da mesma entrega mostra "Nao apta" -- agora com um aviso ao lado dizendo que os dois
+# discordam, e nao mais em silencio.
+#
+# ACEITE DO PASSO 6, e esta linha e a divida com endereco: A TELA TEM DE MOSTRAR O MESMO VEREDITO QUE
+# O DOCUMENTO. Nao basta avisar que discorda; o passo 6 fecha isso fazendo a apresentacao da tela sair
+# do codigo, como a do documento ja sai. Enquanto isso nao entrar, dois artefatos da mesma entrega
+# continuam afirmando vereditos diferentes, e e o auditor que assina olhando a tela.
 #
 # FORA desta guarda, por decisao de plano registrada: a classe inteira de campo bruto que atravessa
 # como payload e vira texto no JSX (`o.situacao`, `a.situacao`...) esta fora da derivacao do pino, que

@@ -1673,3 +1673,213 @@ def test_tipo_inesperado_em_campo_gravado_e_nomeado_e_ausencia_continua_ausencia
         )
     finally:
         service.vault.write_json(f"auditorias/{analise}", original)
+
+
+# =============================================================================================
+# RODADA 6: o teto nao pode MENTIR sobre o corte, nem COMER o que o documento tem de afirmar
+# =============================================================================================
+#
+# Dois defeitos nascidos da INTERACAO entre os dois consertos da rodada anterior -- o teto da frase e
+# o sufixo de tipo --, os dois medidos no PDF e no DOCX entregues, nenhum coberto por testemunha
+# nenhuma da bateria que entrou com eles.
+#
+#   1. o teto acrescentava `(texto cortado)` as DUAS metades sem perguntar, entao o documento dizia
+#      que o numero RECALCULADO foi cortado com ele inteiro: 1043 de 6000 frases sorteadas. O
+#      paragrafo existe para o auditor comparar gravado contra recalculado, e era sobre o recalculado
+#      que ele mentia. Espelho exato da regra escrita em `identidade.py`: texto cortado em silencio e
+#      um valor que o leitor acredita estar inteiro -- e aviso falso e um valor inteiro que o leitor
+#      acredita estar cortado.
+#   2. o corte acontecia DEPOIS de montar `(tipo inesperado: X)`, entao o sufixo era a primeira coisa
+#      a cair: 926 de 3734 frases com tipo inesperado perdiam o tipo no documento. A garantia do
+#      achado 3, entregue na mesma rodada, morria no artefato.
+#
+# As 7 cenas de `CENAS_ANINHADAS` ficavam verdes nos dois casos: elas afirmam ausencia de `repr`,
+# `len(frase) <= TETO_DA_FRASE` e o campo nomeado -- nenhuma afirma que o aviso de corte seja
+# VERDADEIRO, e as formas de `FORMAS_GRAVADAS` eram todas curtas, abaixo do teto. Promessa medida
+# exatamente onde vale, pela porta do tamanho.
+
+# Um lado da frase que estoura o teto, e um que nao. O curto tem a FORMA do recalculado de verdade
+# (`contar_por_codigo`: quatro codigos, uns 70 caracteres) e um numero diferente, para o dossie de
+# fato divergir -- gravado igual ao recalculado nao e divergencia nenhuma.
+LADO_LONGO = {f"chave_longa_numero_{i}": "V" * 120 for i in range(8)}
+LADO_CURTO = {"reproduzido": 99, "divergente": 1, "fonte_alterada": 0, "com_erro": 0}
+
+# As quatro combinacoes: so o gravado cortado, so o recalculado cortado, os dois, nenhum.
+COMBINACOES_DE_CORTE = (
+    ("so o gravado cortado", LADO_LONGO, LADO_CURTO, True, False),
+    ("so o recalculado cortado", LADO_CURTO, LADO_LONGO, False, True),
+    ("os dois cortados", LADO_LONGO, LADO_LONGO, True, True),
+    ("nenhum cortado", LADO_CURTO, LADO_CURTO, False, False),
+)
+
+
+def _lados_da_frase(frase: str) -> tuple[str, str]:
+    """O trecho do gravado e o do recalculado, separados como o leitor os le."""
+    depois = frase.split("Gravado: ", 1)[1]
+    gravado, resto = depois.split(". Recalculado: ", 1)
+    return gravado, resto.split(". A revisão", 1)[0]
+
+
+@pytest.mark.parametrize("cena,gravado,derivado,corta_g,corta_d", COMBINACOES_DE_CORTE,
+                         ids=[c for c, _, _, _, _ in COMBINACOES_DE_CORTE])
+def test_a_marca_de_corte_aparece_so_no_lado_que_foi_cortado(cena, gravado, derivado, corta_g, corta_d):
+    """Uma combinacao por caso: o aviso de corte tem de ser VERDADEIRO, lado por lado.
+
+    Motivo esperado, se falhar: a frase afirma um corte que nao houve (ou cala um que houve) numa das
+    duas metades. O auditor compara gravado contra recalculado nesse paragrafo; aviso falso no
+    recalculado diz a ele que o NOSSO proprio numero esta incompleto.
+
+    As quatro combinacoes exatamente porque o defeito era assimetrico: a versao anterior marcava as
+    duas metades sempre, e so a do gravado costuma de fato ser cortada -- entao tres das quatro
+    combinacoes ficavam erradas e a bateria antiga nao tinha nenhuma delas.
+    """
+    from safe_analytics.identidade import AVISO_DE_CORTE, texto_do_cofre
+
+    frase = frase_de_divergencia({"campo": "reprodutibilidade.contagem_codigo",
+                                  "gravado": gravado, "derivado": derivado})
+    lado_gravado, lado_derivado = _lados_da_frase(frase)
+    for nome, lado, bruto, deveria in (("gravado", lado_gravado, texto_do_cofre(gravado), corta_g),
+                                       ("recalculado", lado_derivado, texto_do_cofre(derivado), corta_d)):
+        if deveria:
+            assert lado.endswith(f"({AVISO_DE_CORTE})"), (
+                f"{cena}: o lado {nome} foi cortado e a frase nao diz. Texto cortado em silencio e um "
+                f"valor que o leitor acredita estar inteiro.\n  lado: {lado[-90:]!r}"
+            )
+        else:
+            assert lado == bruto, (
+                f"{cena}: o lado {nome} NAO foi cortado e a frase o alterou. O documento afirma um "
+                f"corte que nao houve.\n  texto_do_cofre: {bruto[-90:]!r}\n  na frase:       {lado[-90:]!r}"
+            )
+    # Controle da propria cena: a combinacao tem de de fato acontecer, senao o caso mede vazio.
+    assert (AVISO_DE_CORTE in frase) == (corta_g or corta_d), (
+        f"{cena}: a cena nao produziu o corte que declara; ela mediria vazio"
+    )
+
+
+def test_o_documento_entregue_nao_afirma_corte_no_numero_recalculado(dossie_gerado, tmp_path):
+    """O caminho do produto: o recalculado que NOS escrevemos nunca sai marcado como cortado.
+
+    Motivo esperado, se falhar: o PDF e o DOCX entregues dizem que o numero recalculado foi cortado
+    com ele inteiro -- os quatro codigos estao no documento e a soma fecha. Era o caso em 1043 de
+    6000 frases sorteadas, e e sobre o nosso proprio numero que o documento mentia.
+    """
+    from safe_analytics.identidade import AVISO_DE_CORTE
+
+    service, analise, _ = dossie_gerado
+    original = service.vault.read_json(f"auditorias/{analise}")
+    plantado = json.loads(json.dumps(original))
+    plantado["reprodutibilidade"]["contagem_codigo"] = LADO_LONGO
+    service.vault.write_json(f"auditorias/{analise}", plantado)
+    try:
+        lido = service.get_dossier(analise)
+        divergencias = [d for d in (lido.get(CAMPO_DE_DIVERGENCIA) or [])
+                        if d["campo"] == "reprodutibilidade.contagem_codigo"]
+        assert len(divergencias) == 1, "a divergencia nao foi nomeada; o caso mediria vazio"
+        frase = frase_de_divergencia(divergencias[0])
+        assert AVISO_DE_CORTE in frase, "a cena nao estourou o teto da frase; ela mediria vazio"
+        _, lado_derivado = _lados_da_frase(frase)
+        assert AVISO_DE_CORTE not in lado_derivado, f"aviso falso no recalculado: {lado_derivado!r}"
+
+        destino = tmp_path / "corte"
+        destino.mkdir()
+        service.export_dossier(analise, "pdf", str(destino), "dossie")
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        for formato, texto in (("pdf", _texto_do_pdf(destino / "dossie.pdf")),
+                               ("docx", _texto_do_docx(destino / "dossie.docx"))):
+            comprimido = _sem_espaco(texto)
+            assert _sem_espaco("reprodutibilidade.contagem_codigo") in comprimido, (
+                f"o {formato} nao nomeia a divergencia; a leitura do documento pode estar cega"
+            )
+            assert _sem_espaco(f"com_erro: 0 ({AVISO_DE_CORTE})") not in comprimido, (
+                f"o {formato} ENTREGUE diz que o numero recalculado foi cortado, e ele esta inteiro"
+            )
+            # E a sentinela ao contrario: o lado que FOI cortado continua dizendo que foi.
+            assert _sem_espaco(AVISO_DE_CORTE) in comprimido, (
+                f"o {formato} perdeu o aviso de corte do lado gravado, que de fato foi cortado"
+            )
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", original)
+
+
+# Uma forma gravada por caso, com conteudo longo, e `estoura` dizendo se aquela forma CONSEGUE
+# estourar o teto da frase. Medido, nao suposto: `texto_do_cofre` prende escalar em `TETO_DO_VALOR`
+# (60), entao `str`, `int`, `float` e `bool` chegam a frase com ~76 caracteres e o teto nunca dispara
+# por causa deles -- um texto de 900 caracteres sai com 76. `float` nem cresce: `9`*300 vira `1e+300`.
+#
+# `list` e o UNICO tipo inesperado que cresce, e e por isso que era o unico que perdia o aviso de
+# tipo. `dict` e o tipo ESPERADO do campo e nao gera sufixo nenhum: cai no ramo da comparacao.
+#
+# A tabela diz isso em vez de fingir que toda forma chega ao teto, porque e a medida que explica POR
+# QUE o defeito aparecia so em lista -- e porque forma que mudasse de lado aqui reprova.
+FORMAS_GRAVADAS_LONGAS = (
+    ("texto", "V" * 900, "str", False),
+    ("numero", int("9" * 400), "int", False),
+    ("booleano", True, "bool", False),
+    ("lista", ["ACHADO AUTORAL DO ANALISTA " + "X" * 90 for _ in range(8)], "list", True),
+    ("lista de dicionarios", [{"chave": "W" * 100, "n": i} for i in range(8)], "list", True),
+)
+
+
+@pytest.mark.parametrize("forma,gravado,tipo,estoura", FORMAS_GRAVADAS_LONGAS,
+                         ids=[f for f, _, _, _ in FORMAS_GRAVADAS_LONGAS])
+def test_o_teto_nao_come_o_aviso_de_tipo(dossie_gerado, tmp_path, forma, gravado, tipo, estoura):
+    """Uma forma por caso: o sufixo de tipo sobrevive ao corte, no texto renderizado.
+
+    Motivo esperado, se falhar: o teto da frase voltou a comer `(tipo inesperado: X)`, e a garantia
+    do achado 3 -- campo gravado presente e de outro tipo e NOMEADO com o tipo -- morre no artefato
+    entregue justamente nos casos grandes, que sao os que mais pedem explicacao. O que o documento
+    precisa AFIRMAR nunca e cortado por caber: corta-se o conteudo do cofre, nunca a afirmacao.
+
+    `estoura` tambem reprova nos dois sentidos: forma declarada como capaz de estourar o teto que
+    deixe de estourar passaria a medir o caso curto, que e onde a promessa antiga ja valia.
+    """
+    from safe_analytics.identidade import AVISO_DE_CORTE, TETO_DA_FRASE, _frase_montada, _escalar, texto_do_cofre
+
+    service, analise, _ = dossie_gerado
+    original = service.vault.read_json(f"auditorias/{analise}")
+    plantado = json.loads(json.dumps(original))
+    plantado["reprodutibilidade"]["contagem_codigo"] = gravado
+    service.vault.write_json(f"auditorias/{analise}", plantado)
+    try:
+        lido = service.get_dossier(analise)
+        divergencias = [d for d in (lido.get(CAMPO_DE_DIVERGENCIA) or [])
+                        if d["campo"] == "reprodutibilidade.contagem_codigo"]
+        assert len(divergencias) == 1 and divergencias[0]["tipo_inesperado"] == tipo, (
+            f"{forma}: a divergencia de tipo inesperado nao foi nomeada: {divergencias}"
+        )
+        divergencia = divergencias[0]
+        frase = frase_de_divergencia(divergencia)
+
+        # A medida que a tabela declara: esta forma estoura o teto da frase, ou nao?
+        sufixo = f" (tipo inesperado: {_escalar(tipo)})"
+        sem_teto = _frase_montada(_escalar(divergencia["campo"]),
+                                  texto_do_cofre(divergencia["gravado"]) + sufixo,
+                                  texto_do_cofre(divergencia["derivado"]))
+        assert (len(sem_teto) > TETO_DA_FRASE) == estoura, (
+            f"{forma}: a tabela declara estoura={estoura} e a frase sem teto tem {len(sem_teto)} "
+            f"caracteres contra o teto de {TETO_DA_FRASE}. Forma que mudou de lado deixa o caso "
+            "medindo outra coisa: escalar e preso em TETO_DO_VALOR antes de chegar aqui."
+        )
+        if estoura:
+            assert AVISO_DE_CORTE in frase, f"{forma}: estourou o teto e nao disse"
+
+        # E a afirmacao sobrevive: no dicionario e NO DOCUMENTO entregue, nos dois formatos.
+        assert f"(tipo inesperado: {tipo})" in frase, (
+            f"{forma}: o teto comeu o aviso de tipo. Frase: {frase[-160:]!r}"
+        )
+        destino = tmp_path / f"tipo_{forma.replace(' ', '_')}"
+        destino.mkdir()
+        service.export_dossier(analise, "pdf", str(destino), "dossie")
+        service.export_dossier(analise, "docx", str(destino), "dossie")
+        for formato, texto in (("pdf", _texto_do_pdf(destino / "dossie.pdf")),
+                               ("docx", _texto_do_docx(destino / "dossie.docx"))):
+            comprimido = _sem_espaco(texto)
+            assert _sem_espaco("reprodutibilidade.contagem_codigo") in comprimido, (
+                f"{forma}: o {formato} nao nomeia a divergencia; a leitura pode estar cega"
+            )
+            assert _sem_espaco(f"(tipo inesperado: {tipo})") in comprimido, (
+                f"{forma}: o {formato} ENTREGUE perdeu o aviso de tipo por causa do teto. O leitor "
+                "deixa de saber que o campo veio presente e errado, em vez de so diferente."
+            )
+    finally:
+        service.vault.write_json(f"auditorias/{analise}", original)

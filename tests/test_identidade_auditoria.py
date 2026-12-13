@@ -318,6 +318,9 @@ def test_a_tabela_congelada_aponta_para_todos_os_codigos_de_cada_enum():
 
 # Os chamadores do mapa inverso rotulo -> codigo, por modulo e funcao que o chama. Exato, nao piso.
 CHAMADORES_DO_MAPA_INVERSO = {
+    ("src/safe_analytics/identidade.py", "codigo_de_rotulo"):
+        "o unico lugar que le a tabela congelada `GRAVADOS_0_22` direto; os outros passam por ele. "
+        "Apareceu quando a varredura passou a olhar a tabela e nao so o nome da funcao",
     ("src/safe_analytics/identidade.py", "derivar"):
         "deriva o codigo do rotulo gravado em dossie de antes do passo 4",
     ("src/safe_analytics/identidade.py", "texto_da_trilha"):
@@ -332,21 +335,118 @@ CHAMADORES_DO_MAPA_INVERSO = {
 FRASE_QUE_MENTIA = "nao ha mapa inverso neste modulo"
 
 
-def _chamadas_por_funcao(caminho, nomes: set[str]) -> set[tuple[str, str]]:
-    """Para cada funcao do modulo, se ela chama algum dos nomes dados. (arquivo, funcao)."""
+# Os nomes BASE do mapa inverso: a funcao que o consulta, o apelido reimportado em `service`, e a
+# PROPRIA TABELA congelada.
+#
+# `GRAVADOS_0_22` entra porque o inventario se chama "os chamadores do MAPA INVERSO" e media
+# "chamadas a dois nomes de funcao dentro de FunctionDef". Quem importa a tabela e faz
+# `GRAVADOS_0_22[enum].get(texto)` abre a mesma porta R1 sem passar pela funcao, e passava calado.
+NOMES_BASE = frozenset({"codigo_de_rotulo", "_codigo_de_rotulo", "GRAVADOS_0_22"})
+
+# AS FORMAS DE CHAMADA, uma por uma, com o que a varredura faz com cada uma. MEDIDO, nao prometido:
+# `test_as_formas_de_chamada_que_a_varredura_ve_e_as_que_nao_ve` constroi um modulo sintetico por
+# forma e afirma `ve`.
+#
+# POR QUE ESTA TABELA EXISTE. A versao anterior desta guarda cobrava igualdade exata, nos dois
+# sentidos, sobre uma varredura que entrava SO em `FunctionDef` e casava SO o texto do identificador:
+# sete das dez formas abaixo passavam caladas. Igualdade exata sobre varredura cega e PRECISAO FALSA,
+# e e a quinta vez que essa forma aparece nesta serie -- numero exato tem de ter alcance medido.
+# Seis das sete foram fechadas; a que sobra esta declarada aqui, com caso executavel afirmando que
+# ela NAO e detectada. Lacuna medida e divida com endereco; numero exato sobre varredura cega, nao.
+FORMAS_DE_CHAMADA = (
+    ("importe com alias", True,
+     "from .identidade import codigo_de_rotulo as _x\ndef f(e, t):\n    return _x(e, t)\n"),
+    ("modulo com alias", True,
+     "from . import identidade as _i\ndef f(e, t):\n    return _i.codigo_de_rotulo(e, t)\n"),
+    ("funcao aninhada", True,
+     "from .identidade import codigo_de_rotulo\ndef fora():\n    def dentro(e, t):\n        return codigo_de_rotulo(e, t)\n    return dentro\n"),
+    ("compreensao de lista", True,
+     "from .identidade import codigo_de_rotulo\ndef f(itens):\n    return [codigo_de_rotulo('situacao', i) for i in itens]\n"),
+    ("reexportacao sob outro nome", True,
+     "from .identidade import codigo_de_rotulo as _cr\n_resolver = _cr\ndef f(e, t):\n    return _resolver(e, t)\n"),
+    ("nivel de modulo", True,
+     "from .identidade import codigo_de_rotulo\nPADRAO = codigo_de_rotulo('situacao', 'Apta')\n"),
+    ("corpo de classe", True,
+     "from .identidade import codigo_de_rotulo\nclass C:\n    PADRAO = codigo_de_rotulo('situacao', 'Apta')\n"),
+    ("lambda em nivel de modulo", True,
+     "from .identidade import codigo_de_rotulo\nresolver = lambda e, t: codigo_de_rotulo(e, t)\n"),
+    ("uso direto da tabela congelada", True,
+     "from .rotulos_auditoria import GRAVADOS_0_22\ndef f(e, t):\n    return GRAVADOS_0_22[e].get(t)\n"),
+    # A UNICA que fica de fora, e ela fica declarada. `getattr` com nome montado em tempo de
+    # execucao nao e resolvivel por `ast` sem interpretar o programa, e varredura que tentasse
+    # adivinhar nome dinamico passaria a gritar no legitimo.
+    ("getattr com nome dinamico", False,
+     "from . import identidade as _i\ndef f(e, t):\n    nome = 'codigo' + '_de_rotulo'\n    return getattr(_i, nome)(e, t)\n"),
+)
+
+# O furo, com contagem e condicao de saida, no formato que este repositorio ja usa para furo.
+FORMAS_QUE_A_VARREDURA_NAO_VE = {
+    "getattr com nome dinamico":
+        "nome montado em tempo de execucao nao e resolvivel por `ast` sem interpretar o programa, e "
+        "varredura que tentasse adivinhar nome dinamico passaria a reprovar no legitimo. O caminho "
+        "que cobre isto e a revisao de codigo.",
+}
+
+
+def _nomes_vigiados(fonte: str) -> set[str]:
+    """Os nomes que, NAQUELE modulo, apontam para o mapa inverso: os base e os apelidos deles.
+
+    Resolve `import ... as`, atribuicao de nome (`_r = _cr`) e cadeia de atribuicoes, por ponto
+    fixo. A varredura anterior casava o texto do identificador, entao apelido passava calado.
+    """
     import ast
 
-    achados: set[tuple[str, str]] = set()
-    arvore = ast.parse(caminho.read_text(encoding="utf-8"))
-    rel = caminho.as_posix().split("petrel/")[-1]
-    for no in ast.walk(arvore):
-        if not isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        for dentro in ast.walk(no):
-            if isinstance(dentro, ast.Call):
-                chamada = dentro.func.id if isinstance(dentro.func, ast.Name) else getattr(dentro.func, "attr", "")
-                if chamada in nomes:
-                    achados.add((rel, no.name))
+    arvore = ast.parse(fonte)
+    nomes = set(NOMES_BASE)
+    for _ in range(5):  # ponto fixo, para cadeia de apelidos
+        antes = set(nomes)
+        for no in ast.walk(arvore):
+            if isinstance(no, (ast.Import, ast.ImportFrom)):
+                for alias in no.names:
+                    if alias.name.split(".")[-1] in nomes and alias.asname:
+                        nomes.add(alias.asname)
+            elif isinstance(no, ast.Assign) and isinstance(no.value, ast.Name) and no.value.id in nomes:
+                nomes.update(alvo.id for alvo in no.targets if isinstance(alvo, ast.Name))
+        if nomes == antes:
+            break
+    return nomes
+
+
+def _escopos_que_usam_o_mapa_inverso(fonte: str) -> set[str]:
+    """Os ESCOPOS do modulo que usam o mapa inverso, e nao so as funcoes.
+
+    A versao anterior entrava so em `ast.FunctionDef`, entao uso em nivel de modulo, em corpo de
+    classe e em `lambda` solta nao era olhado -- tres das sete formas que passavam caladas. Aqui o
+    modulo inteiro e percorrido e cada uso e atribuido ao escopo que o contem: o nome da funcao,
+    `<modulo>`, `<classe X>` ou `<lambda>`.
+
+    Importe NAO e uso: o `alias` de um `ImportFrom` nao e um `ast.Name`, e a definicao da tabela em
+    `rotulos_auditoria.py` e um alvo de atribuicao (`Store`), nao uma leitura.
+    """
+    import ast
+
+    nomes = _nomes_vigiados(fonte)
+    achados: set[str] = set()
+
+    def usa(no) -> bool:
+        if isinstance(no, ast.Name):
+            return no.id in nomes and isinstance(no.ctx, ast.Load)
+        return isinstance(no, ast.Attribute) and no.attr in nomes
+
+    def visitar(no, escopo: str) -> None:
+        for filho in ast.iter_child_nodes(no):
+            if isinstance(filho, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visitar(filho, filho.name)
+            elif isinstance(filho, ast.ClassDef):
+                visitar(filho, f"<classe {filho.name}>")
+            elif isinstance(filho, ast.Lambda):
+                visitar(filho, escopo if escopo != "<modulo>" else "<lambda>")
+            else:
+                if usa(filho):
+                    achados.add(escopo)
+                visitar(filho, escopo)
+
+    visitar(ast.parse(fonte), "<modulo>")
     return achados
 
 
@@ -360,11 +460,16 @@ def test_os_chamadores_do_mapa_inverso_estao_inventariados():
     from pathlib import Path as _Path
 
     raiz = _Path(__file__).resolve().parents[1]
-    nomes = {"codigo_de_rotulo", "_codigo_de_rotulo"}
     medidos: set[tuple[str, str]] = set()
     for modulo in sorted((raiz / "src" / "safe_analytics").glob("*.py")):
-        medidos |= {(f"src/safe_analytics/{modulo.name}", funcao)
-                    for _, funcao in _chamadas_por_funcao(modulo, nomes)}
+        # O nome do arquivo sai de `relative_to(raiz)`, nunca de cortar texto num nome de pasta.
+        # A versao anterior cortava texto no nome da pasta de worktree da maquina de quem
+        # construiu, e este repositorio vai a publico. Em qualquer checkout com outro nome de pasta
+        # aquela linha devolvia o caminho ABSOLUTO inteiro, entao era codigo morto que mentia, e o
+        # portao de segredo nao tinha padrao para ela.
+        nome = modulo.relative_to(raiz).as_posix()
+        medidos |= {(nome, escopo)
+                    for escopo in _escopos_que_usam_o_mapa_inverso(modulo.read_text(encoding="utf-8"))}
     escritos = set(CHAMADORES_DO_MAPA_INVERSO)
     faltando = sorted(escritos - medidos)
     sobrando = sorted(medidos - escritos)
@@ -377,6 +482,180 @@ def test_os_chamadores_do_mapa_inverso_estao_inventariados():
     )
     for chave, motivo in CHAMADORES_DO_MAPA_INVERSO.items():
         assert len(motivo) > 40, f"{chave}: motivo curto demais"
+
+
+def test_as_formas_de_chamada_que_a_varredura_ve_e_as_que_nao_ve():
+    """EIXO: o ALCANCE da varredura e medido forma por forma, e nao prometido pela igualdade exata.
+
+    Motivo esperado, se falhar: uma forma de chamada mudou de status -- passou a ser vista, ou deixou
+    de ser. Nos dois sentidos reprova: forma que a tabela diz que e vista e nao e torna a igualdade
+    exata do inventario uma precisao falsa; forma que a tabela diz que NAO e vista e passou a ser
+    pode simplesmente entrar no inventario, mas a tabela deixou de descrever o mecanismo.
+
+    Esta e a parte que faltava. A igualdade exata do inventario era cobrada sobre uma varredura que
+    entrava so em `FunctionDef` e casava so o texto do identificador: sete de dez formas passavam
+    caladas. Seis foram fechadas; a setima esta declarada, com motivo e condicao de saida, e este
+    caso afirma que ela de fato NAO e detectada -- lacuna medida, nao lacuna prometida.
+    """
+    vistas, cegas = [], []
+    for forma, esperado, fonte in FORMAS_DE_CHAMADA:
+        escopos = _escopos_que_usam_o_mapa_inverso(fonte)
+        if bool(escopos) != esperado:
+            (vistas if esperado else cegas).append((forma, sorted(escopos)))
+    assert not vistas, (
+        "forma de chamada declarada como VISTA que a varredura nao ve: "
+        + ", ".join(f"{forma} (escopos: {escopos})" for forma, escopos in vistas)
+        + ". Igualdade exata sobre varredura cega e precisao falsa: ou a varredura passa a ver a "
+          "forma, ou ela entra em FORMAS_QUE_A_VARREDURA_NAO_VE com motivo e condicao de saida."
+    )
+    assert not cegas, (
+        "forma de chamada declarada como NAO VISTA que a varredura passou a ver: "
+        + ", ".join(f"{forma} (escopos: {escopos})" for forma, escopos in cegas)
+        + ". Isso e bom, e a tabela tem de acompanhar: mova a forma para `ve=True` e tire-a do furo, "
+          "senao a tabela deixa de descrever o mecanismo e volta a ser promessa."
+    )
+    # E a declaracao do furo fecha com a tabela, nos dois sentidos.
+    nao_vistas = {forma for forma, esperado, _ in FORMAS_DE_CHAMADA if not esperado}
+    assert nao_vistas == set(FORMAS_QUE_A_VARREDURA_NAO_VE), (
+        f"o furo declarado diz {sorted(FORMAS_QUE_A_VARREDURA_NAO_VE)} e a tabela medida diz "
+        f"{sorted(nao_vistas)}. Furo que nao descreve a medida serve para calar surpresa."
+    )
+    for forma, motivo in FORMAS_QUE_A_VARREDURA_NAO_VE.items():
+        assert len(motivo) > 80, f"{forma}: motivo curto demais para um furo declarado"
+    assert len(FORMAS_DE_CHAMADA) >= 10, f"a tabela de formas encolheu para {len(FORMAS_DE_CHAMADA)}"
+    # A varredura tem de ter OLHADO: forma nenhuma detectada e tao suspeito quanto todas.
+    assert sum(1 for _, esperado, _ in FORMAS_DE_CHAMADA if esperado) >= 9
+
+
+# O padrao de caminho de maquina, e ele mora aqui E em `scripts/guard_commit.py`, que roda no
+# gancho de commit. Os dois sao conferidos um contra o outro em
+# `test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao`, porque padrao duplicado que divergisse
+# deixaria o gancho passar o que a suite reprova.
+#
+# `.venv` NAO entra: `.venv\\Scripts\\python.exe` e caminho RELATIVO e e o jeito padrao de invocar o
+# interpretador do projeto, escrito nas linhas de uso de quatro scripts. Padrao que grita no legitimo
+# acaba desligado.
+PADRAO_DE_CAMINHO_DE_MAQUINA = (
+    r"[A-Za-z]:[\\/]+Users[\\/]|/home/[a-z]|/Users/[A-Za-z]|"
+    r"orca[\\/]+workspaces|[\\/]petrel[\\/]|petrel/"
+)
+
+# As ocorrencias LEGITIMAS, com CONTAGEM EXATA e motivo. Mesma forma do furo declarado: linha nova
+# que case o padrao em qualquer um dos dois arquivos reprova nomeando o arquivo e a contagem.
+CAMINHO_DE_MAQUINA_DECLARADO = {
+    "tests/test_entregas.py": (
+        3,
+        "caminhos SINTETICOS do classificador de destino: o usuario 'A' nao existe em maquina "
+        "nenhuma, e a tabela existe para medir que OneDrive, Dropbox e Box contam como nuvem e "
+        "Toolbox nao. Anteriores a esta rodada, sem nome de maquina nem de usuario real.",
+    ),
+    "scripts/guard_commit.py": (
+        1,
+        "o portao de commit e o OUTRO definidor do padrao, e a linha que casa e a propria expressao "
+        "regular dele. Os dois definidores sao conferidos um contra o outro, e varrer o definidor "
+        "procurando o que ele define reprovaria por definicao.",
+    ),
+    "tests/test_identidade_auditoria.py": (
+        6,
+        "este arquivo DEFINE o padrao e MEDE as duas pontas dele: a expressao regular, mais os "
+        "cinco casos positivos -- o corte por nome de pasta, o caminho de usuario Windows, o de "
+        "usuario Linux, e os dois que afirmam que o permitido vale SO no arquivo declarado (mesmo "
+        "conteudo passa no definidor e reprova em `service.py`). Varrer o proprio definidor "
+        "procurando o que ele define reprovaria por definicao, e tirar os casos positivos deixaria "
+        "a guarda verde sem nunca ter provado que pega o que promete.",
+    ),
+}
+
+
+def test_nenhum_caminho_de_maquina_nos_testes_nem_no_produto():
+    """EIXO: nome de pasta de workspace, caminho de usuario ou nome de maquina reprova, com arquivo.
+
+    Motivo esperado, se falhar: um arquivo versionado passou a derivar caminho cortando texto num
+    nome de pasta local, ou a carregar caminho de usuario. Este repositorio vai a publico, e
+    `tests/test_identidade_auditoria.py` chegou a carregar o nome da pasta de worktree de quem
+    construiu sem o portao de segredo ter padrao para isso -- e o portao passou.
+
+    A declaracao e conferida NOS DOIS SENTIDOS, com contagem: arquivo que diz carregar o padrao tem
+    de carregar exatamente aquele numero de linhas, e arquivo que nao diz nao pode carregar nenhuma.
+    Assim a marca nao serve para calar uma surpresa.
+    """
+    import re as _re
+    from pathlib import Path as _Path
+
+    raiz = _Path(__file__).resolve().parents[1]
+    padrao = _re.compile(PADRAO_DE_CAMINHO_DE_MAQUINA, _re.I)
+    por_arquivo: dict[str, list[str]] = {}
+    for caminho in sorted(raiz.rglob("*.py")):
+        rel = caminho.relative_to(raiz).as_posix()
+        if rel.startswith((".venv/", "build/", "frontend/node_modules/")) or "__pycache__" in rel:
+            continue
+        linhas = [f"{numero}: {linha.strip()[:100]}"
+                  for numero, linha in enumerate(caminho.read_text(encoding="utf-8").splitlines(), start=1)
+                  if padrao.search(linha)]
+        if linhas:
+            por_arquivo[rel] = linhas
+    assert len(por_arquivo) < 20, "a varredura pode estar cega ou o padrao largo demais"
+
+    nao_declarados = {rel: linhas for rel, linhas in por_arquivo.items()
+                      if rel not in CAMINHO_DE_MAQUINA_DECLARADO}
+    assert not nao_declarados, (
+        "caminho de maquina em arquivo versionado que ninguem declarou:\n"
+        + "\n".join(f"  {rel}\n      " + "\n      ".join(linhas) for rel, linhas in sorted(nao_declarados.items()))
+        + "\n\nNome de pasta de workspace, caminho de usuario e nome de maquina nao entram num "
+          "repositorio que vai a publico. Derive caminho de `relative_to` da raiz, nunca cortando "
+          "texto num nome de pasta local."
+    )
+    erradas = {}
+    for rel, (quantas, motivo) in CAMINHO_DE_MAQUINA_DECLARADO.items():
+        medidas = len(por_arquivo.get(rel, []))
+        if medidas != quantas:
+            erradas[rel] = (medidas, quantas)
+        assert len(motivo) > 80, f"{rel}: motivo curto demais"
+    assert not erradas, (
+        "contagem de caminho de maquina declarado que nao fecha (medido, escrito): "
+        + ", ".join(f"{rel}: medido {m}, escrito {e}" for rel, (m, e) in sorted(erradas.items()))
+        + ". Linha nova que case o padrao e decisao para tomar na hora, nao numero para atualizar."
+    )
+
+
+def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
+    """O gancho de commit tem de reprovar o que esta guarda reprova, senao o padrao mora em dois.
+
+    Motivo esperado, se falhar: `scripts/guard_commit.py` perdeu o padrao de caminho de maquina, ou
+    os dois divergiram. O portao do commit e o que pega a linha ANTES de ela entrar; esta guarda e o
+    que pega depois. Divergentes, o commit passa o que a suite reprova -- que foi exatamente o que
+    aconteceu com o nome de pasta de worktree desta rodada.
+    """
+    from guard_commit import SECRET_PATTERNS, check_content
+
+    assert "caminho de maquina" in SECRET_PATTERNS, (
+        "o portao de commit nao tem padrao de caminho de maquina. Ele deixou entrar um corte por "
+        "nome de pasta local, e e ele que roda antes de o commit existir."
+    )
+    assert SECRET_PATTERNS["caminho de maquina"].pattern.decode("utf-8") == PADRAO_DE_CAMINHO_DE_MAQUINA, (
+        "o padrao do portao de commit divergiu do desta guarda. Padrao em dois lugares que discordam "
+        "deixa uma das duas portas aberta."
+    )
+    # E as duas listas de permitido nao podem divergir: o portao diz QUAIS arquivos podem carregar
+    # o padrao, esta guarda diz QUANTAS linhas em cada um. Lista so num dos dois lugares deixaria a
+    # contagem sem quem a prendesse, ou o commit do proprio padrao impossivel.
+    from guard_commit import CAMINHO_DE_MAQUINA_PERMITIDO
+
+    assert CAMINHO_DE_MAQUINA_PERMITIDO == set(CAMINHO_DE_MAQUINA_DECLARADO), (
+        f"o portao permite {sorted(CAMINHO_DE_MAQUINA_PERMITIDO)} e esta guarda declara "
+        f"{sorted(CAMINHO_DE_MAQUINA_DECLARADO)}. Arquivo permitido no portao e nao declarado aqui "
+        "carrega o padrao sem contagem que o prenda; o contrario torna o commit dele impossivel."
+    )
+    # E o permitido vale SO no arquivo declarado: o mesmo conteudo em outro arquivo reprova.
+    assert check_content(b'x = "/home/joao/dados"', "scripts/guard_commit.py") is None
+    assert check_content(b'x = "/home/joao/dados"', "src/safe_analytics/service.py") == "caminho de maquina"
+
+    # E as duas pontas, medidas: o que tem de reprovar reprova, o que e legitimo passa.
+    assert check_content(b'rel = caminho.as_posix().split("petrel/")[-1]') == "caminho de maquina"
+    assert check_content(rb"C:\Users\Maria\dados") == "caminho de maquina"
+    assert check_content(b"/home/joao/projeto") == "caminho de maquina"
+    assert check_content(rb"Uso:  .venv\Scripts\python.exe scripts\e2e.py") is None
+    assert check_content(b"caminho = Path(__file__).resolve().parents[1]") is None
 
 
 def test_a_prosa_do_modulo_do_cofre_diz_o_medido():

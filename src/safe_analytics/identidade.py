@@ -395,6 +395,23 @@ def _frase_montada(campo: str, gravado: str, derivado: str) -> str:
             f"está presa ao conteúdo gravado; confira a origem do dossiê antes de usar estes números.")
 
 
+def _no_teto_da_frase(texto: str, corte: int) -> tuple[str, bool]:
+    """Um trecho da frase no teto. Devolve (texto, cortou), e A MARCA E DE QUEM CORTOU.
+
+    A versao anterior do teto da frase cortava as duas metades e acrescentava `(texto cortado)` as
+    DUAS, sem perguntar se aquela metade tinha sido cortada. O `derivado` e o numero RECALCULADO POR
+    NOS -- `contar_por_codigo`, uns 70 caracteres -- e praticamente nunca estoura o corte: o
+    documento entregue dizia que o numero recalculado foi cortado com ele inteiro, em 1043 de 6000
+    frases sorteadas. E o espelho exato da regra escrita algumas linhas acima: texto cortado em
+    silencio e um valor que o leitor acredita estar inteiro; aviso de corte falso e um valor inteiro
+    que o leitor acredita estar cortado. O paragrafo existe para o auditor comparar gravado contra
+    recalculado, e era sobre o recalculado que ele mentia.
+    """
+    if len(texto) <= corte:
+        return texto, False
+    return texto[:corte].rstrip(), True
+
+
 def frase_de_divergencia(divergencia: dict) -> str:
     """A frase que o documento imprime para uma divergencia: campo por campo, com teto e sem `repr`.
 
@@ -402,19 +419,36 @@ def frase_de_divergencia(divergencia: dict) -> str:
     chaves cujos valores sao dicionarios de seis chaves ainda produzia um paragrafo de milhares de
     caracteres no documento do cliente. Quem cede e o conteudo do cofre, nunca a prosa que diz ao
     leitor o que ele esta vendo.
+
+    DUAS REGRAS QUE O TETO TEM DE RESPEITAR, as duas medidas no documento entregue:
+
+      - a marca de corte aparece SO NO LADO QUE FOI CORTADO. Ver `_no_teto_da_frase`.
+      - o que o documento precisa AFIRMAR nunca e cortado por caber. O sufixo
+        `(tipo inesperado: X)` era montado ANTES do corte, entao era a primeira coisa a cair: a
+        garantia de que o campo gravado veio presente e de outro tipo desaparecia do PDF e do DOCX
+        em 926 de 3734 frases com tipo inesperado. Corta-se o CONTEUDO do cofre, nunca a afirmacao
+        sobre ele -- entao o sufixo e montado DEPOIS do corte, e entra no orcamento do teto como
+        parte fixa, junto da prosa.
     """
     campo = _escalar(divergencia.get("campo"))
     gravado = texto_do_cofre(divergencia.get("gravado"))
+    derivado = texto_do_cofre(divergencia.get("derivado"))
     # Tipo inesperado em campo gravado e NOMEADO com o tipo, porque "presente de outro tipo" e um
     # estado diferente de "ausente" e o leitor nao tem como distinguir os dois pelo valor.
     tipo = divergencia.get("tipo_inesperado")
-    if tipo:
-        gravado = f"{gravado} (tipo inesperado: {_escalar(tipo)})"
-    derivado = texto_do_cofre(divergencia.get("derivado"))
-    frase = _frase_montada(campo, gravado, derivado)
+    sufixo = f" (tipo inesperado: {_escalar(tipo)})" if tipo else ""
+    frase = _frase_montada(campo, gravado + sufixo, derivado)
     if len(frase) <= TETO_DA_FRASE:
         return frase
     marca = f" ({AVISO_DE_CORTE})"
-    folga = TETO_DA_FRASE - len(_frase_montada(campo, "", "")) - 2 * len(marca)
+    # O orcamento do corte desconta a prosa, o nome do campo, O SUFIXO e as duas marcas possiveis:
+    # tudo o que a frase tem de dizer de todo jeito. O que sobra e dividido entre os dois conteudos.
+    folga = TETO_DA_FRASE - len(_frase_montada(campo, sufixo, "")) - 2 * len(marca)
     corte = max(folga // 2, TETO_DO_VALOR)
-    return _frase_montada(campo, gravado[:corte].rstrip() + marca, derivado[:corte].rstrip() + marca)
+    cortado_gravado, cortou_gravado = _no_teto_da_frase(gravado, corte)
+    cortado_derivado, cortou_derivado = _no_teto_da_frase(derivado, corte)
+    return _frase_montada(
+        campo,
+        cortado_gravado + (marca if cortou_gravado else "") + sufixo,
+        cortado_derivado + (marca if cortou_derivado else ""),
+    )
