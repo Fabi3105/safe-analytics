@@ -1,0 +1,182 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Relatório de Análise de Dados
+pdf	Qualidade
+pdf	Emitido em: 31/12/2026 23:45
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	Resumo executivo
+pdf	Período analisado: jan/2024 a jun/2025 (18 meses completos).
+pdf	Principais conclusões
+pdf	1. As medidas que mais andam juntas
+pdf	A relação mais forte é Receita × Desconto: correlação forte de 0,96, em 772 registros. As duas andam no
+pdf	mesmo sentido. Com 95% de confiança, a correlação fica entre 0,95 e 0,97, ainda na mesma faixa de força.
+pdf	Por que importa:
+pdf	 Mostra onde vale investigar primeiro. Uma correlação moderada ou forte merece um teste de
+pdf	causa antes de virar decisão.
+pdf	Próximo passo sugerido:
+pdf	 Usar Perguntar aos dados, em Peso de cada fator, para separar o efeito de cada
+pdf	medida descontando as demais.
+pdf	Cuidado:
+pdf	 Spearman mede se as medidas sobem e descem juntas, mesmo sem uma reta. Correlação não
+pdf	prova causa.
+pdf	2. As vendas estão estáveis
+pdf	De nov/2024 a jun/2025, não há tendência estatística de alta ou queda (inclinação estimada de -0,1% ao mês,
+pdf	sem confirmação).
+pdf	Por que importa:
+pdf	 Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+pdf	Próximo passo sugerido:
+pdf	 Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar
+pdf	o valor por compra.
+pdf	3. Projeção para os próximos meses
+pdf	Se o padrão dos últimos meses continuar, o faturamento de jul/2025 a set/2025 deve ficar perto de R$ 25,0 mil
+pdf	por mês, numa faixa provável de R$ 23,4 mil a R$ 26,6 mil.
+pdf	Por que importa:
+pdf	 Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+pdf	Próximo passo sugerido:
+pdf	 Comparar a projeção com a meta do período e revisar o plano se a faixa ficar
+pdf	abaixo dela.
+pdf	Cuidado:
+pdf	 Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra
+pdf	sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+pdf	Limites desta leitura
+pdf	Não foi possível calcular tudo porque faltam colunas de: Cliente.
+pdf	As ações são sugestões para validação e não provam relação de causa.
+pdf	Base analisada
+pdf	Registros analisados: 900
+pdf	Higienização: 0 valores ajustados, 5 colunas convertidas, 0 duplicatas removidas
+pdf	Colunas: 6
+pdf	Linhas duplicadas: 0
+pdf	Apontamentos de qualidade: 1
+pdf	Proteção aplicada: nenhuma coluna alterada
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
+pdf	Foco da análise
+pdf	Concentração: Concentração de receita em região
+pdf	Norte responde por 33,8% de receita, entre 3 grupos de região.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 4
+pdf	Resultados
+pdf	Indicador
+pdf	Valor
+pdf	Meses recentes
+pdf	Meta
+pdf	O que mede
+pdf	Total de registros
+pdf	900,00
+pdf	-
+pdf	-
+pdf	Soma de receita
+pdf	452.611,81
+pdf	-
+pdf	-
+pdf	Soma de entrega
+pdf	18.453,00
+pdf	-
+pdf	-
+pdf	Soma de desconto
+pdf	30.999,74
+pdf	-
+pdf	-
+pdf	Concentração de receita por região (% do total)
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 5
+pdf	Correlação entre medidas: Spearman (-1 a 1)
+pdf	Perto de 1 ou -1, as medidas andam juntas. Perto de 0, não há relação. Correlação não prova causa.
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	Tendência linear dos últimos meses completos. A faixa mostra onde o valor deve ficar em 95% dos casos, se o ritmo continuar. Não
+pdf	considera sazonalidade nem eventos futuros.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 6
+pdf	Qualidade dos dados
+pdf	Coluna
+pdf	Classe
+pdf	Nulos
+pdf	Problemas
+pdf	Código
+pdf	identificador
+pdf	0,0%
+pdf	Nenhum
+pdf	Região
+pdf	dimensao
+pdf	0,0%
+pdf	Nenhum
+pdf	Receita
+pdf	metrica
+pdf	0,0%
+pdf	Nenhum
+pdf	Desconto
+pdf	metrica
+pdf	14,2%
+pdf	nulos relevantes
+pdf	Entrega
+pdf	metrica
+pdf	0,0%
+pdf	Nenhum
+pdf	Dia
+pdf	temporal
+pdf	0,0%
+pdf	Nenhum
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 7
+pdf	Anexo de verificação
+pdf	Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.
+pdf	Hash da fonte: 1c26b814f3ba680ee6e579f4af553465d11de34039f6ff5d7de8f76d26e7dedc
+pdf	Total de registros
+pdf	SELECT count(*) AS valor FROM dados
+pdf	SHA-256: c2fa14ba1c3cfbc0c9ec097240ec40c8999e142b674cb38d6e72e86fc7135137
+pdf	Soma de receita
+pdf	SELECT sum("receita") AS valor FROM dados
+pdf	SHA-256: 8895dc1b408222d57c2d0a7384dc84cbd660f719d0b840ce41fe0af56d831b39
+pdf	Soma de entrega
+pdf	SELECT sum("entrega") AS valor FROM dados
+pdf	SHA-256: d56b0bcf92170b44a47734cd0e3f356aa20fd3833d8cc1fabca97247ff10fdf2
+pdf	Soma de desconto
+pdf	SELECT sum("desconto") AS valor FROM dados
+pdf	SHA-256: 458d9c3c02a81c7a3cb6903c2a1293c6a837ab643db2416f158ea7554bec6595
+pdf	Concentração de receita por região (% do total)
+pdf	WITH g AS (SELECT "regiao"::VARCHAR AS categoria, sum("receita") AS valor FROM dados WHERE "regiao" IS NOT NULL GROUP
+pdf	BY 1) SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY
+pdf	valor DESC LIMIT 15
+pdf	SHA-256: bb330bc1426576497e9182830b1cf3b06415399c742bf21396ac90407549b791
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, sum("receita") AS total FROM dados WHERE "dia" >= DATE '
+pdf	2024-01-01' AND "dia" < DATE '2025-07-01' AND "receita" IS NOT NULL GROUP BY 1 ORDER BY 1
+pdf	SHA-256: e787d31bd9dd98b2c1adf6bfbcd9fd43bdc9c346894868d43ed89a903e6c2fbf
+pdf	Correlação entre medidas: Spearman (-1 a 1)
+pdf	WITH b AS (SELECT ("receita")::DOUBLE AS m0, ("desconto")::DOUBLE AS m1, ("entrega")::DOUBLE AS m2 FROM dados WHERE "
+pdf	dia" >= DATE '2024-01-01' AND "dia" < DATE '2025-07-01' AND "receita" IS NOT NULL), p AS (SELECT 'Receita × Desconto' 
+pdf	AS par, corr(r1, r2) AS rho, count(*) AS registros FROM (SELECT rank() OVER (ORDER BY m0) + (count(*) OVER (PARTITION 
+pdf	BY m0) - 1) / 2.0 AS r1, rank() OVER (ORDER BY m1) + (count(*) OVER (PARTITION BY m1) - 1) / 2.0 AS r2 FROM b WHERE 
+pdf	isfinite(m0) AND isfinite(m1)) UNION ALL SELECT 'Receita × Entrega' AS par, corr(r1, r2) AS rho, count(*) AS registros 
+pdf	FROM (SELECT rank() OVER (ORDER BY m0) + (count(*) OVER (PARTITION BY m0) - 1) / 2.0 AS r1, rank() OVER (ORDER BY m2) + 
+pdf	(count(*) OVER (PARTITION BY m2) - 1) / 2.0 AS r2 FROM b WHERE isfinite(m0) AND isfinite(m2)) UNION ALL SELECT '
+pdf	Desconto × Entrega' AS par, corr(r1, r2) AS rho, count(*) AS registros FROM (SELECT rank() OVER (ORDER BY m1) + 
+pdf	(count(*) OVER (PARTITION BY m1) - 1) / 2.0 AS r1, rank() OVER (ORDER BY m2) + (count(*) OVER (PARTITION BY m2) - 1) / 
+pdf	2.0 AS r2 FROM b WHERE isfinite(m1) AND isfinite(m2))) SELECT par, round(rho, 2) AS correlacao, CASE WHEN abs(rho) >= 
+pdf	0.5 THEN 'forte' WHEN abs(rho) >= 0.3 THEN 'moderada' WHEN abs(rho) >= 0.1 THEN 'fraca' ELSE 'muito fraca' END AS 
+pdf	forca, registros FROM p WHERE isfinite(rho) AND registros >= 30 ORDER BY round(abs(rho), 6) DESC, par LIMIT 12
+pdf	SHA-256: a17bf7e0ecdc7eb52a88c2713a9bcffbf349b6e47e7db02315964526c54d43d7
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	WITH m AS (SELECT date_trunc('month', "dia")::DATE AS mes, (sum("receita"))::DOUBLE AS total FROM dados WHERE "dia" >= 
+pdf	DATE '2024-01-01' AND "dia" < DATE '2025-07-01' AND "receita" IS NOT NULL GROUP BY 1), x AS (SELECT mes, total, 
+pdf	row_number() OVER (ORDER BY mes) AS t FROM (SELECT * FROM m ORDER BY mes DESC LIMIT 12)), f AS (SELECT 
+pdf	regr_slope(total, t) AS b, regr_intercept(total, t) AS a, count(*) AS n, avg(t) AS tm, regr_sxx(total, t) AS sxx, 
+pdf	sqrt(greatest(regr_syy(total, t) - pow(regr_sxy(total, t), 2) / regr_sxx(total, t), 0) / (count(*) - 2)) AS s, max(t) 
+pdf	AS tn, max(mes) AS ultimo FROM x), p AS (SELECT strftime(ultimo + to_months(k), '%Y-%m') AS periodo, a + b * (tn + k) 
+pdf	AS y, 2.2281 * s * sqrt(1 + 1.0 / n + pow(tn + k - tm, 2) / sxx) AS e FROM f, (VALUES (1), (2), (3)) h(k)) SELECT 
+pdf	strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS realizado, CASE WHEN t = (SELECT tn FROM f) THEN round(total, 2) 
+pdf	END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL AS DOUBLE) AS maximo FROM x UNION ALL SELECT periodo, NULL, 
+pdf	round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), round(greatest(y + e, 0), 2) FROM p ORDER BY 1
+pdf	SHA-256: 1500b5b3be5591277cb1916bfa1950fb389a9ecfe09e6c28b77afe5dc59ea4ea

@@ -1,0 +1,412 @@
+"""Golden dos documentos entregues ao cliente: o .docx E o PDF, texto por texto.
+
+PARA QUE SERVE. O passo 5 do roteiro de i18n junta a formatacao de numero e de data num modulo
+unico. A promessa dessa PR e "zero mudanca de comportamento em portugues", e promessa dessas so vale
+com algo que MEDE o documento de verdade -- nao a funcao auxiliar, o arquivo que chega ao cliente.
+Este modulo grava a sequencia ordenada de texto dos DOZE entregaveis -- tres bases sinteticas, cada
+uma com relatorio e dossie, cada um em Word e em PDF -- a partir de `27d43df`, e o teste compara
+depois.
+
+POR QUE O PDF TAMBEM, e nao so o .docx como o plano dizia. O PDF e entregue ao cliente igual ao
+Word -- `service.build_report` e `service.export_dossier` aceitam os dois formatos, e o cliente
+escolhe. Golden que cobre so um dos dois deixa metade da entrega sem rede, e a metade descoberta e
+justamente a que o cliente mais abre.
+
+E O PDF ENTRA SEM DEPENDENCIA NOVA. `tests/test_relatorio_auditoria.py` registra que o projeto nao
+tem `pypdf` e nao ganha dependencia por causa de teste, e isso continua valendo: o extrator aqui e
+biblioteca padrao (`zlib`, `base64`, `re`). Ele funciona porque os dois documentos usam apenas as
+fontes base do PDF (Helvetica e Courier, veja `report.build_pdf` e `audit_report.build_audit_pdf`),
+entao as strings do fluxo de conteudo sao texto literal em WinAnsi, e nao indice de glifo de fonte
+embutida.
+O dia em que alguem registrar uma fonte TrueType, o extrator para de ler texto -- e e por isso que
+os pisos de cegueira abaixo existem.
+
+COMPARACAO CEGA CONCORDA COM TUDO, e e esse o defeito que esta serie ja pagou. Um extrator que
+deixe de achar nos devolve lista vazia, lista vazia e igual a lista vazia, e o golden fica VERDE com
+o documento inteiro trocado. Entao a comparacao vem com CINCO pisos, e cada um e medido. Os quatro
+primeiros sao os do plano; o quinto entrou junto com a unica mascara, porque mascara sem piso e
+cegueira com alibi:
+
+  1. PISO DE NOS: cada documento tem de render pelo menos a contagem declarada em `PISOS`.
+  2. CELULA DE TABELA: uma string que so existe dentro de uma tabela. Extrator que pare de descer
+     em `w:tbl` (ou que deixe de ler as `Paragraph` de dentro das `Table` do PDF) perde as tabelas
+     inteiras -- e o relatorio E quase todo tabela.
+  3. CABECALHO: uma string do bloco de abertura (capa, titulo, "Emitido em"). No PDF ela e desenhada
+     por `on_cover`, fora do fluxo normal da historia; no Word ela e o inicio do corpo.
+  4. RODAPE: uma string do rodape. No Word o rodape vive em `word/footer1.xml`, uma PARTE separada
+     do pacote: extrator que leia so `word/document.xml` passaria verde com a assinatura e o tema do
+     rodape (`report._save_docx`) inteiramente trocados. No PDF ele e desenhado por `on_page`.
+  5. A MASCARA E ESTREITA: um item por dossie e nenhum no relatorio, conferido por contagem. A unica
+     coisa que a comparacao deixa passar e o `sha256` do dossie, pelo motivo medido mais abaixo --
+     mascara que crescesse engoliria texto de verdade com o golden verde.
+
+E a exigencia de ancora e MEDIDA por parte, nao escrita a mao: o teste
+`test_toda_parte_que_rende_texto_tem_ancora_declarada` le o pacote, pergunta a cada parte se ela rende
+texto, e cobra ancora de toda parte que renda. Medido em
+`27d43df`, os dois .docx tem `word/document.xml` e `word/footer1.xml` e NAO tem nenhuma
+`word/header*.xml` -- o dia em que o Word ganhar cabecalho de pagina, a exigencia aparece sozinha e
+o golden fica vermelho ate alguem escrever a ancora. Dado escrito por arquivo ("este nao tem
+cabecalho") voltaria a ser lista a mao, e continuaria dizendo que nao tem.
+
+O QUE FICA FORA DA COMPARACAO, declarado:
+
+  - `docProps/`: carrega titulo, autor e a data de criacao do pacote. A data muda a cada execucao,
+    e comparar o que muda sozinho treina quem le a reprovar por ruido.
+  - os PNG dos graficos (`word/media/*.png` e as imagens do PDF). Texto de eixo e de rotulo de
+    grafico e DESENHADO pelo matplotlib dentro do PNG -- `report.fatia_da_rosca` escreve o percentual
+    da fatia da rosca, e `report._chart` formata os eixos. Nada disso e no de
+    texto nem string de fluxo de conteudo, e nenhum extrator de texto o alcanca. Fica fora, DITO
+    aqui, e com caso proprio no inventario da varredura.
+  - o relogio, o identificador e a data do arquivo: congelados por `congelar` e por
+    `_congelar_arquivo`. Sem os tres, o documento muda sozinho a cada execucao.
+"""
+
+from __future__ import annotations
+
+import base64
+import itertools
+import os
+import random
+import re
+import uuid
+import zlib
+from datetime import date, datetime, timezone
+from pathlib import Path
+from xml.etree import ElementTree
+
+from safe_analytics import (acompanhamento, audit, audit_report, evidence, exportacao, jornada, report,
+                            service as modulo_service)
+
+RAIZ = Path(__file__).resolve().parents[1]
+PASTA_GOLDEN = Path(__file__).resolve().parent / "golden"
+
+# O commit de onde o golden foi gravado. Escrito aqui porque golden sem origem e numero sem
+# procedencia: quem le depois nao tem como saber se o arquivo descreve o comportamento de antes da
+# mudanca ou o de depois dela.
+COMMIT_DE_ORIGEM = "27d43df"
+
+FRASE = "frase-de-teste-123"
+NOME = "PESSOA_SINTETICA_Z"
+
+# Relogio congelado. Escolhido com dia > 12 de proposito: com dia <= 12, `%d/%m/%Y` e `%m/%d/%Y`
+# produzem data valida nos dois, e um erro de ordem passaria como data plausivel. Com dia 31, a
+# forma de en-US fica obviamente errada se alguem trocar a convencao sem querer.
+MOMENTO = datetime(2026, 12, 31, 23, 45, 7)
+
+
+def _congelar_arquivo(caminho: Path) -> Path:
+    """Prende a data de modificacao do arquivo sintetico.
+
+    MEDIDO pelo proprio golden, e nao previsto: `audit_checks._file_entry` grava a data de modificacao da
+    FONTE dentro do dossie ("modificado_em"), e ela e a hora em que o teste escreveu o CSV. Sem isto,
+    os seis dossies divergiam a cada execucao num campo que nao tem nada a ver com formatacao -- e
+    teste que falha por ruido acaba desligado, nao consertado. O congelamento do `datetime.now()` nao
+    cobre este caso: a hora vem do sistema de arquivos, nao do relogio do processo.
+    """
+    marca = MOMENTO.replace(tzinfo=timezone.utc).timestamp()
+    os.utime(caminho, (marca, marca))
+    return caminho
+
+
+class _Congelado(datetime):
+    """`datetime` com `now()` preso em `MOMENTO`, para o "Emitido em" nao mudar a cada execucao."""
+
+    @classmethod
+    def now(cls, tz=None):  # noqa: D102
+        return MOMENTO.replace(tzinfo=timezone.utc).astimezone(tz) if tz is not None else MOMENTO
+
+
+# Os modulos que estampam hora no que e entregue, DIRETA ou INDIRETAMENTE. Lista USADA pela funcao
+# que congela e CONFERIDA pelo teste contra o fonte. Os tres ultimos entraram
+# porque o golden os encontrou, um de cada vez, e nenhum estava na lista do plano:
+#
+#   - `audit.py`: o dossie IMPRIME a trilha (secao 11, uma linha por evento, com a hora).
+#   - `evidence.py`: grava `gerado_em`, que NAO aparece no texto mas entra no `sha256` do dossie -- e o
+#     `sha256` aparece ("Hash deste dossie: ..."). Hora que nao se le muda hash que se le.
+#   - `acompanhamento.py`: carimba a hora dos alertas de variacao, que entram no dossie.
+#
+# Congelar uma camada so revela a seguinte, e por isso a lista nao e escrita a mao: o teste
+# `test_o_relogio_esta_congelado_e_todo_modulo_de_entrega_entra` a confere contra o fonte.
+MODULOS_COM_RELOGIO = (report, audit_report, exportacao, jornada, audit, evidence, acompanhamento)
+
+
+def congelar(monkeypatch) -> None:
+    """Prende as TRES fontes de variacao do documento: relogio, identificador e data do arquivo.
+
+    A terceira (a data de modificacao da fonte) fica em `_congelar_arquivo`, chamada pelos geradores de
+    base. As duas daqui:
+
+      - RELOGIO: `service._now` e o `datetime` dos modulos que estampam hora no que e entregue.
+      - IDENTIFICADOR: `uuid.uuid4`. Os ids de analise e de foco sao aleatorios, e a TRILHA de
+        auditoria encadeia um hash sobre o conteudo de cada evento -- que inclui o id. Sem congelar,
+        os seis dossies divergiam na secao 11 num hash que nao tem nada a ver com formatacao. Achado
+        pelo proprio golden, uma camada depois do relogio: congelar a hora so revelou a proxima fonte.
+    """
+    monkeypatch.setattr(modulo_service, "_now", lambda: MOMENTO.replace(tzinfo=timezone.utc))
+    for modulo in MODULOS_COM_RELOGIO:
+        monkeypatch.setattr(modulo, "datetime", _Congelado)
+    contador = itertools.count(1)
+    monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(int=next(contador), version=4))
+
+
+# ---------------------------------------------------------------------------------------------
+# As tres bases sinteticas. Nenhum dado real, e nenhuma vem de arquivo: sao geradas por semente
+# fixa, para o golden ser o mesmo em qualquer maquina.
+# ---------------------------------------------------------------------------------------------
+
+def base_vendas(caminho: Path, linhas: int = 1200) -> Path:
+    """Dinheiro, data e grupo: exercita milhar, duas casas, serie mensal e projecao."""
+    rng = random.Random(11)
+    saida = ["id;nome_cliente;canal;receita;custo;dia"]
+    for i in range(1, linhas + 1):
+        canal = "Web" if i % 2 else "Loja"
+        centro = 300 if canal == "Web" else 100
+        receita = rng.gauss(centro, 20)
+        mes = i % 24
+        saida.append(f"{i};{NOME}{i};{canal};{receita:.2f};{receita * 0.6 + rng.gauss(0, 3):.2f};"
+                     f"{date(2023 + mes // 12, mes % 12 + 1, rng.randint(1, 28))}")
+    caminho.write_text("\n".join(saida), encoding="utf-8")
+    return _congelar_arquivo(caminho)
+
+
+def base_qualidade(caminho: Path, linhas: int = 900) -> Path:
+    """Celula vazia e coluna correlacionada: exercita percentual de completude e coeficiente."""
+    rng = random.Random(23)
+    saida = ["id;regiao;receita;desconto;entrega;dia"]
+    for i in range(1, linhas + 1):
+        regiao = ("Norte", "Sul", "Leste")[i % 3]
+        receita = rng.gauss(500, 80)
+        # Uma em cada sete celulas de desconto fica vazia: taxa de nulos visivel no documento.
+        desconto = "" if i % 7 == 0 else f"{receita * 0.08 + rng.gauss(0, 2):.2f}"
+        mes = i % 18
+        saida.append(f"{i};{regiao};{receita:.2f};{desconto};{rng.randint(1, 40)};"
+                     f"{date(2024 + mes // 12, mes % 12 + 1, rng.randint(1, 28))}")
+    caminho.write_text("\n".join(saida), encoding="utf-8")
+    return _congelar_arquivo(caminho)
+
+
+def base_pequena(caminho: Path, linhas: int = 120) -> Path:
+    """Poucas linhas e medida entre -1 e 1: exercita grupo pequeno e numero sem milhar."""
+    rng = random.Random(37)
+    saida = ["id;setor;indice;itens;dia"]
+    for i in range(1, linhas + 1):
+        setor = ("A", "B", "C", "D", "E", "F")[i % 6]
+        mes = i % 12
+        saida.append(f"{i};{setor};{rng.uniform(-1, 1):.4f};{rng.randint(1, 9)};"
+                     f"{date(2025, mes + 1, rng.randint(1, 28))}")
+    caminho.write_text("\n".join(saida), encoding="utf-8")
+    return _congelar_arquivo(caminho)
+
+
+# As tres bases, com o nome que aparece no golden e nas mensagens de falha, e a mascara aplicada.
+BASES = (
+    ("vendas", base_vendas, {"nome_cliente": "mascarar"}),
+    ("qualidade", base_qualidade, {}),
+    ("pequena", base_pequena, {}),
+)
+
+
+def montar_documentos(raiz: Path) -> dict[str, Path]:
+    """Gera os quatro entregaveis para cada base. Devolve {nome do golden: arquivo no disco}.
+
+    O relogio tem de estar congelado ANTES desta chamada: a hora entra no documento.
+    """
+    from safe_analytics.service import Service
+    from safe_analytics.vault import Vault
+
+    arquivos: dict[str, Path] = {}
+    for nome, construir, mascaras in BASES:
+        pasta = raiz / nome
+        pasta.mkdir(parents=True, exist_ok=True)
+        service = Service(pasta / "drive" / "workspace")
+        service.vault = Vault.create(service.workspace, FRASE)
+        fonte = construir(pasta / "base.csv")
+        doc = service.create(nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)}, mascaras)
+        if doc.get("focos"):
+            service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
+        service.generate_dossier(doc["id"])
+        destino = pasta / "saida"
+        destino.mkdir()
+        for formato in ("docx", "pdf"):
+            service.build_report(doc["id"], formato, str(destino), "relatorio")
+            service.export_dossier(doc["id"], formato, str(destino), "dossie")
+            arquivos[f"{nome}-relatorio.{formato}"] = destino / f"relatorio.{formato}"
+            arquivos[f"{nome}-dossie.{formato}"] = destino / f"dossie.{formato}"
+    return arquivos
+
+
+# ---------------------------------------------------------------------------------------------
+# Leitura do .docx: a sequencia ordenada dos nos `w:t` de document.xml, header*.xml e footer*.xml.
+# ---------------------------------------------------------------------------------------------
+
+NO_DE_TEXTO = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+PARTE_DO_CORPO = "word/document.xml"
+PARTE_DE_CABECALHO = re.compile(r"word/header\d*\.xml")
+PARTE_DE_RODAPE = re.compile(r"word/footer\d*\.xml")
+
+# As partes comparadas, em ordem. `docProps/` NAO esta aqui, de proposito (veja o cabecalho).
+def partes_comparadas(nomes: list[str]) -> list[str]:
+    """As partes do pacote que entram na comparacao, em ordem estavel."""
+    corpo = [PARTE_DO_CORPO] if PARTE_DO_CORPO in nomes else []
+    cabecalhos = sorted(n for n in nomes if PARTE_DE_CABECALHO.fullmatch(n))
+    rodapes = sorted(n for n in nomes if PARTE_DE_RODAPE.fullmatch(n))
+    return corpo + cabecalhos + rodapes
+
+
+def nos_do_docx(caminho: Path) -> list[tuple[str, str]]:
+    """(parte, texto) para cada no de texto, na ordem do documento.
+
+    A parte entra no par de proposito: no que migre de `document.xml` para `footer1.xml` muda de
+    lugar no documento de verdade, e uma sequencia sem a parte nao veria a mudanca.
+    """
+    import zipfile
+
+    saida: list[tuple[str, str]] = []
+    with zipfile.ZipFile(caminho) as pacote:
+        for parte in partes_comparadas(pacote.namelist()):
+            arvore = ElementTree.fromstring(pacote.read(parte))
+            for no in arvore.iter(NO_DE_TEXTO):
+                saida.append((parte, no.text or ""))
+    return saida
+
+
+def nos_de_tabela_do_docx(caminho: Path) -> list[str]:
+    """So os textos que estao DENTRO de uma tabela, para o piso da celula de tabela."""
+    import zipfile
+
+    tabela = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl"
+    saida: list[str] = []
+    with zipfile.ZipFile(caminho) as pacote:
+        arvore = ElementTree.fromstring(pacote.read(PARTE_DO_CORPO))
+        for item in arvore.iter(tabela):
+            for no in item.iter(NO_DE_TEXTO):
+                saida.append(no.text or "")
+    return saida
+
+
+# ---------------------------------------------------------------------------------------------
+# Leitura do PDF: so fluxo de conteudo de pagina, so operador que MOSTRA texto.
+# ---------------------------------------------------------------------------------------------
+
+INICIO_DE_FLUXO = re.compile(rb"stream\r?\n")
+# `(x) Tj` e `[(a) -10 (b)] TJ`, as duas formas com que o reportlab mostra texto.
+MOSTRA_TEXTO = re.compile(rb"\[((?:\((?:\\.|[^\\()])*\)|[^\[\]])*)\]\s*TJ"
+                          rb"|\(((?:\\.|[^\\()])*)\)\s*Tj")
+LITERAL = re.compile(rb"\((?:\\.|[^\\()])*\)")
+OCTAL = re.compile(rb"\\([0-7]{1,3})")
+# As tres fugas que o PDF escreve com UMA barra: `\(`, `\)` e `\\`. Escritas sem `rb` de proposito --
+# em literal cru, `rb"\\("` sao TRES bytes (duas barras e um parentese), e nenhum literal de PDF tem
+# isso. Com a forma errada, todo parentese do SQL do relatorio aparecia escapado no golden.
+RESERVADOS = ((b"\\(", b"\x01"), (b"\\)", b"\x02"), (b"\\\\", b"\x03"))
+
+
+def _fluxos(dados: bytes):
+    """Todo fluxo do arquivo, descomprimido pelas tres formas que o reportlab usa."""
+    for marca in INICIO_DE_FLUXO.finditer(dados):
+        inicio = marca.end()
+        fim = dados.find(b"endstream", inicio)
+        if fim < 0:
+            continue
+        bruto = dados[inicio:fim].strip()
+        for tentativa in (lambda b: zlib.decompress(base64.a85decode(b, adobe=True)),
+                          lambda b: zlib.decompress(b),
+                          lambda b: b):
+            try:
+                yield tentativa(bruto)
+            except Exception:  # noqa: BLE001  (fluxo que nao abre por esta via; tenta a seguinte)
+                continue
+            break
+
+
+def _texto_do_literal(cru: bytes) -> str:
+    """Um literal de string do PDF em texto, desfazendo as fugas octais, em WinAnsi."""
+    for padrao, marca in RESERVADOS:
+        cru = cru.replace(padrao, marca)
+    cru = OCTAL.sub(lambda m: bytes([int(m.group(1), 8)]), cru)
+    for padrao, marca in RESERVADOS:
+        cru = cru.replace(marca, padrao[1:])
+    # WinAnsi, e nao latin-1. Os dois so coincidem fora da faixa 0x80-0x9F; dentro dela o WinAnsi
+    # poe aspa curva, travessao e RETICENCIA, e a reticencia aparece em todo hash abreviado do
+    # dossie. Lido como latin-1, o byte 0x85 virava U+0085 (NEL), que `str.splitlines()` trata
+    # como quebra de linha -- entao o golden gravava um item e lia dois. E a mesma armadilha que
+    # `scripts/trava_ci.py` ja documenta para o marcador do README.
+    return cru.decode("cp1252", errors="replace")
+
+
+def textos_do_pdf(dados: bytes) -> list[str]:
+    """A sequencia ordenada do texto MOSTRADO pelo PDF.
+
+    O filtro `BT`/`Tf` existe para nao ler imagem: os PNG dos graficos tambem sao fluxos
+    comprimidos, e bytes de pixel contem parenteses por acidente. Sem o filtro, o golden do PDF
+    ficaria cheio de lixo binario -- e lixo binario que muda a cada execucao faz o teste ser
+    desligado em vez de consertado.
+    """
+    saida: list[str] = []
+    for fluxo in _fluxos(dados):
+        if b"BT" not in fluxo or b"Tf" not in fluxo:
+            continue
+        for achado in MOSTRA_TEXTO.finditer(fluxo):
+            if achado.group(1) is not None:
+                saida.append("".join(_texto_do_literal(p.group(0)[1:-1])
+                                     for p in LITERAL.finditer(achado.group(1))))
+            else:
+                saida.append(_texto_do_literal(achado.group(2)))
+    return saida
+
+
+# O UNICO item mascarado na comparacao, e com motivo MEDIDO.
+#
+# O `sha256` do dossie NAO e reproduzivel entre execucoes da mesma base: medido, uma divergencia a
+# cada dezesseis geracoes da base de qualidade. A causa esta em `integridade.vazios[].qui2`, que o
+# dossie guarda em precisao total (`audit_checks._missing_pattern`, `float(chi)`) e vem de soma paralela --
+# os ultimos digitos mudam conforme a ordem da soma (`0.2914507772020726` contra
+# `0.29145077720207263`). O `sha256` cobre o JSON inteiro, entao ele muda junto.
+#
+# O produto JA TEM a regra certa para isso: `evidence._canonical` arredonda float para nove digitos
+# significativos justamente "para ignorar ruido de ponto flutuante de somas paralelas" -- so que ela e
+# aplicada as linhas de painel, e nao ao dossie inteiro. Aplica-la aqui MUDARIA o hash gravado de todo
+# dossie ja emitido, e isso nao e decisao desta PR: esta no relatorio como achado.
+#
+# A mascara e ESTREITA de proposito -- um item por dossie, nenhum no relatorio --, e
+# `test_a_mascara_do_hash_cobre_exatamente_um_item` confere a contagem. Mascara larga seria cegueira
+# com nome bonito, que e justamente o que os pisos existem para impedir.
+HASH_DO_DOSSIE = re.compile(r"^([^\t]+\tHash deste dossiê: )[0-9a-f]{64}$")
+MASCARA = "<sha256 do dossie: fora da comparacao, furo declarado>"
+
+
+def _mascarar(linha: str) -> str:
+    return HASH_DO_DOSSIE.sub(lambda achado: achado.group(1) + MASCARA, linha)
+
+
+def mascarados(linhas: list[str]) -> list[str]:
+    """Os itens que a mascara cobre, para o teste contar quantos sao."""
+    return [linha for linha in linhas if linha.endswith(MASCARA)]
+
+
+def sequencia(nome: str, caminho: Path) -> list[str]:
+    """A sequencia de texto do entregavel, no formato de uma linha por item do golden."""
+    if nome.endswith(".docx"):
+        cruas = [f"{parte}\t{texto}" for parte, texto in nos_do_docx(caminho)]
+    else:
+        cruas = [f"pdf\t{texto}" for texto in textos_do_pdf(caminho.read_bytes())]
+    return [_mascarar(linha) for linha in cruas]
+
+
+def gravar(nome: str, linhas: list[str]) -> Path:
+    PASTA_GOLDEN.mkdir(parents=True, exist_ok=True)
+    alvo = PASTA_GOLDEN / f"{nome}.txt"
+    alvo.write_text("\n".join(linhas) + "\n", encoding="utf-8", newline="\n")
+    return alvo
+
+
+# Quebra de linha so em CR, LF e CRLF. `str.splitlines()` quebraria tambem em U+2028, U+2029,
+# U+0085, U+000B e U+000C, e qualquer um desses dentro do texto do documento partiria um item em dois
+# na leitura -- o golden gravaria um e leria dois, e a comparacao acusaria diferenca que nao existe.
+QUEBRA_DE_LINHA = re.compile(r"\r\n|\r|\n")
+
+
+def ler(nome: str) -> list[str]:
+    alvo = PASTA_GOLDEN / f"{nome}.txt"
+    texto = alvo.read_text(encoding="utf-8")
+    linhas = QUEBRA_DE_LINHA.split(texto)
+    return linhas[:-1] if linhas and linhas[-1] == "" else linhas

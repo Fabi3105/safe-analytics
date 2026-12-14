@@ -1,0 +1,132 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Relatório de Análise de Dados
+pdf	Pequena
+pdf	Emitido em: 31/12/2026 23:45
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	Resumo executivo
+pdf	Período analisado: jan/2025 a dez/2025 (12 meses completos).
+pdf	Principais conclusões
+pdf	1. Os registros estão estáveis
+pdf	De mai/2025 a dez/2025, não há tendência estatística de alta ou queda (inclinação estimada de -0,0% ao mês,
+pdf	sem confirmação).
+pdf	Por que importa:
+pdf	 Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+pdf	Próximo passo sugerido:
+pdf	 Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar
+pdf	o valor por compra.
+pdf	Limites desta leitura
+pdf	Não foi possível calcular tudo porque faltam colunas de: Valor de venda, Cliente.
+pdf	As ações são sugestões para validação e não provam relação de causa.
+pdf	Base analisada
+pdf	Registros analisados: 120
+pdf	Higienização: 0 valores ajustados, 4 colunas convertidas, 0 duplicatas removidas
+pdf	Colunas: 5
+pdf	Linhas duplicadas: 0
+pdf	Apontamentos de qualidade: 0
+pdf	Proteção aplicada: nenhuma coluna alterada
+pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	Resultados
+pdf	Indicador
+pdf	Valor
+pdf	Meses recentes
+pdf	Meta
+pdf	O que mede
+pdf	Total de registros
+pdf	120,00
+pdf	-
+pdf	-
+pdf	Média de indice
+pdf	0,09
+pdf	-
+pdf	-
+pdf	Registros por mês (dia)
+pdf	Atenção:
+pdf	 12 grupos têm menos de 30 registros. Trate esses valores com cautela.
+pdf	Média de indice por mês
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 4
+pdf	Média de indice por setor
+pdf	Média de indice por itens
+pdf	Distribuição de indice
+pdf	Atenção:
+pdf	 20 grupos têm menos de 30 registros. Trate esses valores com cautela.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 5
+pdf	Pedidos por mês (meses completos)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 6
+pdf	Qualidade dos dados
+pdf	Coluna
+pdf	Classe
+pdf	Nulos
+pdf	Problemas
+pdf	Código
+pdf	identificador
+pdf	0,0%
+pdf	Nenhum
+pdf	Setor
+pdf	dimensao
+pdf	0,0%
+pdf	Nenhum
+pdf	Indice
+pdf	metrica
+pdf	0,0%
+pdf	Nenhum
+pdf	Itens
+pdf	dimensao
+pdf	0,0%
+pdf	Nenhum
+pdf	Dia
+pdf	temporal
+pdf	0,0%
+pdf	Nenhum
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 7
+pdf	Anexo de verificação
+pdf	Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.
+pdf	Hash da fonte: 9535355f07927b60efadb486b4e873597642ccb3cc2f4dc4d95450eec5eae699
+pdf	Total de registros
+pdf	SELECT count(*) AS valor FROM dados
+pdf	SHA-256: f0280a570271006d6a95e39343326c485ca4876d8698090cfda77a9187c7c754
+pdf	Média de indice
+pdf	SELECT avg("indice") AS valor FROM dados
+pdf	SHA-256: 7fa2ea20ddd7ec8120765f7eeee2790c766bac3f127224e6a579692e5d09b78b
+pdf	Registros por mês (dia)
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS registros FROM dados WHERE "dia" IS NOT
+pdf	NULL GROUP BY 1 ORDER BY 1
+pdf	SHA-256: e8a264b8e2df38edd70ec30a2b5ba97771696b7bcdf9f57ef31806dcd937d366
+pdf	Média de indice por mês
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, avg("indice") AS total FROM dados WHERE "dia" IS NOT
+pdf	NULL GROUP BY 1 ORDER BY 1
+pdf	SHA-256: 2b8a5ae17fddd1fddf4cbd319bed618437c45af9a0cdc6c8999161ad82ef62b9
+pdf	Média de indice por setor
+pdf	SELECT "setor"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "setor" IS NOT NULL GROUP BY 1 ORDER BY 2
+pdf	DESC NULLS LAST LIMIT 12
+pdf	SHA-256: 722cacb324bc0181f87cdf72ba02d5cf0c9e605c3097932675aaad670673603c
+pdf	Média de indice por itens
+pdf	SELECT "itens"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "itens" IS NOT NULL GROUP BY 1 ORDER BY 2
+pdf	DESC NULLS LAST LIMIT 12
+pdf	SHA-256: dd96b08616f4a09dc59e7e1e959126fc20bbb6db2c65c40e4340659bd7e6b227
+pdf	Distribuição de indice
+pdf	WITH b AS (SELECT quantile_cont("indice"::DOUBLE, 0.01) lo, quantile_cont("indice"::DOUBLE, 0.99) hi FROM dados), f AS 
+pdf	(SELECT "indice"::DOUBLE v, lo, hi FROM dados, b WHERE "indice" BETWEEN lo AND hi AND hi > lo) SELECT round(lo + 
+pdf	least(floor((v - lo) / (hi - lo) * 20), 19) * (hi - lo) / 20, 2) AS faixa, count(*) AS registros FROM f GROUP BY 1 
+pdf	ORDER BY 1
+pdf	SHA-256: 3f3bade1dc8c28f065b0642140d13bf8b23c29e3576a45ffab18aa7b2bc449b1
+pdf	Pedidos por mês (meses completos)
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS total FROM dados WHERE "dia" >= DATE '
+pdf	2025-01-01' AND "dia" < DATE '2026-01-01' GROUP BY 1 ORDER BY 1
+pdf	SHA-256: f73a83486b3b8061f9a6b8bd9336092d30fbc94b84e877a7c44e289aceaf7142

@@ -1,0 +1,447 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Dossiê de Auditoria
+word/document.xml	Pequena
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	1. Síntese para o auditor
+word/document.xml	Situação da análise: Apta com ressalvas
+word/document.xml	Volume de dados: 120 registros.
+word/document.xml	Abrangência temporal: 12 meses.
+word/document.xml	Sustentação dos achados: 0 de 0 com relevância alta ou moderada.
+word/document.xml	Indicador
+word/document.xml	Resultado
+word/document.xml	Aptidão dos dados
+word/document.xml	100,0 de 100 (Alta)
+word/document.xml	Achados com relevância alta ou moderada
+word/document.xml	0 de 0
+word/document.xml	Painéis reproduzidos a partir da fonte
+word/document.xml	8 de 8
+word/document.xml	Trilha de auditoria
+word/document.xml	Íntegra
+word/document.xml	Checklist: 17 conformes, 2 em atenção, 0 não conformes e 1 não aplicáveis, de 20 itens.
+word/document.xml	Esta síntese aplica critérios objetivos, descritos na seção 13. Ela apoia o julgamento do auditor e não substitui uma opinião de auditoria.
+word/document.xml	Pontos de auditoria
+word/document.xml	Sev.
+word/document.xml	Ponto
+word/document.xml	Evidência
+word/document.xml	Risco
+word/document.xml	Recomendação
+word/document.xml	Média
+word/document.xml	O período permite separar tendência de sazonalidade?
+word/document.xml	12 meses, de 2025-01-01 a 2025-12-28.
+word/document.xml	Com menos de 24 meses, uma tendência pode ser só efeito sazonal.
+word/document.xml	Ampliar o período ou limitar as conclusões sobre tendência.
+word/document.xml	Média
+word/document.xml	Há amostra para rastreio até o documento de origem?
+word/document.xml	A base não tem identificador sem máscara e medida somável para rastrear registros.
+word/document.xml	Sem rastreio, não se confirma que o dado reflete o evento real.
+word/document.xml	Comparar a amostra com os documentos de origem.
+word/document.xml	2. Checklist do auditor
+word/document.xml	Área
+word/document.xml	Pergunta
+word/document.xml	Situação
+word/document.xml	Evidência
+word/document.xml	Seção
+word/document.xml	Escopo
+word/document.xml	O período permite separar tendência de sazonalidade?
+word/document.xml	Atenção
+word/document.xml	12 meses, de 2025-01-01 a 2025-12-28.
+word/document.xml	3
+word/document.xml	Origem
+word/document.xml	As fontes estão identificadas e com hash?
+word/document.xml	Conforme
+word/document.xml	1 fonte(s), 1 arquivo(s), 1 com SHA-256.
+word/document.xml	4
+word/document.xml	Origem
+word/document.xml	Os dados foram lidos sem alterar a fonte?
+word/document.xml	Conforme
+word/document.xml	Leitura em motor isolado, somente leitura, sem acesso à rede.
+word/document.xml	4
+word/document.xml	Conciliação
+word/document.xml	As linhas fecham entre a origem e a base analisada?
+word/document.xml	Conforme
+word/document.xml	Origem 120, retiradas pela limpeza e pelas correções 0, final 120.
+word/document.xml	4
+word/document.xml	Conciliação
+word/document.xml	Os totais de controle fecham?
+word/document.xml	Conforme
+word/document.xml	5 de 5 colunas conciliadas.
+word/document.xml	4
+word/document.xml	Integridade
+word/document.xml	Há chave identificadora confiável?
+word/document.xml	Conforme
+word/document.xml	id: 0 repetidos
+word/document.xml	5
+word/document.xml	Integridade
+word/document.xml	Há registros duplicados?
+word/document.xml	Conforme
+word/document.xml	0 duplicatas exatas e 0 iguais exceto pelo identificador.
+word/document.xml	5
+word/document.xml	Completude
+word/document.xml	A série temporal está completa?
+word/document.xml	Conforme
+word/document.xml	12 meses esperados, 0 ausentes, 0 com queda acima de 50%, 0 datas futuras.
+word/document.xml	5
+word/document.xml	Completude
+word/document.xml	Os vazios estão distribuídos sem viés?
+word/document.xml	Conforme
+word/document.xml	Sem concentração relevante nas colunas testadas.
+word/document.xml	5
+word/document.xml	Qualidade
+word/document.xml	A aptidão dos dados é suficiente?
+word/document.xml	Conforme
+word/document.xml	Nota 100,0 de 100 (Alta).
+word/document.xml	5
+word/document.xml	Tratamento
+word/document.xml	As transformações estão documentadas?
+word/document.xml	Conforme
+word/document.xml	0 valores ajustados, registrados por coluna.
+word/document.xml	6
+word/document.xml	Privacidade
+word/document.xml	Dados pessoais receberam decisão explícita?
+word/document.xml	Conforme
+word/document.xml	0 coluna(s) protegida(s), 0 possível(is) sem máscara.
+word/document.xml	6
+word/document.xml	Método
+word/document.xml	Os testes são adequados e corrigidos para múltiplas comparações?
+word/document.xml	Conforme
+word/document.xml	Testes não paramétricos quando cabível, correção de Benjamini-Hochberg e tamanho de efeito.
+word/document.xml	7
+word/document.xml	Resultados
+word/document.xml	Os achados escolhidos têm sustentação?
+word/document.xml	Conforme
+word/document.xml	0 de 0 com relevância alta ou moderada; 0 não sustentados.
+word/document.xml	7
+word/document.xml	Resultados
+word/document.xml	Os achados se repetem em metades independentes?
+word/document.xml	Não aplicável
+word/document.xml	Sem achados replicáveis por este teste.
+word/document.xml	8
+word/document.xml	Resultados
+word/document.xml	Os resultados resistem aos valores extremos?
+word/document.xml	Conforme
+word/document.xml	Médias variam menos de 5% sem extremos.
+word/document.xml	8
+word/document.xml	Reprodução
+word/document.xml	Os resultados são reproduzíveis a partir da fonte?
+word/document.xml	Conforme
+word/document.xml	8 de 8 reproduzidos; 0 divergentes; 0 com fonte alterada.
+word/document.xml	9
+word/document.xml	Governança
+word/document.xml	Consultas manuais estão identificadas?
+word/document.xml	Conforme
+word/document.xml	0 painel(éis) criados ou alterados manualmente.
+word/document.xml	9
+word/document.xml	Governança
+word/document.xml	A trilha de auditoria está íntegra?
+word/document.xml	Conforme
+word/document.xml	1 eventos na cadeia de hash.
+word/document.xml	11
+word/document.xml	Teste
+word/document.xml	Há amostra para rastreio até o documento de origem?
+word/document.xml	Atenção
+word/document.xml	A base não tem identificador sem máscara e medida somável para rastrear registros.
+word/document.xml	10
+word/document.xml	3. Escopo e relevância da análise
+word/document.xml	A análise cobre 120 registros e 5 colunas, de 2025-01-01 a 2025-12-28 (12 meses, pela coluna dia).
+word/document.xml	Critério
+word/document.xml	Resultado
+word/document.xml	Avaliação
+word/document.xml	Por que importa
+word/document.xml	Volume de dados
+word/document.xml	120 registros
+word/document.xml	Atenção
+word/document.xml	Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados.
+word/document.xml	Abrangência temporal
+word/document.xml	12 meses
+word/document.xml	Atenção
+word/document.xml	Dois anos permitem separar tendência de sazonalidade anual.
+word/document.xml	Aptidão dos dados
+word/document.xml	100,0 de 100 (Alta)
+word/document.xml	Adequado
+word/document.xml	Resume completude, consistência, unicidade, validade e cobertura.
+word/document.xml	Sustentação dos achados
+word/document.xml	0 de 0 com relevância alta ou moderada
+word/document.xml	Atenção
+word/document.xml	Considera significância após correção e tamanho do efeito.
+word/document.xml	Reprodutibilidade
+word/document.xml	8 de 8 painéis reproduzidos
+word/document.xml	Adequado
+word/document.xml	Os resultados foram recalculados a partir da fonte e comparados aos registrados.
+word/document.xml	4. Linhagem e conciliação
+word/document.xml	Inventário das fontes
+word/document.xml	Fonte
+word/document.xml	Arquivo
+word/document.xml	Bytes
+word/document.xml	Modificado (UTC)
+word/document.xml	SHA-256
+word/document.xml	principal
+word/document.xml	base.csv
+word/document.xml	3.208
+word/document.xml	2026-12-31 23:45:07
+word/document.xml	9535355f07927b60efad…
+word/document.xml	Conciliação entre a fonte e a base analisada
+word/document.xml	Origem: 120 linhas. Duplicatas removidas: 0. Base analisada: 120 linhas. Diferença não explicada: 0.
+word/document.xml	Coluna
+word/document.xml	Preench. origem
+word/document.xml	Tratados
+word/document.xml	Preench. final
+word/document.xml	Soma origem
+word/document.xml	Soma final
+word/document.xml	Diferença
+word/document.xml	Situação
+word/document.xml	id
+word/document.xml	120
+word/document.xml	0
+word/document.xml	120
+word/document.xml	–
+word/document.xml	–
+word/document.xml	–
+word/document.xml	Conciliado
+word/document.xml	setor
+word/document.xml	120
+word/document.xml	0
+word/document.xml	120
+word/document.xml	–
+word/document.xml	–
+word/document.xml	–
+word/document.xml	Conciliado
+word/document.xml	indice
+word/document.xml	120
+word/document.xml	0
+word/document.xml	120
+word/document.xml	10,42
+word/document.xml	10,42
+word/document.xml	0,00
+word/document.xml	Conciliado
+word/document.xml	itens
+word/document.xml	120
+word/document.xml	0
+word/document.xml	120
+word/document.xml	–
+word/document.xml	–
+word/document.xml	–
+word/document.xml	Conciliado
+word/document.xml	dia
+word/document.xml	120
+word/document.xml	0
+word/document.xml	120
+word/document.xml	–
+word/document.xml	–
+word/document.xml	–
+word/document.xml	Conciliado
+word/document.xml	5. Aptidão e integridade dos dados
+word/document.xml	Dimensão
+word/document.xml	Nota
+word/document.xml	Leitura
+word/document.xml	Completude
+word/document.xml	100,0
+word/document.xml	Em média, 100,0% das células analisadas estão preenchidas.
+word/document.xml	Consistência
+word/document.xml	100,0
+word/document.xml	5 de 5 colunas sem apontamento grave.
+word/document.xml	Unicidade
+word/document.xml	100,0
+word/document.xml	0 linhas totalmente duplicadas.
+word/document.xml	Validade
+word/document.xml	100,0
+word/document.xml	0 valores inválidos ou de preenchimento foram tratados como ausentes.
+word/document.xml	Chaves
+word/document.xml	Coluna
+word/document.xml	Preenchidos
+word/document.xml	Distintos
+word/document.xml	Repetidos
+word/document.xml	Vazios
+word/document.xml	Leitura
+word/document.xml	id
+word/document.xml	120
+word/document.xml	120
+word/document.xml	0
+word/document.xml	0
+word/document.xml	Candidata a chave única
+word/document.xml	Duplicatas
+word/document.xml	Duplicatas exatas: 0. Linhas iguais ignorando id: 0 (0,00%).
+word/document.xml	Completude temporal
+word/document.xml	12 meses esperados em dia. Ausentes: nenhum. Queda acima de 50%: nenhum. Datas futuras: 0.
+word/document.xml	Valores negativos
+word/document.xml	Coluna
+word/document.xml	Negativos
+word/document.xml	Taxa
+word/document.xml	indice
+word/document.xml	51
+word/document.xml	42,50%
+word/document.xml	6. Tratamento aplicado
+word/document.xml	Entraram 120 linhas e saíram 120. Foram ajustados 0 valores, 0 foram tratados como ausentes, 4 colunas mudaram de tipo e 0 duplicatas foram removidas.
+word/document.xml	Colunas alteradas
+word/document.xml	Coluna
+word/document.xml	Tipo original
+word/document.xml	Tipo final
+word/document.xml	Ajustados
+word/document.xml	Observação
+word/document.xml	id
+word/document.xml	VARCHAR
+word/document.xml	BIGINT
+word/document.xml	0
+word/document.xml	convertida para inteiro
+word/document.xml	indice
+word/document.xml	VARCHAR
+word/document.xml	DECIMAL(38,4)
+word/document.xml	0
+word/document.xml	convertida para decimal
+word/document.xml	itens
+word/document.xml	VARCHAR
+word/document.xml	BIGINT
+word/document.xml	0
+word/document.xml	convertida para inteiro
+word/document.xml	dia
+word/document.xml	VARCHAR
+word/document.xml	DATE
+word/document.xml	0
+word/document.xml	convertida para data (%Y-%m-%d)
+word/document.xml	7. Relevância dos resultados
+word/document.xml	Achado
+word/document.xml	Foco
+word/document.xml	Valor-p aj.
+word/document.xml	Efeito
+word/document.xml	Relevância
+word/document.xml	8. Base estatística e robustez
+word/document.xml	Medida
+word/document.xml	n
+word/document.xml	Média (IC 95%)
+word/document.xml	Mediana (Q1 a Q3)
+word/document.xml	Desvio
+word/document.xml	Assimetria
+word/document.xml	Usar
+word/document.xml	indice
+word/document.xml	120
+word/document.xml	0,09 (-0,02 a 0,19)
+word/document.xml	0,13 (-0,36 a 0,60)
+word/document.xml	0,57
+word/document.xml	-0,21
+word/document.xml	Média
+word/document.xml	Quando a assimetria passa de 1 em valor absoluto, a mediana representa melhor o valor típico do que a média.
+word/document.xml	Sensibilidade a valores extremos
+word/document.xml	Medida
+word/document.xml	Extremos
+word/document.xml	Média
+word/document.xml	Média sem extremos
+word/document.xml	Variação
+word/document.xml	Leitura
+word/document.xml	indice
+word/document.xml	0
+word/document.xml	0,09
+word/document.xml	0,09
+word/document.xml	0,0%
+word/document.xml	Estável
+word/document.xml	9. Reprodutibilidade e consultas manuais
+word/document.xml	A fonte é a mesma da última atualização. Cada painel foi recalculado e comparado ao resultado registrado.
+word/document.xml	Painel
+word/document.xml	Situação
+word/document.xml	Linhas
+word/document.xml	SHA-256
+word/document.xml	Total de registros
+word/document.xml	Reproduzido
+word/document.xml	1
+word/document.xml	f0280a570271006d…
+word/document.xml	Média de indice
+word/document.xml	Reproduzido
+word/document.xml	1
+word/document.xml	7fa2ea20ddd7ec81…
+word/document.xml	Registros por mês (dia)
+word/document.xml	Reproduzido
+word/document.xml	12
+word/document.xml	e8a264b8e2df38ed…
+word/document.xml	Média de indice por mês
+word/document.xml	Reproduzido
+word/document.xml	12
+word/document.xml	2b8a5ae17fddd1fd…
+word/document.xml	Média de indice por setor
+word/document.xml	Reproduzido
+word/document.xml	6
+word/document.xml	722cacb324bc0181…
+word/document.xml	Média de indice por itens
+word/document.xml	Reproduzido
+word/document.xml	9
+word/document.xml	dd96b08616f4a09d…
+word/document.xml	Distribuição de indice
+word/document.xml	Reproduzido
+word/document.xml	20
+word/document.xml	3f3bade1dc8c28f0…
+word/document.xml	Pedidos por mês (meses completos)
+word/document.xml	Reproduzido
+word/document.xml	12
+word/document.xml	f73a83486b3b8061…
+word/document.xml	Consultas para reprodução
+word/document.xml	Total de registros
+word/document.xml	SELECT count(*) AS valor FROM dados
+word/document.xml	Média de indice
+word/document.xml	SELECT avg("indice") AS valor FROM dados
+word/document.xml	Registros por mês (dia)
+word/document.xml	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS registros FROM dados WHERE "dia" IS NOT NULL GROUP BY 1 ORDER BY 1
+word/document.xml	Média de indice por mês
+word/document.xml	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, avg("indice") AS total FROM dados WHERE "dia" IS NOT NULL GROUP BY 1 ORDER BY 1
+word/document.xml	Média de indice por setor
+word/document.xml	SELECT "setor"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "setor" IS NOT NULL GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 12
+word/document.xml	Média de indice por itens
+word/document.xml	SELECT "itens"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "itens" IS NOT NULL GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 12
+word/document.xml	Distribuição de indice
+word/document.xml	WITH b AS (SELECT quantile_cont("indice"::DOUBLE, 0.01) lo, quantile_cont("indice"::DOUBLE, 0.99) hi FROM dados), f AS (SELECT "indice"::DOUBLE v, lo, hi FROM dados, b WHERE "indice" BETWEEN lo AND hi AND hi > lo) SELECT round(lo + least(floor((v - lo) / (hi - lo) * 20), 19) * (hi - lo) / 20, 2) AS faixa, count(*) AS registros FROM f GROUP BY 1 ORDER BY 1
+word/document.xml	Pedidos por mês (meses completos)
+word/document.xml	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS total FROM dados WHERE "dia" >= DATE '2025-01-01' AND "dia" < DATE '2026-01-01' GROUP BY 1 ORDER BY 1
+word/document.xml	Hash da fonte: 9535355f07927b60efadb486b4e873597642ccb3cc2f4dc4d95450eec5eae699. Ambiente: Safe Analytics 0.22.0, Python 3.12.10, DuckDB 1.5.6, SciPy 1.18.1, NumPy 2.5.5.
+word/document.xml	10. Amostra para teste de detalhe
+word/document.xml	A base não tem identificador sem máscara e medida somável para rastrear registros.
+word/document.xml	11. Ressalvas e trilha
+word/document.xml	Nenhuma ressalva adicional.
+word/document.xml	Trilha íntegra, com 1 eventos no cofre. Os eventos desta análise estão abaixo.
+word/document.xml	Quando (UTC)
+word/document.xml	Evento
+word/document.xml	Detalhe
+word/document.xml	Hash
+word/document.xml	2026-12-31 23:45:07
+word/document.xml	Análise executada
+word/document.xml	120 linhas, 5 colunas, dados v1
+word/document.xml	07c76b53ddcf…
+word/document.xml	12. Revisão do auditor
+word/document.xml	Campo
+word/document.xml	Registro
+word/document.xml	Revisor
+word/document.xml	Decisão
+word/document.xml	( ) Aprovado   ( ) Aprovado com ressalvas   ( ) Reprovado
+word/document.xml	Data
+word/document.xml	Comentário
+word/document.xml	Assinatura
+word/document.xml	Hash deste dossiê: <sha256 do dossie: fora da comparacao, furo declarado>
+word/document.xml	13. Critérios e glossário
+word/document.xml	Termo
+word/document.xml	Definição
+word/document.xml	Valor-p ajustado
+word/document.xml	Probabilidade de observar um resultado tão extremo se não houvesse efeito, corrigida por Benjamini-Hochberg porque vários testes são feitos ao mesmo tempo. Considera-se significativo abaixo de 0,05.
+word/document.xml	Tamanho de efeito
+word/document.xml	Mede a importância prática. Em bases grandes, efeitos mínimos ficam significativos, por isso a relevância depende do efeito e não só do valor-p.
+word/document.xml	Intervalo de confiança de 95%
+word/document.xml	Faixa de valores compatíveis com os dados, considerando a variação amostral.
+word/document.xml	ε² (Kruskal-Wallis)
+word/document.xml	Pequeno a partir de 0,01, moderado de 0,06 e grande de 0,14.
+word/document.xml	r e τ
+word/document.xml	Pequeno a partir de 0,1, moderado de 0,3 e grande de 0,5, em valor absoluto.
+word/document.xml	HHI normalizado
+word/document.xml	Pequeno a partir de 0,05, moderado de 0,15 e grande de 0,25.
+word/document.xml	Relevância
+word/document.xml	Alta para efeito grande, moderada para efeito moderado e baixa para efeito pequeno. Testes não significativos ficam como não sustentados.
+word/document.xml	Situação da análise
+word/document.xml	Não apta se houver divergência, trilha alterada ou critério insuficiente. Apta com ressalvas se houver critério em atenção. Apta nos demais casos.
+word/document.xml	Conciliação
+word/document.xml	Compara linhas, preenchimento e somas da fonte bruta com a base analisada, por um cálculo independente da higienização.
+word/document.xml	Materialidade de referência
+word/document.xml	0,5% do maior total somável. É um ponto de partida: o auditor deve aplicar a materialidade definida para o trabalho.
+word/document.xml	Lei de Benford
+word/document.xml	Distribuição esperada do primeiro dígito em valores de várias ordens de grandeza. Pelo MAD de Nigrini: até 0,006 próxima, até 0,012 aceitável, até 0,015 marginal, acima disso não conformidade.
+word/document.xml	V de Cramér
+word/document.xml	Mede a associação entre estar vazio e pertencer a um grupo. A partir de 0,1, com valor-p abaixo de 0,05, os vazios são tratados como concentrados.
+word/document.xml	Replicação em duas metades
+word/document.xml	A base é dividida por hash. O achado é estável se a direção e a ordem dos grupos se repetem nas duas partes.
+word/document.xml	Referências
+word/document.xml	Conceitos inspirados em ISA 500 (evidência), ISA 520 (procedimentos analíticos), ISA 530 (amostragem) e nas dimensões de qualidade do DAMA-DMBOK. O dossiê não atesta conformidade a essas normas.
+word/document.xml	População ou amostra
+word/document.xml	Se a base contém todos os registros do período, ela é um censo: o valor-p indica se o padrão é distinguível de variação aleatória, e o tamanho de efeito é a principal medida.
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial

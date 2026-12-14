@@ -1,0 +1,101 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Relatório de Análise de Dados
+word/document.xml	Pequena
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	Resumo executivo
+word/document.xml	Período analisado: jan/2025 a dez/2025 (12 meses completos).
+word/document.xml	Principais conclusões
+word/document.xml	1. Os registros estão estáveis
+word/document.xml	De mai/2025 a dez/2025, não há tendência estatística de alta ou queda (inclinação estimada de -0,0% ao mês, sem confirmação).
+word/document.xml	Por que importa: 
+word/document.xml	Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar o valor por compra.
+word/document.xml	Limites desta leitura
+word/document.xml	Não foi possível calcular tudo porque faltam colunas de: Valor de venda, Cliente.
+word/document.xml	As ações são sugestões para validação e não provam relação de causa.
+word/document.xml	Base analisada
+word/document.xml	Registros analisados: 120
+word/document.xml	Higienização: 0 valores ajustados, 4 colunas convertidas, 0 duplicatas removidas
+word/document.xml	Colunas: 5
+word/document.xml	Linhas duplicadas: 0
+word/document.xml	Apontamentos de qualidade: 0
+word/document.xml	Proteção aplicada: nenhuma coluna alterada
+word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
+word/document.xml	Resultados
+word/document.xml	Indicador
+word/document.xml	Valor
+word/document.xml	Meses recentes
+word/document.xml	Meta
+word/document.xml	O que mede
+word/document.xml	Total de registros
+word/document.xml	120,00
+word/document.xml	-
+word/document.xml	-
+word/document.xml	Média de indice
+word/document.xml	0,09
+word/document.xml	-
+word/document.xml	-
+word/document.xml	Registros por mês (dia)
+word/document.xml	Atenção: 
+word/document.xml	12 grupos têm menos de 30 registros. Trate esses valores com cautela.
+word/document.xml	Média de indice por mês
+word/document.xml	Média de indice por setor
+word/document.xml	Média de indice por itens
+word/document.xml	Distribuição de indice
+word/document.xml	Atenção: 
+word/document.xml	20 grupos têm menos de 30 registros. Trate esses valores com cautela.
+word/document.xml	Pedidos por mês (meses completos)
+word/document.xml	Qualidade dos dados
+word/document.xml	Coluna
+word/document.xml	Classe
+word/document.xml	Nulos
+word/document.xml	Problemas
+word/document.xml	Código
+word/document.xml	identificador
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Setor
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Indice
+word/document.xml	metrica
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Itens
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Dia
+word/document.xml	temporal
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Anexo de verificação
+word/document.xml	Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.
+word/document.xml	Hash da fonte: 9535355f07927b60efadb486b4e873597642ccb3cc2f4dc4d95450eec5eae699
+word/document.xml	Total de registros
+word/document.xml	SELECT count(*) AS valor FROM dados
+word/document.xml	SHA-256: f0280a570271006d6a95e39343326c485ca4876d8698090cfda77a9187c7c754
+word/document.xml	Média de indice
+word/document.xml	SELECT avg("indice") AS valor FROM dados
+word/document.xml	SHA-256: 7fa2ea20ddd7ec8120765f7eeee2790c766bac3f127224e6a579692e5d09b78b
+word/document.xml	Registros por mês (dia)
+word/document.xml	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS registros FROM dados WHERE "dia" IS NOT NULL GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: e8a264b8e2df38edd70ec30a2b5ba97771696b7bcdf9f57ef31806dcd937d366
+word/document.xml	Média de indice por mês
+word/document.xml	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, avg("indice") AS total FROM dados WHERE "dia" IS NOT NULL GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: 2b8a5ae17fddd1fddf4cbd319bed618437c45af9a0cdc6c8999161ad82ef62b9
+word/document.xml	Média de indice por setor
+word/document.xml	SELECT "setor"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "setor" IS NOT NULL GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 12
+word/document.xml	SHA-256: 722cacb324bc0181f87cdf72ba02d5cf0c9e605c3097932675aaad670673603c
+word/document.xml	Média de indice por itens
+word/document.xml	SELECT "itens"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "itens" IS NOT NULL GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 12
+word/document.xml	SHA-256: dd96b08616f4a09dc59e7e1e959126fc20bbb6db2c65c40e4340659bd7e6b227
+word/document.xml	Distribuição de indice
+word/document.xml	WITH b AS (SELECT quantile_cont("indice"::DOUBLE, 0.01) lo, quantile_cont("indice"::DOUBLE, 0.99) hi FROM dados), f AS (SELECT "indice"::DOUBLE v, lo, hi FROM dados, b WHERE "indice" BETWEEN lo AND hi AND hi > lo) SELECT round(lo + least(floor((v - lo) / (hi - lo) * 20), 19) * (hi - lo) / 20, 2) AS faixa, count(*) AS registros FROM f GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: 3f3bade1dc8c28f065b0642140d13bf8b23c29e3576a45ffab18aa7b2bc449b1
+word/document.xml	Pedidos por mês (meses completos)
+word/document.xml	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS total FROM dados WHERE "dia" >= DATE '2025-01-01' AND "dia" < DATE '2026-01-01' GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: f73a83486b3b8061f9a6b8bd9336092d30fbc94b84e877a7c44e289aceaf7142
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial
