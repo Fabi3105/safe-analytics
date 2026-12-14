@@ -206,6 +206,35 @@ def test_a_tabela_de_casas_por_sitio_e_exata_nos_dois_sentidos():
     )
 
 
+def test_os_sitios_que_nenhuma_lista_nomeou_continuam_no_inventario():
+    """Os sitios que a derivacao achou e que nenhuma lista a mao tinha, conferidos como DADO.
+
+    Nenhuma lista escrita a mao sobreviveu nesta serie -- nem a do plano, nem a da revisao do plano.
+    Os nove sitios de `ACHADOS_PELA_DERIVACAO` sao o resto: `joins.preview_join`,
+    `nivel.preview_level` e as oito linhas de `report.py` alem do auxiliar `_fmt`.
+
+    Este caso nao prova completude -- isso e a varredura com a particao total. Ele prende a MEMORIA
+    de que a derivacao foi quem achou, de um jeito que reprova: se um destes sitios sair da tabela
+    pinada, o registro fica vermelho em vez de virar nota historica errada.
+    """
+    from formato_sitios import ACHADOS_PELA_DERIVACAO, FORMAS_DECLARADAS
+
+    presentes = {(arquivo, dono) for arquivo, dono, *_resto in FORMAS_DECLARADAS}
+    sumidos = sorted(set(ACHADOS_PELA_DERIVACAO) - presentes)
+    assert not sumidos, (
+        "sitio(s) achado(s) pela derivacao que sairam da tabela pinada:\n"
+        + "".join(f"  {a}:{d} -- {ACHADOS_PELA_DERIVACAO[(a, d)]}\n" for a, d in sumidos)
+        + "Se a saida foi intencional, tire a entrada daqui no mesmo commit; se nao foi, o sitio "
+          "deixou de passar pelo modulo de formato."
+    )
+    assert len(ACHADOS_PELA_DERIVACAO) == 8, (
+        f"{len(ACHADOS_PELA_DERIVACAO)} sitios registrados; o corpo da PR cita este numero"
+    )
+    for (arquivo, dono), motivo in ACHADOS_PELA_DERIVACAO.items():
+        assert (RAIZ / arquivo).exists(), f"{arquivo}: registro para arquivo que sumiu"
+        assert len(motivo) > 30, f"{arquivo}:{dono}: motivo curto demais"
+
+
 # Quais padroes de casas sao VIVOS (algum sitio os usa) e quais sao MORTOS (todo sitio passa o valor).
 #
 # O plano pareou `perguntas._num` (padrao 2) com `negocio._num` (padrao 0) como o risco de unificar

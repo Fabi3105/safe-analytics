@@ -250,3 +250,34 @@ FORMAS_DECLARADAS = {
     ('src/safe_analytics/report.py',
      'fatia_da_rosca', 'numero', '1', 'nao', '-'): 1,
 }
+
+# ------------------------------------------------------------------------------------------------
+# OS SITIOS QUE NENHUMA LISTA A MAO NOMEOU, registrados como DADO e nao como prosa.
+#
+# O plano do passo 5 nomeou sete auxiliares e tres linhas de `nivel.py`. A revisao do plano
+# acrescentou quatro modulos. Os sitios abaixo nao estavam em NENHUMA das duas listas: quem os achou
+# foi a derivacao por `ast`, e e por isso que o aceite deixou de ser lista.
+#
+# Ficam aqui, e nao num paragrafo, porque paragrafo nao reprova. O teste
+# `test_os_sitios_que_nenhuma_lista_nomeou_continuam_no_inventario` exige que cada um continue
+# presente na tabela pinada: se alguem apagar um deles, renomear a funcao que o contem ou mover a
+# chamada, o registro fica vermelho em vez de virar nota historica errada.
+#
+# A lista NAO e a prova de completude -- a prova e a varredura de `tests/test_formato_unico.py` com
+# a particao total. Esta lista e a memoria de QUEM achou o que, para a proxima pessoa olhar para a
+# asercao de completude antes de olhar para o resto.
+ACHADOS_PELA_DERIVACAO = {
+    ("src/safe_analytics/joins.py", "preview_join"):
+        "aviso de cobertura do cruzamento: formatava o percentual em linha, fora de qualquer auxiliar",
+    ("src/safe_analytics/nivel.py", "preview_level"):
+        "aviso do campo comum no cruzamento por nivel: mesma forma em linha, no modulo que o plano "
+        "citou so pelas tres linhas de `_comma`",
+    # As OITO linhas de `report.py` alem do auxiliar `_fmt`, que era o unico que as listas nomearam.
+    # Medidas em 27d43df: 144, 180, 181, 539, 598, 614, 698 e 700.
+    ("src/safe_analytics/report.py", "_change_cell"): "variacao em p.p. ou %: linha 144 em 27d43df",
+    ("src/safe_analytics/report.py", "_compact"): "numero compacto do eixo e do texto: linhas 180 e 181",
+    ("src/safe_analytics/report.py", "fatia_da_rosca"): "percentual dentro da fatia da rosca: linha 539",
+    ("src/safe_analytics/report.py", "_quality_rows"): "taxa de nulos da tabela de qualidade: linha 598",
+    ("src/safe_analytics/report.py", "_credit_lines"): "data de emissao do relatorio: linha 614",
+    ("src/safe_analytics/report.py", "_evidence_line"): "valor-p e tamanho de efeito: linhas 698 e 700",
+}
