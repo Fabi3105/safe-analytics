@@ -24,8 +24,9 @@ os pisos de cegueira abaixo existem.
 COMPARACAO CEGA CONCORDA COM TUDO, e e esse o defeito que esta serie ja pagou. Um extrator que
 deixe de achar nos devolve lista vazia, lista vazia e igual a lista vazia, e o golden fica VERDE com
 o documento inteiro trocado. Entao a comparacao vem com CINCO pisos, e cada um e medido. Os quatro
-primeiros sao os do plano; o quinto entrou junto com a unica mascara, porque mascara sem piso e
-cegueira com alibi:
+primeiros sao os do plano; o quinto nasceu junto com a mascara do hash e SOBREVIVEU a ela: a mascara
+saiu quando o hash passou a reproduzir, e o piso virou a exigencia de que o hash esteja mesmo ali,
+inteiro, um por dossie e nenhum no relatorio:
 
   1. PISO DE NOS: cada documento tem de render pelo menos a contagem declarada em `PISOS`.
   2. CELULA DE TABELA: uma string que so existe dentro de uma tabela. Extrator que pare de descer
@@ -36,9 +37,10 @@ cegueira com alibi:
   4. RODAPE: uma string do rodape. No Word o rodape vive em `word/footer1.xml`, uma PARTE separada
      do pacote: extrator que leia so `word/document.xml` passaria verde com a assinatura e o tema do
      rodape (`report._save_docx`) inteiramente trocados. No PDF ele e desenhado por `on_page`.
-  5. A MASCARA E ESTREITA: um item por dossie e nenhum no relatorio, conferido por contagem. A unica
-     coisa que a comparacao deixa passar e o `sha256` do dossie, pelo motivo medido mais abaixo --
-     mascara que crescesse engoliria texto de verdade com o golden verde.
+  5. O HASH DO DOSSIE ESTA NA COMPARACAO: um item por dossie e nenhum no relatorio, com os 64
+     digitos conferidos. A comparacao nao deixa passar nada -- a mascara que escondia o `sha256`
+     saiu quando a causa dela foi consertada, pelo motivo medido mais abaixo. O piso existe porque
+     hash que sumisse do documento faria a comparacao concordar sem comparar o selo.
 
 E a exigencia de ancora e MEDIDA por parte, nao escrita a mao: o teste
 `test_toda_parte_que_rende_texto_tem_ancora_declarada` le o pacote, pergunta a cada parte se ela rende
@@ -430,50 +432,55 @@ def textos_do_pdf(dados: bytes) -> list[str]:
     return saida
 
 
-# O UNICO item mascarado na comparacao, e com motivo MEDIDO.
+# O HASH DO DOSSIE ENTRA NA COMPARACAO. Ate `8a9a209` ele era o UNICO item mascarado, e a mascara
+# saiu porque a causa dela foi consertada.
 #
-# O `sha256` do dossie NAO e reproduzivel entre execucoes da MESMA base. MEDIDO assim: 40 geracoes
-# identicas da base de qualidade (relogio, uuid e data do arquivo congelados), comparando o dossie
-# campo por campo E o texto dos dois entregaveis SEM mascara -- 3 divergencias em 39 comparacoes, com
-# so DOIS valores distintos de hash, porque a instabilidade e binaria.
+# O QUE A MASCARA ESCONDIA, e por que ela existia. O `sha256` do dossie NAO era reproduzivel entre
+# execucoes da MESMA base: ele cobria `integridade.vazios[].qui2` em precisao total
+# (`audit_checks._missing_pattern`, `float(chi)`), que vem de soma paralela, e os ultimos digitos
+# mudam conforme a ordem da soma (`0.2914507772020726` contra `0.29145077720207263`). Como o hash
+# cobria o JSON inteiro, ele mudava junto. MEDIDO em `8a9a209`: 40 geracoes identicas da base
+# `qualidade` (relogio, uuid e data do arquivo congelados), 39 comparacoes, 3 divergencias, com so
+# DOIS valores distintos de hash -- a instabilidade e binaria.
 #
-# (A primeira versao deste comentario dizia "uma a cada dezesseis". Aquilo era UMA observacao -- um
+# (A primeira versao daquele comentario dizia "uma a cada dezesseis". Aquilo era UMA observacao -- um
 # laco que repetia ate divergir, e divergiu na 16a -- apresentada como frequencia. Numero que vai
 # para decisao precisa do metodo junto.)
 #
-# A causa esta em `integridade.vazios[].qui2`, que o
-# dossie guarda em precisao total (`audit_checks._missing_pattern`, `float(chi)`) e vem de soma paralela --
-# os ultimos digitos mudam conforme a ordem da soma (`0.2914507772020726` contra
-# `0.29145077720207263`). O `sha256` cobre o JSON inteiro, entao ele muda junto.
+# O CONSERTO. O produto JA TINHA a regra certa: `evidence.valor_canonico` arredonda float para nove
+# digitos significativos justamente "para ignorar ruido de ponto flutuante de somas paralelas". Ela
+# era aplicada as linhas de painel e nao ao dossie. Agora `evidence.hash_do_dossie` a aplica a
+# estrutura inteira ANTES de hashear -- o dossie gravado continua em precisao total, e so o que
+# entra no hash fica canonico. Acabada a causa, acabou a justificativa da mascara: o hash volta para
+# a comparacao, que e o que prende a reprodutibilidade para sempre.
 #
-# O produto JA TEM a regra certa para isso: `evidence._canonical` arredonda float para nove digitos
-# significativos justamente "para ignorar ruido de ponto flutuante de somas paralelas" -- so que ela e
-# aplicada as linhas de painel, e nao ao dossie inteiro. Aplica-la aqui MUDARIA o hash gravado de todo
-# dossie ja emitido, e isso nao e decisao desta PR: esta no relatorio como achado.
-#
-# A MESMA medicao responde o que a mascara esconde ALEM do hash: nas 39 comparacoes, com a mascara
-# DESLIGADA, o unico item de texto que variou foi este, nos dois formatos, e o unico campo do dossie
-# que variou foi o `qui2`. Nada vizinho, nada mais.
-#
-# E a instabilidade e so da base de qualidade: medido, `vendas` e `pequena` nao tem nenhuma linha em
-# `integridade.vazios`, entao nao tem `qui2` e nao tem como divergir. O `qui2` TAMBEM e impresso no
-# documento, mas arredondado para uma casa ("0,3"), entao o numero que a pessoa le e estavel mesmo
-# quando os ultimos bits mudam: a instabilidade chega ao artefato por um canal so, o `sha256`.
-#
-# A mascara e ESTREITA de proposito -- um item por dossie, nenhum no relatorio, 6 de 4547 itens --, e
-# `test_a_mascara_do_hash_cobre_exatamente_um_item` confere a contagem. Mascara larga seria cegueira
-# com nome bonito, que e justamente o que os pisos existem para impedir.
-HASH_DO_DOSSIE = re.compile(r"^([^\t]+\tHash deste dossiê: )[0-9a-f]{64}$")
-MASCARA = "<sha256 do dossie: fora da comparacao, furo declarado>"
+# E O QUE A MASCARA ESCONDIA ALEM DO HASH: nada. Medido nas 39 comparacoes de `8a9a209`, com a
+# mascara DESLIGADA, o unico item de texto que variava era este, nos dois formatos, e o unico campo
+# do dossie que variava era o `qui2`. Remedido no head desta PR, sobre o mesmo universo: zero itens
+# de texto variaveis e zero campos variaveis. O `qui2` TAMBEM e impresso no documento, mas
+# arredondado para uma casa ("0,3"), entao o numero que a pessoa le sempre foi estavel: a
+# instabilidade chegava ao artefato por um canal so, o `sha256`.
+LINHA_DO_HASH = re.compile(r"^([^	]+	Hash deste dossiê: )([0-9a-f]{64})$")
+
+# O marcador que ENTRA NO LUGAR do hash na comparacao de era (veja
+# `test_golden_documentos.test_so_as_linhas_de_hash_mudaram_em_relacao_a_8a9a209`). Ele NAO entra no
+# golden: o golden grava e compara o hash de verdade.
+NO_LUGAR_DO_HASH = "<linha do hash do dossie>"
 
 
-def _mascarar(linha: str) -> str:
-    return HASH_DO_DOSSIE.sub(lambda achado: achado.group(1) + MASCARA, linha)
+def linhas_de_hash(linhas: list[str]) -> list[str]:
+    """Os itens que trazem o hash do dossie, para o teste contar quantos sao."""
+    return [linha for linha in linhas if LINHA_DO_HASH.fullmatch(linha)]
 
 
-def mascarados(linhas: list[str]) -> list[str]:
-    """Os itens que a mascara cobre, para o teste contar quantos sao."""
-    return [linha for linha in linhas if linha.endswith(MASCARA)]
+def sem_as_linhas_de_hash(linhas: list[str]) -> list[str]:
+    """A sequencia com o hash trocado por um marcador fixo -- tudo menos as linhas de hash.
+
+    Serve para uma pergunta so, e e a do aceite desta PR: o conjunto de itens que mudam no texto
+    entregue entre `8a9a209` e hoje e EXATAMENTE as linhas de hash? Com o hash neutralizado, as duas
+    sequencias tem de ser identicas, e nao parecidas.
+    """
+    return [LINHA_DO_HASH.sub(lambda achado: achado.group(1) + NO_LUGAR_DO_HASH, linha) for linha in linhas]
 
 
 def sequencia(nome: str, caminho: Path) -> list[str]:
@@ -482,7 +489,7 @@ def sequencia(nome: str, caminho: Path) -> list[str]:
         cruas = [f"{parte}\t{texto}" for parte, texto in nos_do_docx(caminho)]
     else:
         cruas = [f"pdf\t{texto}" for texto in textos_do_pdf(caminho.read_bytes())]
-    return [_mascarar(linha) for linha in cruas]
+    return cruas
 
 
 def gravar(nome: str, linhas: list[str]) -> Path:

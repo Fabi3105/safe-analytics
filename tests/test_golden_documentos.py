@@ -1,10 +1,15 @@
-"""Golden dos doze entregaveis, com piso de cegueira, e o ALCANCE do golden medido.
+"""Golden dos catorze entregaveis, com piso de cegueira, e o ALCANCE do golden medido.
 
 O mecanismo esta descrito em `tests/golden_documentos.py`. Aqui ficam as asercoes:
 
-  - a sequencia de texto de cada entregavel bate com a gravada a partir de `27d43df`;
+  - a sequencia de texto de cada entregavel bate com a gravada, INCLUSIVE o `sha256` do dossie: a
+    mascara que escondia o hash saiu quando ele passou a reproduzir, e desde entao o selo e
+    comparado como qualquer outro item;
+  - a MUDANCA DE ERA medida: entre `8a9a209` e hoje, o conjunto de itens que muda no texto entregue
+    e exatamente as linhas de hash -- afirmado por digesto da sequencia com o hash neutralizado, e
+    nao conferido a olho;
   - os CINCO PISOS DE CEGUEIRA, porque comparacao cega concorda com tudo: contagem de nos, celula de
-    tabela, cabecalho, rodape e a estreiteza da unica mascara;
+    tabela, cabecalho, rodape e a presenca do selo inteiro na comparacao;
   - o ALCANCE do golden, MEDIDO por rastreio das chamadas reais, e nao suposto. O plano do passo 5
     nomeou o risco certo (`perguntas._num` com padrao 2 e `negocio._num` com 0, e unificar errado muda
     numero no relatorio), mas o golden so pega isso nos sitios que as tres bases exercitam. Entao
@@ -15,6 +20,7 @@ O mecanismo esta descrito em `tests/golden_documentos.py`. Aqui ficam as asercoe
 
 from __future__ import annotations
 
+import hashlib
 import sys
 import zipfile
 from pathlib import Path
@@ -220,60 +226,124 @@ def test_toda_parte_que_rende_texto_tem_ancora_declarada(entregues, nome):
 
 
 @pytest.mark.parametrize("nome", ENTREGAVEIS)
-def test_a_mascara_do_hash_cobre_exatamente_um_item(entregues, nome):
-    """O quinto piso: a mascara e a unica coisa que a comparacao deixa passar, e ela e ESTREITA.
+def test_o_hash_do_dossie_e_comparado_e_e_exatamente_um_item(entregues, nome):
+    """O quinto piso: o selo do dossie ESTA na comparacao, inteiro, e e exatamente um por dossie.
 
-    Um item por dossie, zero no relatorio. Mascara que crescesse engoliria texto de verdade com o
-    golden verde -- seria cegueira declarada, que e pior que cegueira por acidente, porque tem alibi.
-
-    O motivo da mascara, com o metodo, esta em `golden_documentos.HASH_DO_DOSSIE`: o `sha256` do
-    dossie cobre um float de soma paralela em precisao total e varia em 3 de 39 comparacoes.
+    Ate `8a9a209` este piso media a ESTREITEZA da mascara que escondia o hash. A mascara saiu junto
+    com a causa dela (o hash passou a sair da forma canonica do dossie, `evidence.hash_do_dossie`), e
+    o piso sobreviveu com o sentido invertido: em vez de "a mascara nao cresceu", agora ele cobra
+    "o selo esta ali e e comparado". Hash que sumisse do documento, ou que virasse um prefixo
+    abreviado, faria o golden concordar sem comparar a afirmacao mais carregada do dossie.
     """
     arquivos, _ = entregues
     itens = golden.sequencia(nome, arquivos[nome])
-    quantos = len(golden.mascarados(itens))
+    achados = golden.linhas_de_hash(itens)
     esperado = 1 if "dossie" in nome else 0
-    assert quantos == esperado, (
-        f"{nome}: {quantos} item(ns) mascarado(s) e {esperado} esperado(s). Se a mascara cresceu, ela "
-        "passou a esconder texto de verdade; se encolheu, o dossie deixou de imprimir o proprio hash."
+    assert len(achados) == esperado, (
+        f"{nome}: {len(achados)} linha(s) de hash e {esperado} esperada(s). Se o dossie deixou de "
+        "imprimir o proprio hash, o selo saiu do documento entregue; se o relatorio passou a "
+        "imprimi-lo, o item novo nao esta declarado em lugar nenhum."
     )
     if esperado:
-        # E o item mascarado e mesmo o hash do dossie, com o rotulo intacto antes dele.
-        (item,) = golden.mascarados(itens)
-        assert item.endswith(f"Hash deste dossiê: {golden.MASCARA}"), item
+        # E o item comparado traz os 64 digitos, e nao um marcador nem um prefixo abreviado.
+        (item,) = achados
+        assert golden.NO_LUGAR_DO_HASH not in item, f"{nome}: o hash voltou a ser mascarado: {item}"
+        gravada = next(linha for linha in golden.ler(nome) if golden.LINHA_DO_HASH.fullmatch(linha))
+        assert item == gravada, (
+            f"{nome}: o hash gerado agora nao e o gravado no golden. O selo do dossie deixou de "
+            "reproduzir -- veja tests/test_hash_do_dossie.py, que nomeia o campo."
+        )
 
 
-def test_o_hash_do_dossie_depende_do_ultimo_bit_de_um_float_de_soma_paralela():
-    """FURO DECLARADO, com caso executavel: por que o hash do dossie fica fora da comparacao.
+# ------------------------------------------------------------------------------------------------
+# A MUDANCA DE ERA, MEDIDA: o que mudou no texto entregue entre `8a9a209` e hoje.
+#
+# O aceite desta PR e que o conjunto de itens que muda no texto entregue seja EXATAMENTE as linhas de
+# hash. Isso nao se confere a olho: aqui esta AFIRMADO, por entregavel.
+#
+# O digesto abaixo e o `sha256` da sequencia de texto do entregavel COM A LINHA DE HASH NEUTRALIZADA
+# (`golden.sem_as_linhas_de_hash`), medido em `8a9a209` rodando o MESMO codigo de neutralizacao. Se
+# qualquer OUTRO item do documento tivesse mudado -- uma virgula, um numero, uma ordem --, o digesto
+# daquele entregavel nao fecharia. Que a linha de hash em si mudou esta afirmado logo abaixo, e o
+# valor novo esta gravado no proprio golden, que agora compara o hash de verdade.
+#
+# O numero de itens entra junto, por entregavel, para a comparacao nao poder ficar verde sobre uma
+# sequencia que encolheu: digesto de lista vazia tambem e um digesto.
+TEXTO_SEM_HASH_EM_8A9A209 = {
+    "negocio-relatorio.docx": (169, "4753ca0f4e2bea1b63884f5a1537e492d372958ec699b3b1d7f7f0c4386ce3e6"),
+    "negocio-relatorio.pdf": (325, "8905e00520680026d02f337c5df28f16fe8101384b4ca294ab3804d02243634e"),
+    "pequena-dossie.docx": (447, "058293659aa66d58b2b4b3457d4fb229c52e8601a8368b213689e93449cc0eb6"),
+    "pequena-dossie.pdf": (544, "1ee90034e9e66b83a5e721b8ea0e7bd65d890067f4f3fc43aa9e125f24b2fe6a"),
+    "pequena-relatorio.docx": (101, "1544a300d2a553b619b9a78755769db9d9597b24568aaf297e42f309422b2c24"),
+    "pequena-relatorio.pdf": (132, "617f307509af4418aad4e3aabfcb1323b5f39b0ff6dae555af4596ac2cfd8ad5"),
+    "qualidade-dossie.docx": (626, "12d3c5dc62187d9fda987354fd4f062613bb3b0b3cb4887479cfac041bab33fc"),
+    "qualidade-dossie.pdf": (743, "67141c980a1a67dbe0eaa86cc23794578bbd52fdd6f6e70088e02b7957fba3ee"),
+    "qualidade-relatorio.docx": (128, "dc7d491e7de18d9cb3f9b31698e39e0de358a4fba01b54e97d5d1467fc68a424"),
+    "qualidade-relatorio.pdf": (182, "55e995b5b3a4d60fa662224c571ea6e55551c3a3e6263fbc764def62aa2f7238"),
+    "vendas-dossie.docx": (615, "45806b2aae091bb390c90cee0162d4f517c7e00c50a5ada84b66e459433974ea"),
+    "vendas-dossie.pdf": (723, "698f2b22d70faf789f57f370fa7be57e3685fdad8e492d3aa9c991359cfb7198"),
+    "vendas-relatorio.docx": (129, "79810cc160fa30a7fb88434c35069276531a45e02e3185a8acb19893ecff3926"),
+    "vendas-relatorio.pdf": (177, "306f14a58cb063bb3403273569dbdca91836b96682cf37c127cc5e8b720dd9e6"),
+}
 
-    Nao da para afirmar a instabilidade direto -- medida, ela aparece em 3 de 39 geracoes, e teste
-    que precisa de dezenas de geracoes de dossie para falhar e teste que ninguem roda. Entao o
-    caso afirma o MECANISMO, que e deterministico: o dossie guarda `qui2` em precisao total, o hash
-    cobre o JSON inteiro, e um unico bit a menos no float muda o hash.
+# E o hash que `8a9a209` IMPRIMIA, por dossie -- pela regra de precisao total. Guardado para a
+# mudanca de era ser um fato AFIRMADO, e nao so uma frase no corpo da PR.
+HASH_IMPRESSO_EM_8A9A209 = {
+    "pequena-dossie": "34fb7eb2ba6ecb873fae28166546ea7deeb9ca98b142f16c17b349c8d9febc89",
+    "qualidade-dossie": "506d3d126b3c246e4eba7031231c0faab8b008887d35a6c432b8dc60c9b78a72",
+    "vendas-dossie": "0112d50eed65f4bddf90a3a86142824e29f540d240f3390a4009dab2ac880db9",
+}
 
-    Se alguem passar a arredondar esse campo (com `evidence._canonical` ou equivalente), este caso
-    fica vermelho -- e ai a mascara do golden pode sair, com o hash voltando para a comparacao.
+
+@pytest.mark.parametrize("nome", ENTREGAVEIS)
+def test_so_as_linhas_de_hash_mudaram_em_relacao_a_8a9a209(entregues, nome):
+    """O ACEITE desta PR, afirmado: nada alem da linha do hash mudou no texto entregue.
+
+    Motivo esperado, se falhar: a canonicalizacao do hash vazou para o CONTEUDO do dossie e mudou
+    algum numero impresso -- que e justamente o que ela nao pode fazer (o dossie gravado continua em
+    precisao total, e so o que entra no hash fica canonico). Ou um campo novo do dossie chegou ao
+    texto entregue. A mensagem diz qual entregavel.
+
+    Este caso e um PINO DE ERA: ele compara com `8a9a209`, e nao com o golden de hoje. Ele nao
+    substitui o golden -- responde uma pergunta que o golden nao pode responder, porque o golden
+    gravado hoje ja tem o hash novo dentro.
     """
-    import hashlib
-    import json
-    import math
-
-    valor = 0.2914507772020726
-    vizinho = math.nextafter(valor, math.inf)
-    assert repr(valor) != repr(vizinho), "o vizinho de um ULP tem de ter outra representacao"
-    # Dois dossies que so diferem em um ULP desse campo ja tem hashes diferentes.
-    molde = {"integridade": {"vazios": [{"coluna": "desconto", "qui2": valor}]}}
-    outro = {"integridade": {"vazios": [{"coluna": "desconto", "qui2": vizinho}]}}
-    assalto = lambda d: hashlib.sha256(json.dumps(d, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-    assert assalto(molde) != assalto(outro), (
-        "um ULP deixou de mudar o hash; o campo passou a ser arredondado em algum lugar e a mascara do "
-        "golden pode sair"
+    arquivos, _ = entregues
+    neutras = golden.sem_as_linhas_de_hash(golden.sequencia(nome, arquivos[nome]))
+    itens, digesto = TEXTO_SEM_HASH_EM_8A9A209[nome]
+    assert len(neutras) == itens, (
+        f"{nome}: {len(neutras)} item(ns) de texto e {itens} em 8a9a209. A sequencia mudou de "
+        "tamanho, entao mudou mais coisa que a linha do hash."
     )
-    # E o produto guarda o campo SEM arredondar: `float(chi)` direto, em `audit_checks.py`.
-    fonte = (RAIZ / "src" / "safe_analytics" / "audit_checks.py").read_text(encoding="utf-8")
-    assert '"qui2": float(chi)' in fonte, (
-        "`qui2` deixou de ser gravado em precisao total. Se ele passou a ser arredondado, este furo "
-        "pode sair e o hash do dossie volta para a comparacao do golden."
+    atual = hashlib.sha256("\n".join(neutras).encode("utf-8")).hexdigest()
+    assert atual == digesto, (
+        f"{nome}: com a linha do hash neutralizada, o texto NAO e o de 8a9a209 ({atual} contra "
+        f"{digesto}). Algum item alem do hash mudou no documento entregue, e o aceite desta PR e "
+        "que nada alem dele mude. Compare com o golden gravado para ver qual item."
+    )
+
+
+@pytest.mark.parametrize("nome", [n for n in ENTREGAVEIS if "dossie" in n])
+def test_o_selo_do_dossie_mudou_de_era_e_e_o_mesmo_nos_dois_formatos(entregues, nome):
+    """A linha do hash mudou -- e, pelo caso acima, e a unica que mudou. Aqui se afirma que mudou.
+
+    Se tivesse ficado igual, a regra do selo nao teria mudado e esta PR nao teria feito nada: o caso
+    de cima ficaria verde sobre um documento identico, e verde sobre nao-mudanca nao e prova. E o
+    Word e o PDF do mesmo dossie tem de imprimir o MESMO selo -- sao duas renderizacoes de um dossie
+    so, e selo diferente entre eles seria dois dossies com o mesmo nome.
+    """
+    arquivos, _ = entregues
+    (item,) = golden.linhas_de_hash(golden.sequencia(nome, arquivos[nome]))
+    agora = golden.LINHA_DO_HASH.fullmatch(item).group(2)
+    base = nome.rsplit(".", 1)[0]
+    assert agora != HASH_IMPRESSO_EM_8A9A209[base], (
+        f"{nome}: o selo e o mesmo de 8a9a209. A regra do hash nao mudou, e o dossie continua "
+        "selando em precisao total o float que vem de soma paralela."
+    )
+    irmao = f"{base}.{'pdf' if nome.endswith('docx') else 'docx'}"
+    (outro,) = golden.linhas_de_hash(golden.sequencia(irmao, arquivos[irmao]))
+    assert golden.LINHA_DO_HASH.fullmatch(outro).group(2) == agora, (
+        f"{nome} e {irmao} imprimem selos diferentes para o mesmo dossie."
     )
 
 

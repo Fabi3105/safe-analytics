@@ -690,7 +690,7 @@ pdf	Página 8
 pdf	Campo
 pdf	Registro
 pdf	Assinatura
-pdf	Hash deste dossiê: <sha256 do dossie: fora da comparacao, furo declarado>
+pdf	Hash deste dossiê: 6757d2e0465924d8ff45069881320fd4652e26f5e4c32c62aed8b4fbebf1b9dd
 pdf	Gerado com Safe Analytics
 pdf	Documento confidencial
 pdf	Página 9

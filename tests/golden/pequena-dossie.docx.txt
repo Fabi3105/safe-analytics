@@ -410,7 +410,7 @@ word/document.xml	( ) Aprovado   ( ) Aprovado com ressalvas   ( ) Reprovado
 word/document.xml	Data
 word/document.xml	Comentário
 word/document.xml	Assinatura
-word/document.xml	Hash deste dossiê: <sha256 do dossie: fora da comparacao, furo declarado>
+word/document.xml	Hash deste dossiê: a9c444b2893cc50264e01611b1024dec6889e7d87bcb490f751d86d41390eebb
 word/document.xml	13. Critérios e glossário
 word/document.xml	Termo
 word/document.xml	Definição
