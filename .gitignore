@@ -55,6 +55,11 @@ relatorios/
 secrets.*
 credentials.*
 
+# Resultado do pytest: o CI o gera no runner e o le na trava, e ele nunca e versionado. Local, ele
+# carrega o caminho ABSOLUTO de cada teste, entao um `git add -A` distraido o manda junto -- foi o que
+# o portao de `scripts/guard_commit.py` pegou nesta PR, com "caminho de maquina".
+resultado-dos-testes.xml
+
 # Configuracoes locais
 .claude/settings.local.json
 .vscode/

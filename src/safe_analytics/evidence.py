@@ -21,6 +21,7 @@ from scipy import stats
 
 from . import __version__
 from . import estatistica as est
+from . import formato
 from .analysis import MAX_ROWS, run_panel
 from .audit_checks import audit_points, build_checklist, integrity, manual_changes, reconcile, robustness, sensitivity, test_sample
 from .connectors import VIEW_NAME, Source
@@ -62,8 +63,7 @@ def _clean(value):
 
 
 def _br(value: float, digits: int = 2) -> str:
-    text = f"{value:,.{digits}f}"
-    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+    return formato.numero(value, digits)
 
 
 def _band(value: float, kind: str) -> str:
@@ -96,7 +96,7 @@ def _wilson(successes: int, trials: int) -> dict | None:
 def _result(item: dict, method: str, hypothesis: str, n: int, total: int, statistic: dict | None, p: float | None,
             effect: dict, interval: dict | None, reading: str, caveats: list[str]) -> dict:
     if total > n:
-        caveats = [*caveats, f"Teste feito em amostra determinística de {n:,} de {total:,} registros.".replace(",", ".")]
+        caveats = [*caveats, f"Teste feito em amostra determinística de {formato.inteiro(n)} de {formato.inteiro(total)} registros."]
     return {
         "id": item["id"], "tipo": item["tipo"], "tipo_nome": item["tipo_nome"], "titulo": item["titulo"], "achado": item["por_que"],
         "colunas": item["colunas"], "metodo": method, "hipotese": hypothesis, "n": n, "n_total": total, "estatistica": statistic,
@@ -404,7 +404,7 @@ DIVERGENCE_CAUSES = {
     },
     "corte": {
         "causa": "Resultado cortado",
-        "explicacao": f"O painel devolve mais de {MAX_ROWS:,} linhas e só as primeiras {MAX_ROWS:,} são guardadas. Sem uma ordenação completa, as linhas guardadas mudam a cada execução.".replace(",", "."),
+        "explicacao": f"O painel devolve mais de {formato.inteiro(MAX_ROWS)} linhas e só as primeiras {formato.inteiro(MAX_ROWS)} são guardadas. Sem uma ordenação completa, as linhas guardadas mudam a cada execução.",
         "correcao": "Edite o painel para agrupar ou resumir o resultado (por exemplo, com GROUP BY) ou para limitar as linhas com uma ordenação completa. Se o painel não for necessário, exclua-o.",
     },
     "desatualizado": {
@@ -479,7 +479,7 @@ def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
     completeness = 1 - (sum(c["taxa_nulos"] for c in columns) / len(columns) if columns else 0)
     clean_columns = sum(1 for c in columns if not any(p["severidade"] == "alerta" for p in c["problemas"]))
     dimensions = [
-        {"nome": "Completude", "nota": completeness * 100, "leitura": f"Em média, {completeness * 100:.1f}% das células analisadas estão preenchidas.".replace(".", ",", 1)},
+        {"nome": "Completude", "nota": completeness * 100, "leitura": f"Em média, {formato.percentual(completeness * 100, 1, milhar=False)} das células analisadas estão preenchidas."},
         {"nome": "Consistência", "nota": clean_columns / len(columns) * 100 if columns else 0, "leitura": f"{clean_columns} de {len(columns)} colunas sem apontamento grave."},
     ]
     if profile["linhas_duplicadas"] is not None:
@@ -490,7 +490,7 @@ def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
     dimensions.append({"nome": "Validade", "nota": (1 - adjusted / cells) * 100, "leitura": f"{adjusted} valores inválidos ou de preenchimento foram tratados como ausentes."})
     if joins:
         coverage = min(item["taxa"] for item in joins)
-        dimensions.append({"nome": "Cobertura do cruzamento", "nota": coverage * 100, "leitura": f"A pior ligação encontra correspondência em {coverage * 100:.1f}% das linhas.".replace(".", ",", 1)})
+        dimensions.append({"nome": "Cobertura do cruzamento", "nota": coverage * 100, "leitura": f"A pior ligação encontra correspondência em {formato.percentual(coverage * 100, 1, milhar=False)} das linhas."})
     score = sum(item["nota"] for item in dimensions) / len(dimensions)
     codigo = "alta" if score >= 90 else "adequada" if score >= 75 else "baixa" if score >= 60 else "insuficiente"
     return {"nota": score, "faixa": FAIXA[codigo], "codigo": codigo, "dimensoes": dimensions}
@@ -520,14 +520,14 @@ def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findin
     rows = profile["linhas"]
     repro = summary["contagem_codigo"]
     criteria = [
-        _criterion("Volume de dados", f"{rows:,} registros".replace(",", "."), "adequado" if rows >= 1000 else "atencao" if rows >= 100 else "insuficiente",
+        _criterion("Volume de dados", f"{formato.inteiro(rows)} registros", "adequado" if rows >= 1000 else "atencao" if rows >= 100 else "insuficiente",
                    "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."),
         _criterion("Abrangência temporal", f"{period['meses']} {'mês' if period['meses'] == 1 else 'meses'}" if period else "Sem coluna de data",
                    "nao_aplicavel" if not period else "adequado" if period["meses"] >= 24 else "atencao", "Dois anos permitem separar tendência de sazonalidade anual."),
         # O rotulo da faixa sai por `para_documento`, nao por subscrito: este texto e GRAVADO no
         # dossie e impresso na secao 3 do documento entregue, entao rotulo congelado aqui chega ao
         # cliente sem passar pela identidade -- o mesmo sitio que a trilha era.
-        _criterion("Aptidão dos dados", f"{fit['nota']:.1f} de 100 ({para_documento(fit, 'faixa')})".replace(".", ",", 1), "adequado" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "insuficiente",
+        _criterion("Aptidão dos dados", f"{formato.numero(fit['nota'], 1, milhar=False)} de 100 ({para_documento(fit, 'faixa')})", "adequado" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "insuficiente",
                    "Resume completude, consistência, unicidade, validade e cobertura."),
         _criterion("Sustentação dos achados", f"{len(supported)} de {len(selected)} com relevância alta ou moderada", "adequado" if supported else "atencao",
                    "Considera significância após correção e tamanho do efeito."),
@@ -537,7 +537,7 @@ def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findin
     ]
     if joins:
         worst = min(item["taxa"] for item in joins)
-        criteria.append(_criterion("Cobertura do cruzamento", f"{worst * 100:.1f}% na pior ligação".replace(".", ",", 1), "adequado" if worst >= 0.95 else "atencao" if worst >= 0.7 else "insuficiente",
+        criteria.append(_criterion("Cobertura do cruzamento", f"{formato.percentual(worst * 100, 1, milhar=False)} na pior ligação", "adequado" if worst >= 0.95 else "atencao" if worst >= 0.7 else "insuficiente",
                                    "Baixa cobertura pode gerar viés: as linhas sem par podem ser diferentes das demais."))
     return criteria
 

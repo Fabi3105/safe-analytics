@@ -1,0 +1,743 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Dossiê de Auditoria
+pdf	Qualidade
+pdf	Dados de: 2026-12-31 23:45:07 UTC · versão 2
+pdf	Emitido em: 31/12/2026 23:45
+pdf	1. Síntese para o auditor
+pdf	Situação da análise: Apta com ressalvas
+pdf	 Volume de dados: 900 registros.
+pdf	 Abrangência temporal: 18 meses.
+pdf	 Sustentação dos achados: 0 de 1 com relevância alta ou moderada.
+pdf	Indicador
+pdf	Resultado
+pdf	Aptidão dos dados
+pdf	99,4 de 100 (Alta)
+pdf	Achados com relevância alta ou moderada
+pdf	0 de 1
+pdf	Painéis reproduzidos a partir da fonte
+pdf	8 de 8
+pdf	Trilha de auditoria
+pdf	Íntegra
+pdf	Checklist: 18 conformes, 1 em atenção, 0 não conformes e 1 não aplicáveis, de 20 itens.
+pdf	Esta síntese aplica critérios objetivos, descritos na seção 13. Ela apoia o julgamento do auditor e não substitui
+pdf	uma opinião de auditoria.
+pdf	Pontos de auditoria
+pdf	Sev.
+pdf	Ponto
+pdf	Evidência
+pdf	Risco
+pdf	Recomendação
+pdf	Média
+pdf	O período permite separar
+pdf	tendência de sazonalidade?
+pdf	18 meses, de 2024-01-01 a
+pdf	2025-06-28.
+pdf	Com menos de 24 meses,
+pdf	uma tendência pode ser só
+pdf	efeito sazonal.
+pdf	Ampliar o período ou limitar
+pdf	as conclusões sobre
+pdf	tendência.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	2. Checklist do auditor
+pdf	Área
+pdf	Pergunta
+pdf	Situação
+pdf	Evidência
+pdf	Seção
+pdf	Escopo
+pdf	O período permite separar tendência de
+pdf	sazonalidade?
+pdf	Atenção
+pdf	18 meses, de 2024-01-01 a 2025-06-28.
+pdf	3
+pdf	Origem
+pdf	As fontes estão identificadas e com
+pdf	hash?
+pdf	Conforme
+pdf	1 fonte(s), 1 arquivo(s), 1 com SHA-256.
+pdf	4
+pdf	Origem
+pdf	Os dados foram lidos sem alterar a
+pdf	fonte?
+pdf	Conforme
+pdf	Leitura em motor isolado, somente leitura, sem
+pdf	acesso à rede.
+pdf	4
+pdf	Conciliação
+pdf	As linhas fecham entre a origem e a
+pdf	base analisada?
+pdf	Conforme
+pdf	Origem 900, retiradas pela limpeza e pelas correções
+pdf	0, final 900.
+pdf	4
+pdf	Conciliação
+pdf	Os totais de controle fecham?
+pdf	Conforme
+pdf	6 de 6 colunas conciliadas.
+pdf	4
+pdf	Integridade
+pdf	Há chave identificadora confiável?
+pdf	Conforme
+pdf	id: 0 repetidos
+pdf	5
+pdf	Integridade
+pdf	Há registros duplicados?
+pdf	Conforme
+pdf	0 duplicatas exatas e 0 iguais exceto pelo
+pdf	identificador.
+pdf	5
+pdf	Completude
+pdf	A série temporal está completa?
+pdf	Conforme
+pdf	18 meses esperados, 0 ausentes, 0 com queda
+pdf	acima de 50%, 0 datas futuras.
+pdf	5
+pdf	Completude
+pdf	Os vazios estão distribuídos sem viés?
+pdf	Conforme
+pdf	Sem concentração relevante nas colunas testadas.
+pdf	5
+pdf	Qualidade
+pdf	A aptidão dos dados é suficiente?
+pdf	Conforme
+pdf	Nota 99,4 de 100 (Alta).
+pdf	5
+pdf	Tratamento
+pdf	As transformações estão
+pdf	documentadas?
+pdf	Conforme
+pdf	0 valores ajustados, registrados por coluna.
+pdf	6
+pdf	Privacidade
+pdf	Dados pessoais receberam decisão
+pdf	explícita?
+pdf	Conforme
+pdf	0 coluna(s) protegida(s), 0 possível(is) sem máscara.
+pdf	6
+pdf	Método
+pdf	Os testes são adequados e corrigidos
+pdf	para múltiplas comparações?
+pdf	Conforme
+pdf	Testes não paramétricos quando cabível, correção
+pdf	de Benjamini-Hochberg e tamanho de efeito.
+pdf	7
+pdf	Resultados
+pdf	Os achados escolhidos têm
+pdf	sustentação?
+pdf	Conforme
+pdf	0 de 1 com relevância alta ou moderada; 0 não
+pdf	sustentados.
+pdf	7
+pdf	Resultados
+pdf	Os achados se repetem em metades
+pdf	independentes?
+pdf	Não aplicável
+pdf	Sem achados replicáveis por este teste.
+pdf	8
+pdf	Resultados
+pdf	Os resultados resistem aos valores
+pdf	extremos?
+pdf	Conforme
+pdf	Médias variam menos de 5% sem extremos.
+pdf	8
+pdf	Reprodução
+pdf	Os resultados são reproduzíveis a partir
+pdf	da fonte?
+pdf	Conforme
+pdf	8 de 8 reproduzidos; 0 divergentes; 0 com fonte
+pdf	alterada.
+pdf	9
+pdf	Governança
+pdf	Consultas manuais estão identificadas?
+pdf	Conforme
+pdf	0 painel(éis) criados ou alterados manualmente.
+pdf	9
+pdf	Governança
+pdf	A trilha de auditoria está íntegra?
+pdf	Conforme
+pdf	3 eventos na cadeia de hash.
+pdf	11
+pdf	Teste
+pdf	Há amostra para rastreio até o
+pdf	documento de origem?
+pdf	Conforme
+pdf	5 maiores valores e 20 registros por hash com
+pdf	semente fixa.
+pdf	10
+pdf	3. Escopo e relevância da análise
+pdf	A análise cobre 900 registros e 6 colunas, de 2024-01-01 a 2025-06-28 (18 meses, pela coluna dia).
+pdf	Critério
+pdf	Resultado
+pdf	Avaliação
+pdf	Por que importa
+pdf	Volume de dados
+pdf	900 registros
+pdf	Atenção
+pdf	Com pelo menos 1.000 registros, os testes têm poder
+pdf	para detectar efeitos moderados.
+pdf	Abrangência temporal
+pdf	18 meses
+pdf	Atenção
+pdf	Dois anos permitem separar tendência de sazonalidade
+pdf	anual.
+pdf	Aptidão dos dados
+pdf	99,4 de 100 (Alta)
+pdf	Adequado
+pdf	Resume completude, consistência, unicidade, validade e
+pdf	cobertura.
+pdf	Sustentação dos achados
+pdf	0 de 1 com relevância alta ou
+pdf	moderada
+pdf	Atenção
+pdf	Considera significância após correção e tamanho do
+pdf	efeito.
+pdf	Reprodutibilidade
+pdf	8 de 8 painéis reproduzidos
+pdf	Adequado
+pdf	Os resultados foram recalculados a partir da fonte e
+pdf	comparados aos registrados.
+pdf	4. Linhagem e conciliação
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	Inventário das fontes
+pdf	Fonte
+pdf	Arquivo
+pdf	Bytes
+pdf	Modificado (UTC)
+pdf	SHA-256
+pdf	principal
+pdf	base.csv
+pdf	32.677
+pdf	2026-12-31 23:45:07
+pdf	1c26b814f3ba680ee6e5…
+pdf	Conciliação entre a fonte e a base analisada
+pdf	Origem: 900 linhas. Duplicatas removidas: 0. Base analisada: 900 linhas. Diferença não explicada: 0.
+pdf	Materialidade de referência: 2.263,06, equivalente a 0,5% do total de receita. O auditor deve substituí-la pelo
+pdf	critério do trabalho.
+pdf	Coluna
+pdf	Preench.
+pdf	origem
+pdf	Tratad
+pdf	os
+pdf	Preench.
+pdf	final
+pdf	Soma origem
+pdf	Soma final
+pdf	Diferença
+pdf	Situação
+pdf	id
+pdf	900
+pdf	0
+pdf	900
+pdf	–
+pdf	–
+pdf	–
+pdf	Conciliado
+pdf	regiao
+pdf	900
+pdf	0
+pdf	900
+pdf	–
+pdf	–
+pdf	–
+pdf	Conciliado
+pdf	receita
+pdf	900
+pdf	0
+pdf	900
+pdf	452.611,81
+pdf	452.611,81
+pdf	0,00
+pdf	Conciliado
+pdf	desconto
+pdf	772
+pdf	0
+pdf	772
+pdf	30.999,74
+pdf	30.999,74
+pdf	0,00
+pdf	Conciliado
+pdf	entrega
+pdf	900
+pdf	0
+pdf	900
+pdf	18.453,00
+pdf	18.453,00
+pdf	0,00
+pdf	Conciliado
+pdf	dia
+pdf	900
+pdf	0
+pdf	900
+pdf	–
+pdf	–
+pdf	–
+pdf	Conciliado
+pdf	5. Aptidão e integridade dos dados
+pdf	Dimensão
+pdf	Nota
+pdf	Leitura
+pdf	Completude
+pdf	97,6
+pdf	Em média, 97,6% das células analisadas estão preenchidas.
+pdf	Consistência
+pdf	100,0
+pdf	6 de 6 colunas sem apontamento grave.
+pdf	Unicidade
+pdf	100,0
+pdf	0 linhas totalmente duplicadas.
+pdf	Validade
+pdf	100,0
+pdf	0 valores inválidos ou de preenchimento foram tratados como ausentes.
+pdf	Chaves
+pdf	Coluna
+pdf	Preenchidos
+pdf	Distintos
+pdf	Repetidos
+pdf	Vazios
+pdf	Leitura
+pdf	id
+pdf	900
+pdf	900
+pdf	0
+pdf	0
+pdf	Candidata a chave única
+pdf	Duplicatas
+pdf	Duplicatas exatas: 0. Linhas iguais ignorando id: 0 (0,00%).
+pdf	Completude temporal
+pdf	18 meses esperados em dia. Ausentes: nenhum. Queda acima de 50%: nenhum. Datas futuras: 0.
+pdf	Padrão dos valores vazios
+pdf	Coluna
+pdf	Vazios
+pdf	Agrupado por
+pdf	Valor-p
+pdf	V de
+pdf	Cramér
+pdf	Leitura
+pdf	desconto
+pdf	14,2%
+pdf	mês de dia
+pdf	1,000
+pdf	0,018
+pdf	Sem concentração relevante
+pdf	Lei de Benford (primeiro dígito)
+pdf	Coluna
+pdf	n
+pdf	MAD
+pdf	Valor-p
+pdf	Leitura
+pdf	receita
+pdf	–
+pdf	–
+pdf	Não se aplica
+pdf	Não aplicável: os valores não cobrem ao
+pdf	menos duas ordens de grandeza.
+pdf	desconto
+pdf	–
+pdf	–
+pdf	Não se aplica
+pdf	Não aplicável: os valores não cobrem ao
+pdf	menos duas ordens de grandeza.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 4
+pdf	Coluna
+pdf	n
+pdf	MAD
+pdf	Valor-p
+pdf	Leitura
+pdf	entrega
+pdf	–
+pdf	–
+pdf	Não se aplica
+pdf	Não aplicável: os valores não cobrem ao
+pdf	menos duas ordens de grandeza.
+pdf	Limites de Nigrini para o MAD. Um desvio é indício para investigar e não prova erro ou fraude.
+pdf	6. Tratamento aplicado
+pdf	Entraram 900 linhas e saíram 900. Foram ajustados 0 valores, 0 foram tratados como ausentes, 5 colunas
+pdf	mudaram de tipo e 0 duplicatas foram removidas.
+pdf	Colunas alteradas
+pdf	Coluna
+pdf	Tipo original
+pdf	Tipo final
+pdf	Ajustados
+pdf	Observação
+pdf	id
+pdf	VARCHAR
+pdf	BIGINT
+pdf	0
+pdf	convertida para inteiro
+pdf	receita
+pdf	VARCHAR
+pdf	DECIMAL(38,2)
+pdf	0
+pdf	convertida para decimal
+pdf	desconto
+pdf	VARCHAR
+pdf	DECIMAL(38,2)
+pdf	0
+pdf	convertida para decimal
+pdf	entrega
+pdf	VARCHAR
+pdf	BIGINT
+pdf	0
+pdf	convertida para inteiro
+pdf	dia
+pdf	VARCHAR
+pdf	DATE
+pdf	0
+pdf	convertida para data (%Y-%m-%d)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 5
+pdf	7. Relevância dos resultados
+pdf	Achado
+pdf	Foco
+pdf	Valor-p aj.
+pdf	Efeito
+pdf	Relevância
+pdf	Concentração de receita em região
+pdf	Sim
+pdf	Não se aplica
+pdf	Desprezível (0,000)
+pdf	Baixa
+pdf	7.1 Concentração de receita em região
+pdf	Achado
+pdf	Norte responde por 33,8% de receita, entre 3 grupos de região.
+pdf	Relevância
+pdf	Baixa · Descritivo
+pdf	Hipótese
+pdf	Medida descritiva de concentração, sem teste de hipótese.
+pdf	Método
+pdf	Índice HHI, com intervalo por bootstrap percentil
+pdf	Observações
+pdf	900
+pdf	Estatística
+pdf	Não se aplica
+pdf	Valor-p
+pdf	Não se aplica (ajustado: Não se aplica)
+pdf	Tamanho de efeito
+pdf	HHI normalizado (0 = igual, 1 = total concentração): 0,000 (Desprezível)
+pdf	Intervalo de 95%
+pdf	30,5% a 36,8% (participação de Norte)
+pdf	Leitura
+pdf	Norte concentra 33,8% do total. O índice HHI é 3.334 em uma escala até 10.000.
+pdf	Ressalvas
+pdf	Concentração pode refletir o porte natural dos grupos.
+pdf	8. Base estatística e robustez
+pdf	Medida
+pdf	n
+pdf	Média (IC 95%)
+pdf	Mediana (Q1 a Q3)
+pdf	Desvio
+pdf	Assimet
+pdf	ria
+pdf	Usar
+pdf	receita
+pdf	900
+pdf	502,90 (497,66 a 508,14)
+pdf	504,56 (448,73 a 556,78)
+pdf	80,14
+pdf	-0,01
+pdf	Média
+pdf	desconto
+pdf	772
+pdf	40,16 (39,68 a 40,63)
+pdf	40,30 (35,53 a 44,54)
+pdf	6,71
+pdf	-0,05
+pdf	Média
+pdf	entrega
+pdf	900
+pdf	20,50 (19,74 a 21,26)
+pdf	21,00 (10,00 a 31,00)
+pdf	11,63
+pdf	-0,03
+pdf	Média
+pdf	Quando a assimetria passa de 1 em valor absoluto, a mediana representa melhor o valor típico do que a média.
+pdf	Sensibilidade a valores extremos
+pdf	Medida
+pdf	Extremos
+pdf	Média
+pdf	Média sem extremos
+pdf	Variação
+pdf	Leitura
+pdf	receita
+pdf	0
+pdf	502,90
+pdf	502,90
+pdf	0,0%
+pdf	Estável
+pdf	desconto
+pdf	0
+pdf	40,16
+pdf	40,16
+pdf	0,0%
+pdf	Estável
+pdf	entrega
+pdf	0
+pdf	20,50
+pdf	20,50
+pdf	0,0%
+pdf	Estável
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 6
+pdf	9. Reprodutibilidade e consultas manuais
+pdf	A fonte é a mesma da última atualização. Cada painel foi recalculado e comparado ao resultado registrado.
+pdf	Painel
+pdf	Situação
+pdf	Linhas
+pdf	SHA-256
+pdf	Total de registros
+pdf	Reproduzido
+pdf	1
+pdf	c2fa14ba1c3cfbc0…
+pdf	Soma de receita
+pdf	Reproduzido
+pdf	1
+pdf	8895dc1b408222d5…
+pdf	Soma de entrega
+pdf	Reproduzido
+pdf	1
+pdf	d56b0bcf92170b44…
+pdf	Soma de desconto
+pdf	Reproduzido
+pdf	1
+pdf	458d9c3c02a81c7a…
+pdf	Concentração de receita por região (% do total)
+pdf	Reproduzido
+pdf	3
+pdf	bb330bc142657649…
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	Reproduzido
+pdf	18
+pdf	e787d31bd9dd98b2…
+pdf	Correlação entre medidas: Spearman (-1 a 1)
+pdf	Reproduzido
+pdf	3
+pdf	a17bf7e0ecdc7eb5…
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	Reproduzido
+pdf	15
+pdf	1500b5b3be559127…
+pdf	Consultas para reprodução
+pdf	Total de registros
+pdf	SELECT count(*) AS valor FROM dados
+pdf	Soma de receita
+pdf	SELECT sum("receita") AS valor FROM dados
+pdf	Soma de entrega
+pdf	SELECT sum("entrega") AS valor FROM dados
+pdf	Soma de desconto
+pdf	SELECT sum("desconto") AS valor FROM dados
+pdf	Concentração de receita por região (% do total)
+pdf	WITH g AS (SELECT "regiao"::VARCHAR AS categoria, sum("receita") AS valor FROM dados WHERE "regiao" IS NOT NULL GROUP BY 1)
+pdf	SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY valor DESC
+pdf	LIMIT 15
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, sum("receita") AS total FROM dados WHERE "dia" >= DATE '
+pdf	2024-01-01' AND "dia" < DATE '2025-07-01' AND "receita" IS NOT NULL GROUP BY 1 ORDER BY 1
+pdf	Correlação entre medidas: Spearman (-1 a 1)
+pdf	WITH b AS (SELECT ("receita")::DOUBLE AS m0, ("desconto")::DOUBLE AS m1, ("entrega")::DOUBLE AS m2 FROM dados WHERE "dia" 
+pdf	>= DATE '2024-01-01' AND "dia" < DATE '2025-07-01' AND "receita" IS NOT NULL), p AS (SELECT 'Receita × Desconto' AS par, 
+pdf	corr(r1, r2) AS rho, count(*) AS registros FROM (SELECT rank() OVER (ORDER BY m0) + (count(*) OVER (PARTITION BY m0) - 1) / 
+pdf	2.0 AS r1, rank() OVER (ORDER BY m1) + (count(*) OVER (PARTITION BY m1) - 1) / 2.0 AS r2 FROM b WHERE isfinite(m0) AND 
+pdf	isfinite(m1)) UNION ALL SELECT 'Receita × Entrega' AS par, corr(r1, r2) AS rho, count(*) AS registros FROM (SELECT rank() 
+pdf	OVER (ORDER BY m0) + (count(*) OVER (PARTITION BY m0) - 1) / 2.0 AS r1, rank() OVER (ORDER BY m2) + (count(*) OVER 
+pdf	(PARTITION BY m2) - 1) / 2.0 AS r2 FROM b WHERE isfinite(m0) AND isfinite(m2)) UNION ALL SELECT 'Desconto × Entrega' AS 
+pdf	par, corr(r1, r2) AS rho, count(*) AS registros FROM (SELECT rank() OVER (ORDER BY m1) + (count(*) OVER (PARTITION BY m1) - 
+pdf	1) / 2.0 AS r1, rank() OVER (ORDER BY m2) + (count(*) OVER (PARTITION BY m2) - 1) / 2.0 AS r2 FROM b WHERE isfinite(m1) AND 
+pdf	isfinite(m2))) SELECT par, round(rho, 2) AS correlacao, CASE WHEN abs(rho) >= 0.5 THEN 'forte' WHEN abs(rho) >= 0.3 THEN '
+pdf	moderada' WHEN abs(rho) >= 0.1 THEN 'fraca' ELSE 'muito fraca' END AS forca, registros FROM p WHERE isfinite(rho) AND 
+pdf	registros >= 30 ORDER BY round(abs(rho), 6) DESC, par LIMIT 12
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	WITH m AS (SELECT date_trunc('month', "dia")::DATE AS mes, (sum("receita"))::DOUBLE AS total FROM dados WHERE "dia" >= DATE '
+pdf	2024-01-01' AND "dia" < DATE '2025-07-01' AND "receita" IS NOT NULL GROUP BY 1), x AS (SELECT mes, total, row_number() OVER 
+pdf	(ORDER BY mes) AS t FROM (SELECT * FROM m ORDER BY mes DESC LIMIT 12)), f AS (SELECT regr_slope(total, t) AS b, 
+pdf	regr_intercept(total, t) AS a, count(*) AS n, avg(t) AS tm, regr_sxx(total, t) AS sxx, sqrt(greatest(regr_syy(total, t) - 
+pdf	pow(regr_sxy(total, t), 2) / regr_sxx(total, t), 0) / (count(*) - 2)) AS s, max(t) AS tn, max(mes) AS ultimo FROM x), p AS 
+pdf	(SELECT strftime(ultimo + to_months(k), '%Y-%m') AS periodo, a + b * (tn + k) AS y, 2.2281 * s * sqrt(1 + 1.0 / n + pow(tn 
+pdf	+ k - tm, 2) / sxx) AS e FROM f, (VALUES (1), (2), (3)) h(k)) SELECT strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS 
+pdf	realizado, CASE WHEN t = (SELECT tn FROM f) THEN round(total, 2) END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL 
+pdf	AS DOUBLE) AS maximo FROM x UNION ALL SELECT periodo, NULL, round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), 
+pdf	round(greatest(y + e, 0), 2) FROM p ORDER BY 1
+pdf	Hash da fonte: 1c26b814f3ba680ee6e579f4af553465d11de34039f6ff5d7de8f76d26e7dedc. Ambiente: Safe
+pdf	Analytics 0.22.0, Python 3.12.10, DuckDB 1.5.6, SciPy 1.18.1, NumPy 2.5.5.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 7
+pdf	10. Amostra para teste de detalhe
+pdf	5 maiores valores e 20 registros por hash com semente fixa. Rastreie cada registro de id até o documento de
+pdf	origem e confira receita.
+pdf	Registro
+pdf	Valor
+pdf	Motivo
+pdf	Conferido
+pdf	Observação
+pdf	676
+pdf	749,65
+pdf	Item-chave: maior valor
+pdf	366
+pdf	743,66
+pdf	Item-chave: maior valor
+pdf	711
+pdf	723,53
+pdf	Item-chave: maior valor
+pdf	69
+pdf	703,68
+pdf	Item-chave: maior valor
+pdf	695
+pdf	696,83
+pdf	Item-chave: maior valor
+pdf	738
+pdf	657,93
+pdf	Seleção por hash
+pdf	584
+pdf	482,26
+pdf	Seleção por hash
+pdf	215
+pdf	501,66
+pdf	Seleção por hash
+pdf	167
+pdf	462,34
+pdf	Seleção por hash
+pdf	85
+pdf	553,14
+pdf	Seleção por hash
+pdf	514
+pdf	362,18
+pdf	Seleção por hash
+pdf	105
+pdf	629,34
+pdf	Seleção por hash
+pdf	384
+pdf	474,51
+pdf	Seleção por hash
+pdf	725
+pdf	570,15
+pdf	Seleção por hash
+pdf	615
+pdf	507,55
+pdf	Seleção por hash
+pdf	29
+pdf	507,94
+pdf	Seleção por hash
+pdf	552
+pdf	442,72
+pdf	Seleção por hash
+pdf	485
+pdf	424,67
+pdf	Seleção por hash
+pdf	763
+pdf	478,84
+pdf	Seleção por hash
+pdf	768
+pdf	429,02
+pdf	Seleção por hash
+pdf	169
+pdf	542,85
+pdf	Seleção por hash
+pdf	641
+pdf	504,44
+pdf	Seleção por hash
+pdf	802
+pdf	536,34
+pdf	Seleção por hash
+pdf	897
+pdf	570,44
+pdf	Seleção por hash
+pdf	507
+pdf	604,71
+pdf	Seleção por hash
+pdf	11. Ressalvas e trilha
+pdf	 Concentração pode refletir o porte natural dos grupos.
+pdf	Trilha íntegra, com 3 eventos no cofre. Os eventos desta análise estão abaixo.
+pdf	Quando (UTC)
+pdf	Evento
+pdf	Detalhe
+pdf	Hash
+pdf	2026-12-31 23:45:07
+pdf	Análise executada
+pdf	900 linhas, 6 colunas, dados v1
+pdf	090dba54e0fb…
+pdf	2026-12-31 23:45:07
+pdf	Foco definido
+pdf	1 pontos de foco
+pdf	f3f5a9de67f2…
+pdf	2026-12-31 23:45:07
+pdf	Análise executada
+pdf	900 linhas, 6 colunas, dados v2
+pdf	4b8e327f0be6…
+pdf	12. Revisão do auditor
+pdf	Campo
+pdf	Registro
+pdf	Revisor
+pdf	Decisão
+pdf	( ) Aprovado ( ) Aprovado com ressalvas ( ) Reprovado
+pdf	Data
+pdf	Comentário
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 8
+pdf	Campo
+pdf	Registro
+pdf	Assinatura
+pdf	Hash deste dossiê: <sha256 do dossie: fora da comparacao, furo declarado>
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 9
+pdf	13. Critérios e glossário
+pdf	Termo
+pdf	Definição
+pdf	Valor-p ajustado
+pdf	Probabilidade de observar um resultado tão extremo se não houvesse efeito, corrigida por
+pdf	Benjamini-Hochberg porque vários testes são feitos ao mesmo tempo. Considera-se significativo abaixo
+pdf	de 0,05.
+pdf	Tamanho de efeito
+pdf	Mede a importância prática. Em bases grandes, efeitos mínimos ficam significativos, por isso a
+pdf	relevância depende do efeito e não só do valor-p.
+pdf	Intervalo de confiança de 95%
+pdf	Faixa de valores compatíveis com os dados, considerando a variação amostral.
+pdf	e
+pdf	² (Kruskal-Wallis)
+pdf	Pequeno a partir de 0,01, moderado de 0,06 e grande de 0,14.
+pdf	r e 
+pdf	t
+pdf	Pequeno a partir de 0,1, moderado de 0,3 e grande de 0,5, em valor absoluto.
+pdf	HHI normalizado
+pdf	Pequeno a partir de 0,05, moderado de 0,15 e grande de 0,25.
+pdf	Relevância
+pdf	Alta para efeito grande, moderada para efeito moderado e baixa para efeito pequeno. Testes não
+pdf	significativos ficam como não sustentados.
+pdf	Situação da análise
+pdf	Não apta se houver divergência, trilha alterada ou critério insuficiente. Apta com ressalvas se houver
+pdf	critério em atenção. Apta nos demais casos.
+pdf	Conciliação
+pdf	Compara linhas, preenchimento e somas da fonte bruta com a base analisada, por um cálculo
+pdf	independente da higienização.
+pdf	Materialidade de referência
+pdf	0,5% do maior total somável. É um ponto de partida: o auditor deve aplicar a materialidade definida para
+pdf	o trabalho.
+pdf	Lei de Benford
+pdf	Distribuição esperada do primeiro dígito em valores de várias ordens de grandeza. Pelo MAD de Nigrini:
+pdf	até 0,006 próxima, até 0,012 aceitável, até 0,015 marginal, acima disso não conformidade.
+pdf	V de Cramér
+pdf	Mede a associação entre estar vazio e pertencer a um grupo. A partir de 0,1, com valor-p abaixo de 0,05,
+pdf	os vazios são tratados como concentrados.
+pdf	Replicação em duas metades
+pdf	A base é dividida por hash. O achado é estável se a direção e a ordem dos grupos se repetem nas duas
+pdf	partes.
+pdf	Referências
+pdf	Conceitos inspirados em ISA 500 (evidência), ISA 520 (procedimentos analíticos), ISA 530 (amostragem)
+pdf	e nas dimensões de qualidade do DAMA-DMBOK. O dossiê não atesta conformidade a essas normas.
+pdf	População ou amostra
+pdf	Se a base contém todos os registros do período, ela é um censo: o valor-p indica se o padrão é
+pdf	distinguível de variação aleatória, e o tamanho de efeito é a principal medida.

@@ -6,6 +6,8 @@ import math
 import uuid
 from datetime import datetime, timezone
 
+from . import formato
+
 STATUS = {"verde": "Na meta", "amarelo": "Perto da meta", "vermelho": "Fora da meta"}
 ORDER = {"verde": 0, "amarelo": 1, "vermelho": 2}
 DIRECTIONS = {"maior": "Quanto maior, melhor", "menor": "Quanto menor, melhor"}
@@ -67,7 +69,7 @@ def target_status(value: float | None, target: dict | None) -> dict | None:
 def number_text(value: float, visual: dict | None = None) -> str:
     visual = visual or {}
     digits = 0 if float(value).is_integer() and abs(value) >= 100 else 2
-    text = f"{value:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    text = formato.numero(value, digits)
     suffix = visual.get("sufixo") or ""
     prefix = f"{visual['prefixo']} " if visual.get("prefixo") else ""
     return f"{prefix}{text}{'%' if suffix == '%' else f' {suffix}' if suffix else ''}"
@@ -116,7 +118,13 @@ def build_alerts(panels: list[dict], before: dict, after: dict, targets: dict | 
         moved = change(old, new, percent)
         if moved is not None and abs(moved) >= (POINTS_ALERT if percent else CHANGE_ALERT):
             worse = (moved < 0) if better == "maior" else (moved > 0)
-            amount = f"{moved:+.1f}".replace(".", ",") + (" p.p." if percent else "%")
+            # `milhar=False` pelo mesmo motivo de `report._change_cell`: a forma de 27d43df era
+            # `f"{moved:+.1f}"`, sem agrupamento, e `moved` e variacao relativa em % sem teto.
+            #
+            # O sinal vem do texto ja formatado: `moved` pode ser -0.0, e `+` escrito a mao
+            # produziria "+-0,0" -- a forma antiga nunca produzia isso.
+            movimento = formato.numero(moved, 1, milhar=False)
+            amount = (movimento if movimento.startswith("-") else f"+{movimento}") + (" p.p." if percent else "%")
             add("variacao", "atencao" if worse else "bom",
                 f"{panel['titulo']} mudou {amount} desde a atualização anterior: de {number_text(old, visual)} para {number_text(new, visual)}.")
     return found

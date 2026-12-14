@@ -33,6 +33,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image as RLImage
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from . import formato
 from .acompanhamento import change, target_status, target_text, value_of
 from .analysis import chart_series, clean_visual, donut_slices, is_number, resolve_chart
 from .brand import CYAN, NAVY, SIGNATURE, mark_png
@@ -99,10 +100,9 @@ def _fmt(value) -> str:
     if isinstance(value, bool):
         return "Sim" if value else "Não"
     if isinstance(value, int):
-        return f"{value:,}".replace(",", ".")
+        return formato.inteiro(value)
     if isinstance(value, float):
-        text = f"{value:,.2f}"
-        return text.replace(",", "X").replace(".", ",").replace("X", ".")
+        return formato.numero(value, 2)
     return str(value)
 
 
@@ -141,7 +141,15 @@ def _change_cell(result: dict, visual: dict | None) -> str:
         word = "estável"
     else:
         word = "melhorou" if (moved > 0) == (better == "maior") else "piorou"
-    amount = f"{moved:+.1f}".replace(".", ",") + (" p.p." if percent else "%")
+    # `milhar=False` porque a forma de 27d43df era `f"{moved:+.1f}"`, SEM agrupamento, e `moved` e
+    # variacao relativa em % sem teto: um indicador que vai de 2 para 300 da +14900,0%. Com
+    # agrupamento, a coluna "Meses recentes" do relatorio entregue passava a imprimir `+14.900,0%`.
+    # Medido pela auditoria no .docx E no PDF, pelo caminho padrao de uma base de vendas.
+    #
+    # O sinal vem do texto ja formatado: `moved` pode ser -0.0, e `+` escrito a mao produziria
+    # "+-0,0" -- a forma antiga nunca produzia isso.
+    movimento = formato.numero(moved, 1, milhar=False)
+    amount = (movimento if movimento.startswith("-") else f"+{movimento}") + (" p.p." if percent else "%")
     return f"{amount}, {word} ({visual['comparacao']})"
 
 
@@ -177,8 +185,19 @@ def _compact(value: float) -> str:
     size = abs(value)
     for limit, suffix in ((1e9, " bi"), (1e6, " mi"), (1e3, " mil")):
         if size >= limit:
-            return f"{value / limit:.1f}".rstrip("0").rstrip(".").replace(".", ",") + suffix
-    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+            return formato.numero(value / limit, 1, milhar=False, minimo=0) + suffix
+    return formato.numero(value, 2, milhar=False, minimo=0)
+
+
+def fatia_da_rosca(parte: float) -> str:
+    """O percentual escrito dentro da fatia da rosca: `42,3%`.
+
+    Chamada pelo `autopct` do matplotlib, que entrega a parte JA em pontos percentuais. Antes era
+    `autopct="%1.1f%%"` seguido de uma troca de ponto por virgula no texto pronto; a forma de agora
+    da o mesmo texto e passa pelo modulo de formato. Tem caso proprio em
+    `tests/test_formato.py` porque o texto e DESENHADO dentro do PNG e nenhum golden o le.
+    """
+    return formato.numero(parte, 1, milhar=False) + "%"
 
 
 SERIES_NAMES = {"realizado": "Realizado", "projecao": "Projeção", "minimo": "Mínimo provável", "maximo": "Máximo provável", "valor": "Valor", "tendencia": "Tendência", "esperado": "Esperado"}
@@ -533,10 +552,8 @@ def _chart(panel: dict, result: dict, color: str) -> bytes | None:
     if kind == "rosca":
         names, parts = donut_slices(labels, values)
         colors = [("#898781" if name == "Outros" else DONUT_COLORS[index]) for index, name in enumerate(names)]
-        wedges, _texts, autotexts = axis.pie(parts, colors=colors, startangle=90, counterclock=False, autopct="%1.1f%%", pctdistance=0.8,
-                                             wedgeprops={"width": 0.38, "edgecolor": "white", "linewidth": 1.5}, textprops={"fontsize": 6.5, "color": "white"})
-        for text in autotexts:
-            text.set_text(text.get_text().replace(".", ","))
+        wedges, _texts, _autotexts = axis.pie(parts, colors=colors, startangle=90, counterclock=False, autopct=fatia_da_rosca, pctdistance=0.8,
+                                              wedgeprops={"width": 0.38, "edgecolor": "white", "linewidth": 1.5}, textprops={"fontsize": 6.5, "color": "white"})
         axis.legend(wedges, [name[:30] for name in names], loc="center left", bbox_to_anchor=(1, 0.5), frameon=False, fontsize=7)
         axis.set_aspect("equal")
         figure.tight_layout()
@@ -595,7 +612,7 @@ def _quality_rows(profile: dict, labels: dict | None = None) -> list[list[str]]:
     rows = [["Coluna", "Classe", "Nulos", "Problemas"]]
     for col in profile["detalhe_colunas"]:
         issues = ", ".join(p["codigo"].replace("_", " ") for p in col["problemas"]) or "Nenhum"
-        rows.append([(labels or {}).get(col["nome"], col["nome"]), col["classe"], f"{col['taxa_nulos'] * 100:.1f}%".replace(".", ","), issues])
+        rows.append([(labels or {}).get(col["nome"], col["nome"]), col["classe"], formato.percentual(col["taxa_nulos"] * 100, 1, milhar=False), issues])
     return rows
 
 
@@ -611,7 +628,7 @@ def _credit_lines(theme: dict) -> list[str]:
         lines.append(f"Preparado para: {theme['empresa']}")
     if analyst:
         lines.append(f"Analista: {analyst}")
-    lines.append(f"Emitido em: {datetime.now():%d/%m/%Y %H:%M}")
+    lines.append(f"Emitido em: {formato.data_hora(datetime.now())}")
     return lines
 
 
@@ -695,9 +712,9 @@ def _evidence_line(item: dict) -> str:
     parts = [f"Método: {evidence.get('teste')}"] if evidence.get("teste") else []
     p_value = evidence.get("valor_p")
     if p_value is not None:
-        parts.append("valor-p " + ("menor que 0,001" if p_value < 0.001 else f"{p_value:.3f}".replace(".", ",")))
+        parts.append("valor-p " + ("menor que 0,001" if p_value < 0.001 else formato.numero(p_value, 3, milhar=False)))
     if evidence.get("efeito") is not None and evidence.get("efeito_nome"):
-        parts.append(f"{evidence['efeito_nome']} {evidence['efeito']:.3f}".replace(".", ",") + (f" ({evidence['leitura']})" if evidence.get("leitura") else ""))
+        parts.append(f"{evidence['efeito_nome']} {formato.numero(evidence['efeito'], 3, milhar=False)}" + (f" ({evidence['leitura']})" if evidence.get("leitura") else ""))
     if evidence.get("n"):
         parts.append(f"n = {_fmt(evidence['n'])}")
     return " · ".join(parts)

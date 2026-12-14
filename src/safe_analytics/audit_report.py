@@ -18,6 +18,7 @@ from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from . import formato
 from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
 from .identidade import CAMPO_DE_DIVERGENCIA, conta_como, frase_de_contagem, frase_de_divergencia, para_documento
 from .rotulos_auditoria import DECISAO
@@ -31,9 +32,8 @@ def num(value, digits: int = 2) -> str:
     if isinstance(value, bool):
         return "Sim" if value else "Não"
     if isinstance(value, int):
-        return f"{value:,}".replace(",", ".")
-    text = f"{value:,.{digits}f}"
-    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+        return formato.inteiro(value)
+    return formato.numero(value, digits)
 
 
 def p_value(value) -> str:
@@ -323,7 +323,7 @@ def build_audit_pdf(dossier: dict, output: Path, logo: str | None, footer: str) 
     identity = dossier["identificacao"]
     story: list = [Spacer(1, 4.2 * cm), Paragraph("Dossiê de Auditoria", title), Paragraph(escape(identity["analise"]), h1)]
     credit = [f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", "Analista: " + " · ".join(x for x in (identity["analista"], identity["cargo"], identity["contato"]) if x) if identity["analista"] else "",
-              f"Dados de: {dossier['escopo']['dados_de'][:19].replace('T', ' ')} UTC · versão {dossier['versao_dados']}", f"Emitido em: {datetime.now():%d/%m/%Y %H:%M}"]
+              f"Dados de: {dossier['escopo']['dados_de'][:19].replace('T', ' ')} UTC · versão {dossier['versao_dados']}", f"Emitido em: {formato.data_hora(datetime.now())}"]
     story += [Paragraph(escape(line), body) for line in credit if line] + [Spacer(1, 0.6 * cm)]
     first = True
     for block in blocks(dossier):
@@ -426,7 +426,7 @@ def build_audit_docx(dossier: dict, output: Path, logo: str | None, footer: str)
     identity = dossier["identificacao"]
     document.add_heading("Dossiê de Auditoria", 0)
     document.add_heading(identity["analise"], 1)
-    for line in (f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", f"Analista: {identity['analista']}" if identity["analista"] else "", f"Emitido em: {datetime.now():%d/%m/%Y %H:%M}"):
+    for line in (f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", f"Analista: {identity['analista']}" if identity["analista"] else "", f"Emitido em: {formato.data_hora(datetime.now())}"):
         if line:
             document.add_paragraph(line)
     for block in blocks(dossier):

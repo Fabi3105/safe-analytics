@@ -1,0 +1,544 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Dossiê de Auditoria
+pdf	Pequena
+pdf	Dados de: 2026-12-31 23:45:07 UTC · versão 1
+pdf	Emitido em: 31/12/2026 23:45
+pdf	1. Síntese para o auditor
+pdf	Situação da análise: Apta com ressalvas
+pdf	 Volume de dados: 120 registros.
+pdf	 Abrangência temporal: 12 meses.
+pdf	 Sustentação dos achados: 0 de 0 com relevância alta ou moderada.
+pdf	Indicador
+pdf	Resultado
+pdf	Aptidão dos dados
+pdf	100,0 de 100 (Alta)
+pdf	Achados com relevância alta ou moderada
+pdf	0 de 0
+pdf	Painéis reproduzidos a partir da fonte
+pdf	8 de 8
+pdf	Trilha de auditoria
+pdf	Íntegra
+pdf	Checklist: 17 conformes, 2 em atenção, 0 não conformes e 1 não aplicáveis, de 20 itens.
+pdf	Esta síntese aplica critérios objetivos, descritos na seção 13. Ela apoia o julgamento do auditor e não substitui
+pdf	uma opinião de auditoria.
+pdf	Pontos de auditoria
+pdf	Sev.
+pdf	Ponto
+pdf	Evidência
+pdf	Risco
+pdf	Recomendação
+pdf	Média
+pdf	O período permite separar
+pdf	tendência de sazonalidade?
+pdf	12 meses, de 2025-01-01 a
+pdf	2025-12-28.
+pdf	Com menos de 24 meses,
+pdf	uma tendência pode ser só
+pdf	efeito sazonal.
+pdf	Ampliar o período ou limitar
+pdf	as conclusões sobre
+pdf	tendência.
+pdf	Média
+pdf	Há amostra para rastreio até
+pdf	o documento de origem?
+pdf	A base não tem identificador sem
+pdf	máscara e medida somável para
+pdf	rastrear registros.
+pdf	Sem rastreio, não se
+pdf	confirma que o dado reflete
+pdf	o evento real.
+pdf	Comparar a amostra com os
+pdf	documentos de origem.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	2. Checklist do auditor
+pdf	Área
+pdf	Pergunta
+pdf	Situação
+pdf	Evidência
+pdf	Seção
+pdf	Escopo
+pdf	O período permite separar tendência de
+pdf	sazonalidade?
+pdf	Atenção
+pdf	12 meses, de 2025-01-01 a 2025-12-28.
+pdf	3
+pdf	Origem
+pdf	As fontes estão identificadas e com
+pdf	hash?
+pdf	Conforme
+pdf	1 fonte(s), 1 arquivo(s), 1 com SHA-256.
+pdf	4
+pdf	Origem
+pdf	Os dados foram lidos sem alterar a
+pdf	fonte?
+pdf	Conforme
+pdf	Leitura em motor isolado, somente leitura, sem
+pdf	acesso à rede.
+pdf	4
+pdf	Conciliação
+pdf	As linhas fecham entre a origem e a
+pdf	base analisada?
+pdf	Conforme
+pdf	Origem 120, retiradas pela limpeza e pelas correções
+pdf	0, final 120.
+pdf	4
+pdf	Conciliação
+pdf	Os totais de controle fecham?
+pdf	Conforme
+pdf	5 de 5 colunas conciliadas.
+pdf	4
+pdf	Integridade
+pdf	Há chave identificadora confiável?
+pdf	Conforme
+pdf	id: 0 repetidos
+pdf	5
+pdf	Integridade
+pdf	Há registros duplicados?
+pdf	Conforme
+pdf	0 duplicatas exatas e 0 iguais exceto pelo
+pdf	identificador.
+pdf	5
+pdf	Completude
+pdf	A série temporal está completa?
+pdf	Conforme
+pdf	12 meses esperados, 0 ausentes, 0 com queda
+pdf	acima de 50%, 0 datas futuras.
+pdf	5
+pdf	Completude
+pdf	Os vazios estão distribuídos sem viés?
+pdf	Conforme
+pdf	Sem concentração relevante nas colunas testadas.
+pdf	5
+pdf	Qualidade
+pdf	A aptidão dos dados é suficiente?
+pdf	Conforme
+pdf	Nota 100,0 de 100 (Alta).
+pdf	5
+pdf	Tratamento
+pdf	As transformações estão
+pdf	documentadas?
+pdf	Conforme
+pdf	0 valores ajustados, registrados por coluna.
+pdf	6
+pdf	Privacidade
+pdf	Dados pessoais receberam decisão
+pdf	explícita?
+pdf	Conforme
+pdf	0 coluna(s) protegida(s), 0 possível(is) sem máscara.
+pdf	6
+pdf	Método
+pdf	Os testes são adequados e corrigidos
+pdf	para múltiplas comparações?
+pdf	Conforme
+pdf	Testes não paramétricos quando cabível, correção
+pdf	de Benjamini-Hochberg e tamanho de efeito.
+pdf	7
+pdf	Resultados
+pdf	Os achados escolhidos têm
+pdf	sustentação?
+pdf	Conforme
+pdf	0 de 0 com relevância alta ou moderada; 0 não
+pdf	sustentados.
+pdf	7
+pdf	Resultados
+pdf	Os achados se repetem em metades
+pdf	independentes?
+pdf	Não aplicável
+pdf	Sem achados replicáveis por este teste.
+pdf	8
+pdf	Resultados
+pdf	Os resultados resistem aos valores
+pdf	extremos?
+pdf	Conforme
+pdf	Médias variam menos de 5% sem extremos.
+pdf	8
+pdf	Reprodução
+pdf	Os resultados são reproduzíveis a partir
+pdf	da fonte?
+pdf	Conforme
+pdf	8 de 8 reproduzidos; 0 divergentes; 0 com fonte
+pdf	alterada.
+pdf	9
+pdf	Governança
+pdf	Consultas manuais estão identificadas?
+pdf	Conforme
+pdf	0 painel(éis) criados ou alterados manualmente.
+pdf	9
+pdf	Governança
+pdf	A trilha de auditoria está íntegra?
+pdf	Conforme
+pdf	1 eventos na cadeia de hash.
+pdf	11
+pdf	Teste
+pdf	Há amostra para rastreio até o
+pdf	documento de origem?
+pdf	Atenção
+pdf	A base não tem identificador sem máscara e medida
+pdf	somável para rastrear registros.
+pdf	10
+pdf	3. Escopo e relevância da análise
+pdf	A análise cobre 120 registros e 5 colunas, de 2025-01-01 a 2025-12-28 (12 meses, pela coluna dia).
+pdf	Critério
+pdf	Resultado
+pdf	Avaliação
+pdf	Por que importa
+pdf	Volume de dados
+pdf	120 registros
+pdf	Atenção
+pdf	Com pelo menos 1.000 registros, os testes têm poder
+pdf	para detectar efeitos moderados.
+pdf	Abrangência temporal
+pdf	12 meses
+pdf	Atenção
+pdf	Dois anos permitem separar tendência de sazonalidade
+pdf	anual.
+pdf	Aptidão dos dados
+pdf	100,0 de 100 (Alta)
+pdf	Adequado
+pdf	Resume completude, consistência, unicidade, validade e
+pdf	cobertura.
+pdf	Sustentação dos achados
+pdf	0 de 0 com relevância alta ou
+pdf	moderada
+pdf	Atenção
+pdf	Considera significância após correção e tamanho do
+pdf	efeito.
+pdf	Reprodutibilidade
+pdf	8 de 8 painéis reproduzidos
+pdf	Adequado
+pdf	Os resultados foram recalculados a partir da fonte e
+pdf	comparados aos registrados.
+pdf	4. Linhagem e conciliação
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	Inventário das fontes
+pdf	Fonte
+pdf	Arquivo
+pdf	Bytes
+pdf	Modificado (UTC)
+pdf	SHA-256
+pdf	principal
+pdf	base.csv
+pdf	3.208
+pdf	2026-12-31 23:45:07
+pdf	9535355f07927b60efad…
+pdf	Conciliação entre a fonte e a base analisada
+pdf	Origem: 120 linhas. Duplicatas removidas: 0. Base analisada: 120 linhas. Diferença não explicada: 0.
+pdf	Coluna
+pdf	Preench.
+pdf	origem
+pdf	Tratad
+pdf	os
+pdf	Preench.
+pdf	final
+pdf	Soma origem
+pdf	Soma final
+pdf	Diferença
+pdf	Situação
+pdf	id
+pdf	120
+pdf	0
+pdf	120
+pdf	–
+pdf	–
+pdf	–
+pdf	Conciliado
+pdf	setor
+pdf	120
+pdf	0
+pdf	120
+pdf	–
+pdf	–
+pdf	–
+pdf	Conciliado
+pdf	indice
+pdf	120
+pdf	0
+pdf	120
+pdf	10,42
+pdf	10,42
+pdf	0,00
+pdf	Conciliado
+pdf	itens
+pdf	120
+pdf	0
+pdf	120
+pdf	–
+pdf	–
+pdf	–
+pdf	Conciliado
+pdf	dia
+pdf	120
+pdf	0
+pdf	120
+pdf	–
+pdf	–
+pdf	–
+pdf	Conciliado
+pdf	5. Aptidão e integridade dos dados
+pdf	Dimensão
+pdf	Nota
+pdf	Leitura
+pdf	Completude
+pdf	100,0
+pdf	Em média, 100,0% das células analisadas estão preenchidas.
+pdf	Consistência
+pdf	100,0
+pdf	5 de 5 colunas sem apontamento grave.
+pdf	Unicidade
+pdf	100,0
+pdf	0 linhas totalmente duplicadas.
+pdf	Validade
+pdf	100,0
+pdf	0 valores inválidos ou de preenchimento foram tratados como ausentes.
+pdf	Chaves
+pdf	Coluna
+pdf	Preenchidos
+pdf	Distintos
+pdf	Repetidos
+pdf	Vazios
+pdf	Leitura
+pdf	id
+pdf	120
+pdf	120
+pdf	0
+pdf	0
+pdf	Candidata a chave única
+pdf	Duplicatas
+pdf	Duplicatas exatas: 0. Linhas iguais ignorando id: 0 (0,00%).
+pdf	Completude temporal
+pdf	12 meses esperados em dia. Ausentes: nenhum. Queda acima de 50%: nenhum. Datas futuras: 0.
+pdf	Valores negativos
+pdf	Coluna
+pdf	Negativos
+pdf	Taxa
+pdf	indice
+pdf	51
+pdf	42,50%
+pdf	6. Tratamento aplicado
+pdf	Entraram 120 linhas e saíram 120. Foram ajustados 0 valores, 0 foram tratados como ausentes, 4 colunas
+pdf	mudaram de tipo e 0 duplicatas foram removidas.
+pdf	Colunas alteradas
+pdf	Coluna
+pdf	Tipo original
+pdf	Tipo final
+pdf	Ajustados
+pdf	Observação
+pdf	id
+pdf	VARCHAR
+pdf	BIGINT
+pdf	0
+pdf	convertida para inteiro
+pdf	indice
+pdf	VARCHAR
+pdf	DECIMAL(38,4)
+pdf	0
+pdf	convertida para decimal
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 4
+pdf	Coluna
+pdf	Tipo original
+pdf	Tipo final
+pdf	Ajustados
+pdf	Observação
+pdf	itens
+pdf	VARCHAR
+pdf	BIGINT
+pdf	0
+pdf	convertida para inteiro
+pdf	dia
+pdf	VARCHAR
+pdf	DATE
+pdf	0
+pdf	convertida para data (%Y-%m-%d)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 5
+pdf	7. Relevância dos resultados
+pdf	Achado
+pdf	Foco
+pdf	Valor-p aj.
+pdf	Efeito
+pdf	Relevância
+pdf	8. Base estatística e robustez
+pdf	Medida
+pdf	n
+pdf	Média (IC 95%)
+pdf	Mediana (Q1 a Q3)
+pdf	Desvio
+pdf	Assimet
+pdf	ria
+pdf	Usar
+pdf	indice
+pdf	120
+pdf	0,09 (-0,02 a 0,19)
+pdf	0,13 (-0,36 a 0,60)
+pdf	0,57
+pdf	-0,21
+pdf	Média
+pdf	Quando a assimetria passa de 1 em valor absoluto, a mediana representa melhor o valor típico do que a média.
+pdf	Sensibilidade a valores extremos
+pdf	Medida
+pdf	Extremos
+pdf	Média
+pdf	Média sem extremos
+pdf	Variação
+pdf	Leitura
+pdf	indice
+pdf	0
+pdf	0,09
+pdf	0,09
+pdf	0,0%
+pdf	Estável
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 6
+pdf	9. Reprodutibilidade e consultas manuais
+pdf	A fonte é a mesma da última atualização. Cada painel foi recalculado e comparado ao resultado registrado.
+pdf	Painel
+pdf	Situação
+pdf	Linhas
+pdf	SHA-256
+pdf	Total de registros
+pdf	Reproduzido
+pdf	1
+pdf	f0280a570271006d…
+pdf	Média de indice
+pdf	Reproduzido
+pdf	1
+pdf	7fa2ea20ddd7ec81…
+pdf	Registros por mês (dia)
+pdf	Reproduzido
+pdf	12
+pdf	e8a264b8e2df38ed…
+pdf	Média de indice por mês
+pdf	Reproduzido
+pdf	12
+pdf	2b8a5ae17fddd1fd…
+pdf	Média de indice por setor
+pdf	Reproduzido
+pdf	6
+pdf	722cacb324bc0181…
+pdf	Média de indice por itens
+pdf	Reproduzido
+pdf	9
+pdf	dd96b08616f4a09d…
+pdf	Distribuição de indice
+pdf	Reproduzido
+pdf	20
+pdf	3f3bade1dc8c28f0…
+pdf	Pedidos por mês (meses completos)
+pdf	Reproduzido
+pdf	12
+pdf	f73a83486b3b8061…
+pdf	Consultas para reprodução
+pdf	Total de registros
+pdf	SELECT count(*) AS valor FROM dados
+pdf	Média de indice
+pdf	SELECT avg("indice") AS valor FROM dados
+pdf	Registros por mês (dia)
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS registros FROM dados WHERE "dia" IS NOT NULL
+pdf	GROUP BY 1 ORDER BY 1
+pdf	Média de indice por mês
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, avg("indice") AS total FROM dados WHERE "dia" IS NOT NULL
+pdf	GROUP BY 1 ORDER BY 1
+pdf	Média de indice por setor
+pdf	SELECT "setor"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "setor" IS NOT NULL GROUP BY 1 ORDER BY 2
+pdf	DESC NULLS LAST LIMIT 12
+pdf	Média de indice por itens
+pdf	SELECT "itens"::VARCHAR AS categoria, avg("indice") AS valor FROM dados WHERE "itens" IS NOT NULL GROUP BY 1 ORDER BY 2
+pdf	DESC NULLS LAST LIMIT 12
+pdf	Distribuição de indice
+pdf	WITH b AS (SELECT quantile_cont("indice"::DOUBLE, 0.01) lo, quantile_cont("indice"::DOUBLE, 0.99) hi FROM dados), f AS 
+pdf	(SELECT "indice"::DOUBLE v, lo, hi FROM dados, b WHERE "indice" BETWEEN lo AND hi AND hi > lo) SELECT round(lo + 
+pdf	least(floor((v - lo) / (hi - lo) * 20), 19) * (hi - lo) / 20, 2) AS faixa, count(*) AS registros FROM f GROUP BY 1 ORDER BY 
+pdf	1
+pdf	Pedidos por mês (meses completos)
+pdf	SELECT strftime(date_trunc('month', "dia"), '%Y-%m') AS periodo, count(*) AS total FROM dados WHERE "dia" >= DATE '
+pdf	2025-01-01' AND "dia" < DATE '2026-01-01' GROUP BY 1 ORDER BY 1
+pdf	Hash da fonte: 9535355f07927b60efadb486b4e873597642ccb3cc2f4dc4d95450eec5eae699. Ambiente: Safe
+pdf	Analytics 0.22.0, Python 3.12.10, DuckDB 1.5.6, SciPy 1.18.1, NumPy 2.5.5.
+pdf	10. Amostra para teste de detalhe
+pdf	A base não tem identificador sem máscara e medida somável para rastrear registros.
+pdf	11. Ressalvas e trilha
+pdf	 Nenhuma ressalva adicional.
+pdf	Trilha íntegra, com 1 eventos no cofre. Os eventos desta análise estão abaixo.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 7
+pdf	Quando (UTC)
+pdf	Evento
+pdf	Detalhe
+pdf	Hash
+pdf	2026-12-31 23:45:07
+pdf	Análise executada
+pdf	120 linhas, 5 colunas, dados v1
+pdf	07c76b53ddcf…
+pdf	12. Revisão do auditor
+pdf	Campo
+pdf	Registro
+pdf	Revisor
+pdf	Decisão
+pdf	( ) Aprovado ( ) Aprovado com ressalvas ( ) Reprovado
+pdf	Data
+pdf	Comentário
+pdf	Assinatura
+pdf	Hash deste dossiê: <sha256 do dossie: fora da comparacao, furo declarado>
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 8
+pdf	13. Critérios e glossário
+pdf	Termo
+pdf	Definição
+pdf	Valor-p ajustado
+pdf	Probabilidade de observar um resultado tão extremo se não houvesse efeito, corrigida por
+pdf	Benjamini-Hochberg porque vários testes são feitos ao mesmo tempo. Considera-se significativo abaixo
+pdf	de 0,05.
+pdf	Tamanho de efeito
+pdf	Mede a importância prática. Em bases grandes, efeitos mínimos ficam significativos, por isso a
+pdf	relevância depende do efeito e não só do valor-p.
+pdf	Intervalo de confiança de 95%
+pdf	Faixa de valores compatíveis com os dados, considerando a variação amostral.
+pdf	e
+pdf	² (Kruskal-Wallis)
+pdf	Pequeno a partir de 0,01, moderado de 0,06 e grande de 0,14.
+pdf	r e 
+pdf	t
+pdf	Pequeno a partir de 0,1, moderado de 0,3 e grande de 0,5, em valor absoluto.
+pdf	HHI normalizado
+pdf	Pequeno a partir de 0,05, moderado de 0,15 e grande de 0,25.
+pdf	Relevância
+pdf	Alta para efeito grande, moderada para efeito moderado e baixa para efeito pequeno. Testes não
+pdf	significativos ficam como não sustentados.
+pdf	Situação da análise
+pdf	Não apta se houver divergência, trilha alterada ou critério insuficiente. Apta com ressalvas se houver
+pdf	critério em atenção. Apta nos demais casos.
+pdf	Conciliação
+pdf	Compara linhas, preenchimento e somas da fonte bruta com a base analisada, por um cálculo
+pdf	independente da higienização.
+pdf	Materialidade de referência
+pdf	0,5% do maior total somável. É um ponto de partida: o auditor deve aplicar a materialidade definida para
+pdf	o trabalho.
+pdf	Lei de Benford
+pdf	Distribuição esperada do primeiro dígito em valores de várias ordens de grandeza. Pelo MAD de Nigrini:
+pdf	até 0,006 próxima, até 0,012 aceitável, até 0,015 marginal, acima disso não conformidade.
+pdf	V de Cramér
+pdf	Mede a associação entre estar vazio e pertencer a um grupo. A partir de 0,1, com valor-p abaixo de 0,05,
+pdf	os vazios são tratados como concentrados.
+pdf	Replicação em duas metades
+pdf	A base é dividida por hash. O achado é estável se a direção e a ordem dos grupos se repetem nas duas
+pdf	partes.
+pdf	Referências
+pdf	Conceitos inspirados em ISA 500 (evidência), ISA 520 (procedimentos analíticos), ISA 530 (amostragem)
+pdf	e nas dimensões de qualidade do DAMA-DMBOK. O dossiê não atesta conformidade a essas normas.
+pdf	População ou amostra
+pdf	Se a base contém todos os registros do período, ela é um censo: o valor-p indica se o padrão é
+pdf	distinguível de variação aleatória, e o tamanho de efeito é a principal medida.

@@ -15,6 +15,7 @@ import statistics
 from scipy import stats as scipy_stats
 
 from . import estatistica as est
+from . import formato
 from .analysis import is_additive, is_summable
 from .cleaning import DERIVED_VALUE
 from .connectors import VIEW_NAME, Source
@@ -47,12 +48,12 @@ def _q(name: str) -> str:
 
 
 def _num(value: float, digits: int = 0) -> str:
-    text = f"{value:,.{digits}f}"
-    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+    return formato.numero(value, digits)
 
 
 def _pct(value: float) -> str:
-    return f"{_num(value * 100, 1)}%"
+    """O valor chega como FRACAO aqui, entao a multiplicacao por cem fica na chamada."""
+    return formato.percentual(value * 100, 1)
 
 
 def _item(kind: str, columns: list[str], title: str, why: str, score: float, panels: list[dict]) -> dict:

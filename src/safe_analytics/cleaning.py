@@ -16,6 +16,7 @@ import duckdb
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
+from . import formato
 from . import progresso
 from .connectors import VIEW_NAME, Source
 from .delivery import deliver
@@ -550,10 +551,11 @@ def _csv_query(con) -> str:
     O COPY do DuckDB nao tem opcao de decimal virgula, so de delimitador, entao a troca e feita aqui.
     Vale apenas para o CSV: em parquet, xlsx, sqlite e duckdb o numero continua numero.
     """
+    decimal = formato.dialeto_csv().decimal
     columns = []
     for row in con.execute(f"DESCRIBE {VIEW_NAME}").fetchall():
         col = _q(row[0])
-        columns.append(f"replace(CAST({col} AS VARCHAR), '.', ',') AS {col}" if DECIMAL_TYPE.match(row[1]) else col)
+        columns.append(f"replace(CAST({col} AS VARCHAR), '.', '{decimal}') AS {col}" if DECIMAL_TYPE.match(row[1]) else col)
     return f"SELECT {', '.join(columns)} FROM {VIEW_NAME}"
 
 
@@ -562,10 +564,12 @@ def _to_csv(con, work: Path) -> None:
 
     Assim o arquivo abre igual no Excel em portugues e em ingles, sem o assistente de importacao.
     """
+    dialeto = formato.dialeto_csv()
     raw = work.with_name("saida_sem_bom.csv")
-    con.execute(f"COPY ({_csv_query(con)}) TO '{raw.as_posix()}' (FORMAT csv, HEADER, DELIMITER ';')")
+    con.execute(f"COPY ({_csv_query(con)}) TO '{raw.as_posix()}' (FORMAT csv, HEADER, DELIMITER '{dialeto.separador}')")
     with raw.open("rb") as origin, work.open("wb") as handle:
-        handle.write(CSV_BOM)
+        if dialeto.bom:
+            handle.write(CSV_BOM)
         shutil.copyfileobj(origin, handle)
     raw.unlink(missing_ok=True)
 
@@ -600,8 +604,9 @@ def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, d
 
     draft = source.temp_dir / "dicionario.csv"
     profile = {row[0]: row[1] for row in con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()}
-    with draft.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.writer(handle, delimiter=";")
+    dialeto = formato.dialeto_csv()
+    with draft.open("w", encoding="utf-8-sig" if dialeto.bom else "utf-8", newline="") as handle:
+        writer = csv.writer(handle, delimiter=dialeto.separador)
         writer.writerow(["coluna_original", "coluna_final", "tipo_original", "tipo_final", "protecao", "valores_ajustados", "valores_anulados", "observacao"])
         for item in log["colunas"]:
             action = decisions.get(item["original"], "manter")

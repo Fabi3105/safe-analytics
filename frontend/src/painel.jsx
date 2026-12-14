@@ -5,6 +5,7 @@ import { fmt, fmtDate } from "./api.js";
 import Chart from "./Chart.jsx";
 import { setMeshSource } from "./malha.js";
 import { chartSeries, columnValue, recentChange, resolveChart, smallGroups, targetStatus } from "./chartRules.js";
+import { numero } from "./formato.js";
 import "./styles.css";
 
 const data = JSON.parse(document.getElementById("dados").textContent);
@@ -16,7 +17,7 @@ setMeshSource(async (level, states) => {
   const areas = Object.fromEntries(Object.entries(part.areas).filter(([code]) => states.includes(code.slice(0, 2))));
   return { ...part, areas };
 });
-const signed = (value) => `${value > 0 ? "+" : ""}${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+const signed = (value) => `${value > 0 ? "+" : ""}${numero(value, 1)}`;
 
 function UnitValue({ value, visual = {} }) {
   if (value === null || value === undefined) return "–";

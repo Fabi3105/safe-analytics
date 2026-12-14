@@ -1,0 +1,1056 @@
+"""Nenhuma convencao de locale escrita fora do modulo de formato, e o que escapa esta inventariado.
+
+POR QUE ESTA VARREDURA EXISTE, e por que ela nao e uma lista. O plano do passo 5 nomeou sete funcoes
+auxiliares e tres linhas de `nivel.py` como "os sitios de formatacao". Medido em `27d43df`, o
+repositorio tinha mais quatro modulos formatando numero no mesmo estilo, em linha em vez de em
+auxiliar -- `capacidade.py`, `evidence.py`, `ficha.py` e `audit_checks.py` --, mais `acompanhamento.py`,
+`joins.py` e mais OITO linhas de `report.py` alem do auxiliar `_fmt` (medidas: 144, 180, 181, 539, 598,
+614, 698 e 700 em 27d43df), que nem o plano nem a revisao do plano nomearam. Esta e a
+quinta rodada desta serie em que lista escrita a mao aparece apresentada como enumeracao completa, e
+a terceira em que ela estava errada.
+
+Entao o aceite nao e uma lista: e um INVENTARIO DERIVADO E MEDIDO. A varredura le o codigo do
+PRODUTO -- `src/safe_analytics`, `frontend/src` e `frontend/e2e` --, procura as onze formas de
+escrever convencao de locale, e exige que toda ocorrencia esteja declarada com ARQUIVO, CONTAGEM
+EXATA e MOTIVO. Zero nao declaradas. Ocorrencia a mais do que a contagem reprova nomeando o arquivo,
+e quem escreveu tem de vir aqui classificar o uso novo.
+
+E a PARTICAO cobre o repositorio inteiro, nao so as raizes: todo arquivo que o `git ls-files` enumera
+esta varrido, declarado em `FORA_DA_VARREDURA` com contagem e motivo, ou e binario. Sem isso, o
+alcance da varredura seria outra lista a mao um nivel acima -- que e o defeito desta serie.
+
+GUARDA DE CEGUEIRA PRIMEIRO, porque varredura vazia passa vazia. Antes de perguntar se alguma
+ocorrencia esta fora do inventario, a guarda confere que ela ACHOU o que tinha de achar: piso de
+arquivos lidos, piso de ocorrencias por forma que existe hoje, e canarios em arquivos de verdade. Se
+a leitura colapsar -- um comentario mal fechado, um sufixo novo que ninguem le --, ela reprova por
+cegueira, e nao por "nada encontrado".
+
+OS QUATRO PAPEIS, e nenhum e "deixa passar":
+
+  1. SAIDA: texto que o cliente le. Tem de passar pelo modulo de formato. As unicas excecoes sao as
+     que estao declaradas aqui, uma a uma, com motivo.
+  2. LEITURA: contrato de dados. `cleaning.py` detecta data no arquivo do cliente, `preparo.py` nomeia
+     o formato que o usuario escolhe, e tres sitios leem numero digitado. Trocar qualquer um deles muda
+     o que o programa ENTENDE de um CSV ou de um campo de meta. Nao se localizam.
+  3. CHAVE: identificador de maquina. O `strftime(..., '%Y-%m')` dentro do SQL produz a CHAVE do
+     periodo, que vira criterio de agrupamento e rotulo de eixo; o `%Y%m%d_%H%M%S` de `service.py` e o
+     `%Y-%m-%d_%H%M` de `backup.py` compoem NOME DE ARQUIVO. Localizar qualquer um mudaria agrupamento
+     ou nome de arquivo, nao a aparencia de uma data.
+  4. COLACAO: ordenacao. `chartRules.js` usa `localeCompare` com `numeric: true` para ORDENAR rotulo de
+     categoria, nao para formatar. Unificar isso dentro do modulo mudaria a ORDEM das categorias no
+     grafico, que e comportamento visivel. Colacao e eixo do passo 6 ou 7, nao deste.
+
+A SEPARACAO E DECLARADA POR SITIO, COM MOTIVO -- e nao por heuristica de nome de variavel. Nenhuma
+regra automatica distingue "formato de data que o programa escreve" de "formato de data que o programa
+le": as duas sao `%d/%m/%Y`. Quem decide e quem leu o codigo, e por isso cada entrada carrega o porque.
+
+O QUE ESTA VARREDURA NAO E. Ela e rede contra ACIDENTE: alguem volta a escrever `.replace(".", ",")`
+no meio de uma frase sem perceber. Ela NAO e barreira contra quem queira passar por ela de proposito,
+e as formas que escapam estao em `FORA_DO_ALCANCE`, cada uma com caso executavel que AFIRMA que ela
+nao e detectada hoje. Varredura de Python e de JavaScript por expressao regular nao tokeniza nenhuma
+das duas linguagens; o que fecharia de verdade sao dois tokenizadores, que nao se justificam aqui.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import subprocess
+import tokenize
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+
+from formato_sitios import API
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+# ------------------------------------------------------------------------------------------------
+# AS ONZE FORMAS. Cada uma foi MEDIDA no repositorio em `27d43df`, nao imaginada, e cada uma tem caso
+# proprio na bateria de falsificacao. Forma sem caso e forma que ninguem sabe se funciona.
+# ------------------------------------------------------------------------------------------------
+TROCA_TRIPLA = "troca tripla"
+TROCA_DECIMAL = "troca de decimal"
+TROCA_MILHAR = "troca de milhar"
+AGRUPAMENTO = "agrupamento em f-string"
+ARREDONDA_E_TROCA = "arredonda e troca"
+STRFTIME = "strftime"
+DATA_EM_FSTRING = "data em f-string"
+TO_LOCALE_STRING = "toLocaleString"
+INTL_NUMERO = "Intl.NumberFormat"
+INTL_DATA = "Intl.DateTimeFormat"
+LOCALE_COMPARE = "localeCompare"
+
+FORMAS = {
+    # O malabarismo de tres trocas com o `X` de passagem no meio, que era a forma das sete auxiliares.
+    TROCA_TRIPLA: re.compile(r'\.replace\(\s*","\s*,\s*"X"\s*\)\s*\.replace\(\s*"\."\s*,\s*","\s*\)'
+                             r'\s*\.replace\(\s*"X"\s*,\s*"\."\s*\)'),
+    # Ponto por virgula, com ou sem contagem. A forma dos sitios em linha.
+    TROCA_DECIMAL: re.compile(r'\.replace\(\s*"\."\s*,\s*","\s*(?:,\s*\d+\s*)?\)'),
+    # Virgula por ponto: a forma do separador de milhar sozinho, e tambem a da LEITURA de numero.
+    TROCA_MILHAR: re.compile(r'\.replace\(\s*","\s*,\s*"\."\s*(?:,\s*\d+\s*)?\)'),
+    # `f"{x:,}"` e `f"{x:,.Nf}"`: o agrupamento que o Python escreve em en-US.
+    AGRUPAMENTO: re.compile(r'\{[^{}]*:[^{}"\']*,(?:\.\d+)?[dfn]?\}'),
+    # `str(round(...))`, a terceira politica de arredondamento.
+    ARREDONDA_E_TROCA: re.compile(r"str\(\s*round\("),
+    STRFTIME: re.compile(r"strftime\s*\("),
+    # `f"{momento:%d/%m/%Y}"`: data escrita direto no formato.
+    DATA_EM_FSTRING: re.compile(r"\{[^{}]*:%[-\w/:.%]+\}"),
+    TO_LOCALE_STRING: re.compile(r"toLocale(?:String|DateString|TimeString)\s*\("),
+    INTL_NUMERO: re.compile(r"Intl\.NumberFormat"),
+    INTL_DATA: re.compile(r"Intl\.DateTimeFormat"),
+    LOCALE_COMPARE: re.compile(r"localeCompare\s*\("),
+}
+
+# ------------------------------------------------------------------------------------------------
+# O universo: a particao total do `git ls-files`, igual a de `tests/test_sem_rotulo_literal.py`.
+# ------------------------------------------------------------------------------------------------
+SUFIXOS_LIDOS = {".py": "python", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js",
+                 ".ts": "js", ".tsx": "js"}
+# Sufixos que esta varredura NAO le, com o motivo de cada familia. Diferente da varredura de rotulo,
+# aqui `.json`, `.html`, `.md` e companhia nao sao lidos: convencao de locale mora em CODIGO, e os
+# `.json` do repositorio sao dado gravado e travamento de dependencia.
+SUFIXOS_NAO_LIDOS = {".css", ".svg", ".png", ".jpg", ".ico", ".gz", ".woff", ".woff2", ".ttf", ".map",
+                     ".md", ".yml", ".toml", ".ps1", ".cs", ".html", ".json", ".txt", ".gitignore", ""}
+# Binarios: nao tem codigo dentro, e sao eles que definem o universo da particao.
+SUFIXOS_BINARIOS = {".png": 14, ".gz": 1}
+PASTAS_FORA = ("src/safe_analytics/web/", "src/safe_analytics/web_painel/", "/node_modules/", "__pycache__/")
+
+# As tres raizes do que e ENTREGUE ao cliente e que esta varredura le. `launcher/` tambem e entregue e
+# fica fora porque e C#, declarado com a medicao em `FORA_DA_VARREDURA`.
+RAIZES = ("src/safe_analytics", "frontend/src", "frontend/e2e")
+
+# O modulo de formato de cada lado: e o unico lugar onde a convencao PODE morar, entao varre-lo
+# procurando convencao reprovaria por definicao.
+MODULOS_DE_FORMATO = ("src/safe_analytics/formato.py", "frontend/src/formato.js")
+
+
+class Ocorrencia(NamedTuple):
+    arquivo: str
+    linha: int
+    forma: str
+
+
+class Varredura(NamedTuple):
+    ocorrencias: list[Ocorrencia]
+    cega: bool
+    arquivos: int
+    motivo_da_cegueira: str
+
+
+# ------------------------------------------------------------------------------------------------
+# A LEITURA. Comentario e docstring saem antes de a forma ser procurada: sem isso, escrever a
+# documentacao desta propria PR mudaria as contagens, e contagem que muda com comentario e contagem
+# que ninguem mantem.
+# ------------------------------------------------------------------------------------------------
+
+def codigo_de_python(texto: str) -> tuple[list[tuple[int, str]], bool]:
+    """As linhas de codigo, sem comentario e sem docstring. O segundo valor diz se a leitura cegou.
+
+    Usa o `tokenize` da biblioteca padrao, que E o tokenizador do Python -- diferente da varredura de
+    rotulo, que le literal a mao. Aqui da para usar o de verdade porque o que interessa e separar
+    codigo de comentario, e nao extrair o conteudo de cada literal.
+
+    Arquivo que o `tokenize` nao consegue ler devolve `cega=True`: nunca "nenhuma ocorrencia".
+
+    OS TOKENS DE UMA LINHA SAO COLADOS SEM SEPARADOR, de proposito. Em Python 3.12 a f-string e
+    tokenizada em pedacos (PEP 701): `f"{x:,.2f}"` vira `f"`, `{`, `x`, `:`, `,.2f`, `}` e `"`. So
+    colando de volta e que a forma de agrupamento volta a existir para a expressao regular achar. O
+    efeito colateral e que dois comandos na mesma linha viram um texto so, o que pode CRIAR um
+    casamento que nao existe no fonte -- e isso e seguro: ocorrencia a mais tem de ser declarada, e
+    ocorrencia a menos e que passaria calada. Se a tokenizacao mudar numa versao futura do Python, os
+    canarios somem e a guarda reprova por cegueira, que e o que se quer.
+    """
+    linhas = {numero: "" for numero in range(1, texto.count("\n") + 2)}
+    try:
+        marcas = list(tokenize.generate_tokens(io.StringIO(texto).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return [], True
+    docstrings = _linhas_de_docstring(texto)
+    for marca in marcas:
+        if marca.type in (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT):
+            continue
+        if marca.type == tokenize.STRING and marca.start[0] in docstrings:
+            continue
+        inicio = marca.start[0]
+        for deslocamento, pedaco in enumerate(marca.string.split("\n")):
+            numero = inicio + deslocamento
+            if numero in linhas:
+                linhas[numero] += pedaco
+    return [(numero, conteudo) for numero, conteudo in sorted(linhas.items()) if conteudo], False
+
+
+def _linhas_de_docstring(texto: str) -> set[int]:
+    """As linhas ocupadas por docstring de modulo, classe e funcao."""
+    import ast
+    import warnings
+
+    try:
+        with warnings.catch_warnings():
+            # Arquivo com fuga invalida numa string (`"\\S"`) emite SyntaxWarning ao ser compilado. Isso
+            # e ruido no log do CI e nao diz nada sobre convencao de locale.
+            warnings.simplefilter("ignore", SyntaxWarning)
+            arvore = ast.parse(texto)
+    except SyntaxError:
+        return set()
+    ocupadas: set[int] = set()
+    for no in ast.walk(arvore):
+        if not isinstance(no, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        corpo = getattr(no, "body", [])
+        if corpo and isinstance(corpo[0], ast.Expr) and isinstance(corpo[0].value, ast.Constant) \
+                and isinstance(corpo[0].value.value, str):
+            primeiro = corpo[0].value
+            ocupadas.update(range(primeiro.lineno, (primeiro.end_lineno or primeiro.lineno) + 1))
+    return ocupadas
+
+
+COMENTARIO_DE_LINHA = re.compile(r"//.*")
+COMENTARIO_DE_BLOCO = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+def codigo_de_js(texto: str) -> tuple[list[tuple[int, str]], bool]:
+    """As linhas de codigo do JavaScript, sem comentario. O segundo valor diz se a leitura cegou.
+
+    LEITURA A MAO, e declarada como tal: nao ha tokenizador de JavaScript na biblioteca padrao, e
+    acrescentar um ao projeto por causa de teste contraria a regra de nao ganhar dependencia. O que
+    existe no lugar sao os canarios e o piso por sufixo abaixo.
+
+    Bloco de comentario aberto e nao fechado devolve `cega=True`: dali em diante a leitura perderia o
+    arquivo inteiro, e perder o arquivo inteiro em silencio e o defeito desta serie.
+    """
+    if texto.count("/*") != texto.count("*/"):
+        return [], True
+    sem_bloco = COMENTARIO_DE_BLOCO.sub(lambda achado: "\n" * achado.group(0).count("\n"), texto)
+    saida = []
+    for numero, linha in enumerate(sem_bloco.split("\n"), 1):
+        # `//` dentro de string (uma URL, por exemplo) nao e comentario. A heuristica aqui e grosseira
+        # de proposito: ela corta demais, nao de menos -- e cortar demais so pode ESCONDER ocorrencia,
+        # que e o que os canarios pegam.
+        limpa = COMENTARIO_DE_LINHA.sub("", linha) if "://" not in linha else linha
+        if limpa.strip():
+            saida.append((numero, limpa))
+    return saida, False
+
+
+LEITORES = {"python": codigo_de_python, "js": codigo_de_js}
+
+
+def varrer(arquivos: dict[str, str]) -> Varredura:
+    """As ocorrencias de cada forma, por arquivo e linha."""
+    ocorrencias: list[Ocorrencia] = []
+    for nome, texto in sorted(arquivos.items()):
+        lingua = SUFIXOS_LIDOS.get(Path(nome).suffix)
+        if lingua is None:
+            continue
+        linhas, cega = LEITORES[lingua](texto)
+        if cega:
+            return Varredura([], True, len(arquivos), f"{nome}: a leitura do arquivo nao terminou")
+        for numero, conteudo in linhas:
+            for forma, padrao in FORMAS.items():
+                for _ in padrao.finditer(conteudo):
+                    ocorrencias.append(Ocorrencia(nome, numero, forma))
+    return Varredura(ocorrencias, False, len(arquivos), "")
+
+
+# ------------------------------------------------------------------------------------------------
+# A GUARDA DE CEGUEIRA, PRIMEIRO. Piso de arquivos, piso por forma que existe, e canarios.
+# ------------------------------------------------------------------------------------------------
+
+# Canarios: ocorrencias que a varredura TEM DE achar nos arquivos de verdade. Escolhidos em arquivos
+# diferentes, em linguagens diferentes e em regioes diferentes -- o colapso pode comecar em qualquer
+# ponto, e so o que vem depois dele some.
+CANARIOS = (
+    ("src/safe_analytics/analysis.py", STRFTIME),
+    ("src/safe_analytics/projecao.py", STRFTIME),
+    ("src/safe_analytics/service.py", DATA_EM_FSTRING),
+    ("src/safe_analytics/acompanhamento.py", TROCA_MILHAR),
+    ("src/safe_analytics/perguntas.py", TROCA_MILHAR),
+    ("frontend/src/api.js", INTL_NUMERO),
+    ("frontend/src/api.js", TO_LOCALE_STRING),
+    ("frontend/src/chartRules.js", LOCALE_COMPARE),
+    ("frontend/src/App.jsx", TROCA_DECIMAL),
+)
+
+# Pisos folgados de proposito (o medido e 65 arquivos e 32 ocorrencias): eles medem COLAPSO da
+# leitura, e nao variacao normal do repositorio.
+MINIMO_DE_ARQUIVOS = 50
+MINIMO_DE_OCORRENCIAS = 25
+# Piso POR SUFIXO, com arquivo nas raizes hoje. Sem ele, declarar `.js` como nao lido apagaria cinco
+# arquivos de producao da varredura e uma convencao escrita neles passaria calada -- que foi
+# exatamente o defeito que a varredura de rotulo pagou na rodada 7.
+PISO_POR_SUFIXO = {".py": 45, ".js": 4, ".jsx": 6, ".mjs": 1}
+
+# Sufixo LIDO que existe nas raizes e NAO rende nenhuma ocorrencia hoje. Declarado e MEDIDO: sem esta
+# lista, exigir canario de todo sufixo reprovaria o `.mjs`, que nao tem o que ancorar -- e afrouxar a
+# exigencia para "algum canario basta" reabriria a porta que o piso por sufixo fecha.
+SUFIXO_SEM_OCORRENCIA = {
+    ".mjs": "frontend/e2e/jornada.mjs dirige o navegador e confere texto que vem da TELA; medido, ele "
+            "nao monta numero nem data em lugar nenhum",
+}
+
+CEGA = "cega"
+NAO_DECLARADA = "nao declarada"
+CONTAGEM_ESTOURADA = "contagem estourada"
+PASSA = ""
+
+
+class Veredito(NamedTuple):
+    motivo: str
+    detalhe: str
+
+
+# ------------------------------------------------------------------------------------------------
+# O INVENTARIO. Uma entrada por (arquivo, forma), com CONTAGEM EXATA, PAPEL e MOTIVO.
+# ------------------------------------------------------------------------------------------------
+SAIDA = "saida"
+LEITURA = "leitura"
+CHAVE = "chave"
+COLACAO = "colacao"
+FERRAMENTA = "ferramenta"
+TESTE = "teste"
+PAPEIS = (SAIDA, LEITURA, CHAVE, COLACAO, FERRAMENTA, TESTE)
+# Os quatro que o inventario do PRODUTO usa. `FERRAMENTA` e `TESTE` existem para a bateria sintetica e
+# para o que esta declarado fora; se um deles aparecer no inventario do produto, e porque alguem
+# classificou codigo entregue como ferramenta, e isso tem de reprovar.
+PAPEIS_DO_PRODUTO = (SAIDA, LEITURA, CHAVE, COLACAO)
+
+
+class Declarada(NamedTuple):
+    arquivo: str
+    forma: str
+    contagem: int
+    papel: str
+    motivo: str
+
+
+INVENTARIO = (
+    # ---- LEITURA: contrato de dados. Nenhuma destas se localiza, e trocar qualquer uma muda o que o
+    #      programa ENTENDE de um arquivo do cliente ou de um campo que o usuario preencheu.
+    Declarada("src/safe_analytics/acompanhamento.py", TROCA_MILHAR, 2, LEITURA,
+              "le a meta e a tolerancia que o USUARIO DIGITOU: '1.234,5' vira float. Trocar isto muda o "
+              "que o programa entende de um campo de meta, nao a aparencia de um numero"),
+    Declarada("src/safe_analytics/perguntas.py", TROCA_MILHAR, 1, LEITURA,
+              "le numero digitado na pergunta: mesmo contrato de leitura de acompanhamento.py"),
+    Declarada("frontend/src/App.jsx", TROCA_MILHAR, 1, LEITURA,
+              "`parseNumber`: le o numero que o usuario digitou no campo de meta. E o gemeo na tela do que "
+              "acompanhamento.py faz no servidor, e os dois tem de entender a mesma coisa"),
+    Declarada("frontend/src/App.jsx", TROCA_DECIMAL, 2, LEITURA,
+              "o VALOR INICIAL do campo editavel de meta e de tolerancia, que volta para `parseNumber` "
+              "quando o usuario salva. E ida e volta do mesmo contrato, nao texto de documento"),
+
+    # ---- CHAVE: identificador de maquina. Localizar mudaria agrupamento ou nome de arquivo, nao a
+    #      aparencia de uma data.
+    Declarada("src/safe_analytics/analysis.py", STRFTIME, 2, CHAVE,
+              "chave de periodo no SQL ('2026-01'): e criterio de GROUP BY e vira rotulo do eixo do grafico"),
+    Declarada("src/safe_analytics/audit_checks.py", STRFTIME, 3, CHAVE,
+              "chave de periodo no SQL, mais uma comparacao de mes a mes feita em Python sobre a mesma chave"),
+    Declarada("src/safe_analytics/ciencia.py", STRFTIME, 1, CHAVE,
+              "chave de periodo no SQL da serie temporal analisada"),
+    Declarada("src/safe_analytics/insights.py", STRFTIME, 1, CHAVE,
+              "chave de periodo no SQL do painel mensal sugerido"),
+    Declarada("src/safe_analytics/negocio.py", STRFTIME, 4, CHAVE,
+              "chave de periodo no SQL dos indicadores de negocio e do painel mensal"),
+    Declarada("src/safe_analytics/perguntas.py", STRFTIME, 6, CHAVE,
+              "chave de periodo e de safra no SQL das perguntas; a safra usa ano mais trimestre"),
+    Declarada("src/safe_analytics/projecao.py", STRFTIME, 4, CHAVE,
+              "chave de periodo no SQL da projecao, inclusive a dos meses projetados para a frente"),
+    Declarada("src/safe_analytics/backup.py", STRFTIME, 1, CHAVE,
+              "compoe NOME DE ARQUIVO do backup ('2026-12-31_2345'). Localizar poria barra em nome de arquivo"),
+    Declarada("src/safe_analytics/service.py", DATA_EM_FSTRING, 1, CHAVE,
+              "compoe NOME DE ARQUIVO da exportacao, pelo mesmo motivo do backup"),
+
+    # ---- COLACAO: ordenacao, nao formatacao.
+    Declarada("frontend/src/chartRules.js", LOCALE_COMPARE, 1, COLACAO,
+              "ordena ROTULO de categoria com `numeric: true`. Unificar isso dentro do modulo mudaria a ORDEM "
+              "das categorias no grafico, que e comportamento visivel. Colacao e eixo do passo 6 ou 7"),
+
+    # ---- SAIDA que fica fora do modulo, as duas unicas, cada uma com motivo medido.
+    Declarada("frontend/src/api.js", TO_LOCALE_STRING, 1, SAIDA,
+              "`fmtDate`: medido que em pt-BR o `dateStyle`/`timeStyle` escreve virgula entre data e hora e "
+              "o documento escreve espaco. Unificar MUDARIA texto em portugues na tela, e esta PR nao muda "
+              "texto em portugues. Furo com caso executavel em tests/test_formato.py"),
+    Declarada("frontend/src/api.js", INTL_NUMERO, 1, SAIDA,
+              "notacao compacta: a palavra da unidade ('mil', 'mi', 'bi') e TEXTO DE INTERFACE, e texto e o "
+              "catalogo de mensagens do passo 6. O idioma dela ja vem do modulo de formato"),
+)
+
+# ------------------------------------------------------------------------------------------------
+# O QUE A VARREDURA NAO VE. Furo declarado, cada um com caso executavel que AFIRMA a cegueira.
+# ------------------------------------------------------------------------------------------------
+FORA_DO_ALCANCE = (
+    ("separador montado em variavel",
+     "`sep = ','` e depois `texto.replace('.', sep)`: a forma procura o literal, e aqui ele nao esta na "
+     "mesma expressao. Fechar isso exigiria seguir o valor da variavel, que e analise de fluxo.",
+     "passo 6 ou 7: com o catalogo, a convencao passa a ser pedida por chave e a varredura muda de forma"),
+    ("formatacao por `%` em vez de f-string",
+     "`'%.2f' % valor` nao casa com nenhuma das onze formas: a de agrupamento procura a chave de formato "
+     "dentro de CHAVES, e a de data procura `%d/%m/%Y` com separador. Medido que `'{:,.2f}'.format(v)` "
+     "NAO escapa -- a forma de agrupamento o pega, porque a chave esta entre chaves do mesmo jeito.",
+     "sem previsao: a forma por `%` nao aparece no repositorio hoje, e acrescenta-la as formas sem "
+     "nenhuma ocorrencia para ancorar daria piso de cegueira vazio"),
+    ("aspa simples no lugar de aspa dupla",
+     "as formas escritas procuram `\".\"` e `\",\"` com aspa DUPLA, porque e assim que o repositorio "
+     "inteiro escreve. Com aspa simples a ocorrencia escapa.",
+     "sem previsao: o repositorio e consistente em aspa dupla, e a cena esta medida no caso abaixo"),
+    ("`toLocaleString` por indireta",
+     "`const f = Number.prototype.toLocaleString` e depois `f.call(x, 'pt-BR')` escapa, como escaparia "
+     "qualquer chamada por referencia.",
+     "sem previsao: fechar isso exige tokenizar JavaScript, e o projeto nao ganha dependencia por teste"),
+)
+
+
+# ------------------------------------------------------------------------------------------------
+# As funcoes que montam os conjuntos de arquivos.
+# ------------------------------------------------------------------------------------------------
+
+def _universo() -> list[str]:
+    """Todo arquivo VERSIONADO, enumerado pelo proprio git.
+
+    O universo nao pode ser outra lista a mao um nivel acima: ele sai de `git ls-files`, que se
+    enumera sozinho e cresce com o repositorio.
+    """
+    saida = subprocess.run(["git", "ls-files", "-z"], cwd=RAIZ, capture_output=True, check=True)
+    return sorted(nome for nome in saida.stdout.decode("utf-8").split("\0") if nome)
+
+
+def fontes() -> dict[str, str]:
+    """Os arquivos de codigo DO PRODUTO que a varredura abre e le, por caminho relativo.
+
+    As tres raizes sao o que e ENTREGUE: o pacote Python, a interface e o roteiro do e2e (que dirige a
+    interface de verdade e poderia montar numero). `scripts/` e `tests/` ficam fora, declarados por
+    familia em `FORA_DA_VARREDURA`, pelo mesmo motivo que em `tests/test_sem_rotulo_literal.py`: nao sao
+    entregues, e convencao escrita neles e material de ferramenta e de teste.
+
+    Isso tambem tira a varredura de cima de si mesma. Com `tests/` dentro, este arquivo era a maior
+    fonte de ocorrencias do repositorio -- as cenas da propria bateria --, e cada ajuste na bateria
+    mudava a contagem de um sitio que nao e produto. Inventario que briga com a propria manutencao e
+    inventario que alguem acaba afrouxando.
+    """
+    arquivos: dict[str, str] = {}
+    for nome in _universo():
+        if not any(nome.startswith(f"{raiz}/") for raiz in RAIZES):
+            continue
+        if Path(nome).suffix not in SUFIXOS_LIDOS or nome in MODULOS_DE_FORMATO:
+            continue
+        if any(fora.strip("/") in nome for fora in PASTAS_FORA):
+            continue
+        arquivos[nome] = (RAIZ / nome).read_text(encoding="utf-8")
+    return arquivos
+
+
+def guarda_reprova(arquivos: dict[str, str], *, canarios=CANARIOS,
+                   piso_arquivos: int = MINIMO_DE_ARQUIVOS,
+                   piso_ocorrencias: int = MINIMO_DE_OCORRENCIAS,
+                   inventario=INVENTARIO) -> Veredito:
+    """O veredito da guarda, e o MECANISMO pelo qual ela reprova.
+
+    A ORDEM IMPORTA, e e ela que a bateria mede: cegueira PRIMEIRO. Se a varredura parou de enxergar,
+    a resposta tem de ser "cega", e nunca "nada encontrado fora do inventario" -- porque varredura
+    vazia concorda com qualquer repositorio.
+    """
+    varredura = varrer(arquivos)
+    if varredura.cega:
+        return Veredito(CEGA, varredura.motivo_da_cegueira)
+    if varredura.arquivos < piso_arquivos:
+        return Veredito(CEGA, f"so {varredura.arquivos} arquivo(s) lido(s), piso {piso_arquivos}")
+    if len(varredura.ocorrencias) < piso_ocorrencias:
+        return Veredito(CEGA, f"so {len(varredura.ocorrencias)} ocorrencia(s), piso {piso_ocorrencias}")
+    faltando = [f"{arquivo}:{forma}" for arquivo, forma in canarios
+                if not any(o.arquivo == arquivo and o.forma == forma for o in varredura.ocorrencias)]
+    if faltando:
+        return Veredito(CEGA, "canario(s) que a varredura devia achar e nao achou: " + ", ".join(faltando))
+
+    declaradas = {(item.arquivo, item.forma): item for item in inventario}
+    estouradas, nao_declaradas = [], []
+    contadas: dict[tuple[str, str], int] = {}
+    for o in varredura.ocorrencias:
+        contadas[(o.arquivo, o.forma)] = contadas.get((o.arquivo, o.forma), 0) + 1
+    for chave, quantas in sorted(contadas.items()):
+        item = declaradas.get(chave)
+        if item is None:
+            nao_declaradas.append(f"{chave[0]}: {quantas} ocorrencia(s) de {chave[1]!r}")
+        elif quantas != item.contagem:
+            estouradas.append(f"{chave[0]} {chave[1]!r}: {quantas} achada(s) e {item.contagem} declarada(s) "
+                              f"({item.papel}: {item.motivo})")
+    if nao_declaradas:
+        return Veredito(NAO_DECLARADA, "convencao de locale fora do modulo e fora do inventario: "
+                        + "; ".join(nao_declaradas))
+    if estouradas:
+        return Veredito(CONTAGEM_ESTOURADA, "contagem do inventario que nao fecha: " + "; ".join(estouradas))
+    return Veredito(PASSA, "")
+
+
+# ------------------------------------------------------------------------------------------------
+# BATERIA DE FALSIFICACAO: entrada sintetica e o MOTIVO que a guarda tem de dar.
+#
+# A terceira coluna e o mecanismo esperado, e nao um booleano, porque teste que reprova pelo motivo
+# errado conta como teste que NAO reprova. Se um caso passar a reprovar por cegueira em vez de por
+# ocorrencia nao declarada, a bateria fica vermelha, porque deixou de medir o que dizia medir.
+# ------------------------------------------------------------------------------------------------
+
+def _fundo(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Arquivos sinteticos que PASSAM, para cada caso medir so a cena que ele acrescenta."""
+    arquivos = {f"enchimento_{i:03d}.py": "\n".join(f'x{n} = "texto {i}-{n}"' for n in range(5))
+                for i in range(60)}
+    # Ocorrencias suficientes para o piso, em arquivo proprio, todas declaradas no inventario sintetico.
+    arquivos["enchimento_formas.py"] = "\n".join(
+        [f'a{n} = f"{{v:,.2f}}".replace(",", "X").replace(".", ",").replace("X", ".")' for n in range(45)])
+    arquivos.update(extra or {})
+    return arquivos
+
+
+FUNDO_CANARIOS = (("enchimento_formas.py", TROCA_TRIPLA),)
+FUNDO_INVENTARIO = (
+    Declarada("enchimento_formas.py", TROCA_TRIPLA, 45, TESTE, "enchimento da bateria, com contagem exata"),
+    Declarada("enchimento_formas.py", TROCA_DECIMAL, 45, TESTE, "a mesma linha, pela forma mais curta"),
+    Declarada("enchimento_formas.py", AGRUPAMENTO, 45, TESTE, "a mesma linha, pelo agrupamento"),
+)
+
+BATERIA = (
+    ("fundo limpo, tudo declarado", {}, PASSA),
+    ("troca de decimal nova, nao declarada",
+     {"novo.py": 'texto = f"{x:.1f}".replace(".", ",")\n'}, NAO_DECLARADA),
+    ("troca tripla nova, nao declarada",
+     {"novo.py": 'texto = f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")\n'}, NAO_DECLARADA),
+    ("troca de milhar nova, nao declarada",
+     {"novo.py": 'texto = f"{x:,}".replace(",", ".")\n'}, NAO_DECLARADA),
+    ("agrupamento novo, nao declarado", {"novo.py": 'texto = f"{x:,}"\n'}, NAO_DECLARADA),
+    ("str(round(...)) novo, nao declarado",
+     {"novo.py": 'texto = str(round(x, 2))\n'}, NAO_DECLARADA),
+    ("strftime novo, nao declarado",
+     {"novo.py": 'texto = momento.strftime("%d/%m/%Y")\n'}, NAO_DECLARADA),
+    ("data em f-string nova, nao declarada",
+     {"novo.py": 'texto = f"{momento:%d/%m/%Y}"\n'}, NAO_DECLARADA),
+    ("toLocaleString novo, nao declarado",
+     {"novo.js": 'const t = x.toLocaleString("pt-BR");\n'}, NAO_DECLARADA),
+    ("Intl.NumberFormat novo, nao declarado",
+     {"novo.js": 'const f = new Intl.NumberFormat("pt-BR");\n'}, NAO_DECLARADA),
+    ("Intl.DateTimeFormat novo, nao declarado",
+     {"novo.js": 'const f = new Intl.DateTimeFormat("pt-BR");\n'}, NAO_DECLARADA),
+    ("localeCompare novo, nao declarado",
+     {"novo.js": 'a.localeCompare(b, "pt-BR");\n'}, NAO_DECLARADA),
+    # A ORDEM: cegueira antes de tudo. Com poucos arquivos, a resposta tem de ser cega, mesmo havendo
+    # ocorrencia nao declarada junto.
+    ("poucos arquivos, com ocorrencia nova junto", None, CEGA),
+    ("canario sumiu do arquivo de verdade", None, CEGA),
+    ("comentario de bloco aberto no JavaScript", None, CEGA),
+    ("arquivo de Python que nao tokeniza", None, CEGA),
+    # Contagem: uma ocorrencia a mais numa familia JA declarada reprova por contagem, nao por nao
+    # declarada -- e a diferenca importa, porque a mensagem manda a pessoa a lugares diferentes.
+    ("uma ocorrencia alem da contagem declarada", None, CONTAGEM_ESTOURADA),
+    ("uma ocorrencia a menos que a contagem declarada", None, CONTAGEM_ESTOURADA),
+    # O comentario nao conta: documentacao nao muda contagem.
+    ("a forma escrita dentro de comentario de Python",
+     {"novo.py": '# aqui tem f"{x:,.2f}".replace(".", ",") escrito de proposito\nz = 1\n'}, PASSA),
+    ("a forma escrita dentro de docstring",
+     {"novo.py": '"""Exemplo: f"{x:,}" e .replace(".", ",") na prosa."""\nz = 1\n'}, PASSA),
+    ("a forma escrita dentro de comentario de JavaScript",
+     {"novo.js": '// veja x.toLocaleString("pt-BR") e Intl.NumberFormat\nconst z = 1;\n'}, PASSA),
+)
+
+
+def _caso(nome: str, extra: dict[str, str] | None):
+    """Monta o conjunto de arquivos e os ajustes de guarda para um caso da bateria."""
+    inventario = (*FUNDO_INVENTARIO,)
+    if nome == "poucos arquivos, com ocorrencia nova junto":
+        return ({"a.py": 'x = f"{v:.1f}".replace(".", ",")\n'}, FUNDO_CANARIOS, inventario, 50, 40)
+    if nome == "canario sumiu do arquivo de verdade":
+        return (_fundo(), (("arquivo_que_nao_existe.py", TROCA_TRIPLA),), inventario, 50, 40)
+    if nome == "comentario de bloco aberto no JavaScript":
+        return (_fundo({"novo.js": "/* aberto e nunca fechado\nconst z = 1;\n"}), FUNDO_CANARIOS, inventario, 50, 40)
+    if nome == "arquivo de Python que nao tokeniza":
+        return (_fundo({"novo.py": 'def quebrado(:\n    return "' + "\n"}), FUNDO_CANARIOS, inventario, 50, 40)
+    if nome == "uma ocorrencia alem da contagem declarada":
+        arquivos = _fundo()
+        arquivos["enchimento_formas.py"] += '\nb = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")\n'
+        return (arquivos, FUNDO_CANARIOS, inventario, 50, 40)
+    if nome == "uma ocorrencia a menos que a contagem declarada":
+        arquivos = _fundo()
+        linhas = arquivos["enchimento_formas.py"].split("\n")
+        arquivos["enchimento_formas.py"] = "\n".join(linhas[:-1])
+        return (arquivos, FUNDO_CANARIOS, inventario, 50, 40)
+    return (_fundo(extra), FUNDO_CANARIOS, inventario, 50, 40)
+
+
+@pytest.mark.parametrize("nome,extra,esperado", BATERIA, ids=[caso[0] for caso in BATERIA])
+def test_bateria_de_falsificacao_da_varredura(nome, extra, esperado):
+    """A bateria mede o MECANISMO, nao so o vermelho: reprovar pelo motivo errado conta como passar."""
+    arquivos, canarios, inventario, piso_arquivos, piso_ocorrencias = _caso(nome, extra)
+    veredito = guarda_reprova(arquivos, canarios=canarios, piso_arquivos=piso_arquivos,
+                              piso_ocorrencias=piso_ocorrencias, inventario=inventario)
+    assert veredito.motivo == esperado, (
+        f"{nome}: esperado {esperado!r}, veio {veredito.motivo!r} ({veredito.detalhe})"
+    )
+
+
+# ------------------------------------------------------------------------------------------------
+# Os arquivos de verdade.
+# ------------------------------------------------------------------------------------------------
+
+def test_nenhuma_convencao_de_locale_fora_do_modulo_e_fora_do_inventario():
+    """O aceite (b) do passo 5: inventario derivado, contagem exata por arquivo, ZERO nao declaradas.
+
+    Motivo esperado, se falhar: alguem escreveu convencao de locale em codigo novo sem passar pelo
+    modulo de formato, ou mexeu num sitio ja inventariado sem atualizar a contagem. Nos dois casos a
+    mensagem diz o arquivo, a forma e quantas sao.
+    """
+    veredito = guarda_reprova(fontes())
+    assert veredito.motivo == PASSA, (
+        f"a varredura reprovou por {veredito.motivo!r}: {veredito.detalhe}\n\n"
+        "Se o uso novo e saida para o cliente, chame `formato`. Se e leitura de dado, chave de maquina "
+        "ou colacao, declare em INVENTARIO com arquivo, forma, CONTAGEM e motivo, no mesmo commit."
+    )
+
+
+def test_o_inventario_e_exato_nos_dois_sentidos():
+    """Entrada que descreve ocorrencia que nao existe mais tambem reprova.
+
+    Inventario so conferido num sentido vira lista de desculpas: entradas antigas ficam descrevendo
+    codigo que ninguem escreve mais, e a contagem total deixa de significar coisa alguma.
+    """
+    varredura = varrer(fontes())
+    assert not varredura.cega, varredura.motivo_da_cegueira
+    achadas: dict[tuple[str, str], int] = {}
+    for o in varredura.ocorrencias:
+        achadas[(o.arquivo, o.forma)] = achadas.get((o.arquivo, o.forma), 0) + 1
+
+    problemas = []
+    for item in INVENTARIO:
+        quantas = achadas.get((item.arquivo, item.forma), 0)
+        if quantas != item.contagem:
+            problemas.append(f"{item.arquivo} {item.forma!r}: declarei {item.contagem} e achei {quantas}")
+        assert item.papel in PAPEIS_DO_PRODUTO, (
+            f"{item.arquivo}: papel {item.papel!r}. Codigo entregue nao se classifica como ferramenta "
+            "nem como teste; os quatro papeis do produto sao " + ", ".join(PAPEIS_DO_PRODUTO)
+        )
+        assert len(item.motivo) > 25, f"{item.arquivo} {item.forma!r}: motivo curto demais"
+        assert (RAIZ / item.arquivo).exists(), f"{item.arquivo}: entrada do inventario para arquivo que sumiu"
+    assert not problemas, (
+        "entrada(s) do inventario que nao descrevem mais o repositorio:\n" + "\n".join(f"  {p}" for p in problemas)
+    )
+    # E nao pode haver duas entradas para o mesmo par.
+    chaves = [(item.arquivo, item.forma) for item in INVENTARIO]
+    assert len(chaves) == len(set(chaves)), "par (arquivo, forma) repetido no inventario"
+
+
+def test_a_separacao_entre_saida_e_leitura_esta_declarada_por_sitio():
+    """A distincao que, errada, quebra o produto -- e ela NAO sai de heuristica de nome.
+
+    `%d/%m/%Y` e o mesmo texto quando o programa ESCREVE a data e quando ele a LE. Nenhuma regra
+    automatica separa as duas; quem separa e quem leu o codigo. Entao cada papel tem de ter sitio, e
+    cada sitio tem de ter motivo -- e este teste confere que os quatro papeis que importam estao
+    POVOADOS, porque papel declarado e vazio e papel que ninguem conferiu.
+    """
+    por_papel: dict[str, list[Declarada]] = {}
+    for item in INVENTARIO:
+        por_papel.setdefault(item.papel, []).append(item)
+    for papel in (LEITURA, CHAVE, COLACAO, SAIDA):
+        assert por_papel.get(papel), f"o papel {papel!r} nao tem nenhum sitio declarado"
+
+    # Os tres sitios de LEITURA DE NUMERO DIGITADO, que a varredura ENXERGA, estao declarados. Os dois
+    # de LEITURA DE DATA (`cleaning.py` e `preparo.py`) NAO aparecem aqui, e isso e medido, nao
+    # esquecido: a deteccao de data deles mora em tupla e em dicionario, e nenhuma das onze formas a
+    # alcanca. Eles sao conferidos logo abaixo, direto no fonte.
+    de_leitura = {item.arquivo for item in por_papel[LEITURA]}
+    assert de_leitura == {"src/safe_analytics/acompanhamento.py", "src/safe_analytics/perguntas.py",
+                          "frontend/src/App.jsx"}, (
+        f"os sitios de leitura de numero digitado mudaram: {sorted(de_leitura)}"
+    )
+    # Os formatos de leitura de verdade continuam no lugar, lidos do fonte e nao do inventario.
+    limpeza = (RAIZ / "src/safe_analytics/cleaning.py").read_text(encoding="utf-8")
+    preparo = (RAIZ / "src/safe_analytics/preparo.py").read_text(encoding="utf-8")
+    assert '("%d/%m/%Y", "DATE")' in limpeza, "cleaning.py perdeu a deteccao de data do arquivo do cliente"
+    assert '"dd/mm/aaaa": "%d/%m/%Y"' in preparo, "preparo.py perdeu o nome de formato que o usuario escolhe"
+    # E nenhum deles passou a chamar o modulo de formato: leitura que se localiza muda o que o
+    # programa entende de um CSV.
+    assert "formato." not in limpeza.replace("formato.dialeto_csv", ""), (
+        "cleaning.py passou a usar o modulo de formato fora do dialeto de CSV. Formato de LEITURA nao se "
+        "localiza: trocar a deteccao de data muda o que o programa entende de um arquivo do cliente."
+    )
+    assert "from . import formato" not in preparo and "formato." not in preparo
+
+
+def test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora():
+    """O modulo de cada lado fica fora da varredura, e so ele.
+
+    Sem este pino, acrescentar um caminho a `MODULOS_DE_FORMATO` apagaria um arquivo inteiro do alcance
+    em silencio -- a forma mais barata de passar pela guarda sem mexer em nada.
+    """
+    assert len(MODULOS_DE_FORMATO) == 2, "so os dois modulos de formato ficam fora"
+    for caminho in MODULOS_DE_FORMATO:
+        assert (RAIZ / caminho).exists(), f"{caminho}: declarado fora da varredura e nao existe"
+        texto = (RAIZ / caminho).read_text(encoding="utf-8")
+        # E cada um TEM de carregar convencao: modulo de formato sem convencao dentro nao e o modulo.
+        assert "pt-BR" in texto and "en-US" in texto, f"{caminho}: nao carrega as duas convencoes"
+        for nome in sorted(API):
+            assert nome in texto, f"{caminho}: nao expoe {nome}"
+    assert set(MODULOS_DE_FORMATO) <= set(_universo()), "modulo de formato nao versionado"
+
+
+# ------------------------------------------------------------------------------------------------
+# A PARTICAO TOTAL. Os numeros sao exatos, nao piso, e a soma fecha.
+# ------------------------------------------------------------------------------------------------
+PARTICAO_MEDIDA = {
+    "universo": 186,   # git ls-files, tudo que esta versionado
+    "varridos": 65,    # o codigo do produto que esta varredura abre e le
+    "fora": 106,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "binarios": 15,    # .png 14 + .gz 1, o que define o universo
+}
+
+# O que a varredura NAO abre, arquivo por arquivo, com CONTAGEM e motivo. Diferente do furo da
+# varredura de rotulo, aqui a regra e simples: convencao de locale mora em CODIGO. O que nao e codigo
+# nao e varrido, e isso esta declarado por familia em vez de por arquivo.
+FORA_DA_VARREDURA = (
+    ("src/safe_analytics/formato.py", 1, "sim",
+     "o MODULO de formato: e o unico lugar onde a convencao PODE morar, entao ele CARREGA convencao por "
+     "definicao -- e varre-lo procurando convencao reprovaria pelo mesmo motivo. Tem guarda propria em "
+     "test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora, que exige as duas convencoes e "
+     "os seis nomes da API dentro dele.",
+     "nao sai: o modulo tem de continuar sendo o lugar da convencao"),
+    ("frontend/src/formato.js", 1, "sim",
+     "o mesmo modulo do lado da interface, pelo mesmo motivo e com a mesma guarda. Ele carrega o "
+     "`Intl.NumberFormat` que formata o numero da tela.",
+     "nao sai: mesmo motivo"),
+    ("scripts/*.py", 11, "sim",
+     "ferramenta de desenvolvimento e de verificacao, nao entregue ao cliente. CARREGA convencao de "
+     "proposito: `gerar_exemplo.py` escreve o CSV de demonstracao na convencao de LEITURA do produto e "
+     "`teste_desempenho.py` imprime medicao no terminal do desenvolvedor.",
+     "sem previsao: script nao vai para o cliente, e o caminho que cobre isto e a revisao de codigo"),
+    ("scripts/teste_sandbox.ps1", 1, "nao",
+     "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
+     "varredura le, e o arquivo nao e entregue.",
+     "sem previsao: mesmo motivo dos outros scripts"),
+    ("tests/*.py", 52, "sim",
+     "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
+     "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
+     "de falsificacao escritas dentro. Nao vai para o cliente.",
+     "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
+    ("tests/fixtures/*.json", 2, "sim",
+     "o dossie e a revisao congelados da 0.22: DADO gravado, que tests/test_cofre_dossie.py prende byte a "
+     "byte. Eles contem `strftime` dentro do SQL gravado, e e assim que tem de ser.",
+     "nao sai: a fixture vale por ser byte a byte o que a 0.22 gravou"),
+    ("tests/golden/*.txt", 14, "sim",
+     "o golden dos doze entregaveis, gravado a partir de 27d43df. E TEXTO DE DOCUMENTO, e ele CONTEM "
+     "numero formatado em portugues -- que e exatamente o ponto dele.",
+     "nao sai: o golden e feito do texto que se quer prender"),
+    ("launcher/*.cs", 2, "nao",
+     "VAI PARA O CLIENTE (vira o SafeAnalytics.exe) e esta fora porque e C#, e a varredura le Python e "
+     "JavaScript. Medido: os dois nao formatam numero nem data -- o launcher abre o navegador e confere "
+     "integridade, e nada mais.",
+     "passo 6 ou 7: se o launcher ganhar texto com numero, ele entra varrido junto com o catalogo"),
+    ("frontend/vite.config.js", 1, "nao",
+     "configuracao de compilacao da interface: decide entrada, saida e plugins, e esta fora de "
+     "`frontend/src` de proposito. Medido: nenhuma convencao dentro.",
+     "nao sai: configuracao de compilacao nao formata nada"),
+    ("frontend/vite.painel.config.js", 1, "nao",
+     "a mesma configuracao, para o painel exportado. Medido: nenhuma convencao dentro.",
+     "nao sai: mesmo motivo"),
+    ("frontend/index.html", 1, "nao",
+     "HTML de montagem da interface: nao carrega codigo que formate.",
+     "nao sai: HTML de montagem nao formata"),
+    ("frontend/painel.html", 1, "nao",
+     "o mesmo HTML de montagem, para o painel exportado: tambem nao carrega codigo que formate.",
+     "nao sai: HTML de montagem nao formata"),
+    ("frontend/public/tutorial.html", 1, "nao",
+     "tutorial aberto no navegador: texto e imagem, sem codigo que formate.",
+     "passo 7: entra junto com a traducao da interface"),
+    ("frontend/src/styles.css", 1, "nao",
+     "folha de estilo: `content:` de CSS mostra texto, e esta nao usa nenhum, e CSS nao formata numero.",
+     "nao sai: CSS nao formata numero"),
+    ("frontend/package.json", 1, "nao",
+     "manifesto de dependencias do npm: nome de pacote, versao e script de compilacao, nunca formato.",
+     "nao sai: manifesto nao carrega codigo"),
+    ("frontend/package-lock.json", 1, "nao",
+     "travamento de versoes gerado pelo npm, nao escrito a mao.",
+     "nao sai: arquivo gerado"),
+    ("*.md", 5, "nao",
+     "documentacao do repositorio (README, CLAUDE, SECURITY, VALIDACAO e HASHES): prosa, nao codigo. A "
+     "prosa CITA formato para explicar, e e isso que se quer dela.",
+     "nao sai: documentacao cita formato para explicar"),
+    ("brand/GUIA_DE_MARCA.md", 1, "nao",
+     "guia de marca: documentacao de design, nao codigo, e nao vai para o cliente.",
+     "nao sai: mesmo motivo da documentacao do repositorio"),
+    ("brand/*.svg", 2, "nao",
+     "os dois logotipos: caminhos vetoriais, sem texto dentro e sem codigo que formate.",
+     "nao sai: nao carrega codigo"),
+    (".github/workflows/testes.yml", 1, "nao",
+     "configuracao do CI: nome de passo e comando a rodar, nunca convencao de locale.",
+     "nao sai: configuracao de CI nao formata nada"),
+    (".githooks/pre-commit", 1, "nao",
+     "gancho de commit: duas linhas de shell que chamam o guarda de commit.",
+     "nao sai: nao e codigo do produto"),
+    (".gitattributes", 1, "nao",
+     "fim de linha fixo para o golden, para um CR solto do documento nao virar quebra de linha.",
+     "nao sai: nao e codigo"),
+    (".gitignore", 1, "nao",
+     "padroes de arquivo que o git ignora: nao e codigo e nao formata nada.",
+     "nao sai: nao e codigo"),
+    ("pyproject.toml", 1, "nao",
+     "metadados do pacote: nome, versao, dependencias e a configuracao do pytest.",
+     "nao sai: metadados nao formatam nada"),
+    ("LICENSE", 1, "nao",
+     "a licenca MIT, em ingles: texto juridico, que nao formata numero nem data.",
+     "nao sai: licenca nao formata numero"),
+)
+ENTRADAS_FORA = 25
+
+
+def _arquivos_fora() -> dict[str, str]:
+    cobertos: dict[str, str] = {}
+    for padrao, _, _, _, _ in FORA_DA_VARREDURA:
+        for caminho in RAIZ.glob(padrao):
+            if caminho.is_file():
+                cobertos[caminho.relative_to(RAIZ).as_posix()] = padrao
+    return cobertos
+
+
+def test_os_numeros_da_particao_sao_exatos_e_nao_piso():
+    """Numero narrado que divergiu do medido reprova nomeando os dois.
+
+    Igualdade exata, nao piso: numero apresentado como exato sem nada que o sustente e a mesma classe
+    de defeito do marcador do README, e esta serie ja o pagou tres vezes.
+    """
+    universo = _universo()
+    medido = {
+        "universo": len(universo),
+        "varridos": len(set(fontes())),
+        "fora": len(set(_arquivos_fora())),
+        "binarios": len([n for n in universo if Path(n).suffix in SUFIXOS_BINARIOS]),
+    }
+    erradas = {chave: (medido[chave], PARTICAO_MEDIDA[chave]) for chave in PARTICAO_MEDIDA
+               if medido[chave] != PARTICAO_MEDIDA[chave]}
+    assert not erradas, (
+        "numero da particao que nao fecha: "
+        + ", ".join(f"{c}: medido {m}, escrito {e}" for c, (m, e) in sorted(erradas.items()))
+    )
+    assert len(FORA_DA_VARREDURA) == ENTRADAS_FORA, (
+        f"a lista do que fica fora tem {len(FORA_DA_VARREDURA)} entrada(s) e esta escrito {ENTRADAS_FORA}"
+    )
+
+
+def test_cada_entrada_do_que_fica_fora_tem_contagem_exata_e_condicao_de_saida():
+    """Entrada cuja contagem nao fecha reprova NOMEANDO o padrao.
+
+    Sem isto, so o TOTAL era conferido -- e total fecha por acidente: `_arquivos_fora` devolve um
+    dicionario por caminho, entao uma entrada que declarava seis arquivos e cobria cinco somava igual,
+    porque outra entrada cobria o que faltava. Foi exatamente o que aconteceu com `*.md`, declarado 6 e
+    medido 5, com o total fechando em 102 do mesmo jeito. Contagem que fecha por acidente e contagem
+    que nao mede nada.
+    """
+    vistos = set()
+    for padrao, quantos, carrega, motivo, saida in FORA_DA_VARREDURA:
+        achados = sorted(c for c in RAIZ.glob(padrao) if c.is_file())
+        assert len(achados) == quantos, (
+            f"{padrao}: declarei {quantos} arquivo(s) e achei {len(achados)} ({[c.name for c in achados][:6]}). "
+            "Contagem que nao fecha e afirmacao mais larga que o medido."
+        )
+        assert carrega in ("sim", "nao"), f"{padrao}: a coluna de 'carrega convencao' tem de ser sim ou nao"
+        assert len(motivo) > 40, f"{padrao}: motivo curto demais"
+        assert len(saida) > 20, f"{padrao}: sem condicao de saida escrita"
+        assert padrao not in vistos, f"{padrao}: padrao repetido"
+        vistos.add(padrao)
+
+        # A declaracao de "carrega convencao" e conferida NOS DOIS SENTIDOS, e so para os arquivos que a
+        # varredura SABE ler. Marca que nao descreve nada serve para calar surpresa.
+        legiveis = [c for c in achados if c.suffix in SUFIXOS_LIDOS]
+        if not legiveis:
+            continue
+        texto = {c.relative_to(RAIZ).as_posix(): c.read_text(encoding="utf-8", errors="replace") for c in legiveis}
+        encontrou = varrer(texto)
+        assert not encontrou.cega, f"{padrao}: {encontrou.motivo_da_cegueira}"
+        com_convencao = sorted({o.arquivo for o in encontrou.ocorrencias})
+        if carrega == "sim":
+            assert com_convencao, (
+                f"{padrao} esta declarado como carregando convencao de proposito e nao carrega nenhuma. A "
+                "declaracao deixou de descrever o repositorio."
+            )
+        else:
+            assert not com_convencao, (
+                f"{padrao} esta declarado como NAO carregando convencao e passou a carregar: {com_convencao}. "
+                "Decida agora: ou o arquivo entra varrido, ou a entrada passa a declarar que carrega."
+            )
+
+
+def test_a_particao_do_repositorio_e_total():
+    """Todo arquivo versionado esta varrido ou declarado fora, e nada esta nos dois.
+
+    Motivo esperado, se falhar: arquivo versionado que pode carregar convencao de locale e que ninguem
+    varre nem declarou -- exatamente a posicao em que `capacidade.py` e `ficha.py` estavam no plano.
+    """
+    universo = _universo()
+    assert len(universo) >= 150, f"so {len(universo)} arquivo(s) versionado(s); a enumeracao pode estar cega"
+    varridos = set(fontes())
+    fora = set(_arquivos_fora())
+    binarios = {nome for nome in universo if Path(nome).suffix in SUFIXOS_BINARIOS}
+
+    nos_dois = sorted((varridos & fora) - set(MODULOS_DE_FORMATO))
+    assert not nos_dois, (
+        f"arquivo(s) ao mesmo tempo varrido(s) e declarado(s) fora: {nos_dois}. A particao e exclusiva."
+    )
+    sobrando = sorted(set(universo) - varridos - fora - binarios)
+    assert not sobrando, (
+        "arquivo(s) versionado(s) que ninguem varre e ninguem declarou:\n"
+        + "\n".join(f"  {nome}" for nome in sobrando)
+        + "\n\nOu ele entra varrido (se e codigo), ou entra em FORA_DA_VARREDURA com contagem, motivo e "
+          "condicao de saida."
+    )
+    assert len(varridos | fora | binarios) == len(universo), (
+        f"a particao cobre {len(varridos | fora | binarios)} de {len(universo)} arquivos"
+    )
+
+
+def test_todo_sufixo_do_repositorio_esta_classificado():
+    """Sufixo novo no repositorio reprova nomeando o sufixo.
+
+    Sem este pino, o filtro de "pode carregar convencao" seria so a lista a mao mudada de lugar:
+    bastaria um `.ts` novo para o universo encolher calado.
+    """
+    universo = _universo()
+    sufixos = {Path(nome).suffix for nome in universo}
+    conhecidos = set(SUFIXOS_LIDOS) | SUFIXOS_NAO_LIDOS | set(SUFIXOS_BINARIOS)
+    desconhecidos = sorted(sufixos - conhecidos)
+    assert not desconhecidos, (
+        f"sufixo(s) que ninguem classificou: {desconhecidos}. Ou o sufixo e lido (SUFIXOS_LIDOS), ou nao "
+        "e codigo (SUFIXOS_NAO_LIDOS), ou e binario (SUFIXOS_BINARIOS)."
+    )
+    for sufixo, quantos in SUFIXOS_BINARIOS.items():
+        achados = [nome for nome in universo if Path(nome).suffix == sufixo]
+        assert len(achados) == quantos, f"{sufixo}: declarei {quantos} e achei {len(achados)}"
+
+
+def test_todo_sufixo_lido_com_arquivo_no_repositorio_tem_canario_e_piso():
+    """Sufixo lido sem canario e sufixo que pode sair da varredura em silencio.
+
+    Este e o pino que a varredura de rotulo so ganhou na rodada 7, depois de a busca adversarial medir
+    que declarar `.js` como "sem literal" apagava cinco arquivos de producao sem nada ficar vermelho.
+    """
+    universo = set(fontes())
+    por_sufixo: dict[str, list[str]] = {}
+    for nome in universo:
+        por_sufixo.setdefault(Path(nome).suffix, []).append(nome)
+    com_canario = {Path(arquivo).suffix for arquivo, _ in CANARIOS}
+    varredura = varrer(fontes())
+    assert not varredura.cega, varredura.motivo_da_cegueira
+    rende = {Path(o.arquivo).suffix for o in varredura.ocorrencias}
+    for sufixo, arquivos in sorted(por_sufixo.items()):
+        if sufixo not in rende:
+            # Sufixo que nao rende ocorrencia nenhuma nao tem o que ancorar, e a ausencia e MEDIDA aqui,
+            # nao escrita por arquivo: no dia em que ele render, a exigencia de canario aparece sozinha.
+            assert sufixo in SUFIXO_SEM_OCORRENCIA, (
+                f"{sufixo}: {len(arquivos)} arquivo(s) lido(s), nenhuma ocorrencia e nenhuma declaracao. "
+                f"Ou ele ganha canario, ou entra em SUFIXO_SEM_OCORRENCIA com o motivo medido."
+            )
+            assert len(SUFIXO_SEM_OCORRENCIA[sufixo]) > 40, f"{sufixo}: motivo curto demais"
+            assert sufixo in PISO_POR_SUFIXO, f"{sufixo}: sem piso proprio"
+            assert len(arquivos) >= PISO_POR_SUFIXO[sufixo]
+            continue
+        assert sufixo not in SUFIXO_SEM_OCORRENCIA, (
+            f"{sufixo}: declarado sem ocorrencia e rendendo ocorrencia. A declaracao deixou de descrever o "
+            "repositorio, e marca que nao descreve nada serve para calar surpresa."
+        )
+        assert sufixo in com_canario, (
+            f"{sufixo}: {len(arquivos)} arquivo(s) lido(s) e nenhum canario. Declarar este sufixo como nao "
+            f"lido apagaria {arquivos[:3]} da varredura sem nada ficar vermelho."
+        )
+        assert sufixo in PISO_POR_SUFIXO, f"{sufixo}: sem piso proprio"
+        assert len(arquivos) >= PISO_POR_SUFIXO[sufixo], (
+            f"{sufixo}: {len(arquivos)} arquivo(s), piso {PISO_POR_SUFIXO[sufixo]}"
+        )
+    assert not (set(SUFIXOS_LIDOS) & SUFIXOS_NAO_LIDOS), "sufixo lido e nao lido ao mesmo tempo"
+
+
+def test_todo_canario_aponta_para_arquivo_e_forma_que_existem():
+    """Canario para arquivo que sumiu nao protege nada e ainda parece protecao."""
+    varredura = varrer(fontes())
+    assert not varredura.cega, varredura.motivo_da_cegueira
+    for arquivo, forma in CANARIOS:
+        assert (RAIZ / arquivo).exists(), f"canario em {arquivo}, que nao existe"
+        assert forma in FORMAS, f"canario com forma {forma!r}, que nao esta em FORMAS"
+        assert any(o.arquivo == arquivo and o.forma == forma for o in varredura.ocorrencias), (
+            f"canario {arquivo}:{forma} nao foi achado"
+        )
+    # E cada FORMA que existe no repositorio tem de ter pelo menos um canario OU estar declarada como
+    # ausente: forma sem nenhuma ancora e forma que pode parar de funcionar em silencio.
+    achadas = {o.forma for o in varredura.ocorrencias}
+    ancoradas = {forma for _, forma in CANARIOS}
+    sem_ancora = sorted(achadas - ancoradas)
+    assert not sem_ancora, (
+        f"forma(s) que existem no repositorio e nao tem canario: {sem_ancora}. Se a expressao regular "
+        "delas quebrar, as ocorrencias somem e a guarda fica verde."
+    )
+
+
+# Que caso da bateria prova cada forma. Escrito, e conferido NOS DOIS SENTIDOS: forma sem caso reprova,
+# e caso que aponta para forma que nao existe tambem. A versao anterior disto casava o nome da forma
+# com o nome do caso por prefixo, e "arredonda e troca" nao casava com "str(round(...)) novo" -- o
+# teste reprovava por ter escolhido mal a comparacao, nao por faltar caso.
+CASO_POR_FORMA = {
+    TROCA_TRIPLA: "troca tripla nova, nao declarada",
+    TROCA_DECIMAL: "troca de decimal nova, nao declarada",
+    TROCA_MILHAR: "troca de milhar nova, nao declarada",
+    AGRUPAMENTO: "agrupamento novo, nao declarado",
+    ARREDONDA_E_TROCA: "str(round(...)) novo, nao declarado",
+    STRFTIME: "strftime novo, nao declarado",
+    DATA_EM_FSTRING: "data em f-string nova, nao declarada",
+    TO_LOCALE_STRING: "toLocaleString novo, nao declarado",
+    INTL_NUMERO: "Intl.NumberFormat novo, nao declarado",
+    INTL_DATA: "Intl.DateTimeFormat novo, nao declarado",
+    LOCALE_COMPARE: "localeCompare novo, nao declarado",
+}
+
+
+def test_toda_forma_declarada_tem_caso_na_bateria():
+    """Forma sem caso de falsificacao e forma que ninguem sabe se funciona."""
+    nomes = {nome for nome, _, _ in BATERIA}
+    sem_caso = sorted(set(FORMAS) - set(CASO_POR_FORMA))
+    assert not sem_caso, f"forma(s) sem caso declarado: {sem_caso}"
+    orfaos = sorted(forma for forma, caso in CASO_POR_FORMA.items() if caso not in nomes)
+    assert not orfaos, f"forma(s) apontando para caso que nao existe na bateria: {orfaos}"
+    assert set(CASO_POR_FORMA) == set(FORMAS), "a tabela de casos e as formas divergiram"
+    assert len(FORMAS) == 11, f"{len(FORMAS)} formas; o relatorio e o corpo da PR citam este numero"
+
+
+def test_o_que_a_varredura_nao_ve_esta_declarado_com_caso_executavel():
+    """FURO DECLARADO: cada cena que escapa, AFIRMADA como nao detectada hoje.
+
+    Afirmar a cegueira e melhor do que escrever que ela existe, por dois motivos: prova que a medicao
+    foi feita, e fica vermelho no dia em que a varredura passar a ver a cena -- e ai o furo sai da lista
+    em vez de ficar mentindo.
+    """
+    assert len(FORA_DO_ALCANCE) == 4, f"{len(FORA_DO_ALCANCE)} furos; o relatorio cita este numero"
+    for titulo, motivo, saida in FORA_DO_ALCANCE:
+        assert len(motivo) > 60, f"{titulo}: motivo curto demais"
+        assert len(saida) > 20, f"{titulo}: sem condicao de saida escrita"
+
+    fundo = _fundo()
+    base = guarda_reprova(fundo, canarios=FUNDO_CANARIOS, inventario=FUNDO_INVENTARIO)
+    assert base.motivo == PASSA, f"o fundo da bateria deixou de passar: {base}"
+
+    # 1. Separador montado em variavel.
+    cena = _fundo({"fuga.py": 'sep = ","\ntexto = f"{x:.2f}".replace(".", sep)\n'})
+    assert guarda_reprova(cena, canarios=FUNDO_CANARIOS, inventario=FUNDO_INVENTARIO).motivo == PASSA, (
+        "a varredura passou a ver separador em variavel; tire este furo da lista"
+    )
+    # 2. Formatacao por `%`. E, no mesmo caso, a medicao do que NAO escapa: `.format` com chave de
+    #    agrupamento E detectado, e por isso ele nao esta no furo.
+    cena = _fundo({"fuga.py": 'texto = "%.2f" % x\n'})
+    assert guarda_reprova(cena, canarios=FUNDO_CANARIOS, inventario=FUNDO_INVENTARIO).motivo == PASSA, (
+        "a varredura passou a ver a formatacao por `%`; tire este furo da lista"
+    )
+    cena = _fundo({"pego.py": 'texto = "{:,.2f}".format(x)\n'})
+    assert guarda_reprova(cena, canarios=FUNDO_CANARIOS, inventario=FUNDO_INVENTARIO).motivo == NAO_DECLARADA, (
+        "a varredura deixou de ver `.format` com chave de agrupamento; se isso foi de proposito, ele "
+        "precisa entrar no furo declarado"
+    )
+    # 3. Aspa simples no lugar de aspa dupla.
+    cena = _fundo({"fuga.py": "texto = f'{x:.2f}'.replace('.', ',')\n"})
+    assert guarda_reprova(cena, canarios=FUNDO_CANARIOS, inventario=FUNDO_INVENTARIO).motivo == PASSA, (
+        "a varredura passou a ver aspa simples; tire este furo da lista"
+    )
+    # 4. `toLocaleString` por indireta.
+    cena = _fundo({"fuga.js": "const f = Number.prototype.toLocaleString;\nconst t = f.call(x, 'pt-BR');\n"})
+    assert guarda_reprova(cena, canarios=FUNDO_CANARIOS, inventario=FUNDO_INVENTARIO).motivo == PASSA, (
+        "a varredura passou a ver chamada por referencia; tire este furo da lista"
+    )

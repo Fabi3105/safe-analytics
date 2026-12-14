@@ -1,0 +1,4 @@
+# O golden dos entregaveis e comparado item por item, e um item pode conter um CR solto vindo do
+# documento. Com conversao de fim de linha, esse CR viraria quebra de linha no arquivo gravado e a
+# comparacao acusaria diferenca que nao existe. LF fixo em qualquer plataforma resolve na origem.
+tests/golden/*.txt text eol=lf

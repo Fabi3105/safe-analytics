@@ -12,6 +12,7 @@ import json
 import re
 
 from . import __version__
+from . import formato
 
 # Premissas e limites de cada tipo de pergunta, na linguagem de quem revisa o metodo.
 METHODS: dict[str, dict] = {
@@ -148,7 +149,7 @@ def multiplicity_note(count: int) -> str | None:
     if count < 10:
         return None
     expected = count * 0.05
-    return (f"Esta é a {count}ª pergunta sobre esta versão dos dados. Com 5% de significância, cerca de {expected:.1f}".replace(".", ",")
+    return (f"Esta é a {count}ª pergunta sobre esta versão dos dados. Com 5% de significância, cerca de {formato.numero(expected, 1, milhar=False)}"
             + " resultado(s) \"confirmado(s)\" podem ser só acaso. Trate achados novos como hipóteses e confirme os importantes em outro período ou em dados novos.")
 
 

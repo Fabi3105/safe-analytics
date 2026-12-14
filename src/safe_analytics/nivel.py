@@ -16,6 +16,7 @@ import re
 import shutil
 
 from . import estatistica as est
+from . import formato
 from . import progresso
 from .analysis import is_additive
 from .cleaning import snake_case
@@ -273,7 +274,7 @@ def preview_level(tabelas: list[dict], nivel: dict, cache=None) -> dict:
             if not item["com_chave"]:
                 warnings.append({"severidade": "critico", "texto": f"Nenhuma linha de {item['fonte']} tem o campo comum. Revise a coluna ou a forma de comparar."})
             elif item["taxa"] < MIN_COVERAGE:
-                warnings.append({"severidade": "atencao", "texto": f"Só {item['taxa'] * 100:.1f}% das linhas de {item['fonte']} têm o campo comum. Confira a forma de comparar ou a tradução.".replace(".", ",", 1)})
+                warnings.append({"severidade": "atencao", "texto": f"Só {formato.percentual(item['taxa'] * 100, 1, milhar=False)} das linhas de {item['fonte']} têm o campo comum. Confira a forma de comparar ou a tradução."})
         result = {
             "nivel": config["nome"], "fontes": report, "chaves": total, "chaves_em_todas": len(everywhere),
             "sem_correspondencia": any(not item["com_chave"] for item in report), "avisos": warnings, "multiplica": False, "regras": [],
@@ -508,7 +509,14 @@ LEVEL_CAVEAT = ("Correlação entre lugares não descreve pessoas: um município
 
 
 def _comma(value: float) -> str:
-    return str(round(value, 2)).replace(".", ",")
+    """Coeficiente com duas casas e UMA casa no minimo: 0,31 e tambem 1,0 e 0,0.
+
+    `minimo=1` reproduz `str(round(value, 2))`, que nunca deixa o decimal cair -- `str(round(2.0, 2))`
+    e "2.0", nao "2". Todos os valores que chegam aqui sao `float` (vem de `corr()` em DOUBLE e de
+    `estatistica.spearman_ci`, que devolve `math.tanh`). Com um `int`, as duas formas DIVERGEM, e o
+    caso que mede isso esta em `tests/test_formato.py`.
+    """
+    return formato.numero(float(value), 2, milhar=False, minimo=1)
 
 
 def _lit(text: str) -> str:
@@ -652,7 +660,7 @@ def within_reading(rho: float, within: float | None) -> str:
     """Frase curta comparando a relacao geral com a de dentro da UF."""
     if within is None:
         return "Não há lugares suficientes por UF para comparar dentro do mesmo estado."
-    number = str(round(within, 2)).replace(".", ",")
+    number = _comma(within)
     if abs(within) < 0.15 or (within * rho < 0 and abs(within) < 0.3):
         return f"Dentro da mesma UF a relação praticamente some ({number}): ela vem sobretudo da diferença entre estados."
     if abs(within) < abs(rho) * 0.6:
@@ -726,7 +734,7 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
         per_pair[sources] = per_pair.get(sources, 0) + 1
         if per_pair[sources] > 2:
             continue
-        number = str(round(rho, 2)).replace(".", ",")
+        number = _comma(rho)
         sense = "sobem juntas" if rho > 0 else "andam em sentidos opostos"
         why = f"Em {count} lugares cobertos pelas duas fontes, {left} e {right} {sense}: correlação {strength(rho)} de {number}. {LEVEL_CAVEAT}"
         sql = (f"WITH a AS (SELECT {_q(left)}::DOUBLE x, {_q(right)}::DOUBLE y FROM {VIEW_NAME} WHERE {_q(left)} IS NOT NULL AND {_q(right)} IS NOT NULL), "

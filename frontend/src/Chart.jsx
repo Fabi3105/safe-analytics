@@ -5,6 +5,7 @@ import { CanvasRenderer } from "echarts/renderers";
 import React, { useEffect, useRef, useState } from "react";
 import { fmt, fmtCompact } from "./api.js";
 import { MAX_SLICES, chartSeries, isCountColumn, isPercentColumn, resolveChart } from "./chartRules.js";
+import { numero } from "./formato.js";
 import { loadMesh } from "./malha.js";
 import { UF_CODES, areaCode, mapLevel } from "./mapas.js";
 
@@ -275,7 +276,7 @@ function option(panel, result) {
   const valueText = (value) => (percent ? `${fmt(value)}%` : `${prefix}${fmt(value)}`);
   // Correlacoes e outras medidas entre -1 e 1 precisam de duas casas: -0,31 e nao -0,3.
   const small = !percent && values.every((v) => Math.abs(v) <= 1);
-  const shortText = (value) => (percent ? `${fmt(Math.round(value * 10) / 10)}%` : small ? (Math.round(value * 100) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : fmtCompact(value));
+  const shortText = (value) => (percent ? `${fmt(Math.round(value * 10) / 10)}%` : small ? numero(Math.round(value * 100) / 100, 2) : fmtCompact(value));
   const columnName = (name) => COLUMN_NAMES[name] || (isPercentColumn(name) ? "% do total" : name);
   const money = (name) => (isCountColumn(name) ? "" : moneyPrefix);
   // A dica mostra todas as medidas da linha: 69 mil vendas e 42% do total juntos.

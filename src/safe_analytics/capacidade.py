@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import psutil
 
+from . import formato
+
 # Medido em 0.20.0 (vendas com 8 colunas, 0,6 GB livres): 5 milhoes de linhas em 137 s (27,4 s por milhao),
 # 1,07 GB de pico (219 MB por milhao), pergunta em 8 s; 20 milhoes em 740 s (37 s por milhao, usando o disco),
 # pergunta em 86 s. Com o disco, a memoria fica no limite do motor e o tempo sobe cerca de 35%.
@@ -78,5 +80,5 @@ def _seconds(value: int) -> str:
 
 
 def _br(value: float) -> str:
-    """Numero com uma casa e virgula decimal, como se le no Brasil."""
-    return f"{value:.1f}".replace(".", ",")
+    """Numero com uma casa decimal, na convencao do idioma."""
+    return formato.numero(value, 1, milhar=False)

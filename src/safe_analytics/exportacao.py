@@ -15,7 +15,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import mapas
+from . import formato, mapas
 from .acompanhamento import value_of
 from .analysis import chart_series, compatible_charts
 
@@ -154,7 +154,7 @@ def _readme(doc: dict, measures: list) -> str:
     period = (doc.get("negocio") or {}).get("periodo") or {}
     return "\n".join([
         f"Pacote para Power BI · {doc['nome']}",
-        f"Gerado pelo Safe Analytics em {datetime.now():%d/%m/%Y %H:%M}. Documento confidencial.",
+        f"Gerado pelo Safe Analytics em {formato.data_hora(datetime.now())}. Documento confidencial.",
         "",
         "Conteúdo",
         "- base.parquet: base protegida e higienizada, a mesma usada na análise.",
@@ -186,13 +186,16 @@ def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str
     dax = ["// Medidas do Safe Analytics. Em Modelagem > Nova medida, cole uma de cada vez.", ""]
     dax += [f"{name} =\n{expression}\n" for name, expression, _panel in measures]
     reference = io.StringIO()
-    writer = csv.writer(reference, delimiter=";")
+    # As tres escolhas do CSV entregue (separador, decimal e BOM) saem do dialeto, e nao de
+    # literais espalhados: o passo 2 unificou a convencao e o passo 5 passa a nomea-la num lugar so.
+    dialeto = formato.dialeto_csv()
+    writer = csv.writer(reference, delimiter=dialeto.separador)
     writer.writerow(["medida", "valor_safe_analytics", "unidade"])
     for name, _expression, panel_id in measures:
         value = value_of(results.get(panel_id))
         visual = (titles.get(panel_id) or {}).get("visual") or {}
         unit = (visual.get("prefixo") or visual.get("sufixo") or "").strip()
-        text = "" if value is None else str(int(value)) if float(value).is_integer() else str(value).replace(".", ",")
+        text = "" if value is None else str(int(value)) if float(value).is_integer() else str(value).replace(".", dialeto.decimal)
         writer.writerow([name, text, unit])
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as package:
@@ -200,7 +203,7 @@ def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str
         package.write(dictionary_file, "base_dicionario.csv")
         package.writestr("carregar.pq", POWER_QUERY)
         package.writestr("medidas.dax", "\n".join(dax))
-        package.writestr("indicadores_referencia.csv", "\ufeff" + reference.getvalue())
+        package.writestr("indicadores_referencia.csv", ("\ufeff" if dialeto.bom else "") + reference.getvalue())
         package.writestr("painel.html", html)
         package.writestr("LEIA-ME.txt", _readme(doc, measures))
     return buffer.getvalue()

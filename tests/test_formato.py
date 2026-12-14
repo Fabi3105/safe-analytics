@@ -1,0 +1,582 @@
+"""O modulo de formato: pt-BR identico ao de antes, en-US definido, e o que ele NAO consegue.
+
+Esta e a bateria do passo 5. Ela afirma tres coisas e MEDE uma quarta:
+
+  1. EM PORTUGUES NADA MUDOU. Para cada forma que existia no repositorio -- a troca de tres passos
+     com o `X` no meio, a troca de milhar, o `str(round(...))` e o `rstrip("0").rstrip(".")` --, a
+     forma antiga e a nova dao o mesmo texto, caractere por caractere, numa tabela de valores. Esta e
+     a prova que cobre os sitios que o golden dos documentos nao alcanca.
+  2. `en-US` EXISTE E ESTA DEFINIDO, inclusive o dialeto de CSV, com as tres escolhas afirmadas uma a
+     uma. Nada do produto o usa ainda, e e por isso que ele precisa de teste: definicao sem uso e
+     definicao que ninguem conferiu.
+  3. AS DUAS IMPLEMENTACOES TEM A MESMA API, comparada por igualdade exata de nomes, e concordam numa
+     tabela de valores -- rodada de verdade, no `node`.
+  4. ONDE ELAS NAO CONCORDAM, e isso e FURO DECLARADO COM CASO EXECUTAVEL, nao nota de rodape. Cada
+     furo abaixo afirma a divergencia que existe hoje: se alguem "consertar" um deles sem decidir, o
+     caso fica vermelho e a decisao e tomada na hora, em vez de o produto mudar de numero calado.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+from datetime import date, datetime
+
+import pytest
+
+from safe_analytics import formato
+from safe_analytics.report import fatia_da_rosca
+
+RAIZ = __import__("pathlib").Path(__file__).resolve().parents[1]
+MODULO_JS = (RAIZ / "frontend" / "src" / "formato.js").as_uri()
+
+# Valores de prova. Incluem o que quebra formatacao: zero, negativo, zero negativo, o que arredonda
+# para cima, o que arredonda para baixo, o que passa do milhar e o que passa do bilhao.
+VALORES = (0, 1, 2, -2, 1.5, -1.5, 0.3141, -0.31, 1234.56, 1234.0, 97905, 13449529.68,
+           0.004, -0.004, 1e9, 1e6, 999.999, 0.0001, 100.0, 42.0, 6.8, -0.0)
+
+
+# ------------------------------------------------------------------------------------------------
+# 1. Em portugues nada mudou: as quatro formas antigas, reproduzidas caractere por caractere.
+# ------------------------------------------------------------------------------------------------
+
+def _antigo_tres_trocas(valor, casas):
+    """A forma das sete auxiliares: `f"{v:,.Nf}"` e o malabarismo de tres trocas com o `X` no meio."""
+    return f"{valor:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _antigo_em_linha(valor, casas):
+    """A forma dos sitios em linha: `f"{v:.Nf}"`, sem agrupamento, e a troca do decimal."""
+    return f"{valor:.{casas}f}".replace(".", ",")
+
+
+def _antigo_milhar(valor):
+    """A forma do inteiro: `f"{v:,}"` e a troca so do separador de milhar."""
+    return f"{valor:,}".replace(",", ".")
+
+
+def _antigo_arredonda(valor, casas=2):
+    """A forma de `nivel.py`: `str(round(v, n))`, que nunca deixa o decimal cair."""
+    return str(round(valor, casas)).replace(".", ",")
+
+
+def _antigo_compacto(valor, casas):
+    """A forma de `report._compact`: tira zero a direita E o ponto, sem milhar."""
+    return f"{valor:.{casas}f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+@pytest.mark.parametrize("valor", VALORES)
+@pytest.mark.parametrize("casas", (0, 1, 2, 3))
+def test_a_forma_de_tres_trocas_da_o_mesmo_texto(valor, casas):
+    """EIXO 1: a forma das sete auxiliares antigas, para todo valor e toda contagem de casas."""
+    assert formato.numero(valor, casas) == _antigo_tres_trocas(valor, casas), (
+        f"valor {valor!r} com {casas} casa(s): o modulo mudou o texto que o relatorio imprime"
+    )
+
+
+@pytest.mark.parametrize("valor", VALORES)
+@pytest.mark.parametrize("casas", (0, 1, 2, 3))
+def test_a_forma_em_linha_sem_milhar_da_o_mesmo_texto(valor, casas):
+    """EIXO 1: a forma dos sitios EM LINHA -- `f"{v:.Nf}"` sem agrupamento, mais a troca do decimal.
+
+    E a forma de `audit_checks`, `capacidade`, `ficha` e `evidence`, que nunca agruparam.
+
+    A versao anterior deste docstring dizia que `audit_checks.robustness` e "um dos sitios que o golden
+    dos documentos nao alcanca". ERRADO, e medido pela auditoria (N6): o golden ALCANCA esse sitio --
+    `numero(v, 2, milhar=False)` e chamado durante a geracao dos entregaveis e produz "1,00" no dossie.
+    O caso continua certo e util; a frase sobre o alcance e que estava errada, e e a mesma classe de
+    imprecisao que esta serie vem fechando. Quem diz quanto do inventario o golden alcanca agora e o
+    numero pinado em `tests/test_golden_documentos.py::ALCANCE_MEDIDO` (25 de 40), e nao prosa solta.
+    """
+    assert formato.numero(valor, casas, milhar=False) == _antigo_em_linha(valor, casas), (
+        f"valor {valor!r} com {casas} casa(s), sem milhar"
+    )
+
+
+@pytest.mark.parametrize("valor", [v for v in VALORES if isinstance(v, int)])
+def test_a_forma_do_inteiro_da_o_mesmo_texto(valor):
+    """EIXO 1: `audit_report.num` e `report._fmt` para inteiro."""
+    assert formato.inteiro(valor) == _antigo_milhar(valor), f"inteiro {valor!r}"
+
+
+@pytest.mark.parametrize("valor", [float(v) for v in VALORES])
+def test_a_forma_de_str_round_da_o_mesmo_texto_para_float(valor):
+    """EIXO 1: `nivel._comma`, com `minimo=1` -- a casa decimal nunca cai, nem quando e zero.
+
+    Para FLOAT, que e o que os tres sitios de `nivel.py` recebem. Para `int` as duas formas divergem,
+    e esse e um furo declarado, com caso proprio mais abaixo.
+    """
+    assert formato.numero(valor, 2, milhar=False, minimo=1) == _antigo_arredonda(valor), f"float {valor!r}"
+
+
+@pytest.mark.parametrize("valor", VALORES)
+@pytest.mark.parametrize("casas", (1, 2))
+def test_a_forma_do_compacto_da_o_mesmo_texto(valor, casas):
+    """EIXO 1: `report._compact`, com `minimo=0` -- a casa decimal cai inteira quando e zero."""
+    assert formato.numero(valor, casas, milhar=False, minimo=0) == _antigo_compacto(valor, casas), (
+        f"valor {valor!r} com {casas} casa(s)"
+    )
+
+
+def test_o_percentual_nao_multiplica_por_cem():
+    """EIXO 1: `percentual` recebe pontos percentuais, nao fracao.
+
+    Motivo esperado, se falhar: alguem fez a funcao multiplicar por dentro, e metade das chamadas do
+    produto -- as que ja guardam o valor multiplicado -- passou a imprimir numero cem vezes maior.
+    """
+    assert formato.percentual(42.0) == "42,0%"
+    assert formato.percentual(0.42) == "0,4%"
+    assert formato.percentual(42.0, 2) == "42,00%"
+
+
+def test_as_duas_politicas_de_milhar_do_percentual_existem():
+    """EIXO 1: as auxiliares agrupavam e os sitios em linha nao. Uniformizar mudaria um dos dois."""
+    assert formato.percentual(1234.5, 1) == "1.234,5%"
+    assert formato.percentual(1234.5, 1, milhar=False) == "1234,5%"
+
+
+def test_a_data_de_saida_e_a_de_antes():
+    """EIXO 1: `data` e `data_hora` escrevem o que os cinco sitios de saida escreviam."""
+    momento = datetime(2026, 12, 31, 23, 45, 7)
+    assert formato.data(momento) == f"{momento:%d/%m/%Y}" == "31/12/2026"
+    assert formato.data_hora(momento) == f"{momento:%d/%m/%Y %H:%M}" == "31/12/2026 23:45"
+    assert formato.data(date(2026, 1, 2)) == "02/01/2026"
+
+
+@pytest.mark.parametrize("valor", (0, 1, 99, 100, 100.0, 1234, 1234.0, 1234.56, 0.5, -100.0, -1234.5, 99.999))
+@pytest.mark.parametrize("visual", ({}, {"sufixo": "%"}, {"prefixo": "R$"}, {"sufixo": "pedidos"}))
+def test_o_texto_da_meta_da_o_mesmo_texto_da_forma_antiga(valor, visual):
+    """EIXO 1: `acompanhamento.number_text`, o unico sitio cujas casas sao CALCULADAS, nao recebidas.
+
+    As tres bases sinteticas do golden nao tem meta definida, entao ele NAO passa por aqui -- medido,
+    nao suposto, por `test_toda_forma_ou_e_alcancada_pelo_golden_ou_tem_caso_unitario_direto`. Este e
+    o caso direto que o cobre, com o valor de antes e o de depois.
+
+    A regra calculada e a parte delicada: zero casa quando o valor e inteiro E tem modulo de 100 para
+    cima, duas casas no resto. Por isso a tabela tem 99, 100 e 100.0 lado a lado.
+    """
+    from safe_analytics.acompanhamento import number_text, target_text
+
+    casas = 0 if float(valor).is_integer() and abs(valor) >= 100 else 2
+    texto = _antigo_tres_trocas(valor, casas)
+    sufixo = visual.get("sufixo") or ""
+    prefixo = f"{visual['prefixo']} " if visual.get("prefixo") else ""
+    antigo = f"{prefixo}{texto}{'%' if sufixo == '%' else f' {sufixo}' if sufixo else ''}"
+    assert number_text(valor, visual) == antigo, f"valor {valor!r} com visual {visual!r}"
+    assert target_text({"valor": valor, "sentido": "maior"}, visual) == f"meta ≥ {antigo}"
+
+
+def test_a_fatia_da_rosca_da_o_mesmo_texto_da_forma_antiga():
+    """EIXO 1: o percentual dentro da fatia da rosca, que NENHUM golden le.
+
+    O texto e desenhado pelo matplotlib dentro do PNG, entao nem o extrator do .docx nem o do PDF o
+    alcancam. Sem este caso, trocar `autopct="%1.1f%%"` mais a troca de ponto por uma funcao mudaria o
+    grafico do relatorio sem nada ficar vermelho.
+    """
+    for parte in (0.0, 0.05, 1.0, 12.5, 33.333333, 42.3, 99.95, 100.0):
+        antigo = ("%1.1f%%" % parte).replace(".", ",")
+        assert fatia_da_rosca(parte) == antigo, f"fatia {parte!r}"
+
+
+# ------------------------------------------------------------------------------------------------
+# 1b. A TABELA DE CASAS DECIMAIS POR SITIO, pinada -- o risco que o plano nomeou.
+# ------------------------------------------------------------------------------------------------
+
+def test_a_tabela_de_casas_por_sitio_e_exata_nos_dois_sentidos():
+    """Forma de arredondamento que mudou reprova NOMEANDO o sitio, mesmo sem mudar numero hoje.
+
+    MOTIVO DESTE TESTE EXISTIR, medido e nao imaginado: a mutacao do eixo 04 (o padrao de casas de
+    `perguntas._num` de 2 para 0) passava pela suite INTEIRA sem nada ficar vermelho. A tabela de
+    casas era DERIVADA do fonte e nunca comparada com nada -- medicao sem igualdade nao mede.
+
+    Agora ela e comparada nos dois sentidos: forma nova reprova, e forma declarada que sumiu reprova
+    tambem. Mexer no padrao de uma auxiliar vira decisao escrita, e nao deriva calado.
+    """
+    from formato_sitios import FORMAS_DECLARADAS, formas_medidas
+
+    medidas = formas_medidas()
+    sobrando = {k: v for k, v in medidas.items() if FORMAS_DECLARADAS.get(k) != v}
+    faltando = {k: v for k, v in FORMAS_DECLARADAS.items() if medidas.get(k) != v}
+    assert not sobrando and not faltando, (
+        "a tabela de casas decimais por sitio divergiu do fonte.\n"
+        + "".join(f"  medido e nao declarado (ou com outra contagem): {k} -> {v}\n" for k, v in sorted(sobrando.items()))
+        + "".join(f"  declarado e nao medido (ou com outra contagem): {k} -> {v}\n" for k, v in sorted(faltando.items()))
+        + "\nSe a mudanca for intencional, atualize FORMAS_DECLARADAS em tests/formato_sitios.py "
+          "no mesmo commit e diga no corpo da PR qual numero do relatorio muda."
+    )
+    assert len(FORMAS_DECLARADAS) == 40, (
+        f"{len(FORMAS_DECLARADAS)} formas; o corpo da PR e o relatorio citam este numero"
+    )
+
+
+def test_os_sitios_que_nenhuma_lista_nomeou_continuam_no_inventario():
+    """Os sitios que a derivacao achou e que nenhuma lista a mao tinha, conferidos como DADO.
+
+    Nenhuma lista escrita a mao sobreviveu nesta serie -- nem a do plano, nem a da revisao do plano.
+    Os nove sitios de `ACHADOS_PELA_DERIVACAO` sao o resto: `joins.preview_join`,
+    `nivel.preview_level` e as oito linhas de `report.py` alem do auxiliar `_fmt`.
+
+    Este caso nao prova completude -- isso e a varredura com a particao total. Ele prende a MEMORIA
+    de que a derivacao foi quem achou, de um jeito que reprova: se um destes sitios sair da tabela
+    pinada, o registro fica vermelho em vez de virar nota historica errada.
+    """
+    from formato_sitios import ACHADOS_PELA_DERIVACAO, FORMAS_DECLARADAS
+
+    presentes = {(arquivo, dono) for arquivo, dono, *_resto in FORMAS_DECLARADAS}
+    sumidos = sorted(set(ACHADOS_PELA_DERIVACAO) - presentes)
+    assert not sumidos, (
+        "sitio(s) achado(s) pela derivacao que sairam da tabela pinada:\n"
+        + "".join(f"  {a}:{d} -- {ACHADOS_PELA_DERIVACAO[(a, d)]}\n" for a, d in sumidos)
+        + "Se a saida foi intencional, tire a entrada daqui no mesmo commit; se nao foi, o sitio "
+          "deixou de passar pelo modulo de formato."
+    )
+    assert len(ACHADOS_PELA_DERIVACAO) == 8, (
+        f"{len(ACHADOS_PELA_DERIVACAO)} sitios registrados; o corpo da PR cita este numero"
+    )
+    for (arquivo, dono), motivo in ACHADOS_PELA_DERIVACAO.items():
+        assert (RAIZ / arquivo).exists(), f"{arquivo}: registro para arquivo que sumiu"
+        assert len(motivo) > 30, f"{arquivo}:{dono}: motivo curto demais"
+
+
+# Quais padroes de casas sao VIVOS (algum sitio os usa) e quais sao MORTOS (todo sitio passa o valor).
+#
+# O plano pareou `perguntas._num` (padrao 2) com `negocio._num` (padrao 0) como o risco de unificar
+# errado. Medido, os dois lados NAO sao simetricos: o de `negocio` esta vivo e o de `perguntas` esta
+# morto. Entao a mutacao de um reprova e a do outro e mutante equivalente -- nao e falta de guarda.
+PADRAO_VIVO = {
+    ("negocio.py", "_num"): 15,
+    ("evidence.py", "_br"): 9,
+    ("audit_report.py", "num"): 75,
+}
+PADRAO_MORTO = {
+    ("perguntas.py", "_num"): "os 82 sitios de chamada passam `digits` explicito",
+    ("insights.py", "_num"): "os 8 sitios de chamada passam `digits` explicito",
+    ("acompanhamento.py", "number_text"): "as 5 chamadas passam o visual, e as casas sao CALCULADAS "
+                                          "dentro da funcao, nao recebidas",
+}
+
+
+@pytest.mark.parametrize("modulo,funcao", sorted(PADRAO_VIVO) + sorted(PADRAO_MORTO))
+def test_quais_padroes_de_casas_sao_vivos_e_quais_sao_mortos(modulo, funcao):
+    """O risco do plano, medido por sitio de chamada em vez de assumido simetrico.
+
+    Se um padrao MORTO ficar vivo (alguem escreve uma chamada sem `digits`), este caso reprova -- e a
+    pessoa fica sabendo que acabou de dar comportamento a um numero que nao tinha nenhum. Se um padrao
+    VIVO ficar morto, reprova tambem: a contagem deixou de descrever o repositorio.
+    """
+    import ast
+
+    arvore = ast.parse((RAIZ / "src" / "safe_analytics" / modulo).read_text(encoding="utf-8"))
+    sem_argumento = [no.lineno for no in ast.walk(arvore)
+                     if isinstance(no, ast.Call) and isinstance(no.func, ast.Name)
+                     and no.func.id == funcao and len(no.args) == 1 and not no.keywords]
+    chave = (modulo, funcao)
+    if chave in PADRAO_VIVO:
+        assert len(sem_argumento) == PADRAO_VIVO[chave], (
+            f"{modulo}:{funcao} tem {len(sem_argumento)} chamada(s) usando o padrao e declarei "
+            f"{PADRAO_VIVO[chave]} (linhas {sem_argumento[:8]})"
+        )
+    else:
+        assert not sem_argumento, (
+            f"{modulo}:{funcao} esta declarado como padrao MORTO ({PADRAO_MORTO[chave]}) e ganhou "
+            f"chamada(s) sem argumento nas linhas {sem_argumento}. O padrao acabou de ficar vivo: ou a "
+            "chamada passa `digits`, ou a declaracao muda e o padrao precisa de caso proprio."
+        )
+
+
+# ------------------------------------------------------------------------------------------------
+# 2. en-US existe, esta definido, e nada do produto o usa ainda.
+# ------------------------------------------------------------------------------------------------
+
+def test_os_dois_idiomas_tem_a_convencao_completa():
+    """Idioma sem algum dos sete campos daria texto vazio no lugar do separador, calado."""
+    assert set(formato.CONVENCOES) == {"pt-BR", "en-US"}
+    for idioma, modo in formato.CONVENCOES.items():
+        for campo in formato.Convencao._fields:
+            valor = getattr(modo, campo)
+            assert valor != "" and valor is not None, f"{idioma}: campo {campo} vazio"
+
+
+@pytest.mark.parametrize("valor,casas,esperado", [
+    (1234.56, 2, "1,234.56"), (0.5, 1, "0.5"), (13449529.68, 2, "13,449,529.68"),
+    (-1234.56, 2, "-1,234.56"), (100.0, 0, "100"),
+])
+def test_en_us_escreve_o_numero_na_convencao_americana(valor, casas, esperado):
+    assert formato.numero(valor, casas, idioma="en-US") == esperado
+
+
+def test_en_us_escreve_a_data_na_convencao_americana():
+    """O dia 31 e escolha: com dia <= 12 as duas ordens dao data valida e o erro passaria plausivel."""
+    momento = datetime(2026, 12, 31, 23, 45, 7)
+    assert formato.data(momento, idioma="en-US") == "12/31/2026"
+    assert formato.data(momento) == "31/12/2026"
+    assert formato.data_hora(momento, idioma="en-US") == "12/31/2026 23:45"
+
+
+def test_en_us_mantem_o_relogio_de_24_horas():
+    """DECISAO, nao esquecimento: `%I:%M %p` imprimiria "PM", texto de interface, e isso e o passo 6."""
+    assert "%p" not in formato.CONVENCOES["en-US"].data_hora
+    assert "%I" not in formato.CONVENCOES["en-US"].data_hora
+    assert formato.CONVENCOES["en-US"].data_hora.endswith("%H:%M")
+
+
+def test_idioma_desconhecido_estoura_em_vez_de_cair_no_padrao():
+    """Cair no padrao mostraria numero em portugues para quem pediu outra lingua, com cara de certo."""
+    for chamada in (lambda: formato.numero(1.5, 2, idioma="de-DE"),
+                    lambda: formato.inteiro(1, idioma="de-DE"),
+                    lambda: formato.percentual(1.5, idioma="de-DE"),
+                    lambda: formato.data(date(2026, 1, 1), idioma="de-DE"),
+                    lambda: formato.data_hora(datetime(2026, 1, 1), idioma="de-DE"),
+                    lambda: formato.dialeto_csv("de-DE")):
+        with pytest.raises(ValueError, match="de-DE"):
+            chamada()
+
+
+# ------------------------------------------------------------------------------------------------
+# 3. O dialeto de CSV: as tres escolhas, uma asercao por escolha, nos dois idiomas.
+# ------------------------------------------------------------------------------------------------
+
+def test_o_dialeto_de_hoje_nao_muda():
+    """O pacote do Power BI continua saindo igual: `;`, decimal com virgula e BOM.
+
+    O passo 2 unificou isto e o passo 5 nao mexe nele. Se este caso ficar vermelho, um arquivo que ja
+    foi entregue a clientes passou a abrir diferente no Excel.
+    """
+    dialeto = formato.dialeto_csv()
+    assert dialeto.separador == ";"
+    assert dialeto.decimal == ","
+    assert dialeto.bom is True
+    assert formato.dialeto_csv("pt-BR") == dialeto, "o padrao tem de ser pt-BR"
+
+
+def test_o_dialeto_en_us_tem_as_tres_escolhas_declaradas():
+    """As tres escolhas de `en-US`, cada uma afirmada, mesmo que nada as use ainda."""
+    dialeto = formato.dialeto_csv("en-US")
+    # 1. SEPARADOR: virgula, que e o separador de lista do Excel em ingles.
+    assert dialeto.separador == ","
+    # 2. DECIMAL: ponto.
+    assert dialeto.decimal == "."
+    # 3. BOM: SIM, e isto e decisao e nao copia do pt-BR. O BOM diz ao Excel que o arquivo e UTF-8, e
+    #    sem ele o Excel de QUALQUER idioma abre acento quebrado. Ele e marca de codificacao, nao
+    #    convencao de locale -- das tres escolhas, duas mudam com o idioma e esta nao muda.
+    assert dialeto.bom is True
+
+
+def test_o_separador_do_csv_nunca_colide_com_o_decimal():
+    """Separador igual ao decimal partiria toda celula numerica em duas. Vale para idioma novo."""
+    for idioma in formato.CONVENCOES:
+        dialeto = formato.dialeto_csv(idioma)
+        assert dialeto.separador != dialeto.decimal, f"{idioma}: separador e decimal iguais"
+
+
+# ------------------------------------------------------------------------------------------------
+# 4. As duas implementacoes: mesma API, e concordancia medida.
+# ------------------------------------------------------------------------------------------------
+
+sem_node = pytest.mark.skipif(shutil.which("node") is None, reason="node indisponivel")
+
+
+def _rodar_no_node(tmp_path, corpo: str, dados) -> object:
+    """Roda um pedaco de JavaScript contra o modulo de verdade e devolve o JSON que ele imprime.
+
+    Os dados vao por ARQUIVO e nao por argumento: a tabela cruzada tem mais de mil casos, e o Windows
+    reprova linha de comando longa com "o nome do arquivo ou a extensao e muito grande" -- o que
+    parece defeito do teste e e limite do sistema.
+    """
+    entrada = tmp_path / "casos.json"
+    entrada.write_text(json.dumps(dados), encoding="utf-8")
+    script = tmp_path / "prova.mjs"
+    script.write_text(
+        f'import * as formato from "{MODULO_JS}";\n'
+        'import { readFileSync } from "node:fs";\n'
+        'const casos = JSON.parse(readFileSync(process.argv[2], "utf-8"));\n'
+        f"{corpo}\n",
+        encoding="utf-8")
+    saida = subprocess.run(["node", str(script), str(entrada)], capture_output=True, text=True,
+                           check=True, encoding="utf-8").stdout
+    return json.loads(saida)
+
+
+@sem_node
+def test_as_duas_implementacoes_exportam_os_mesmos_seis_nomes(tmp_path):
+    """API "igual" conferida por tradutor de nome nao e API igual: a comparacao e por igualdade exata.
+
+    Motivo esperado, se falhar: alguem renomeou uma das seis em um dos lados, ou escreveu a versao em
+    JavaScript em camelCase -- e dai "a mesma API" vira uma frase, nao um fato.
+    """
+    from formato_sitios import API
+
+    nomes = _rodar_no_node(tmp_path, 'console.log(JSON.stringify(Object.keys(formato).filter((k) => typeof formato[k] === "function")));', [])
+    assert API <= set(nomes), f"faltam em formato.js: {sorted(API - set(nomes))}"
+    assert API <= {nome for nome in dir(formato) if callable(getattr(formato, nome))}, (
+        f"faltam em formato.py: {sorted(API - set(dir(formato)))}"
+    )
+    # E o `convencao`, que os dois tambem expoem, para idioma desconhecido estourar nos dois lados.
+    assert "convencao" in nomes
+
+
+# Empates exatos em binario, onde os tres motores (Python, `Intl` e `toFixed`) discordam. Ficam FORA
+# da tabela de concordancia e ganham caso proprio logo abaixo.
+EMPATES = ((0.5, 0), (2.5, 0), (-0.5, 0), (-2.5, 0), (1234.5, 0), (-1234.5, 0), (0.125, 2),
+           (-0.125, 2), (2.675, 2), (1.005, 2), (0.15, 1), (0.25, 1), (0.35, 1), (-0.25, 1),
+           (1.0625, 3))
+
+
+def _empate(valor, casas) -> bool:
+    """O valor cai exatamente no meio da ultima casa? Entao os motores podem divergir."""
+    return (valor, casas) in EMPATES
+
+
+@sem_node
+def test_os_dois_motores_concordam_fora_do_empate_exato(tmp_path):
+    """EIXO 3: a mesma tabela de valores pelos dois motores, nos dois idiomas.
+
+    O que isto mede: `formato.py` formata com o Python e `formato.js` formata com o `Intl`. Os dois
+    foram escolhidos de proposito -- trocar o motor do JavaScript mudaria o texto que a tela mostra
+    hoje --, e por isso a concordancia nao pode ser SUPOSTA. Aqui ela e medida.
+    """
+    casos = [{"idioma": idioma, "v": v, "casas": casas, "minimo": minimo, "milhar": milhar}
+             for idioma in sorted(formato.CONVENCOES)
+             for v in VALORES
+             for casas in (0, 1, 2, 3)
+             for minimo in (None, 0, 1)
+             for milhar in (True, False)
+             if not _empate(v, casas)]
+    js = _rodar_no_node(
+        tmp_path,
+        'console.log(JSON.stringify(casos.map((c) => formato.numero(c.v, c.casas, '
+        "{ milhar: c.milhar, minimo: c.minimo, idioma: c.idioma }))));",
+        casos)
+    divergem = [(caso, texto) for caso, texto in zip(casos, js, strict=True)
+                if formato.numero(caso["v"], caso["casas"], milhar=caso["milhar"],
+                                  minimo=caso["minimo"], idioma=caso["idioma"]) != texto]
+    assert not divergem, (
+        f"{len(divergem)} de {len(casos)} caso(s) em que os dois motores escrevem o numero diferente:\n"
+        + "\n".join(f"  {c['idioma']} v={c['v']} casas={c['casas']} minimo={c['minimo']} "
+                    f"milhar={c['milhar']}: python="
+                    f"{formato.numero(c['v'], c['casas'], milhar=c['milhar'], minimo=c['minimo'], idioma=c['idioma'])!r} "
+                    f"js={t!r}" for c, t in divergem[:20])
+    )
+    assert len(casos) > 900, f"so {len(casos)} caso(s); a tabela encolheu e deixou de medir"
+
+
+# ------------------------------------------------------------------------------------------------
+# 5. OS FUROS, cada um com caso executavel que AFIRMA a divergencia que existe hoje.
+#
+# Nenhum destes e "deixa passar": e divida com endereco. Caso que afirma a divergencia e melhor que
+# uma frase dizendo que ela existe, por dois motivos: ele prova que a medicao foi feita, e ele fica
+# vermelho no dia em que alguem mudar o comportamento sem decidir.
+# ------------------------------------------------------------------------------------------------
+
+@sem_node
+def test_furo_no_empate_exato_os_dois_motores_divergem(tmp_path):
+    """FURO 1: Python arredonda para o PAR e o `Intl` arredonda para LONGE DO ZERO.
+
+    `formato.numero(0.125, 2)` da "0,12" em Python e "0,13" em JavaScript. A divergencia ja existia em
+    `27d43df` -- `report._fmt` (Python) contra `api.js fmt` (`Intl`) -- e esta PR nao a cria nem a
+    conserta: consertar qualquer um dos lados MUDARIA numero em portugues, que e o que esta PR nao
+    faz. Sai no passo 6 ou 7, com a decisao de qual dos dois e a convencao do produto.
+
+    Este caso afirma que ela EXISTE. Se alguem alinhar os dois motores, ele fica vermelho, e a decisao
+    aparece em vez de o relatorio mudar de numero em silencio.
+    """
+    casos = [{"v": v, "casas": c} for v, c in EMPATES]
+    js = _rodar_no_node(tmp_path, "console.log(JSON.stringify(casos.map((c) => formato.numero(c.v, c.casas, { milhar: false }))));", casos)
+    divergem = [(c["v"], c["casas"], formato.numero(c["v"], c["casas"], milhar=False), t)
+                for c, t in zip(casos, js, strict=True)
+                if formato.numero(c["v"], c["casas"], milhar=False) != t]
+    assert len(divergem) >= 10, (
+        f"so {len(divergem)} de {len(casos)} empate(s) divergem. Se os dois motores passaram a "
+        "concordar, alguem mudou o arredondamento de um dos lados -- o que muda numero em portugues. "
+        "Decida aqui: ou a mudanca e intencional e este furo sai, ou ela e regressao."
+    )
+    # E a direcao da divergencia e a medida: o Python para o par, o JavaScript para longe do zero.
+    assert formato.numero(0.125, 2, milhar=False) == "0,12", "Python deixou de arredondar para o par"
+    assert ("0,13" in [t for (v, c, _p, t) in divergem if (v, c) == (0.125, 2)]), (
+        "JavaScript deixou de arredondar para longe do zero"
+    )
+
+
+def test_furo_nivel_comma_com_inteiro_divergiria_da_forma_antiga():
+    """FURO 2: `str(round(v, 2))` com `int` nao tem casa decimal nenhuma, e `numero` tem.
+
+    `str(round(0, 2))` e "0"; `formato.numero(0, 2, milhar=False, minimo=1)` e "0,0". Os tres sitios de
+    `nivel.py` recebem `float` sempre -- medido: `corr()` devolve DOUBLE e `estatistica.spearman_ci`
+    devolve `math.tanh`, que e `float` por definicao --, e por isso `_comma` chama `float(value)`
+    antes. Este caso afirma a divergencia que existiria sem esse `float`.
+    """
+    for inteiro in (0, 1, 97905, -3):
+        assert _antigo_arredonda(inteiro) != formato.numero(inteiro, 2, milhar=False, minimo=1), (
+            f"{inteiro}: as duas formas passaram a concordar para int; o `float()` de `_comma` "
+            "deixou de ser necessario e a justificativa dele precisa ser reescrita"
+        )
+    # E a garantia do tipo, medida na fonte: `spearman_ci` devolve `float`, nao `int`.
+    from safe_analytics import estatistica as est
+
+    intervalo = est.spearman_ci(0.0, 100)
+    assert intervalo is not None and all(isinstance(x, float) for x in intervalo)
+    assert isinstance(math.tanh(0), float)
+
+
+@sem_node
+def test_furo_a_data_da_tela_tem_virgula_e_a_do_documento_nao(tmp_path):
+    """FURO 3: `api.fmtDate` escreve "31/12/2026, 20:45" e o documento escreve "31/12/2026 23:45".
+
+    Medido, nao suposto: em pt-BR, `toLocaleString` com `dateStyle`/`timeStyle` poe VIRGULA entre a
+    data e a hora. Por isso `fmtDate` NAO passou a chamar `formato.data_hora` -- unificar as duas
+    mudaria texto em portugues na tela, e esta PR nao muda texto em portugues. O que `fmtDate` ganhou
+    do modulo foi o IDIOMA, que deixou de estar escrito a mao.
+
+    Sai no passo 6 ou 7, junto com a decisao de qual separador e o do produto.
+    """
+    tela, documento = _rodar_no_node(
+        tmp_path,
+        'const d = new Date("2026-12-31T23:45:07Z");\n'
+        'console.log(JSON.stringify([d.toLocaleString(formato.IDIOMA_PADRAO, { dateStyle: "short", timeStyle: "short" }), formato.data_hora(d)]));',
+        [])
+    assert ", " in tela, "a tela deixou de separar data e hora com virgula; decida se o documento acompanha"
+    assert ", " not in documento, "o documento ganhou virgula entre data e hora"
+    assert tela.replace(", ", " ") == documento, (
+        f"tela {tela!r} e documento {documento!r} diferem em mais do que o separador -- a divergencia "
+        "cresceu e deixou de ser so um caractere"
+    )
+
+
+@sem_node
+def test_furo_a_notacao_compacta_fica_fora_do_modulo(tmp_path):
+    """FURO 4: "1,2 mi" tem uma PALAVRA dentro, e palavra e o catalogo de mensagens do passo 6.
+
+    `api.fmtCompact` continua no `Intl` com `notation: "compact"`, e `report._compact` continua com os
+    sufixos " mil", " mi" e " bi" escritos em `report.py`. Os dois sao texto em portugues; mover a
+    escolha da palavra para o modulo de formato seria comecar o catalogo de mensagens aqui.
+
+    O que o modulo ja da a eles e o idioma. Este caso afirma que a palavra ainda nao passa pelo modulo.
+    """
+    assert not hasattr(formato, "compacto"), "o modulo ganhou notacao compacta; o furo precisa sair"
+    nomes = _rodar_no_node(tmp_path, 'console.log(JSON.stringify(Object.keys(formato)));', [])
+    assert "compacto" not in nomes and "compact" not in nomes
+    # E os sufixos continuam em report.py, onde o passo 6 vai acha-los.
+    fonte = (RAIZ / "src" / "safe_analytics" / "report.py").read_text(encoding="utf-8")
+    assert '" bi"' in fonte and '" mi"' in fonte and '" mil"' in fonte
+
+
+def test_furo_o_texto_do_grafico_nao_e_alcancavel_por_extrator_de_texto():
+    """FURO 5: eixo e rotulo de grafico viram PIXEL, e nenhum golden de texto os le.
+
+    O grafico sai do matplotlib como PNG e entra no .docx e no PDF como imagem. Entao `fatia_da_rosca`
+    e os formatadores de eixo de `report._chart` nao aparecem em no de texto nenhum, e a
+    unica rede que eles tem e caso unitario direto -- que existe, logo acima.
+
+    Este caso MEDE a cegueira, em vez de afirma-la: desenha a rosca e confere que a saida e PNG, isto
+    e, que o texto dela nao e texto em lugar nenhum.
+    """
+    from safe_analytics.report import _chart
+
+    painel = {"id": "p", "titulo": "Rosca", "tipo": "rosca", "visual": {"rotulos": True}}
+    resultado = {"colunas": ["categoria", "valor"], "linhas": [["A", 60.0], ["B", 25.0], ["C", 15.0]]}
+    png = _chart(painel, resultado, "#1c5cab")
+    assert png is not None and png[:4] == b"\x89PNG", "a rosca deixou de ser PNG"
+    # O texto da fatia NAO esta nos bytes como texto: se estivesse, um extrator o alcancaria.
+    assert b"42,3%" not in png and b"60,0%" not in png
