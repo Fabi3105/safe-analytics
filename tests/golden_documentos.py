@@ -356,8 +356,16 @@ def textos_do_pdf(dados: bytes) -> list[str]:
 
 # O UNICO item mascarado na comparacao, e com motivo MEDIDO.
 #
-# O `sha256` do dossie NAO e reproduzivel entre execucoes da mesma base: medido, uma divergencia a
-# cada dezesseis geracoes da base de qualidade. A causa esta em `integridade.vazios[].qui2`, que o
+# O `sha256` do dossie NAO e reproduzivel entre execucoes da MESMA base. MEDIDO assim: 40 geracoes
+# identicas da base de qualidade (relogio, uuid e data do arquivo congelados), comparando o dossie
+# campo por campo E o texto dos dois entregaveis SEM mascara -- 3 divergencias em 39 comparacoes, com
+# so DOIS valores distintos de hash, porque a instabilidade e binaria.
+#
+# (A primeira versao deste comentario dizia "uma a cada dezesseis". Aquilo era UMA observacao -- um
+# laco que repetia ate divergir, e divergiu na 16a -- apresentada como frequencia. Numero que vai
+# para decisao precisa do metodo junto.)
+#
+# A causa esta em `integridade.vazios[].qui2`, que o
 # dossie guarda em precisao total (`audit_checks._missing_pattern`, `float(chi)`) e vem de soma paralela --
 # os ultimos digitos mudam conforme a ordem da soma (`0.2914507772020726` contra
 # `0.29145077720207263`). O `sha256` cobre o JSON inteiro, entao ele muda junto.
@@ -367,7 +375,16 @@ def textos_do_pdf(dados: bytes) -> list[str]:
 # aplicada as linhas de painel, e nao ao dossie inteiro. Aplica-la aqui MUDARIA o hash gravado de todo
 # dossie ja emitido, e isso nao e decisao desta PR: esta no relatorio como achado.
 #
-# A mascara e ESTREITA de proposito -- um item por dossie, nenhum no relatorio --, e
+# A MESMA medicao responde o que a mascara esconde ALEM do hash: nas 39 comparacoes, com a mascara
+# DESLIGADA, o unico item de texto que variou foi este, nos dois formatos, e o unico campo do dossie
+# que variou foi o `qui2`. Nada vizinho, nada mais.
+#
+# E a instabilidade e so da base de qualidade: medido, `vendas` e `pequena` nao tem nenhuma linha em
+# `integridade.vazios`, entao nao tem `qui2` e nao tem como divergir. O `qui2` TAMBEM e impresso no
+# documento, mas arredondado para uma casa ("0,3"), entao o numero que a pessoa le e estavel mesmo
+# quando os ultimos bits mudam: a instabilidade chega ao artefato por um canal so, o `sha256`.
+#
+# A mascara e ESTREITA de proposito -- um item por dossie, nenhum no relatorio, 6 de 4547 itens --, e
 # `test_a_mascara_do_hash_cobre_exatamente_um_item` confere a contagem. Mascara larga seria cegueira
 # com nome bonito, que e justamente o que os pisos existem para impedir.
 HASH_DO_DOSSIE = re.compile(r"^([^\t]+\tHash deste dossiê: )[0-9a-f]{64}$")

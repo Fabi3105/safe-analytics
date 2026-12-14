@@ -223,8 +223,8 @@ def test_a_mascara_do_hash_cobre_exatamente_um_item(entregues, nome):
     Um item por dossie, zero no relatorio. Mascara que crescesse engoliria texto de verdade com o
     golden verde -- seria cegueira declarada, que e pior que cegueira por acidente, porque tem alibi.
 
-    O motivo da mascara esta em `golden_documentos.HASH_DO_DOSSIE`: o `sha256` do dossie cobre um float
-    de soma paralela em precisao total e muda sozinho a cada dezesseis geracoes, medido.
+    O motivo da mascara, com o metodo, esta em `golden_documentos.HASH_DO_DOSSIE`: o `sha256` do
+    dossie cobre um float de soma paralela em precisao total e varia em 3 de 39 comparacoes.
     """
     arquivos, _ = entregues
     itens = golden.sequencia(nome, arquivos[nome])
@@ -243,8 +243,8 @@ def test_a_mascara_do_hash_cobre_exatamente_um_item(entregues, nome):
 def test_o_hash_do_dossie_depende_do_ultimo_bit_de_um_float_de_soma_paralela():
     """FURO DECLARADO, com caso executavel: por que o hash do dossie fica fora da comparacao.
 
-    Nao da para afirmar a instabilidade direto -- ela aparece uma vez a cada dezesseis geracoes, e
-    teste que precisa de dezesseis geracoes de dossie para falhar e teste que ninguem roda. Entao o
+    Nao da para afirmar a instabilidade direto -- medida, ela aparece em 3 de 39 geracoes, e teste
+    que precisa de dezenas de geracoes de dossie para falhar e teste que ninguem roda. Entao o
     caso afirma o MECANISMO, que e deterministico: o dossie guarda `qui2` em precisao total, o hash
     cobre o JSON inteiro, e um unico bit a menos no float muda o hash.
 
