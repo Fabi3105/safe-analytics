@@ -51,10 +51,15 @@ RAIZ = Path(__file__).resolve().parents[1]
 FONTE = RAIZ / "src" / "safe_analytics"
 FRASE = "frase-de-teste-123"
 
-# PISO DE CEGUEIRA da amostra: quantos floats o dossie desta base tem de ter, no minimo. Medido
-# nesta base (96) e folgado de proposito -- ele mede COLAPSO (dossie que parasse de trazer numero),
-# e nao variacao. Sem ele, um dossie vazio de numeros passaria por "nenhum float quebrou o hash", e
-# concordancia sobre estrutura vazia concorda com tudo.
+# PISO DE CEGUEIRA da amostra: quantos floats do dossie desta base tem de poder carregar ruido de
+# soma paralela, no minimo. MEDIDO nesta base: 103 floats, dos quais 96 carregam ruido e 7 nao --
+# os 7 valem exatamente 0.0 (`conciliacao.colunas[].diferenca`,
+# `integridade.duplicadas_negocio.taxa`, `sensibilidade[].variacao`, todos zerados quando nada
+# diverge), e zero exato nao tem ultimo bit para a soma paralela mexer.
+#
+# O piso e folgado de proposito (96 medidos contra 40 exigidos): ele mede COLAPSO -- dossie que
+# parasse de trazer numero --, e nao variacao. Sem ele, um dossie vazio de numeros passaria por
+# "nenhum float quebrou o hash", e concordancia sobre estrutura vazia concorda com tudo.
 PISO_DE_FLOATS = 40
 
 # O endereco em que a divergencia foi MEDIDA em `8a9a209`. Exigido por nome porque e ele que liga
@@ -158,6 +163,17 @@ def test_a_amostra_fixa_ainda_toca_o_caminho_que_divergia(gravado):
         f"a amostra fixa envelheceu: o dossie tem {len(floats)} float(s) e o piso e "
         f"{PISO_DE_FLOATS}. Dossie sem numero concorda com tudo, e a varredura abaixo mediria vazio."
     )
+    # E a razao de cada campo EXCLUIDO continua sendo "zero exato". Campo excluido por cair na BORDA
+    # da celula de nove digitos seria noticia: nao e defeito, mas quer dizer que a amostra fixa
+    # andou, e quem olhar depois precisa saber disso em vez de descobrir sozinho.
+    _com_ruido, sem_ruido = _ruido_de_soma_paralela(floats)
+    na_borda = [item for item in sem_ruido if "borda" in item]
+    assert not na_borda, (
+        f"a amostra fixa envelheceu: {len(na_borda)} campo(s) caiu(ram) na borda da celula de nove "
+        f"digitos: {na_borda[:5]}. Isto NAO e defeito do produto -- e um valor desta base sintetica "
+        "que passou a ficar a menos de um ULP da borda do arredondamento. Confira e atualize a nota "
+        "do piso, que ate aqui media 103 floats, 96 com ruido e 7 zerados."
+    )
     medidos = [endereco for endereco in floats if endereco.endswith(CAMPO_MEDIDO)]
     assert medidos, (
         f"a amostra fixa envelheceu: nenhum campo {CAMPO_MEDIDO!r} no dossie. Era nele que a "
@@ -192,43 +208,90 @@ def test_a_regra_de_canonicalizacao_mexe_mesmo_nesta_amostra(gravado):
 # O CASO PRINCIPAL: ruido de um ULP nao muda o selo.
 # ------------------------------------------------------------------------------------------------
 
-def test_ruido_de_um_ulp_em_qualquer_float_nao_muda_o_hash_do_dossie(gravado):
-    """O hash do dossie e invariante ao ruido de soma paralela, campo a campo, no dossie inteiro.
+def _um_ulp_adiante(valor: float) -> float:
+    return math.nextafter(valor, math.inf)
+
+
+def _mesma_celula(a: float, b: float) -> bool:
+    """Dois floats caem na MESMA celula de nove digitos significativos?
+
+    ORACULO INDEPENDENTE, de proposito: a conta esta escrita aqui, no teste, e nao vem de
+    `evidence.valor_canonico`. Guarda que pergunta ao proprio codigo sob teste qual deveria ser a
+    resposta concorda com ele ate quando ele esta errado -- foi medido: com a regra do produto
+    ANULADA por mutacao, um oraculo tirado dela classificava TODO campo como "fora da celula", a
+    varredura pulava todos, e o caso reprovava pelo piso de cegueira em vez de pela asercao do hash.
+    Vermelho certo pelo motivo errado. Com a conta escrita aqui, a mutacao cai onde deve.
+
+    Isto nao e a segunda regra de canonicalizacao que o produto nao pode ter: o produto continua com
+    uma so (`tests/test_hash_do_dossie.py::test_a_regra_de_canonicalizacao_nao_tem_copia_no_fonte`
+    varre `src/` e cobra isso). Esta aqui e a REFERENCIA contra a qual a do produto e medida.
+    """
+    return f"{a:.{DIGITOS_SIGNIFICATIVOS}g}" == f"{b:.{DIGITOS_SIGNIFICATIVOS}g}"
+
+
+def _ruido_de_soma_paralela(floats: dict[str, float]) -> tuple[dict[str, float], list[str]]:
+    """Os campos que PODEM carregar ruido de soma paralela, e os que nao podem, com o motivo.
+
+    Soma paralela mexe nos ultimos bits de uma magnitude; ela nao transforma zero exato em outra
+    coisa. Entao campo que vale 0.0 nao tem ruido para modelar -- `math.nextafter(0.0, inf)` e
+    5e-324, que nao e "o mesmo numero com outro ultimo bit", e sim outro numero. MEDIDO nesta
+    amostra: 7 de 103 campos sao desse tipo (`conciliacao.colunas[].diferenca`,
+    `integridade.duplicadas_negocio.taxa`, `sensibilidade[].variacao` -- todos zerados quando nada
+    diverge). Perturba-los mediria uma coisa que o produto nunca produz.
+    """
+    com_ruido, sem_ruido = {}, []
+    for endereco, valor in sorted(floats.items()):
+        vizinho = _um_ulp_adiante(valor)
+        if valor == 0.0 or not math.isfinite(vizinho) or vizinho == valor:
+            sem_ruido.append(f"{endereco}={valor!r} (sem ultimo bit para mexer)")
+        elif not _mesma_celula(valor, vizinho):
+            sem_ruido.append(f"{endereco}={valor!r} (na borda da celula de nove digitos)")
+        else:
+            com_ruido[endereco] = vizinho
+    return com_ruido, sem_ruido
+
+
+def test_ruido_de_soma_paralela_em_qualquer_float_nao_muda_o_hash_do_dossie(gravado):
+    """O hash do dossie e invariante ao ruido de soma paralela, no dossie INTEIRO e campo a campo.
 
     Varre TODOS os floats, e nao so o `qui2`: a causa medida foi uma soma paralela, e o produto soma
     em paralelo em mais de um lugar (media, desvio, quantil, qui-quadrado). Guarda que cobrisse so o
     campo conhecido deixaria o proximo campo instavel passar.
 
+    A ASERCAO PRINCIPAL VEM PRIMEIRO, e sobre o dossie inteiro de uma vez; a varredura por campo vem
+    depois, so para NOMEAR o culpado. A ordem foi medida por mutacao: com a varredura por campo na
+    frente, a regra quebrada fazia todo campo cair no ramo "fora da celula" e o caso reprovava pelo
+    piso de cegueira, mandando quem lesse olhar a base sintetica em vez da regra.
+
     Motivo esperado, se falhar: a canonicalizacao do hash (`evidence.hash_do_dossie`) parou de ser
-    aplicada, ou passou a ser aplicada so a uma parte da estrutura. A mensagem nomeia o endereco.
+    aplicada, ou passou a ser aplicada so a uma parte da estrutura.
     """
     esperado = hash_do_dossie(gravado)
     floats = floats_por_endereco(gravado)
-    na_borda, conferidos = [], 0
-    for endereco, valor in sorted(floats.items()):
-        vizinho = math.nextafter(valor, math.inf)
-        if not math.isfinite(vizinho) or vizinho == valor:
-            continue
-        # PREMISSA, por campo: um ULP tem de caber dentro da mesma celula de arredondamento de nove
-        # digitos. Valor que caia exatamente na borda muda de forma canonica por motivo legitimo, e
-        # ai o caso dele nao mede ruido -- ele e anotado, nao silenciado.
-        if valor_canonico(vizinho) != valor_canonico(valor):
-            na_borda.append(endereco)
-            continue
-        perturbado = _trocar(gravado, endereco, vizinho)
-        assert canonico(perturbado) == canonico(gravado), f"a forma canonica mudou em {endereco}"
-        assert hash_do_dossie(perturbado) == esperado, (
-            f"um ULP em {endereco} mudou o hash do dossie ({valor!r} -> {vizinho!r}). O selo voltou "
-            "a depender do ultimo bit de um float de soma paralela: o mesmo dossie, calculado de "
-            "novo, da hash diferente, e a revisao do auditor presa ao hash antigo e desligada."
-        )
-        conferidos += 1
+    com_ruido, sem_ruido = _ruido_de_soma_paralela(floats)
 
-    assert conferidos >= PISO_DE_FLOATS, (
-        f"a amostra fixa envelheceu: so {conferidos} de {len(floats)} float(s) puderam ser "
-        f"perturbados (piso {PISO_DE_FLOATS}); {len(na_borda)} caiu(ram) na borda do arredondamento: "
-        f"{na_borda[:5]}. Com poucos campos conferidos, este caso deixou de ser varredura."
+    assert len(com_ruido) >= PISO_DE_FLOATS, (
+        f"a amostra fixa envelheceu: so {len(com_ruido)} de {len(floats)} float(s) podem carregar "
+        f"ruido de soma paralela (piso {PISO_DE_FLOATS}). Fora: {sem_ruido[:6]}. Com poucos campos, "
+        "este caso deixou de ser varredura."
     )
+
+    # 1. O dossie INTEIRO, com ruido em cada campo que pode carrega-lo. Nenhum ramo, nenhum pulo.
+    tudo = copy.deepcopy(gravado)
+    for endereco, vizinho in com_ruido.items():
+        tudo = _trocar(tudo, endereco, vizinho)
+    assert hash_do_dossie(tudo) == esperado, (
+        f"ruido de um ULP em {len(com_ruido)} float(s) do dossie mudou o hash. O selo voltou a "
+        "depender do ultimo bit de float de soma paralela: o mesmo dossie, calculado de novo, da "
+        "hash diferente, e a revisao do auditor presa ao hash antigo e desligada."
+    )
+
+    # 2. Campo a campo, para a mensagem nomear QUAL campo quebrou no dia em que algum quebrar.
+    for endereco, vizinho in com_ruido.items():
+        assert hash_do_dossie(_trocar(gravado, endereco, vizinho)) == esperado, (
+            f"ruido de um ULP em {endereco} mudou o hash do dossie "
+            f"({floats[endereco]!r} -> {vizinho!r})."
+        )
 
 
 def test_a_perturbacao_de_um_ulp_muda_mesmo_os_bytes_do_dossie(gravado):
@@ -239,8 +302,9 @@ def test_a_perturbacao_de_um_ulp_muda_mesmo_os_bytes_do_dossie(gravado):
     so o passo canonico e que o faz voltar a ser igual.
     """
     floats = floats_por_endereco(gravado)
-    endereco = next(e for e in sorted(floats) if e.endswith(CAMPO_MEDIDO))
-    vizinho = math.nextafter(floats[endereco], math.inf)
+    com_ruido, _sem = _ruido_de_soma_paralela(floats)
+    endereco = next(e for e in sorted(com_ruido) if e.endswith(CAMPO_MEDIDO))
+    vizinho = com_ruido[endereco]
     perturbado = _trocar(gravado, endereco, vizinho)
     cru = lambda d: json.dumps(d, ensure_ascii=False, sort_keys=True, default=str)  # noqa: E731
     assert cru(perturbado) != cru(gravado), (
