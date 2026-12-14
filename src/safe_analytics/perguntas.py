@@ -20,6 +20,7 @@ import numpy as np
 from scipy import stats as scipy_stats
 
 from . import estatistica as est
+from . import formato
 from . import ficha, pesos
 from .analysis import UNIT_PRICE, is_summable, run_panel
 from .connectors import VIEW_NAME
@@ -107,7 +108,7 @@ def _lit(value) -> str:
 def _num(value, digits: int = 2) -> str:
     if value is None or (isinstance(value, float) and not math.isfinite(value)):
         return "-"
-    return f"{float(value):,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return formato.numero(float(value), digits)
 
 
 def _value(value, spec: dict) -> str:

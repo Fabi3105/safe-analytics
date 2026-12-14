@@ -1,0 +1,95 @@
+// Formatacao de numero e de data por idioma. O unico lugar da interface.
+//
+// Gemeo de `src/safe_analytics/formato.py`, com a MESMA API, nome por nome: `numero`, `inteiro`,
+// `percentual`, `data`, `data_hora` e `dialeto_csv`. Os nomes ficam em snake_case, e nao no
+// camelCase usual de JavaScript, de proposito: API "igual" conferida por tradutor de nome nao e API
+// igual, e `tests/test_formato.py` compara os dois conjuntos de nomes por igualdade exata.
+//
+// ESTA PR NAO TRADUZ NADA. `pt-BR` e o padrao e o comportamento em portugues e identico ao de
+// 27d43df; `en-US` existe definido e nada o usa ainda.
+//
+// POR QUE O NUMERO VEM DO `Intl` E A DATA NAO. O numero usa `Intl.NumberFormat`, que e exatamente o
+// que `api.js`, `AuditPage.jsx`, `App.jsx`, `Chart.jsx` e `painel.jsx` ja usavam -- trocar o motor
+// mudaria o texto na tela, e esta PR nao muda texto em portugues. A data NAO usa `dateStyle`, porque
+// `dateStyle: "short"` em en-US da `12/31/26`, com ano de dois digitos, e o Python da `12/31/2026`:
+// seriam duas convencoes com o mesmo nome. Entao o padrao de data mora na convencao, igual ao Python,
+// e `_aplicar` o escreve. `tests/test_formato.py` compara os dois motores numa tabela de
+// valores, nos dois idiomas, e mede a concordancia em vez de supo-la.
+//
+// O QUE ESTE MODULO NAO FAZ: nao le numero digitado (o `parseNumber` de `App.jsx` e contrato de
+// leitura), nao ordena (`chartRules.js` usa `localeCompare` para ORDENAR rotulo, colacao e passo 6 ou
+// 7) e nao escolhe a palavra da notacao compacta ("mil", "mi", "bi"), que e texto de interface e
+// entra com o catalogo de mensagens do passo 6.
+
+export const IDIOMA_PADRAO = "pt-BR";
+
+export const CONVENCOES = {
+  "pt-BR": { milhar: ".", decimal: ",", data: "%d/%m/%Y", data_hora: "%d/%m/%Y %H:%M", csv_separador: ";", csv_decimal: ",", csv_bom: true },
+  // Relogio de 24 horas tambem em en-US: `%I:%M %p` imprimiria "PM", que e texto de interface em
+  // ingles. So a ordem da data muda aqui.
+  "en-US": { milhar: ",", decimal: ".", data: "%m/%d/%Y", data_hora: "%m/%d/%Y %H:%M", csv_separador: ",", csv_decimal: ".", csv_bom: true },
+};
+
+// Idioma desconhecido estoura em vez de cair no padrao: cair no padrao mostraria numero em portugues
+// com aparencia plausivel para quem pediu outra lingua.
+export const convencao = (idioma = IDIOMA_PADRAO) => {
+  const modo = CONVENCOES[idioma];
+  if (!modo) throw new Error(`Idioma sem convenção de formato: ${idioma}. Conhecidos: ${Object.keys(CONVENCOES).sort().join(", ")}.`);
+  return modo;
+};
+
+const dois = (valor) => String(valor).padStart(2, "0");
+
+const _aplicar = (padrao, momento) => {
+  const partes = { "%d": dois(momento.getDate()), "%m": dois(momento.getMonth() + 1), "%Y": String(momento.getFullYear()), "%H": dois(momento.getHours()), "%M": dois(momento.getMinutes()) };
+  return padrao.replace(/%[dmYHM]/g, (chave) => partes[chave]);
+};
+
+// `Intl.NumberFormat` e caro de construir, e a tela chama `numero` por celula de tabela.
+const cache = new Map();
+const formatador = (idioma, minimas, maximas, milhar) => {
+  const chave = `${idioma}|${minimas}|${maximas}|${milhar}`;
+  if (!cache.has(chave)) cache.set(chave, new Intl.NumberFormat(idioma, { minimumFractionDigits: minimas, maximumFractionDigits: maximas, useGrouping: milhar }));
+  return cache.get(chave);
+};
+
+/**
+ * Numero com casas fixas e separador de milhar: 1.234,56 em pt-BR, 1,234.56 em en-US.
+ *
+ * `casas` e quantas casas arredondar; `minimo` e quantas sobram depois de tirar zero a direita, e
+ * por padrao e `casas` (nao tira nenhum). Os dois existem porque o produto tinha tres politicas de
+ * arredondamento medidas, e junta-las numa so mudaria numero na tela -- veja o gemeo em Python.
+ */
+export const numero = (valor, casas = 2, { milhar = true, minimo = null, idioma = IDIOMA_PADRAO } = {}) => {
+  convencao(idioma);
+  const minimas = minimo === null || minimo > casas ? casas : minimo;
+  return formatador(idioma, minimas, casas, milhar).format(valor);
+};
+
+/** Inteiro com separador de milhar e nenhuma casa decimal: 97.905 em pt-BR. */
+export const inteiro = (valor, { idioma = IDIOMA_PADRAO } = {}) => numero(valor, 0, { idioma });
+
+/**
+ * Percentual JA EM PONTOS PERCENTUAIS, com o sinal: 42,0%.
+ *
+ * Recebe 42 e nao 0,42, igual ao gemeo em Python: funcao que multiplicasse por dentro erraria por
+ * cem em metade das chamadas, calada, e numero cem vezes maior tem a mesma cara de numero certo.
+ */
+export const percentual = (valor, casas = 1, { minimo = null, idioma = IDIOMA_PADRAO } = {}) => `${numero(valor, casas, { minimo, idioma })}%`;
+
+/** So a data: 31/12/2026 em pt-BR, 12/31/2026 em en-US. */
+export const data = (momento, { idioma = IDIOMA_PADRAO } = {}) => _aplicar(convencao(idioma).data, momento);
+
+/** Data e hora: 31/12/2026 23:45 em pt-BR, 12/31/2026 23:45 em en-US. */
+export const data_hora = (momento, { idioma = IDIOMA_PADRAO } = {}) => _aplicar(convencao(idioma).data_hora, momento);
+
+/**
+ * As tres escolhas do CSV entregue ao cliente.
+ *
+ * O BOM nao muda com o idioma, e isso e decisao: ele diz ao Excel que o arquivo e UTF-8, e sem ele o
+ * Excel de qualquer idioma abre acento quebrado. E marca de codificacao, nao convencao de locale.
+ */
+export const dialeto_csv = (idioma = IDIOMA_PADRAO) => {
+  const modo = convencao(idioma);
+  return { separador: modo.csv_separador, decimal: modo.csv_decimal, bom: modo.csv_bom };
+};

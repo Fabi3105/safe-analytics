@@ -118,7 +118,7 @@ FURO_DECLARADO = (
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
      "nem um, e a guarda de premissa pega rename nao declarado.",
      "nao sai: a guarda propria e mais forte do que esta varredura seria"),
-    ("tests/*.py", 46,
+    ("tests/*.py", 50,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
@@ -232,7 +232,7 @@ CANARIOS = (
     ("frontend/src/AuditPage.jsx", "card empty"),
     ("frontend/src/App.jsx", "./LogoEditor.jsx"),
     ("frontend/src/App.jsx", "identidade"),
-    ("frontend/src/AuditPage.jsx", "${(value * 100).toLocaleString(\"pt-BR\", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%"),
+    ("frontend/src/AuditPage.jsx", "${AVISO_NAO_RECONHECIDO}: ${codigo ?? \"campo ausente\"}"),
     # `.js` era o sufixo desprotegido: os oito canarios acima moram em `.py` e em `.jsx`, e o piso
     # de arquivos era sustentado pelos 51 `.py`. Com isso, declarar `.js` como sem literal apagava
     # cinco arquivos de producao da varredura e uma violacao gravada em `api.js` passava calada.
@@ -311,35 +311,35 @@ PERMITIDOS = (
               "homonimo: cabecalho da coluna da tabela descritiva do PDF"),
     Permitido("src/safe_analytics/evidence.py", "Média", (385,), 1, HOMONIMO,
               "homonimo: medida recomendada (Media ou Mediana), enum de outra coisa, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Média", (2149,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Média", (2150,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Alta", (2149,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Alta", (2150,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Baixa", (2149,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Baixa", (2150,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/AuditPage.jsx", "Média", (252, 254), 2, HOMONIMO,
+    Permitido("frontend/src/AuditPage.jsx", "Média", (253, 255), 2, HOMONIMO,
               "homonimo: cabecalho da coluna de media estatistica nas duas tabelas"),
     Permitido("frontend/src/Perguntas.jsx", "Média", (8,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao oferecida na pergunta"),
     # 2. CHAVES GRAVADAS NO COFRE: duas linhas, oito literais, formato de arquivo congelado.
-    Permitido("src/safe_analytics/evidence.py", "Reproduzido", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Reproduzido", (37,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Divergente", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Divergente", (37,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Fonte alterada", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Fonte alterada", (37,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Com erro", (36,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Com erro", (37,), 1, CHAVE_GRAVADA,
               "chave de reprodutibilidade.contagem no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Conforme", (37,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Conforme", (38,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Atenção", (37,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Atenção", (38,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Não conforme", (37,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Não conforme", (38,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
-    Permitido("src/safe_analytics/evidence.py", "Não aplicável", (37,), 1, CHAVE_GRAVADA,
+    Permitido("src/safe_analytics/evidence.py", "Não aplicável", (38,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
     # 3. OUTRO ENUM: o status da conciliacao, que o passo 6 converte junto com os rotulos legados.
-    Permitido("src/safe_analytics/audit_checks.py", "Divergente", (147, 159, 163), 3, OUTRO_ENUM,
+    Permitido("src/safe_analytics/audit_checks.py", "Divergente", (148, 160, 164), 3, OUTRO_ENUM,
               "status da conciliacao: enum proprio, com valores Conciliado / Explicado por ... / Divergente"),
 )
 
@@ -1082,7 +1082,7 @@ def test_declarar_sufixo_de_producao_como_sem_literal_reprova():
     arquivo `.js` de producao -- a cena exata do achado, em que `guarda_reprova` devolvia PASSA e o
     teste de classificacao ficava verde, porque o sufixo estava classificado.
 
-    Motivo esperado: CEGA. Nao "rotulo": a varredura deixou de LER cinco arquivos de producao, e
+    Motivo esperado: CEGA. Nao "rotulo": a varredura deixou de LER seis arquivos de producao, e
     quando ela para de olhar a resposta honesta e "nao posso garantir nada", nunca "passou". E o
     canario em `.js` que produz esse motivo, e e por isso que ele existe.
     """
@@ -1094,10 +1094,12 @@ def test_declarar_sufixo_de_producao_como_sem_literal_reprova():
     com_violacao[alvo] = reais[alvo] + f'\nexport const bloqueia = (p) => p.status === "{DIVERGENTE}";\n'
     assert guarda_reprova(com_violacao).motivo == ROTULO, "a violacao plantada em .js tem de ser pega"
 
-    # Agora a porta: `.js` declarado como sem literal apaga os cinco arquivos da varredura.
+    # Agora a porta: `.js` declarado como sem literal apaga os SEIS arquivos da varredura. Eram cinco
+    # ate o passo 5; `frontend/src/formato.js` entrou com ele, e entrou VARRIDO -- o modulo de formato
+    # fica fora da varredura de CONVENCAO, nao da de rotulo.
     sem_js = {nome: texto for nome, texto in com_violacao.items() if not nome.endswith(".js")}
     apagados = sorted(set(com_violacao) - set(sem_js))
-    assert len(apagados) == 5, f"esperava apagar 5 arquivos .js de producao, apaguei {apagados}"
+    assert len(apagados) == 6, f"esperava apagar 6 arquivos .js de producao, apaguei {apagados}"
     veredito = guarda_reprova(sem_js)
     assert veredito.motivo == CEGA, (
         f"declarar .js como sem literal deu motivo {veredito.motivo!r} em vez de cegueira. "
@@ -1164,9 +1166,9 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 # medido E o escrito. Eles sao os numeros que a prosa narra; arquivo novo no repositorio muda um
 # deles, e atualizar a linha e o passo que mantem a prosa e o medido no mesmo lugar.
 PARTICAO_MEDIDA = {
-    "universo": 176,   # git ls-files, tudo que esta versionado
-    "varridos": 65,    # o que a varredura abre e le
-    "furo": 96,        # declarado em FURO_DECLARADO, arquivo por arquivo
+    "universo": 182,   # git ls-files, tudo que esta versionado
+    "varridos": 67,    # o que a varredura abre e le
+    "furo": 100,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 23  # padroes em FURO_DECLARADO, nao arquivos

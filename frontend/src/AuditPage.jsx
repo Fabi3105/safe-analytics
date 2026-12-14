@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, fmt, fmtDate, fmtSize } from "./api.js";
+import { numero, percentual } from "./formato.js";
 
 const TABS = [
   ["sintese", "Síntese"], ["checklist", "Checklist"], ["origem", "Origem e conciliação"], ["integridade", "Integridade"], ["resultados", "Resultados"],
@@ -85,8 +86,8 @@ function StatusLegado({ value }) {
   return <span className={`tag ${tom}`}>{MARCA[tom]} {value}</span>;
 }
 
-const pct = (value, digits = 1) => (value === null || value === undefined ? "–" : `${(value * 100).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`);
-const num = (value, digits = 3) => (value === null || value === undefined ? "–" : value.toLocaleString("pt-BR", { maximumFractionDigits: digits }));
+const pct = (value, digits = 1) => (value === null || value === undefined ? "–" : percentual(value * 100, digits));
+const num = (value, digits = 3) => (value === null || value === undefined ? "–" : numero(value, digits, { minimo: 0 }));
 const pValue = (value) => (value === null || value === undefined ? "Não se aplica" : value < 0.001 ? "< 0,001" : num(value));
 
 function Grid({ head, rows, numeric = [], rowTestId }) {

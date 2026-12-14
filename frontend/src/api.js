@@ -1,4 +1,5 @@
 /* Progresso das tarefas longas: o servidor informa percentual e etapa, sem dados. */
+import { IDIOMA_PADRAO, numero } from "./formato.js";
 const listeners = new Set();
 const running = new Map();
 export const onProgress = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
@@ -61,16 +62,24 @@ export const fileToBase64 = (file) =>
     reader.readAsDataURL(file);
   });
 
-const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
-const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+// A NOTACAO COMPACTA fica no `Intl` e nao no modulo de formato, declarado: a palavra da unidade
+// ("mil", "mi", "bi") e TEXTO DE INTERFACE, e texto e o passo 6. O que o modulo de formato da a ela
+// e o idioma, para a escolha do idioma continuar morando num lugar so.
+const compact = new Intl.NumberFormat(IDIOMA_PADRAO, { notation: "compact", maximumFractionDigits: 1 });
 
 export const fmt = (value) => {
   if (value === null || value === undefined) return "–";
   if (typeof value === "boolean") return value ? "Sim" : "Não";
-  return typeof value === "number" ? number.format(value) : String(value);
+  return typeof value === "number" ? numero(value, 2, { minimo: 0 }) : String(value);
 };
 export const fmtCompact = (value) => (typeof value === "number" ? compact.format(value) : String(value ?? "–"));
-export const fmtDate = (value) => (value ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "–");
+// `fmtDate` NAO passa por `formato.data_hora`, e isso foi MEDIDO, nao suposto: em pt-BR,
+// `toLocaleString` com `dateStyle`/`timeStyle` escreve "31/12/2026, 20:45", com virgula entre a data
+// e a hora, e o `%d/%m/%Y %H:%M` do documento escreve "31/12/2026 23:45", com espaco. Unificar as
+// duas MUDARIA texto em portugues na tela, e esta PR nao muda texto em portugues. A divergencia tem
+// caso executavel em `tests/test_formato.py` e e eixo do passo 6 ou 7, nao deste.
+// O que o modulo de formato da aqui e o idioma, que deixa de estar escrito a mao.
+export const fmtDate = (value) => (value ? new Date(value).toLocaleString(IDIOMA_PADRAO, { dateStyle: "short", timeStyle: "short" }) : "–");
 export const fmtSize = (bytes) => {
   if (bytes === null || bytes === undefined) return "";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -80,5 +89,5 @@ export const fmtSize = (bytes) => {
     size /= 1024;
     unit += 1;
   }
-  return `${number.format(size)} ${units[unit]}`;
+  return `${numero(size, 2, { minimo: 0 })} ${units[unit]}`;
 };

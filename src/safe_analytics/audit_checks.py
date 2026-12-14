@@ -15,6 +15,7 @@ import duckdb
 import numpy as np
 from scipy import stats
 
+from . import formato
 from .analysis import default_panels, is_additive
 from .cleaning import numeric_text_sql
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
@@ -312,7 +313,7 @@ def robustness(source: Source, findings: list[dict]) -> list[dict]:
             if first is None or second is None:
                 continue
             stable = first * second > 0 and abs(first - second) < 0.1
-            detail = f"r = {first:.2f} e {second:.2f} nas duas metades".replace(".", ",")
+            detail = f"r = {formato.numero(first, 2, milhar=False)} e {formato.numero(second, 2, milhar=False)} nas duas metades"
         else:
             common = sorted(set(first_groups) & set(second_groups))
             if len(common) < 2:
@@ -320,7 +321,7 @@ def robustness(source: Source, findings: list[dict]) -> list[dict]:
             a, b = np.array([first_groups[g] for g in common]), np.array([second_groups[g] for g in common])
             rho = float(stats.spearmanr(a, b).statistic) if len(common) >= 3 and a.std() and b.std() else (1.0 if (a[0] - a[1]) * (b[0] - b[1]) > 0 else -1.0)
             stable = (not math.isnan(rho)) and rho >= 0.7
-            detail = f"Ordem dos grupos nas duas metades: correlação de {rho:.2f}".replace(".", ",")
+            detail = f"Ordem dos grupos nas duas metades: correlação de {formato.numero(rho, 2, milhar=False)}"
         out.append({"id": finding["id"], "titulo": finding["titulo"], "teste": "Replicação em duas metades", "estavel": bool(stable), "detalhe": detail})
     return out
 
@@ -440,7 +441,7 @@ def build_checklist(dossier: dict) -> list[dict]:
                           risk="Lacunas podem simular quedas ou tendências.", action="Confirmar se os períodos foram carregados por completo."))
     rows.append(_item("Completude", "Os vazios estão distribuídos sem viés?", "atencao" if missing else "conforme", f"Concentrados em: {', '.join(missing)}." if missing else "Sem concentração relevante nas colunas testadas.", "5",
                       risk="Vazios concentrados distorcem comparações.", action="Entender a causa antes de comparar grupos."))
-    rows.append(_item("Qualidade", "A aptidão dos dados é suficiente?", "conforme" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "nao_conforme", f"Nota {fit['nota']:.1f} de 100 ({para_documento(fit, 'faixa')}).".replace(".", ",", 1), "5", True,
+    rows.append(_item("Qualidade", "A aptidão dos dados é suficiente?", "conforme" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "nao_conforme", f"Nota {formato.numero(fit['nota'], 1, milhar=False)} de 100 ({para_documento(fit, 'faixa')}).", "5", True,
                       "Dados de baixa qualidade não sustentam conclusões.", "Tratar as dimensões com menor nota."))
     if benford:
         rows.append(_item("Risco", "Valores monetários seguem a Lei de Benford?", "atencao" if off else "conforme", f"Desvio em: {', '.join(off)}." if off else f"{len(benford)} coluna(s) sem não conformidade.", "5",

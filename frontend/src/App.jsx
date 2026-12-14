@@ -4,6 +4,7 @@ import { api, fileToBase64, fmt, fmtDate, fmtSize, onProgress } from "./api.js";
 import AuditPage from "./AuditPage.jsx";
 import Chart from "./Chart.jsx";
 import { SHAPES, chartChoices, chartSeries, columnValue, recentChange, resolveChart, smallGroups, targetStatus } from "./chartRules.js";
+import { numero } from "./formato.js";
 import Perguntas from "./Perguntas.jsx";
 
 export const LevelContext = React.createContext("analista");
@@ -1062,7 +1063,7 @@ function UnitValue({ value, visual = {} }) {
   );
 }
 
-const signed = (value) => `${value > 0 ? "+" : ""}${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+const signed = (value) => `${value > 0 ? "+" : ""}${numero(value, 1)}`;
 // Aceita 1.234,5, 14.000.000 e 1234.5: com virgula ou em grupos de 3, o ponto e separador de milhar.
 const parseNumber = (value) => {
   const text = String(value).trim().replace(/\s/g, "");

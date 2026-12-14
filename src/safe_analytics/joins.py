@@ -7,6 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
+from . import formato
 from . import progresso
 from .analysis import is_additive
 from .cleaning import snake_case
@@ -366,7 +367,7 @@ def preview_join(tabelas: list[dict], ligacoes: list[dict]) -> dict:
             if not matched:
                 warnings.append({"severidade": "critico", "texto": f"{link['esquerda']} e {link['direita']} não têm nenhuma chave em comum. Revise as colunas ou a normalização."})
             elif rate < LOW_MATCH:
-                warnings.append({"severidade": "atencao", "texto": f"Só {rate * 100:.1f}% das linhas de {link['esquerda']} encontram {link['direita']}.".replace(".", ",", 1)})
+                warnings.append({"severidade": "atencao", "texto": f"Só {formato.percentual(rate * 100, 1, milhar=False)} das linhas de {link['esquerda']} encontram {link['direita']}."})
             if multiplies:
                 warnings.append({"severidade": "atencao", "texto": f"{link['direita']} tem {repeated} chave(s) repetida(s). Linhas de {link['esquerda']} serão multiplicadas e somas podem ficar infladas."})
         base = con.execute("SELECT count(*) FROM t0").fetchone()[0]

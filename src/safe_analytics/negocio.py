@@ -14,6 +14,7 @@ from datetime import date
 from scipy import stats as scipy_stats
 
 from . import estatistica as est
+from . import formato
 from . import carteira, projecao, termos
 from .analysis import is_additive
 from .cleaning import DERIVED_VALUE
@@ -105,11 +106,12 @@ def _lit(value: str) -> str:
 
 
 def _num(value: float, digits: int = 0) -> str:
-    return f"{value:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return formato.numero(value, digits)
 
 
 def _pct(value: float, digits: int = 1) -> str:
-    return f"{_num(value, digits)}%"
+    """O valor ja chega em pontos percentuais aqui, diferente de `insights._pct`."""
+    return formato.percentual(value, digits)
 
 
 def _large(value: float) -> str:
