@@ -387,12 +387,80 @@ def describe_metrics(source: Source, profile: dict) -> list[dict]:
     return rows
 
 
+# ------------------------------------------------------------------------------------------------
+# A REGRA DE CANONICALIZACAO, escrita UMA VEZ SO.
+#
+# Soma paralela nao devolve o mesmo bit toda vez: a ordem em que as parcelas se somam muda com o
+# escalonamento das threads, e os ultimos digitos vao junto (`0.2914507772020726` contra
+# `0.29145077720207263`). Nove digitos significativos sao mais que qualquer numero que o produto
+# imprime (o documento arredonda para uma a quatro casas) e menos que o ruido, entao a regra apaga o
+# ruido sem apagar informacao.
+#
+# ELA E UMA SO, de proposito, e `tests/test_hash_do_dossie.py` cobra isso varrendo o fonte atras da
+# FORMA da regra -- qualquer formato de nove digitos significativos, com o numero escrito a mao ou
+# vindo da constante --, por padrao e nao por texto exato: copia quase nunca e copiada letra por
+# letra, e e a copia com outra aparencia que escapa de busca por texto. (O padrao esta escrito la,
+# e nao aqui, justamente para este comentario nao casar com ele.)
+# Duas regras de canonicalizacao -- ainda que iguais no dia em que sao escritas --
+# e como o produto volta a divergir daqui a tres meses: uma e corrigida, a outra nao, e os dois
+# lugares que deviam concordar passam a discordar em silencio.
+DIGITOS_SIGNIFICATIVOS = 9
+
+
+def valor_canonico(item):
+    """Um escalar na forma canonica. Float perde o ruido do ultimo bit; o resto passa intacto."""
+    return float(f"{item:.{DIGITOS_SIGNIFICATIVOS}g}") if isinstance(item, float) else item
+
+
+def canonico(valor):
+    """A MESMA regra, recursiva sobre uma estrutura inteira (dicionario, lista, escalar).
+
+    Nada aqui reordena nem descarta: so os floats mudam de forma. Usada pelo hash do dossie, que
+    precisa percorrer a estrutura toda -- um float em qualquer profundidade muda o hash.
+    """
+    if isinstance(valor, dict):
+        return {chave: canonico(item) for chave, item in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [canonico(item) for item in valor]
+    return valor_canonico(valor)
+
+
 def _canonical(rows: list) -> str:
     """Ignora a ordem de empates e ruido de ponto flutuante de somas paralelas."""
-    def value(item):
-        return float(f"{item:.9g}") if isinstance(item, float) else item
-    normalized = sorted(json.dumps([value(item) for item in row], ensure_ascii=False, default=str) for row in rows)
+    normalized = sorted(json.dumps([valor_canonico(item) for item in row], ensure_ascii=False, default=str) for row in rows)
     return hashlib.sha256("\n".join(normalized).encode("utf-8")).hexdigest()
+
+
+# Os campos que ficam FORA do payload que o `sha256` cobre, e por que cada um.
+#
+#   - `sha256`: o proprio selo. Ele nao pode cobrir a si mesmo.
+#   - `regra_do_hash`: QUAL regra produziu o selo. Fica fora pelo mesmo motivo -- dentro, o hash
+#     passaria a cobrir a declaracao sobre como ele mesmo e calculado, que morde o proprio rabo.
+#     Por ficar fora, ele e ROTULO, e nao afirmacao selada: quem confere um dossie antigo usa o
+#     campo para saber por qual regra recomputar, e nao como prova de nada.
+#
+# A lista e usada pelo calculo do hash, e nao conferida contra o dossie: campo ausente (dossie
+# gravado antes desta mudanca) simplesmente nao esta no dicionario, e `in` ja responde isso.
+FORA_DO_HASH = ("sha256", "regra_do_hash")
+
+# A ERA do selo. O dossie gravado ANTES desta mudanca nao tem o campo, e o `sha256` dele foi
+# calculado sobre o JSON em precisao total -- por isso recomputar um dossie antigo com o codigo de
+# hoje da outro valor. Nenhum caminho do produto recomputa um hash guardado (conferido por teste em
+# `tests/test_hash_do_dossie.py`), entao nenhum dossie ja emitido e invalidado retroativamente: a
+# revisao do auditor compara o que ela GRAVOU com o campo GRAVADO no dossie, e os dois sao de antes.
+REGRA_DO_HASH = "sha256-json-canonico-9g"
+
+
+def hash_do_dossie(dossie: dict) -> str:
+    """O `sha256` do dossie, sobre a forma CANONICA -- o selo que o documento imprime.
+
+    Por que a canonicalizacao e aqui e nao no campo: o dossie GRAVADO continua com a precisao total
+    de cada numero (quem recalcula fora do programa confere o valor cheio, e as linhas de painel
+    nao mudam de comportamento). O que fica canonico e so o que entra no hash.
+    """
+    corpo = {chave: valor for chave, valor in dossie.items() if chave not in FORA_DO_HASH}
+    bruto = json.dumps(canonico(corpo), ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
 
 
 # Causa provavel de uma divergencia, em linguagem simples, com o que o analista deve fazer.
@@ -418,7 +486,7 @@ DIVERGENCE_CAUSES = {
 def _rows_changed(before: list, after: list) -> int:
     """Quantas linhas mudaram, ignorando a ordem: uma linha trocada conta uma vez, e nao duas."""
     def key(row):
-        return json.dumps([float(f"{item:.9g}") if isinstance(item, float) else item for item in row], ensure_ascii=False, default=str)
+        return json.dumps([valor_canonico(item) for item in row], ensure_ascii=False, default=str)
     left, right = {}, {}
     for row in before:
         left[key(row)] = left.get(key(row), 0) + 1

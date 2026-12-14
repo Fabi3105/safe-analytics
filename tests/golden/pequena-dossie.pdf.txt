@@ -491,7 +491,7 @@ pdf	( ) Aprovado ( ) Aprovado com ressalvas ( ) Reprovado
 pdf	Data
 pdf	Comentário
 pdf	Assinatura
-pdf	Hash deste dossiê: <sha256 do dossie: fora da comparacao, furo declarado>
+pdf	Hash deste dossiê: a9c444b2893cc50264e01611b1024dec6889e7d87bcb490f751d86d41390eebb
 pdf	Gerado com Safe Analytics
 pdf	Documento confidencial
 pdf	Página 8

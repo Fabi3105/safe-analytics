@@ -30,7 +30,7 @@ from .cleaning import FORMATS, clean_source, export_clean, normalize_options, sn
 from .connectors import open_source
 from .databases import DATABASES, DatabaseConfig, list_tables, open_database
 from .delivery import create_folder, deliver, inspect_folder, safe_filename
-from .evidence import _canonical, build_dossier
+from .evidence import REGRA_DO_HASH, _canonical, build_dossier, hash_do_dossie
 from .insights import suggest_focus
 from .joins import describe_table, open_join, preview_join, suggest_model
 from .nivel import suggest_level
@@ -1094,8 +1094,17 @@ class Service:
                     self._prepare(source, doc)
                 progresso.step(68, "Testando resultados e reprodução")
                 dossier = build_dossier(self._readable(doc), source, self.audit.events_for(analysis_id), self.audit.verify(), joins, controls, inventory)
-            digest = hashlib.sha256(json.dumps(dossier, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+            # O selo sai da forma CANONICA do dossie (`evidence.hash_do_dossie`): o mesmo dossie,
+            # calculado de novo, tem de dar o mesmo hash, e em precisao total ele nao dava -- o
+            # qui-quadrado de `integridade.vazios` vem de soma paralela e os ultimos digitos mudam
+            # conforme a ordem da soma. O hash e impresso no documento entregue e a revisao do
+            # auditor se prende a ele; selo que nao se reproduz nao e selo.
+            digest = hash_do_dossie(dossier)
             dossier["sha256"] = digest
+            # QUAL regra produziu o selo, FORA do payload que ele cobre (veja `FORA_DO_HASH`).
+            # Dossie gravado antes desta versao nao tem o campo, e e assim que se sabe que o hash
+            # dele foi calculado pela regra de precisao total.
+            dossier["regra_do_hash"] = REGRA_DO_HASH
             self.require_vault().write_json(f"auditorias/{analysis_id}", dossier)
             # A trilha grava o CODIGO, nunca o rotulo: o rotulo logado era congelado no instante do
             # evento e a secao 11 do documento o imprimia cru, sem identidade e sem traducao.
