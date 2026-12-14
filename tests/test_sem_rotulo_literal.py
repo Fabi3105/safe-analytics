@@ -118,11 +118,11 @@ FURO_DECLARADO = (
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
      "nem um, e a guarda de premissa pega rename nao declarado.",
      "nao sai: a guarda propria e mais forte do que esta varredura seria"),
-    ("tests/*.py", 50,
+    ("tests/*.py", 52,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
-    ("tests/golden/*.txt", 12,
+    ("tests/golden/*.txt", 14,
      "o golden dos doze entregaveis do passo 5, gravado a partir de 27d43df: e TEXTO DE DOCUMENTO, nao "
      "codigo, e nao vai para o cliente -- o que vai e o documento de que ele e copia. MEDIDO: ele nao "
      "carrega rotulo ENTRE ASPAS, que e a forma que esta guarda procura; o veredito aparece no texto "
@@ -1166,9 +1166,9 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 # medido E o escrito. Eles sao os numeros que a prosa narra; arquivo novo no repositorio muda um
 # deles, e atualizar a linha e o passo que mantem a prosa e o medido no mesmo lugar.
 PARTICAO_MEDIDA = {
-    "universo": 182,   # git ls-files, tudo que esta versionado
+    "universo": 186,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o que a varredura abre e le
-    "furo": 100,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 104,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 23  # padroes em FURO_DECLARADO, nao arquivos

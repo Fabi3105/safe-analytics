@@ -118,9 +118,12 @@ def build_alerts(panels: list[dict], before: dict, after: dict, targets: dict | 
         moved = change(old, new, percent)
         if moved is not None and abs(moved) >= (POINTS_ALERT if percent else CHANGE_ALERT):
             worse = (moved < 0) if better == "maior" else (moved > 0)
+            # `milhar=False` pelo mesmo motivo de `report._change_cell`: a forma de 27d43df era
+            # `f"{moved:+.1f}"`, sem agrupamento, e `moved` e variacao relativa em % sem teto.
+            #
             # O sinal vem do texto ja formatado: `moved` pode ser -0.0, e `+` escrito a mao
-            # produziria "+-0,0" -- a forma antiga, `f"{moved:+.1f}"`, nunca produzia isso.
-            movimento = formato.numero(moved, 1)
+            # produziria "+-0,0" -- a forma antiga nunca produzia isso.
+            movimento = formato.numero(moved, 1, milhar=False)
             amount = (movimento if movimento.startswith("-") else f"+{movimento}") + (" p.p." if percent else "%")
             add("variacao", "atencao" if worse else "bom",
                 f"{panel['titulo']} mudou {amount} desde a atualização anterior: de {number_text(old, visual)} para {number_text(new, visual)}.")

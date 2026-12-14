@@ -1,0 +1,325 @@
+pdf	
+pdf	"tED!UK/3EI5+s=!6[s"E_<'`hP!+sWD!!"Q0C5oZuD^
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Relatório de Análise de Dados
+pdf	Negocio
+pdf	Emitido em: 31/12/2026 23:45
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	Resumo executivo
+pdf	Período analisado: jan/2025 a dez/2026 (24 meses completos).
+pdf	Indicador
+pdf	Valor
+pdf	Meses recentes
+pdf	Meta
+pdf	O que mede
+pdf	Pedidos efetivos
+pdf	1.400,00 pedidos
+pdf	+1,1%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Quantidade de pedidos
+pdf	distintos no período.
+pdf	Faturamento no período
+pdf	R$ 35.303,30
+pdf	+14774,7%, melhorou (out
+pdf	a dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Soma de valor venda. É valor
+pdf	em dinheiro, não quantidade.
+pdf	Ticket médio por pedido
+pdf	R$ 25,22 ± 3,35
+pdf	+14632,3%, melhorou (out
+pdf	a dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Faturamento dividido pelo
+pdf	número de pedidos. A
+pdf	margem de erro (95%) mostra
+pdf	quanto o número pode variar
+pdf	só pelo acaso.
+pdf	Clientes
+pdf	120,00 clientes
+pdf	+3,3%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Clientes distintos que
+pdf	compraram no período.
+pdf	Clientes que compraram
+pdf	mais de uma vez
+pdf	100,00% ± 0,00%
+pdf	-10,6 p.p., piorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Percentual dos clientes com
+pdf	dois pedidos ou mais. A
+pdf	margem de erro (95%) mostra
+pdf	quanto o número pode variar
+pdf	só pelo acaso.
+pdf	Principais conclusões
+pdf	1. As vendas estão estáveis
+pdf	De mai/2026 a dez/2026, não há tendência estatística de alta ou queda (inclinação estimada de 2.214,4% ao
+pdf	mês, sem confirmação).
+pdf	Por que importa:
+pdf	 Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+pdf	Próximo passo sugerido:
+pdf	 Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar
+pdf	o valor por compra.
+pdf	2. Projeção para os próximos meses
+pdf	Se o padrão dos últimos meses continuar, o faturamento de jan/2027 a mar/2027 deve ficar perto de R$ 10,8
+pdf	mil por mês, numa faixa provável de R$ 553,37 a R$ 21,6 mil.
+pdf	Por que importa:
+pdf	 Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+pdf	Próximo passo sugerido:
+pdf	 Comparar a projeção com a meta do período e revisar o plano se a faixa ficar
+pdf	abaixo dela.
+pdf	Cuidado:
+pdf	 Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra
+pdf	sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+pdf	Limites desta leitura
+pdf	As ações são sugestões para validação e não provam relação de causa.
+pdf	Base analisada
+pdf	Registros analisados: 1.400
+pdf	Higienização: 0 valores ajustados, 3 colunas convertidas, 0 duplicatas removidas
+pdf	Colunas: 6
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	Linhas duplicadas: 0
+pdf	Apontamentos de qualidade: 1
+pdf	Proteção aplicada: nenhuma coluna alterada
+pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
+pdf	Foco da análise
+pdf	Valores extremos: Poucos valores extremos pesam em valor venda
+pdf	Só 12,6% dos registros têm valor venda extremo (acima de 2,47), mas eles somam 95,5% do total de valor
+pdf	venda. Médias e somas dependem desses poucos casos: confira se são reais, como grandes clientes ou
+pdf	vendas no atacado, ou erros de digitação.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 4
+pdf	Resultados
+pdf	Valores extremos de valor venda: % dos registros e % do total
+pdf	Extremo é o valor acima de 2,47, além de 3 intervalos interquartis da mediana. Se a segunda barra é muito maior que a primeira, poucos
+pdf	registros concentram o total.
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 5
+pdf	Faturamento por categoria (12 maiores, % do total)
+pdf	Curva ABC de categorias: % do faturamento por classe
+pdf	Classe A: itens que somam os primeiros 80% do faturamento. B: os 15% seguintes. C: os 5% finais.
+pdf	categoria
+pdf	itens
+pdf	itens_pct
+pdf	faturamento
+pdf	percentual
+pdf	Classe A
+pdf	2
+pdf	100,00
+pdf	35.303,30
+pdf	100,00
+pdf	Concentração do faturamento: % acumulado por % dos categorias
+pdf	Cada ponto mostra quanto do faturamento vem dos itens que mais vendem. Ex.: 20 no eixo e 80 na linha = 20% dos itens fazem 80% do
+pdf	faturamento.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 6
+pdf	Clientes por segmento de recência, frequência e valor (% dos clientes)
+pdf	Recente: o terço dos clientes que comprou por último. Alto valor: o terço que mais gastou. Fiel: duas compras ou mais. Recência em dias até
+pdf	o fim do período.
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	Tendência linear dos últimos meses completos. A faixa mostra onde o valor deve ficar em 95% dos casos, se o ritmo continuar. Não
+pdf	considera sazonalidade nem eventos futuros.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 7
+pdf	Aprofundamentos
+pdf	1. Quais grupos de Categoria explicam a mudança em soma de valor venda?
+pdf	Resposta:
+pdf	 Soma de valor venda subiu de 912,05 para 34.391,25 (2025-01 a 2025-12 contra 2026-01 a
+pdf	2026-12). A mudança está dentro da oscilação normal: pode ser acaso, e a decomposição abaixo deve ser lida
+pdf	com cautela. Quem mais puxou: Linha A (67% da mudança), Linha B (33% da mudança).
+pdf	Intervalo de 95% da mudança: de -5.006,78 a 71.965,18 (comparando os totais mensais de cada período).
+pdf	Método: Decomposição exata da variação por grupo; teste t de Welch nos totais mensais · valor-p 0,082 · variação (%) 3670,764 · n = 1.400
+pdf	Ficha técnica: 1.400 registros na base, 1.400 no recorte da pergunta (0 fora); grupo mínimo de 14 registros; sem pesos; 1ª pergunta nesta
+pdf	versão dos dados.
+pdf	Premissas: Os dois períodos têm a mesma duração e comparam os mesmos meses do ano quando possível. A decomposição soma
+pdf	exatamente a variação total.
+pdf	Limites: Mediana não se decompõe entre grupos.
+pdf	Cuidado:
+pdf	 A decomposição mostra onde a mudança aconteceu, e não por que aconteceu.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 8
+pdf	Qualidade dos dados
+pdf	Coluna
+pdf	Classe
+pdf	Nulos
+pdf	Problemas
+pdf	Pedido ID
+pdf	identificador
+pdf	0,0%
+pdf	Nenhum
+pdf	Cliente ID
+pdf	identificador
+pdf	0,0%
+pdf	Nenhum
+pdf	Produto
+pdf	dimensao
+pdf	0,0%
+pdf	Nenhum
+pdf	Categoria
+pdf	dimensao
+pdf	0,0%
+pdf	Nenhum
+pdf	Valor venda
+pdf	metrica
+pdf	0,0%
+pdf	Nenhum
+pdf	Data venda
+pdf	temporal
+pdf	0,0%
+pdf	datas futuras
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 9
+pdf	Anexo de verificação
+pdf	Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.
+pdf	Hash da fonte: 07c9de344f9c45e210ae21ac0b1e4aeefc73f1df94b79be4bd4341fc295644c8
+pdf	Valores extremos de valor venda: % dos registros e % do total
+pdf	WITH b AS (SELECT count(*) FILTER (("valor_venda"::DOUBLE > 2.47 OR "valor_venda"::DOUBLE < 0.22999999999999976)) e, 
+pdf	count(*) n, sum(abs("valor_venda"::DOUBLE)) FILTER (("valor_venda"::DOUBLE > 2.47 OR "valor_venda"::DOUBLE < 
+pdf	0.22999999999999976)) pe, sum(abs("valor_venda"::DOUBLE)) pt FROM dados WHERE isfinite("valor_venda"::DOUBLE)) SELECT '
+pdf	Registros com valor extremo' AS categoria, round(100.0 * e / nullif(n, 0), 1) AS percentual FROM b UNION ALL SELECT '
+pdf	Parte do total de valor_venda', round(100.0 * coalesce(pe, 0) / nullif(pt, 0), 1) FROM b
+pdf	SHA-256: 9ad1a7cec9cd0f18ee761bdfc9f3af2644004a4c489fafad03f0f2df8e59c576
+pdf	Pedidos efetivos
+pdf	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT count(DISTINCT "pedido_id") AS valor FROM dados WHERE "
+pdf	data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) a, (SELECT 
+pdf	count(DISTINCT "pedido_id") AS valor FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '
+pdf	2027-01-01' AND "valor_venda" IS NOT NULL) r, (SELECT count(DISTINCT "pedido_id") AS valor FROM dados WHERE "
+pdf	data_venda" >= DATE '2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL) p
+pdf	SHA-256: c514113729f3ce64520ab21bd895c720434074bce4770c13b070cdb01fe7baf7
+pdf	Faturamento no período
+pdf	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT sum("valor_venda") AS valor FROM dados WHERE "
+pdf	data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) a, (SELECT 
+pdf	sum("valor_venda") AS valor FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '2027-01-01' AND "
+pdf	valor_venda" IS NOT NULL) r, (SELECT sum("valor_venda") AS valor FROM dados WHERE "data_venda" >= DATE '2025-10-01' AND "
+pdf	data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL) p
+pdf	SHA-256: 9e192af9293629a74da249ad1455871ce3cc96bbec5f0c4aa570abf97b6f1464
+pdf	Ticket médio por pedido
+pdf	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT round(avg(v), 2) AS valor, round(1.96 * stddev_samp(v) 
+pdf	/ sqrt(count(v)), 2) AS margem FROM (SELECT "pedido_id" AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "
+pdf	data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "pedido_id" IS 
+pdf	NOT NULL GROUP BY 1) o) a, (SELECT round(avg(v), 2) AS valor, round(1.96 * stddev_samp(v) / sqrt(count(v)), 2) AS 
+pdf	margem FROM (SELECT "pedido_id" AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '
+pdf	2026-10-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "pedido_id" IS NOT NULL GROUP BY 1) 
+pdf	o) r, (SELECT round(avg(v), 2) AS valor, round(1.96 * stddev_samp(v) / sqrt(count(v)), 2) AS margem FROM (SELECT "
+pdf	pedido_id" AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '2025-10-01' AND "data_venda" < 
+pdf	DATE '2026-01-01' AND "valor_venda" IS NOT NULL AND "pedido_id" IS NOT NULL GROUP BY 1) o) p
+pdf	SHA-256: 1c8c0d121fb85882c7c18816a1343353e4bc4a0c424ae8b1794a36a52ea7a22b
+pdf	Clientes
+pdf	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT count(DISTINCT "cliente_id") AS valor FROM dados WHERE "
+pdf	data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) a, (SELECT 
+pdf	count(DISTINCT "cliente_id") AS valor FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '
+pdf	2027-01-01' AND "valor_venda" IS NOT NULL) r, (SELECT count(DISTINCT "cliente_id") AS valor FROM dados WHERE "
+pdf	data_venda" >= DATE '2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL) p
+pdf	SHA-256: c607f9a3bc06b32943cdfd60f669db78360b30b2155e3b80458cf519a74d31ff
+pdf	Clientes que compraram mais de uma vez
+pdf	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) 
+pdf	AS valor, round(100 * 1.96 * sqrt((count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0) * (1 - (count(*) FILTER (n 
+pdf	>= 2))::DOUBLE / nullif(count(*), 0)) / nullif(count(*), 0)), 2) AS margem FROM (SELECT "cliente_id" AS k, 
+pdf	count(DISTINCT "pedido_id") AS n FROM dados WHERE "data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '
+pdf	2027-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL GROUP BY 1) c) a, (SELECT round(100.0 * count(*) 
+pdf	FILTER (n >= 2) / count(*), 1) AS valor, round(100 * 1.96 * sqrt((count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 
+pdf	0) * (1 - (count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0)) / nullif(count(*), 0)), 2) AS margem FROM (SELECT "
+pdf	cliente_id" AS k, count(DISTINCT "pedido_id") AS n FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" 
+pdf	< DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL GROUP BY 1) c) r, (SELECT round(100.0 * 
+pdf	count(*) FILTER (n >= 2) / count(*), 1) AS valor, round(100 * 1.96 * sqrt((count(*) FILTER (n >= 2))::DOUBLE / 
+pdf	nullif(count(*), 0) * (1 - (count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0)) / nullif(count(*), 0)), 2) AS 
+pdf	margem FROM (SELECT "cliente_id" AS k, count(DISTINCT "pedido_id") AS n FROM dados WHERE "data_venda" >= DATE '
+pdf	2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL GROUP BY 1) 
+pdf	c) p
+pdf	SHA-256: 7b302caf857c1068287e58f62c5337a58ed2c061dddfc851ef47fb8dac2d9584
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 10
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	SELECT strftime(date_trunc('month', "data_venda"), '%Y-%m') AS periodo, sum("valor_venda") AS total FROM dados WHERE "
+pdf	data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL GROUP BY 1 ORDER BY 
+pdf	1
+pdf	SHA-256: b6ef1021f79552f2590c71ce710c4b7b9565bc2f5481179a1465c4a7cdf3c795
+pdf	Faturamento por categoria (12 maiores, % do total)
+pdf	WITH g AS (SELECT "categoria"::VARCHAR AS categoria, sum("valor_venda") AS valor FROM dados WHERE "data_venda" >= DATE '
+pdf	2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "categoria" IS NOT NULL GROUP BY 1) 
+pdf	SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY valor 
+pdf	DESC LIMIT 12
+pdf	SHA-256: a9f26cde6c8b9a7b7b5729e7bcd690638384cd342e6ca62ccebb79ccfa714971
+pdf	Curva ABC de categorias: % do faturamento por classe
+pdf	WITH g AS (SELECT "categoria"::VARCHAR AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '
+pdf	2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "categoria" IS NOT NULL GROUP BY 1 
+pdf	HAVING sum("valor_venda") > 0), r AS (SELECT k, v, row_number() OVER (ORDER BY v DESC, k) AS pos, count(*) OVER () AS 
+pdf	n, sum(v) OVER (ORDER BY v DESC, k ROWS UNBOUNDED PRECEDING) / sum(v) OVER () AS acum, v / sum(v) OVER () AS parte FROM 
+pdf	g), c AS (SELECT CASE WHEN acum - parte < 0.8 THEN 'A' WHEN acum - parte < 0.95 THEN 'B' ELSE 'C' END AS classe, v FROM 
+pdf	r) SELECT 'Classe ' || classe AS categoria, count(*) AS itens, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS 
+pdf	itens_pct, round(sum(v), 2) AS faturamento, round(100.0 * sum(v) / sum(sum(v)) OVER (), 1) AS percentual FROM c GROUP 
+pdf	BY classe ORDER BY classe
+pdf	SHA-256: 06a509e0d4719100addd188af44020565a3ad21ef59f1a28845de254cbe54abe
+pdf	Concentração do faturamento: % acumulado por % dos categorias
+pdf	WITH g AS (SELECT "categoria"::VARCHAR AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '
+pdf	2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "categoria" IS NOT NULL GROUP BY 1 
+pdf	HAVING sum("valor_venda") > 0), r AS (SELECT k, v, row_number() OVER (ORDER BY v DESC, k) AS pos, count(*) OVER () AS 
+pdf	n, sum(v) OVER (ORDER BY v DESC, k ROWS UNBOUNDED PRECEDING) / sum(v) OVER () AS acum, v / sum(v) OVER () AS parte FROM 
+pdf	g) SELECT CAST(ceil(100.0 * pos / n) AS INTEGER) AS itens_pct, round(100 * max(acum), 1) AS faturamento_pct FROM r 
+pdf	GROUP BY 1 ORDER BY 1
+pdf	SHA-256: d3882bb0953bca344e28fe94bc7013e6b9eaa4572f748e8844a4366aa9e12291
+pdf	Clientes por segmento de recência, frequência e valor (% dos clientes)
+pdf	WITH c AS (SELECT "cliente_id"::VARCHAR AS k, date_diff('day', max("data_venda")::DATE, (SELECT max("data_venda")::DATE 
+pdf	FROM dados WHERE "data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL)) 
+pdf	AS rec, count(DISTINCT "pedido_id") AS freq, sum("valor_venda")::DOUBLE AS val FROM dados WHERE "data_venda" >= DATE '
+pdf	2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL AND "
+pdf	data_venda" IS NOT NULL GROUP BY 1), s AS (SELECT *, ntile(3) OVER (ORDER BY rec, k) AS r3, ntile(3) OVER (ORDER BY val 
+pdf	DESC, k) AS m3 FROM c), g AS (SELECT CASE WHEN freq >= 2 AND r3 <= 2 THEN '1. Fiéis ativos' WHEN freq >= 2 THEN '2. 
+pdf	Fiéis sumidos' WHEN r3 = 1 AND m3 = 1 THEN '3. Novos de alto valor' WHEN r3 = 1 THEN '4. Novos' WHEN m3 = 1 THEN '5. 
+pdf	Alto valor sem retorno' ELSE '6. Ocasionais sem retorno' END AS segmento, rec, val FROM s) SELECT segmento AS 
+pdf	categoria, count(*) AS clientes, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percentual, round(sum(val), 2) 
+pdf	AS faturamento, round(100.0 * sum(val) / sum(sum(val)) OVER (), 1) AS faturamento_pct, CAST(median(rec) AS INTEGER) AS 
+pdf	recencia_dias FROM g GROUP BY 1 ORDER BY 1
+pdf	SHA-256: 8837fe9241ac60a48ada5940b26e6ecf40b1d7ebf183dbb68fae94cc65c717f1
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	WITH m AS (SELECT date_trunc('month', "data_venda")::DATE AS mes, (sum("valor_venda"))::DOUBLE AS total FROM dados 
+pdf	WHERE "data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL GROUP BY 1), 
+pdf	x AS (SELECT mes, total, row_number() OVER (ORDER BY mes) AS t FROM (SELECT * FROM m ORDER BY mes DESC LIMIT 12)), f AS 
+pdf	(SELECT regr_slope(total, t) AS b, regr_intercept(total, t) AS a, count(*) AS n, avg(t) AS tm, regr_sxx(total, t) AS 
+pdf	sxx, sqrt(greatest(regr_syy(total, t) - pow(regr_sxy(total, t), 2) / regr_sxx(total, t), 0) / (count(*) - 2)) AS s, 
+pdf	max(t) AS tn, max(mes) AS ultimo FROM x), p AS (SELECT strftime(ultimo + to_months(k), '%Y-%m') AS periodo, a + b * (tn 
+pdf	+ k) AS y, 2.2281 * s * sqrt(1 + 1.0 / n + pow(tn + k - tm, 2) / sxx) AS e FROM f, (VALUES (1), (2), (3)) h(k)) SELECT 
+pdf	strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS realizado, CASE WHEN t = (SELECT tn FROM f) THEN round(total, 2) 
+pdf	END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL AS DOUBLE) AS maximo FROM x UNION ALL SELECT periodo, NULL, 
+pdf	round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), round(greatest(y + e, 0), 2) FROM p ORDER BY 1
+pdf	SHA-256: 2b6548809c4b5532ee9ee49c067575aa3d3287420f152609ffb5061abaf25385
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 11
+pdf	Aprofundamento: Quais grupos de Categoria explicam a mudança em soma de valor venda?
+pdf	WITH v AS (SELECT "categoria"::VARCHAR AS categoria, (coalesce(sum("valor_venda"::DOUBLE) FILTER 
+pdf	(strftime(date_trunc('month', "data_venda"), '%Y-%m') BETWEEN '2025-01' AND '2025-12'), 0))::DOUBLE AS a, 
+pdf	(coalesce(sum("valor_venda"::DOUBLE) FILTER (strftime(date_trunc('month', "data_venda"), '%Y-%m') BETWEEN '2026-01' AND '
+pdf	2026-12'), 0))::DOUBLE AS b FROM dados WHERE "data_venda" >= DATE '2025-01-01' AND "data_venda" < DATE '2027-01-01' AND "
+pdf	valor_venda" IS NOT NULL AND "data_venda" IS NOT NULL AND "categoria" IS NOT NULL AND "data_venda" >= DATE '2025-01-01' 
+pdf	AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL GROUP BY 1), r AS (SELECT categoria, b - a AS 
+pdf	variacao, row_number() OVER (ORDER BY abs(b - a) DESC, categoria) AS n FROM v), t AS (SELECT sum(a) AS a, sum(b) AS b 
+pdf	FROM v), u AS (SELECT 'Período anterior' AS categoria, round(a, 2) AS valor, 'total' AS etapa, 0 AS ordem FROM t UNION 
+pdf	ALL SELECT categoria, round(variacao, 2), 'variacao', n FROM r WHERE n <= 12 UNION ALL SELECT 'Outros', 
+pdf	round(sum(variacao), 2), 'variacao', 13 FROM r WHERE n > 12 HAVING count(*) > 0 UNION ALL SELECT 'Período atual', 
+pdf	round(b, 2), 'total', 99 FROM t) SELECT categoria, valor, etapa FROM u ORDER BY ordem
+pdf	SHA-256: 76dc962faf91280e6f4ca9f31757f61dbae2349d53a14b500f9864d93f17cc03

@@ -170,7 +170,7 @@ def formas_medidas(pasta: Path = PASTA) -> dict[tuple[str, str, str, str, str, s
 # esta morto. Padrao morto que muda em silencio e padrao que volta a ficar vivo em silencio depois.
 FORMAS_DECLARADAS = {
     ('src/safe_analytics/acompanhamento.py',
-     'build_alerts', 'numero', '1', 'sim', '-'): 1,
+     'build_alerts', 'numero', '1', 'nao', '-'): 1,
     ('src/safe_analytics/acompanhamento.py',
      'number_text', 'numero', 'digits', 'sim', '-'): 1,
     ('src/safe_analytics/audit_checks.py',
@@ -232,7 +232,7 @@ FORMAS_DECLARADAS = {
     ('src/safe_analytics/perguntas.py',
      '_num', 'numero', 'digits=2', 'sim', '-'): 1,
     ('src/safe_analytics/report.py',
-     '_change_cell', 'numero', '1', 'sim', '-'): 1,
+     '_change_cell', 'numero', '1', 'nao', '-'): 1,
     ('src/safe_analytics/report.py',
      '_compact', 'numero', '1', 'nao', '0'): 1,
     ('src/safe_analytics/report.py',
@@ -240,7 +240,7 @@ FORMAS_DECLARADAS = {
     ('src/safe_analytics/report.py',
      '_credit_lines', 'data_hora', '-', '-', '-'): 1,
     ('src/safe_analytics/report.py',
-     '_evidence_line', 'numero', '3', 'sim', '-'): 2,
+     '_evidence_line', 'numero', '3', 'nao', '-'): 2,
     ('src/safe_analytics/report.py',
      '_fmt', 'inteiro', '-', '-', '-'): 1,
     ('src/safe_analytics/report.py',
@@ -250,6 +250,7 @@ FORMAS_DECLARADAS = {
     ('src/safe_analytics/report.py',
      'fatia_da_rosca', 'numero', '1', 'nao', '-'): 1,
 }
+
 
 # ------------------------------------------------------------------------------------------------
 # OS SITIOS QUE NENHUMA LISTA A MAO NOMEOU, registrados como DADO e nao como prosa.

@@ -27,10 +27,12 @@ from safe_analytics import formato
 
 RAIZ = Path(__file__).resolve().parents[1]
 
-# Os doze entregaveis: tres bases sinteticas x (relatorio, dossie) x (docx, pdf).
-ENTREGAVEIS = tuple(f"{base}-{documento}.{formato_}"
-                    for base, _, _ in golden.BASES
-                    for documento in ("relatorio", "dossie")
+# Os entregaveis do golden, DERIVADOS das bases: cada base diz quais documentos entram, e por que,
+# em `golden.BASES`. Sao catorze -- as tres primeiras bases dao relatorio e dossie, e a quarta da so o
+# relatorio (o dossie dela tem empate de ordenacao, declarado la com o motivo).
+ENTREGAVEIS = tuple(f"{base.nome}-{documento}.{formato_}"
+                    for base in golden.BASES
+                    for documento in base.documentos
                     for formato_ in ("docx", "pdf"))
 
 # ------------------------------------------------------------------------------------------------
@@ -47,6 +49,7 @@ PISOS = {
     "qualidade-dossie.docx": 450, "qualidade-dossie.pdf": 550,
     "pequena-relatorio.docx": 60, "pequena-relatorio.pdf": 80,
     "pequena-dossie.docx": 400, "pequena-dossie.pdf": 450,
+    "negocio-relatorio.docx": 100, "negocio-relatorio.pdf": 140,
 }
 
 # ------------------------------------------------------------------------------------------------
@@ -274,6 +277,63 @@ def test_o_hash_do_dossie_depende_do_ultimo_bit_de_um_float_de_soma_paralela():
     )
 
 
+def test_toda_base_que_recorta_documento_diz_o_motivo():
+    """Base que deixa um entregavel de fora tem de dizer por que, e o motivo nao pode ser vago.
+
+    Recorte sem motivo e a forma mais barata de um golden encolher em silencio: bastaria tirar o
+    documento que incomoda. Com motivo escrito e conferido, quem tirar tem de explicar; e o teste de
+    alcance, logo abaixo, mostra o que o recorte custou em cobertura.
+    """
+    todos = ("relatorio", "dossie")
+    for base in golden.BASES:
+        if set(base.documentos) == set(todos):
+            assert not base.motivo_do_recorte, (
+                f"{base.nome}: nao recorta documento nenhum e mesmo assim declara motivo de recorte"
+            )
+            continue
+        assert base.motivo_do_recorte, (
+            f"{base.nome}: entra no golden so com {base.documentos} e nao diz por que. Ou o documento "
+            "que falta entra, ou o motivo do recorte fica escrito aqui."
+        )
+        assert len(base.motivo_do_recorte) > 60, f"{base.nome}: motivo do recorte curto demais"
+        assert set(base.documentos) <= set(todos), f"{base.nome}: documento desconhecido"
+
+
+def test_a_quarta_base_fecha_o_a1_e_o_a2_no_documento_entregue(entregues):
+    """O que a quarta base existe para provar, afirmado NO TEXTO do relatorio.
+
+    O A1 e o A2 da auditoria mudavam o portugues entregue e passavam por doze entregaveis porque as
+    tres primeiras bases nao os alcancavam: a coluna "Meses recentes" era `-` nas tres (medido), e
+    nenhuma tinha investigacao salva. Esta base alcanca os dois.
+
+    Este caso NAO substitui a comparacao com o golden -- ele garante que a base continua exercitando o
+    caminho. Base que deixasse de produzir estes textos viraria peso morto, e o golden dela passaria a
+    concordar com tudo sem ninguem notar.
+    """
+    arquivos, _ = entregues
+    for formato_ in ("docx", "pdf"):
+        texto = "\n".join(golden.sequencia(f"negocio-relatorio.{formato_}",
+                                           arquivos[f"negocio-relatorio.{formato_}"]))
+        # A1: variacao de quatro digitos na coluna "Meses recentes", SEM agrupamento de milhar.
+        assert "+14774,7%" in texto, (
+            f"negocio-relatorio.{formato_}: a variacao de quatro digitos sumiu do relatorio. Se o "
+            "numero mudou, a base deixou de exercitar o sitio do A1 (`report._change_cell`)."
+        )
+        assert "+14.774,7%" not in texto, (
+            f"negocio-relatorio.{formato_}: o agrupamento de milhar VOLTOU a coluna 'Meses recentes'. "
+            "E a regressao do A1: `report._change_cell` tem de chamar `formato.numero(..., milhar=False)`."
+        )
+        # A2: tamanho de efeito de quatro digitos na linha de evidencia, tambem sem agrupamento.
+        assert "3670,764" in texto, (
+            f"negocio-relatorio.{formato_}: o tamanho de efeito de quatro digitos sumiu. A pergunta "
+            "salva da base deixou de chegar ao relatorio, e o sitio do A2 ficou sem exercicio."
+        )
+        assert "3.670,764" not in texto, (
+            f"negocio-relatorio.{formato_}: o agrupamento VOLTOU ao tamanho de efeito. E a regressao do "
+            "A2: `report._evidence_line` tem de chamar `formato.numero(..., milhar=False)`."
+        )
+
+
 def test_docprops_fica_fora_da_comparacao(entregues):
     """`docProps/` carrega a data de criacao, que muda sozinha a cada execucao.
 
@@ -343,76 +403,60 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
     return (arquivo, funcao, int(bruto), milhar == "sim", None if minimo == "-" else int(minimo))
 
 
-# As formas que `tests/test_formato.py` prova com CASO UNITARIO DIRETO, com o valor de antes e o de
-# depois. Derivada das tabelas de la: casas de 0 a 3 com e sem milhar, mais as duas politicas de zero
-# a direita. Forma que o golden nao alcanca TEM de cair aqui.
-COBERTURA_DIRETA = (
-    {(casas, True, None) for casas in range(4)}       # test_a_forma_de_tres_trocas_da_o_mesmo_texto
-    | {(casas, False, None) for casas in range(4)}    # test_a_forma_em_linha_sem_milhar_da_o_mesmo_texto
-    | {(2, False, 1)}                                 # test_a_forma_de_str_round_da_o_mesmo_texto_para_float
-    | {(1, False, 0), (2, False, 0)}                   # test_a_forma_do_compacto_da_o_mesmo_texto
-)
-
-
-# Sitios de casas CALCULADAS que o golden nao alcanca, com o caso direto que os cobre. O apontamento
-# e CONFERIDO (o teste importa o modulo e procura a funcao): apontamento para teste que nao existe e
-# pior que apontamento nenhum, porque parece cobertura.
+# ------------------------------------------------------------------------------------------------
+# O ALCANCE DO GOLDEN, COMO NUMERO EXATO -- e nao como piso.
 #
-# `acompanhamento.number_text` esta aqui porque as tres bases sinteticas nao definem meta, e meta e o
-# unico caminho que chega nele. Sai daqui no dia em que o golden ganhar uma base com meta.
-CASO_DIRETO_POR_SITIO = {
-    ("src/safe_analytics/acompanhamento.py", "number_text"): "test_o_texto_da_meta_da_o_mesmo_texto_da_forma_antiga",
+# A versao anterior exigia `>= 10` formas alcancadas e chamava isso de alcance. Piso nao e medida: a
+# auditoria mediu 20 de 40 formas e observou, com razao, que NAO HAVIA no repositorio nenhum numero
+# dizendo quanto do inventario o golden alcanca. Agora ha, pinado, e a proxima pessoa ve de cara que
+# parte do inventario esta fora.
+#
+# O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
+# proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
+ALCANCE_MEDIDO = {
+    "formas_no_inventario": 40,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_alcancadas": 25,      # medido pelo rastreio desta fixture, com as quatro bases
 }
+# Historico do numero, para a proxima pessoa ver que ele se move com as bases e nao sozinho:
+#   com as tres bases originais:  21 de 40  (a auditoria mediu 20 pela chave dela, mais fina)
+#   com a quarta base (negocio):  25 de 40
+# Quinze formas continuam fora do alcance do documento, e a rede delas e o caso POR SITIO de
+# `tests/test_equivalencia_por_sitio.py`, cuja particao sobre o inventario derivado e total.
+
+# O PISO DE CEGUEIRA do rastreio continua existindo, separado da medida: se ele parar de observar
+# (por exemplo, se um modulo passar a importar a funcao em vez do modulo), o alcance cai para perto de
+# zero e isto reprova antes de a igualdade acima virar "mediu zero, declarou zero".
+PISO_DO_RASTREIO = 10
 
 
-def test_o_caso_direto_apontado_existe_de_verdade():
-    """Apontamento para teste inexistente parece cobertura e nao e nenhuma."""
-    import test_formato
+def test_o_alcance_do_golden_e_numero_exato_e_nao_piso(entregues):
+    """Quanto do inventario derivado o golden realmente exercita, medido e pinado.
 
-    for sitio, nome in CASO_DIRETO_POR_SITIO.items():
-        assert hasattr(test_formato, nome), (
-            f"{sitio} aponta para tests/test_formato.py::{nome}, que nao existe. Ou o caso foi "
-            "renomeado, ou ele nunca existiu."
-        )
-
-
-def test_toda_forma_ou_e_alcancada_pelo_golden_ou_tem_caso_unitario_direto(entregues):
-    """A pergunta do plano, respondida por MEDICAO: o golden exercita este sitio?
-
-    O plano nomeou o risco certo -- `perguntas._num` com padrao 2 contra `negocio._num` com 0 -- e
-    deixou de notar que o golden so o pega nos sitios que as tres bases exercitam. Aqui o alcance e
-    medido por rastreio da geracao de verdade, e o que ele nao alcanca precisa de prova direta.
-
-    Motivo esperado, se falhar: alguem acrescentou uma forma nova de arredondamento que nem as bases
-    sinteticas exercitam nem a tabela de `test_formato.py` cobre -- isto e, uma forma sem nenhuma rede.
+    Motivo esperado, se falhar: o golden ganhou ou perdeu alcance. Ganhou -- base nova -- e bom, e a
+    linha sobe junto. Perdeu, e alguem tirou base ou um sitio deixou de ser exercitado, e ai a rede
+    dele passa a ser o caso por sitio de `tests/test_equivalencia_por_sitio.py`.
     """
     _arquivos, alcancados = entregues
-    assert len(alcancados) >= 10, (
-        f"o rastreio viu so {len(alcancados)} forma(s) de chamada; ele pode ter parado de observar "
-        "(por exemplo, se um modulo passou a importar a funcao em vez do modulo)."
+    assert len(alcancados) >= PISO_DO_RASTREIO, (
+        f"o rastreio viu so {len(alcancados)} forma(s) de chamada; ele pode ter parado de observar, e "
+        "alcance medido com rastreio cego seria pior que piso nenhum."
     )
-    por_arquivo_e_funcao = {(arquivo, funcao) for arquivo, funcao, *_resto in alcancados}
-    descobertas = []
-    for forma in sorted(formas_medidas()):
-        if forma[2] in ("data", "data_hora", "dialeto_csv", "inteiro"):
-            continue  # provados por caso proprio em test_formato.py, sem forma de arredondamento
-        efetiva = _efetiva(forma)
-        if efetiva is None:
-            # Casas CALCULADAS: nao ha forma fixa para casar com a tabela de `test_formato.py`, entao
-            # o sitio precisa ou de passagem do golden, ou de caso direto nomeado abaixo.
-            if (forma[0], forma[1]) in CASO_DIRETO_POR_SITIO:
-                continue
-            assert (forma[0], forma[2]) in por_arquivo_e_funcao, (
-                f"{forma}: a contagem de casas e calculada, o golden nao passa por este sitio e nao ha "
-                "caso direto nomeado em CASO_DIRETO_POR_SITIO. Sem um dos dois, o sitio nao tem rede."
-            )
-            continue
-        if efetiva in alcancados or efetiva[2:] in COBERTURA_DIRETA:
-            continue
-        descobertas.append(forma)
-    assert not descobertas, (
-        "forma(s) de formatacao sem rede nenhuma -- nem o golden as exercita, nem ha caso unitario "
-        "direto para elas:\n" + "\n".join(f"  {f}" for f in descobertas)
+    formas = formas_medidas()
+    alcancadas = {forma for forma in formas if _efetiva(forma) in alcancados}
+    medido = {"formas_no_inventario": len(formas), "formas_alcancadas": len(alcancadas)}
+    assert medido == ALCANCE_MEDIDO, (
+        f"o alcance do golden mudou: medido {medido}, declarado {ALCANCE_MEDIDO}.\n"
+        "Se uma base entrou ou saiu do golden, atualize ALCANCE_MEDIDO no mesmo commit e diga no corpo "
+        "da PR quanto do inventario passou a ser coberto pelo documento."
+    )
+    # E a metade de fora nao fica sem nada: ela e coberta pelo caso POR SITIO, cuja particao sobre o
+    # inventario derivado e total. O apontamento e conferido importando o modulo, nao escrito em prosa.
+    import test_equivalencia_por_sitio as por_sitio
+
+    derivados = {(arquivo, dono) for arquivo, dono, *_r in formas}
+    assert derivados == set(por_sitio.SITIOS) | set(por_sitio.SEM_CASO), (
+        "a particao por sitio deixou de cobrir o inventario derivado; veja "
+        "tests/test_equivalencia_por_sitio.py::test_a_particao_do_inventario_derivado_e_total"
     )
 
 

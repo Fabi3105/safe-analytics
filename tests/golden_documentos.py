@@ -72,6 +72,7 @@ import uuid
 import zlib
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 from xml.etree import ElementTree
 
 from safe_analytics import (acompanhamento, audit, audit_report, evidence, exportacao, jornada, report,
@@ -198,11 +199,80 @@ def base_pequena(caminho: Path, linhas: int = 120) -> Path:
     return _congelar_arquivo(caminho)
 
 
-# As tres bases, com o nome que aparece no golden e nas mensagens de falha, e a mascara aplicada.
+def base_negocio(caminho: Path, linhas: int = 1400) -> Path:
+    """Venda com nome de coluna comum e um SALTO de ~150x entre a janela recente e a do ano anterior.
+
+    POR QUE ESTA BASE EXISTE. Ela fecha no golden o A1 da auditoria, que antes so tinha prova por
+    raciocinio. As outras tres bases deixam a coluna "Meses recentes" do relatorio em `-` (medido), e e
+    por isso que o agrupamento ligado por engano em `report._change_cell` atravessou doze entregaveis.
+
+    E ela nao escreve painel nenhum a mao: os nomes de coluna (`pedido_id`, `cliente_id`, `valor_venda`,
+    `data_venda`) sao os que `negocio.detect_roles` reconhece, entao `service._update_business` poe os
+    indicadores de negocio sozinho e `negocio.indicator` liga `visual["comparacao"]` em cada um. E o
+    caminho que QUALQUER CSV de venda segue -- foi assim que a auditoria o reproduziu.
+
+    O salto: os tres meses mais recentes valem ~150x os de um ano antes, o que da variacao relativa de
+    quatro digitos (`+14xxx,x%`) -- acima do limiar de 999,95 em que o agrupamento aparece.
+    """
+    rng = random.Random(53)
+    saida = ["pedido_id;cliente_id;produto;categoria;valor_venda;data_venda"]
+    hoje = MOMENTO.date()
+    for i in range(1, linhas + 1):
+        # 24 meses para tras a partir do mes anterior ao do relogio congelado.
+        meses_atras = i % 24
+        ano = hoje.year - (1 if hoje.month - 1 - meses_atras % 12 <= 0 and meses_atras >= hoje.month else 0)
+        mes = (hoje.month - 1 - meses_atras) % 12 + 1
+        ano = hoje.year + ((hoje.month - 1 - meses_atras) // 12)
+        # Os tres meses mais recentes carregam o salto.
+        salto = 150.0 if meses_atras < 3 else 1.0
+        valor = rng.gauss(1.3, 0.2) * salto
+        saida.append(f"{10000 + i};C-{rng.randint(1, 120):04d};"
+                     f"{('Alfa', 'Beta', 'Gama')[i % 3]};{('Linha A', 'Linha B')[i % 2]};"
+                     f"{max(valor, 0.05):.2f};{date(ano, mes, rng.randint(1, 28))}")
+    caminho.write_text("\n".join(saida), encoding="utf-8")
+    return _congelar_arquivo(caminho)
+
+
+class Base(NamedTuple):
+    """Uma base do golden: como construir, o que mascarar, o que perguntar e o que entra na comparacao.
+
+    `perguntas` e `documentos` entraram com a quarta base. A pergunta salva e o que faz o tamanho de
+    efeito chegar ao relatorio (o A2); e `documentos` existe porque uma base pode ter um entregavel
+    instavel por motivo alheio a formatacao -- e ai o certo e dizer QUAL entregavel entra, com o motivo,
+    em vez de deixar o golden intermitente ou de perder a base inteira.
+    """
+
+    nome: str
+    construir: object
+    mascaras: dict
+    perguntas: tuple = ()
+    documentos: tuple = ("relatorio", "dossie")
+    motivo_do_recorte: str = ""
+
+
+# As bases do golden. As tres primeiras vieram com o golden; a quarta entrou na rodada 2, depois de a
+# auditoria mostrar que as tres nao alcancavam dois sitios que mudam o portugues entregue.
 BASES = (
-    ("vendas", base_vendas, {"nome_cliente": "mascarar"}),
-    ("qualidade", base_qualidade, {}),
-    ("pequena", base_pequena, {}),
+    Base("vendas", base_vendas, {"nome_cliente": "mascarar"}),
+    Base("qualidade", base_qualidade, {}),
+    Base("pequena", base_pequena, {}),
+    # A quarta base fecha, NO GOLDEN, o A1 e o A2 da auditoria -- que antes so tinham prova por
+    # raciocinio e por caso unitario. Medido nela: "Faturamento no periodo" e "Ticket medio por pedido"
+    # imprimem `+14774,7%` e `+14632,3%` na coluna "Meses recentes", e a pergunta salva imprime
+    # `variação (%) 3670,764` na linha de evidencia -- os dois no regime de quatro digitos em que o
+    # agrupamento aparece.
+    #
+    # SO O RELATORIO entra: o dossie desta base tem empate de ordenacao no painel "Ticket medio por
+    # pedido" e recebe diagnostico de reprodutibilidade diferente a cada execucao. Isso nao tem nada a
+    # ver com formatacao, e por isso o recorte esta declarado aqui e conferido por teste, em vez de a
+    # base inteira ficar de fora (perdendo o A1 e o A2) ou de o golden virar intermitente.
+    Base("negocio", base_negocio, {},
+         perguntas=({"tipo": "variacao", "medida": {"funcao": "soma", "coluna": "valor_venda"},
+                     "grupo": "categoria", "data": "data_venda"},),
+         documentos=("relatorio",),
+         motivo_do_recorte="o dossie tem empate de ordenacao no painel 'Ticket medio por pedido' e "
+                           "recebe diagnostico de reprodutibilidade diferente a cada execucao, por "
+                           "motivo alheio a formatacao"),
 )
 
 
@@ -215,23 +285,29 @@ def montar_documentos(raiz: Path) -> dict[str, Path]:
     from safe_analytics.vault import Vault
 
     arquivos: dict[str, Path] = {}
-    for nome, construir, mascaras in BASES:
-        pasta = raiz / nome
+    for base in BASES:
+        pasta = raiz / base.nome
         pasta.mkdir(parents=True, exist_ok=True)
         service = Service(pasta / "drive" / "workspace")
         service.vault = Vault.create(service.workspace, FRASE)
-        fonte = construir(pasta / "base.csv")
-        doc = service.create(nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)}, mascaras)
+        fonte = base.construir(pasta / "base.csv")
+        doc = service.create(base.nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)}, base.mascaras)
         if doc.get("focos"):
             service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
+        for pergunta in base.perguntas:
+            # A pergunta salva e o que leva o tamanho de efeito ao relatorio: `report._evidence_line`
+            # so e chamado para investigacao guardada com `no_relatorio`.
+            service.ask(doc["id"], pergunta)
         service.generate_dossier(doc["id"])
         destino = pasta / "saida"
         destino.mkdir()
         for formato in ("docx", "pdf"):
-            service.build_report(doc["id"], formato, str(destino), "relatorio")
-            service.export_dossier(doc["id"], formato, str(destino), "dossie")
-            arquivos[f"{nome}-relatorio.{formato}"] = destino / f"relatorio.{formato}"
-            arquivos[f"{nome}-dossie.{formato}"] = destino / f"dossie.{formato}"
+            if "relatorio" in base.documentos:
+                service.build_report(doc["id"], formato, str(destino), "relatorio")
+                arquivos[f"{base.nome}-relatorio.{formato}"] = destino / f"relatorio.{formato}"
+            if "dossie" in base.documentos:
+                service.export_dossier(doc["id"], formato, str(destino), "dossie")
+                arquivos[f"{base.nome}-dossie.{formato}"] = destino / f"dossie.{formato}"
     return arquivos
 
 

@@ -141,9 +141,14 @@ def _change_cell(result: dict, visual: dict | None) -> str:
         word = "estável"
     else:
         word = "melhorou" if (moved > 0) == (better == "maior") else "piorou"
+    # `milhar=False` porque a forma de 27d43df era `f"{moved:+.1f}"`, SEM agrupamento, e `moved` e
+    # variacao relativa em % sem teto: um indicador que vai de 2 para 300 da +14900,0%. Com
+    # agrupamento, a coluna "Meses recentes" do relatorio entregue passava a imprimir `+14.900,0%`.
+    # Medido pela auditoria no .docx E no PDF, pelo caminho padrao de uma base de vendas.
+    #
     # O sinal vem do texto ja formatado: `moved` pode ser -0.0, e `+` escrito a mao produziria
-    # "+-0,0" -- a forma antiga, `f"{moved:+.1f}"`, nunca produzia isso.
-    movimento = formato.numero(moved, 1)
+    # "+-0,0" -- a forma antiga nunca produzia isso.
+    movimento = formato.numero(moved, 1, milhar=False)
     amount = (movimento if movimento.startswith("-") else f"+{movimento}") + (" p.p." if percent else "%")
     return f"{amount}, {word} ({visual['comparacao']})"
 
@@ -707,9 +712,9 @@ def _evidence_line(item: dict) -> str:
     parts = [f"Método: {evidence.get('teste')}"] if evidence.get("teste") else []
     p_value = evidence.get("valor_p")
     if p_value is not None:
-        parts.append("valor-p " + ("menor que 0,001" if p_value < 0.001 else formato.numero(p_value, 3)))
+        parts.append("valor-p " + ("menor que 0,001" if p_value < 0.001 else formato.numero(p_value, 3, milhar=False)))
     if evidence.get("efeito") is not None and evidence.get("efeito_nome"):
-        parts.append(f"{evidence['efeito_nome']} {formato.numero(evidence['efeito'], 3)}" + (f" ({evidence['leitura']})" if evidence.get("leitura") else ""))
+        parts.append(f"{evidence['efeito_nome']} {formato.numero(evidence['efeito'], 3, milhar=False)}" + (f" ({evidence['leitura']})" if evidence.get("leitura") else ""))
     if evidence.get("n"):
         parts.append(f"n = {_fmt(evidence['n'])}")
     return " · ".join(parts)

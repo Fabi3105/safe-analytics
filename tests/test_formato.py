@@ -81,9 +81,14 @@ def test_a_forma_de_tres_trocas_da_o_mesmo_texto(valor, casas):
 def test_a_forma_em_linha_sem_milhar_da_o_mesmo_texto(valor, casas):
     """EIXO 1: a forma dos sitios EM LINHA -- `f"{v:.Nf}"` sem agrupamento, mais a troca do decimal.
 
-    E a forma de `audit_checks`, `capacidade`, `ficha` e `evidence`, que nunca agruparam. Sem este
-    caso, `numero(v, 2, milhar=False)` de `audit_checks.robustness` nao teria prova direta nenhuma --
-    e e um dos sitios que o golden dos documentos nao alcanca.
+    E a forma de `audit_checks`, `capacidade`, `ficha` e `evidence`, que nunca agruparam.
+
+    A versao anterior deste docstring dizia que `audit_checks.robustness` e "um dos sitios que o golden
+    dos documentos nao alcanca". ERRADO, e medido pela auditoria (N6): o golden ALCANCA esse sitio --
+    `numero(v, 2, milhar=False)` e chamado durante a geracao dos entregaveis e produz "1,00" no dossie.
+    O caso continua certo e util; a frase sobre o alcance e que estava errada, e e a mesma classe de
+    imprecisao que esta serie vem fechando. Quem diz quanto do inventario o golden alcanca agora e o
+    numero pinado em `tests/test_golden_documentos.py::ALCANCE_MEDIDO` (25 de 40), e nao prosa solta.
     """
     assert formato.numero(valor, casas, milhar=False) == _antigo_em_linha(valor, casas), (
         f"valor {valor!r} com {casas} casa(s), sem milhar"
