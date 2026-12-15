@@ -484,13 +484,21 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
-    "formas_no_inventario": 40,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_no_inventario": 41,   # tests/formato_sitios.py, derivado por `ast`
     "formas_alcancadas": 25,      # medido pelo rastreio desta fixture, com as quatro bases
 }
 # Historico do numero, para a proxima pessoa ver que ele se move com as bases e nao sozinho:
 #   com as tres bases originais:  21 de 40  (a auditoria mediu 20 pela chave dela, mais fina)
 #   com a quarta base (negocio):  25 de 40
-# Quinze formas continuam fora do alcance do documento, e a rede delas e o caso POR SITIO de
+#   com o passo 6 (catalogo):     25 de 41
+# O inventario subiu de 40 para 41 com UM sitio novo, medido: `mensagens._render` chama
+# `formato.inteiro` para escrever o `#` de um ramo de plural. O ALCANCE nao subiu, e isso tambem e
+# medido: nenhuma mensagem do `pt-BR.json` usa `#` hoje, porque o plural de
+# `resumo.grupos_pequenos.aviso` passa a contagem como `{num_quantidade}` para preservar o
+# `str(count)` da forma de 5754e46. O sitio tem caso proprio em
+# `tests/test_equivalencia_por_sitio.py`, declarado como `PARA_ANTES` por esse motivo.
+#
+# Dezesseis formas continuam fora do alcance do documento, e a rede delas e o caso POR SITIO de
 # `tests/test_equivalencia_por_sitio.py`, cuja particao sobre o inventario derivado e total.
 
 # O PISO DE CEGUEIRA do rastreio continua existindo, separado da medida: se ele parar de observar

@@ -61,7 +61,15 @@ def _inline(text: str) -> str:
     return text.replace("</script", "<\\/script").replace("<!--", "<\\!--")
 
 
-def dashboard_html(doc: dict) -> str:
+def dashboard_html(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """O painel HTML autocontido.
+
+    `idioma` chega por parametro e entra no `payload` para o `painel.jsx` poder le-lo. O TEXTO do
+    painel continua em portugues neste passo: a superficie de painel esta declarada FORA do recorte
+    do passo 6 (`painel.jsx`, o README do Power BI e os titulos de painel gravados), com condicao de
+    saida no passo 8 ou 9. O parametro chega agora para nao existir um segundo caminho no dia em que
+    o painel for migrado.
+    """
     if not VIEWER.exists():
         raise ValueError("O visualizador do painel não foi compilado.")
     page = VIEWER.read_text(encoding="utf-8")
@@ -72,7 +80,7 @@ def dashboard_html(doc: dict) -> str:
         raise ValueError("O visualizador do painel está incompleto.")
     code = (folder / script.group(1)).read_text(encoding="utf-8")
     css = (folder / style.group(1)).read_text(encoding="utf-8")
-    data = json.dumps(payload(doc), ensure_ascii=False, default=str).replace("</", "<\\/").replace("<!--", "<\\!--")
+    data = json.dumps({**payload(doc), "idioma": idioma}, ensure_ascii=False, default=str).replace("</", "<\\/").replace("<!--", "<\\!--")
     title = re.sub(r"[<>&\"]", "", doc["nome"])[:120]
     head = (f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n    <title>{title} · Safe Analytics</title>\n'
             f"    <style>{css}</style>")
@@ -150,11 +158,11 @@ in
 """
 
 
-def _readme(doc: dict, measures: list) -> str:
+def _readme(doc: dict, measures: list, idioma: str = formato.IDIOMA_PADRAO) -> str:
     period = (doc.get("negocio") or {}).get("periodo") or {}
     return "\n".join([
         f"Pacote para Power BI · {doc['nome']}",
-        f"Gerado pelo Safe Analytics em {formato.data_hora(datetime.now())}. Documento confidencial.",
+        f"Gerado pelo Safe Analytics em {formato.data_hora(datetime.now(), idioma=idioma)}. Documento confidencial.",
         "",
         "Conteúdo",
         "- base.parquet: base protegida e higienizada, a mesma usada na análise.",
@@ -177,7 +185,8 @@ def _readme(doc: dict, measures: list) -> str:
     ]) + "\n"
 
 
-def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str) -> bytes:
+def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str,
+                    idioma: str = formato.IDIOMA_PADRAO) -> bytes:
     """Monta o .zip em memoria. A base ja vem exportada pela rotina de exportacao da base."""
     business = doc.get("negocio") or {}
     measures = dax_measures(business)
@@ -188,7 +197,7 @@ def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str
     reference = io.StringIO()
     # As tres escolhas do CSV entregue (separador, decimal e BOM) saem do dialeto, e nao de
     # literais espalhados: o passo 2 unificou a convencao e o passo 5 passa a nomea-la num lugar so.
-    dialeto = formato.dialeto_csv()
+    dialeto = formato.dialeto_csv(idioma)
     writer = csv.writer(reference, delimiter=dialeto.separador)
     writer.writerow(["medida", "valor_safe_analytics", "unidade"])
     for name, _expression, panel_id in measures:
@@ -205,5 +214,5 @@ def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str
         package.writestr("medidas.dax", "\n".join(dax))
         package.writestr("indicadores_referencia.csv", ("\ufeff" if dialeto.bom else "") + reference.getvalue())
         package.writestr("painel.html", html)
-        package.writestr("LEIA-ME.txt", _readme(doc, measures))
+        package.writestr("LEIA-ME.txt", _readme(doc, measures, idioma))
     return buffer.getvalue()

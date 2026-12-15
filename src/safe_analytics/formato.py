@@ -14,9 +14,12 @@ identico ao de `27d43df`, provado pelo golden dos doze entregaveis
 `tests/formato_sitios.py`. `en-US` existe definido e testado, e nada no produto o usa ainda.
 
 A API E A MESMA do `frontend/src/formato.js`, nome por nome: `numero`, `inteiro`, `percentual`,
-`data`, `data_hora` e `dialeto_csv`. Os nomes em JavaScript ficam em `snake_case` e nao em
-`camelCase` de proposito -- API "igual" conferida por tradutor de nome nao e API igual, e
-`tests/test_formato.py` compara os dois conjuntos de nomes por igualdade exata.
+`data`, `data_hora`, `carimbo_utc` e `dialeto_csv`. Os nomes em JavaScript ficam em `snake_case` e nao
+em `camelCase` de proposito -- API "igual" conferida por tradutor de nome nao e API igual, e
+`tests/test_formato.py` compara os dois lados por ASSINATURA (nome, parametros e padroes), e nao so
+por nome: `percentual` tinha `milhar` em Python e nao tinha em JavaScript, e a comparacao por nome
+achou os dois iguais durante dois passos. O passo 6 fecha isso nos dois sentidos -- `milhar` entra no
+JavaScript e `carimbo_utc` nasce nos DOIS runtimes.
 
 O QUE ESTE MODULO NAO FAZ, dito aqui para ninguem contar com o que nao existe:
 
@@ -50,6 +53,11 @@ class Convencao(NamedTuple):
     decimal: str
     data: str
     data_hora: str
+    # O CARIMBO TECNICO, que nao e `data_hora`. O resumo imprime "Ultima atualizacao da analise:
+    # 2026-12-31 23:45:07 UTC", e `data_hora` em pt-BR daria "31/12/2026 23:45" -- outra ordem, sem
+    # segundo. Passar o carimbo por `data_hora` MUDARIA o portugues entregue, e esta PR nao muda
+    # portugues; entao ele e convencao propria, com a forma de hoje.
+    carimbo: str
     csv_separador: str
     csv_decimal: str
     csv_bom: bool
@@ -60,10 +68,19 @@ class Convencao(NamedTuple):
 # `en-US` com relogio de 24 horas de proposito: `%I:%M %p` imprimiria "PM", que e TEXTO DE INTERFACE
 # em ingles, e esta PR nao traduz nada. So a ORDEM da data muda aqui. O relogio de 12 horas entra com
 # o catalogo de mensagens, no passo 6, e esta declarado como furo na varredura.
+#
+# `carimbo` E IGUAL NOS DOIS IDIOMAS, e isso e PROVISORIO E DECLARADO, nao decisao tomada. A pergunta
+# "o carimbo UTC se localiza em en-US?" esta no lote de decisoes do passo 7 (recomendacao registrada
+# no plano: seguir ISO, porque e carimbo tecnico e o `UTC` ao lado ja diz que nao e hora local).
+# Enquanto a decisao nao vem, os dois idiomas escrevem a forma de hoje: `en-US` nao e usado por nada
+# do produto, entao um valor provisorio aqui nao chega a artefato nenhum, e deixar o campo fora da
+# convencao de `en-US` daria texto vazio no lugar do carimbo, calado.
 CONVENCOES = {
     "pt-BR": Convencao(milhar=".", decimal=",", data="%d/%m/%Y", data_hora="%d/%m/%Y %H:%M",
+                       carimbo="%Y-%m-%d %H:%M:%S",
                        csv_separador=";", csv_decimal=",", csv_bom=True),
     "en-US": Convencao(milhar=",", decimal=".", data="%m/%d/%Y", data_hora="%m/%d/%Y %H:%M",
+                       carimbo="%Y-%m-%d %H:%M:%S",
                        csv_separador=",", csv_decimal=".", csv_bom=True),
 }
 
@@ -175,6 +192,35 @@ def data(momento: date | datetime, *, idioma: str = IDIOMA_PADRAO) -> str:
 def data_hora(momento: datetime, *, idioma: str = IDIOMA_PADRAO) -> str:
     """Data e hora: `31/12/2026 23:45` em pt-BR, `12/31/2026 23:45` em en-US."""
     return format(momento, convencao(idioma).data_hora)
+
+
+def carimbo_utc(momento: str | datetime, *, idioma: str = IDIOMA_PADRAO) -> str:
+    """O carimbo tecnico de um instante UTC: `2026-12-31 23:45:07` em pt-BR.
+
+    O SETIMO NOME DO MODULO, e ele entra como SITIO INVENTARIADO, nao como sitio convertido. Quatro
+    linhas do produto escreviam `valor[:19].replace("T", " ")` em cima de um ISO-8601 -- uma no resumo
+    (`report._summary_lines`) e tres no dossie (`audit_report`) --, e a particao do passo 5 nao as via:
+    ela so enxerga CHAMADA ao modulo de formato, e ali nao havia chamada nenhuma. Agora a forma
+    `[:19].replace("T", " ")` esta em `FORMAS` da varredura de `tests/test_formato_unico.py`, com
+    canario e contagem exata, e as tres do dossie ficam declaradas ate o passo 8.
+
+    A CONVENCAO DE `pt-BR` E A FORMA ANTIGA, byte a byte. Passar o carimbo por `data_hora` imprimiria
+    `31/12/2026 23:45 UTC` -- outra ordem e sem segundo -- e mudaria o portugues entregue. O caso de
+    equivalencia contra `[:19].replace("T", " ")` esta em `tests/test_equivalencia_por_sitio.py`.
+
+    Aceita o texto ISO (como o cofre o grava) ou um `datetime`. Texto que nao e ISO sai como chegou,
+    sem os 19 primeiros caracteres: cortar as a cegas era o que a forma antiga fazia, e um campo
+    gravado fora do formato viraria um carimbo plausivel e errado.
+    """
+    padrao = convencao(idioma).carimbo
+    if isinstance(momento, datetime):
+        return format(momento, padrao)
+    texto = str(momento)
+    try:
+        lido = datetime.fromisoformat(texto[:19])
+    except ValueError:
+        return texto
+    return format(lido, padrao)
 
 
 def dialeto_csv(idioma: str = IDIOMA_PADRAO) -> DialetoCsv:

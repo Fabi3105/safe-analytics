@@ -27,38 +27,14 @@ ESTE ARQUIVO E O PRIMEIRO COMMIT DA PR e fica VERDE NA `main` DE HOJE: antes da 
 
 from __future__ import annotations
 
-import ast
 import datetime as dt
 import random
-from pathlib import Path
 from typing import Callable, NamedTuple
-
-RAIZ = Path(__file__).resolve().parents[1]
-
-
-def funcoes_de_conclusao() -> dict[str, int]:
-    """DERIVADO por `ast`: as funcoes de `negocio.py` que chamam `_finding`.
-
-    A derivacao mora aqui neste commit porque ele e SO DE TESTES: 	ests/recorte_do_resumo.py, que
-    passa a ser a fonte unica do recorte para as tres provas de completude, entra no commit seguinte,
-    junto com o produto que ele descreve. Este caso precisa de uma coisa so -- saber quais sao as doze
-    --, e e isso que ele deriva.
-    """
-    arvore = ast.parse((RAIZ / "src" / "safe_analytics" / "negocio.py").read_text(encoding="utf-8"))
-    achadas: dict[str, int] = {}
-    for no in ast.walk(arvore):
-        if not isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        quantas = sum(1 for filho in ast.walk(no)
-                      if isinstance(filho, ast.Call) and isinstance(filho.func, ast.Name)
-                      and filho.func.id == "_finding")
-        if quantas:
-            achadas[no.name] = quantas
-    return achadas
 
 import duckdb
 import pytest
 
+import recorte_do_resumo as rec
 from safe_analytics import negocio
 
 CAMPOS = ("titulo", "o_que", "por_que", "acao", "limite")
@@ -645,7 +621,7 @@ def test_a_grade_cobre_todas_as_doze_conclusoes_derivadas():
     isto, a grade seria mais uma lista a mao -- e a conclusao nova ficaria so com (P2), que afirma
     que o literal esta no catalogo e nao que a frase montada e a mesma.
     """
-    derivadas = set(funcoes_de_conclusao())
+    derivadas = set(rec.funcoes_de_conclusao())
     com_caso = {chave[0] for chave in FRASES}
     faltando = sorted(derivadas - com_caso)
     assert not faltando, f"conclusao(oes) sem nenhum ramo na grade: {faltando}"
@@ -696,11 +672,112 @@ def test_as_frases_do_atraso_sao_as_mesmas_de_5754e46(ramo):
     assert not diferentes, f"_delay:{ramo} -- o portugues mudou:\n" + "\n".join(diferentes)
 
 
-# OS CASOS DO PAR (chave, args) -- o irmao `mensagens` gravado ao lado do texto e a regra que proibe
-# portugues dentro de `args` -- entram no COMMIT SEGUINTE, junto com o produto que os torna possiveis.
-# Neste commit eles nao existiriam: na `main` de hoje a conclusao nao tem irmao nenhum, e escrever
-# aqui um caso que so pode passar depois faria o commit "so de testes" nao ser verde -- que e
-# exatamente a propriedade que este commit existe para provar.
+@pytest.mark.parametrize("chave", sorted(k for k in FRASES if k[0] != "_delay"),
+                         ids=lambda c: f"{c[0]}:{c[1]}")
+def test_cada_ramo_grava_o_par_chave_args_ao_lado_do_texto(chave):
+    """O irmao `mensagens` existe em TODO ramo, e ele renderiza exatamente o texto gravado.
+
+    Motivo esperado, se falhar: um ramo voltou a montar texto por f-string, ou o par (chave, args)
+    nao reproduz o texto. O segundo e o pior dos dois: o cofre teria um texto e a leitura produziria
+    outro, e a analise mudaria de portugues ao ser reaberta.
+    """
+    from safe_analytics import mensagens
+
+    item = FRASES[chave].chamar()
+    assert item.get("mensagens"), f"{chave}: a conclusao nao gravou o irmao `mensagens`"
+    for campo in CAMPOS:
+        spec = item["mensagens"].get(campo)
+        if not item.get(campo):
+            assert spec is None, f"{chave}: campo {campo} vazio com especificacao"
+            continue
+        assert spec is not None, f"{chave}: campo {campo} com texto e sem especificacao"
+        assert mensagens.render(spec, mensagens.IDIOMA_PADRAO) == item[campo], (
+            f"{chave}: o par (chave, args) do campo {campo} nao reproduz o texto gravado"
+        )
+
+
+@pytest.mark.parametrize("chave", sorted(k for k in FRASES if k[0] != "_delay"),
+                         ids=lambda c: f"{c[0]}:{c[1]}")
+def test_os_args_gravados_nao_carregam_portugues(chave):
+    """(P4) DO ACEITE, por REGRA derivada do NOME do argumento -- nunca por lista de valor.
+
+    Os prefixos sao a regra, e ela e total:
+
+      `n_`    numero CRU, usado so como seletor de plural -- nunca impresso;
+      `num_`  numero JA FORMATADO por `formato`, como string;
+      `cod_`  codigo: minuscula, sem acento e sem espaco;
+      `data_` data ISO (`AAAA-MM` ou `AAAA-MM-DD`);
+      `dado_` texto que vem do DADO do cliente ou da humanizacao de um nome de coluna;
+      `msg_`  outra especificacao de mensagem (nunca texto cru).
+
+    Motivo esperado, se falhar: alguem pos prosa em portugues num `args`. Seria texto GRAVADO no
+    cofre fora do catalogo, e ele chegaria ao resumo em portugues com o resto traduzido -- o defeito
+    exato que o par (chave, args) existe para fechar.
+    """
+    from safe_analytics import mensagens
+
+    item = FRASES[chave].chamar()
+    maus = []
+    for campo, spec in sorted((item.get("mensagens") or {}).items()):
+        for nome, valor in mensagens.folhas_da_especificacao(spec):
+            motivo = _args_fora_da_regra(nome, valor)
+            if motivo:
+                maus.append(f"  {campo}.{nome} = {valor!r}: {motivo}")
+    assert not maus, f"{chave} -- argumento(s) fora da regra:\n" + "\n".join(maus)
+
+
+def _args_fora_da_regra(nome: str, valor) -> str:
+    """O motivo pelo qual um argumento viola a regra, ou string vazia quando ele a obedece."""
+    import re
+    import unicodedata
+
+    if nome.startswith("n_"):
+        return "" if isinstance(valor, (int, float)) and not isinstance(valor, bool) \
+            else "prefixo `n_` e para numero CRU de seletor de plural"
+    if nome.startswith("num_"):
+        if not isinstance(valor, str):
+            return "prefixo `num_` e para numero JA FORMATADO, como string"
+        return "" if re.fullmatch(r"[+-]?[\d.,]+%?( p\.p\.)?|[+-]?[\d.,]+", valor) \
+            else "prefixo `num_` so aceita numero formatado"
+    if nome.startswith("cod_"):
+        if not isinstance(valor, str):
+            return "prefixo `cod_` e para codigo em texto"
+        if any(ord(c) > 127 for c in unicodedata.normalize("NFD", valor)):
+            return "codigo com acento nao e codigo"
+        return "" if re.fullmatch(r"[a-z0-9_]+", valor) else "codigo so tem minuscula, digito e `_`"
+    if nome.startswith("data_"):
+        return "" if isinstance(valor, str) and re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", valor) \
+            else "prefixo `data_` e para data ISO"
+    if nome.startswith("dado_"):
+        return "" if isinstance(valor, str) else "prefixo `dado_` e para texto"
+    if nome.startswith("msg_"):
+        return "prefixo `msg_` so recebe outra especificacao, e esta chegou como folha"
+    return (f"prefixo desconhecido: `{nome}` nao comeca com `n_`, `num_`, `cod_`, `data_`, `dado_` "
+            "nem `msg_`. Prefixo novo e porta de tras: ele deixaria prosa em portugues entrar num "
+            "`args` gravado sem nenhuma regra olhando.")
+
+
+def test_a_regra_dos_args_reprova_prosa_em_portugues():
+    """A PROPRIEDADE DO INSTRUMENTO: prosa num `args` tem de violar a regra.
+
+    Sem este caso, (P4) poderia estar verde por a regra aceitar tudo -- e regra que aceita tudo nao e
+    regra. As cenas sao sinteticas.
+    """
+    assert _args_fora_da_regra("texto", "As vendas subiram"), "prefixo desconhecido tem de reprovar"
+    assert _args_fora_da_regra("cod_estado", "Em Alta"), "codigo com maiuscula e espaco tem de reprovar"
+    assert _args_fora_da_regra("cod_estado", "situação"), "codigo com acento tem de reprovar"
+    assert _args_fora_da_regra("num_taxa", "muito alta"), "numero com prosa tem de reprovar"
+    assert _args_fora_da_regra("num_taxa", 12), "numero cru em `num_` tem de reprovar"
+    assert _args_fora_da_regra("n_itens", "2"), "texto em `n_` tem de reprovar"
+    assert _args_fora_da_regra("data_inicio", "janeiro"), "data por extenso tem de reprovar"
+    # E a regra ACEITA o que tem de aceitar, senao ela gritaria no legitimo e seria desligada.
+    assert not _args_fora_da_regra("num_taxa", "19,7%")
+    assert not _args_fora_da_regra("num_variacao", "-0,0")
+    assert not _args_fora_da_regra("cod_estado", "parou")
+    assert not _args_fora_da_regra("n_total", 4)
+    assert not _args_fora_da_regra("dado_tema", "atraso")
+    assert not _args_fora_da_regra("data_inicio", "2026-12")
+
 
 def test_toda_frase_da_grade_tem_nota_e_as_bases_sao_sinteticas():
     """Cada ramo diz o que ele exercita, e nenhuma base vem de arquivo.
@@ -710,10 +787,10 @@ def test_toda_frase_da_grade_tem_nota_e_as_bases_sao_sinteticas():
     """
     for chave, frase in sorted(FRASES.items()):
         assert len(frase.nota) > 30, f"{chave}: nota curta demais"
-    fonte = (RAIZ / "tests" / "test_frases_do_resumo.py").read_text(encoding="utf-8")
+    fonte = (rec.RAIZ / "tests" / "test_frases_do_resumo.py").read_text(encoding="utf-8")
     # Nenhuma base LE DADO de lugar nenhum: nem arquivo do cliente, nem CSV, nem banco. `read_text`
     # nao entra nesta lista de proposito -- ler o FONTE para derivar as doze conclusoes nao e ler
-    # dado, e a primeira versao desta guarda reprovava justamente a derivacao de que ela depende.
+    # dado, e a primeira versao desta guarda reprovava justamente a derivacao que ela depende.
     das_bases = fonte.split("# OS CASOS")[0]
     for forma in ("open(", "read_bytes", "read_csv", "read_parquet", "read_json"):
         assert forma not in das_bases, (

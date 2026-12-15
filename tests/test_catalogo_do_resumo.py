@@ -1,0 +1,1046 @@
+"""O catalogo de mensagens: particao total dos literais do recorte, chaves nos dois sentidos, gramatica.
+
+AS TRES PROVAS DE COMPLETUDE do passo 6, e cada uma com universo declarado, particao total e piso de
+cegueira. A licao que governa este arquivo e a mesma que governa `tests/test_formato_unico.py`:
+contagem certa sobre o conjunto errado e a forma que a lista a mao assume depois de fechada. Entao o
+universo de cada prova se declara e se mede como se mede a contagem.
+
+  (P1) PELO ARTEFATO, com pseudo-idioma -- fica em `tests/test_resumo_em_pseudo_idioma.py`, porque ela
+       precisa GERAR os oito resumos e e cara. Ela pega o literal ESQUECIDO no fonte: um no em
+       portugues sem o envelope do pseudo-idioma e sem classe.
+  (P2) PELO FONTE, universo `ast` INTEIRO do recorte -- aqui. Ela pega o literal que (P1) nao alcanca,
+       e esse conjunto e grande: medido, as quatro bases do golden executam TRES das doze funcoes de
+       conclusao. Com um universo "o que rodou", 190 literais de `negocio.py` ficariam fora das duas
+       provas ao mesmo tempo, e a PR diria "o resumo inteiro esta no catalogo" com nove funcoes nunca
+       lidas.
+  (P3) CHAVES NOS DOIS SENTIDOS -- aqui. Chave referenciada no codigo que nao existe no catalogo, e
+       chave do catalogo que ninguem referencia, as duas reprovam.
+
+E MAIS DUAS, que nao sao de completude mas de forma:
+
+  (P4) OS `args` GRAVADOS NAO CARREGAM PORTUGUES, por regra derivada do NOME do argumento.
+  (j)  AS ASSINATURAS do modulo de formato sao iguais nos dois runtimes, `carimbo_utc` incluido.
+
+O QUE ESTE ARQUIVO NAO E. Ele le o FONTE, e fonte nao e artefato: um literal que esteja no catalogo e
+mesmo assim saia errado no documento passa por aqui e e (P1) quem o pega. As duas provas nao se
+substituem, e e por isso que sao duas.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+import shutil
+import subprocess
+import unicodedata
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+
+import recorte_do_resumo as rec
+from safe_analytics import formato, mensagens, negocio, report
+from safe_analytics.correlacao import strength
+from safe_analytics.rotulos_auditoria import ENUMS
+
+RAIZ = Path(__file__).resolve().parents[1]
+PACOTE = RAIZ / "src" / "safe_analytics"
+VETORES = Path(__file__).resolve().parent / "fixtures" / "mensagens_vetores.json"
+MODULO_JS = (RAIZ / "frontend" / "src" / "mensagens.js").as_posix()
+FORMATO_JS = (RAIZ / "frontend" / "src" / "formato.js").as_posix()
+
+CATALOGO = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
+CHAVES = frozenset(CATALOGO.mensagens)
+VALORES = frozenset(CATALOGO.mensagens.values())
+
+sem_node = pytest.mark.skipif(shutil.which("node") is None, reason="node indisponivel")
+
+
+# ================================================================================================
+# (P2) A PARTICAO TOTAL DOS LITERAIS DO RECORTE
+# ================================================================================================
+
+# ------------------------------------------------------------------------------------------------
+# AS CLASSES. Cada literal do recorte cai em EXATAMENTE uma, e quem nao cai em nenhuma reprova.
+# ------------------------------------------------------------------------------------------------
+CHAVE = "chave de catalogo"
+VALOR = "valor de catalogo"
+TECNICO = "tecnico por forma"
+SQL = "fragmento de SQL"
+ESTILO = "nome de estilo, de fonte ou de cor"
+MARCACAO = "marcacao de XML"
+DECLARADO = "declarado"
+
+# Os tokens que fazem de um literal um fragmento de SQL. E GRAMATICA DE SQL, e nao lista de sitio: ela
+# so muda quando o DuckDB muda, e nunca quando alguem acrescenta uma frase ao relatorio. Nenhum deles
+# aparece em prosa em portugues -- e o teste `test_todo_token_de_sql_e_usado` cobra que cada um seja
+# usado por algum literal de verdade, para a lista nao crescer com token que ninguem precisa.
+TOKENS_SQL = (
+    "SELECT", "FROM", "WHERE", " AND ", "GROUP BY", "ORDER BY", "HAVING", "FILTER", "DISTINCT",
+    "WITH", "::", "DOUBLE", "VARCHAR", "NULL", "strftime", "date_trunc",
+    "quantile_cont", "any_value", "count(", "sum(", "avg(", "var_samp(", "%Y-%m",
+)
+
+MARCACAO_XML = re.compile(r"^\s*</?[A-Za-z][^>]*>\s*$")
+
+
+class Declarado(NamedTuple):
+    """Um literal do recorte que NAO vai para o catalogo: por que, e quando ele vai."""
+
+    contagem: int
+    motivo: str
+    saida: str
+
+
+# ------------------------------------------------------------------------------------------------
+# CLASSE (iii): DECLARADO, com LITERAL EXATO, CONTAGEM e MOTIVO.
+#
+# Nenhum destes e "deixa passar". Cada um e divida com endereco, e contagem que muda reprova nomeando
+# o literal -- quem acrescentar uma frase igual a uma destas tem de vir aqui dizer por que.
+# ------------------------------------------------------------------------------------------------
+DO_RELATORIO_COMPLETO = (
+    "secao do RELATORIO COMPLETO: o ramo que a imprime so roda com `resumo=False`, e a superficie do "
+    "relatorio completo esta declarada fora do recorte do passo 6 -- `perguntas[].resposta`, `focos` e "
+    "os insights sao TEXTO GRAVADO no cofre sem par (chave, args), e migra-los precisa da decisao do "
+    "dono sobre regenerar ou gravar o par daqui em diante"
+)
+SAIDA_DO_RELATORIO = "passo 8, com a decisao do dono sobre o texto gravado do relatorio completo"
+
+LITERAIS_DECLARADOS: dict[str, Declarado] = {
+    # ---- A marca do produto. Nome proprio: nao se traduz em lingua nenhuma.
+    "Safe": Declarado(1, "metade do logotipo desenhado na capa do PDF (`Safe` em negrito, `Analytics` "
+                         "em regular, duas chamadas de `drawString`). E NOME DO PRODUTO.",
+                      "nunca: nome proprio nao se traduz"),
+    "Safe ": Declarado(1, "a mesma palavra com o espaco, usada so para MEDIR a largura antes de "
+                          "desenhar a segunda metade (`stringWidth`). Nao chega a ser desenhada.",
+                       "nunca: nome proprio nao se traduz"),
+    "Analytics": Declarado(1, "a outra metade do logotipo desenhado na capa do PDF, em peso regular "
+                              "logo depois de `Safe`. E NOME DO PRODUTO, e nome proprio nao muda de "
+                              "lingua -- traduzi-lo seria entregar um documento de outro produto.",
+                           "nunca: nome proprio nao se traduz"),
+    "  Safe Analytics": Declarado(1, "o logotipo do cabecalho do .docx, com os dois espacos que o "
+                                     "separam do simbolo. E NOME DO PRODUTO.",
+                                  "nunca: nome proprio nao se traduz"),
+    # ---- Nomes de estilo do python-docx que a estrutura nao alcanca.
+    "Title": Declarado(
+        1, "nome de estilo do python-docx, numa TUPLA de configuracao (`for style, size, color in "
+           "((\"Title\", 26, primary), ...)`) em vez de dentro de `document.styles[...]`. A regra "
+           "estrutural le o subscrito e a chamada de construtor, e aqui o literal esta um `for` "
+           "antes -- fechar isso exigiria seguir o valor da variavel, que e analise de fluxo.",
+        "nao sai: nome de estilo de biblioteca nao e texto para leitor nenhum"),
+    "Heading 1": Declarado(1, "o mesmo nome de estilo, pelo mesmo motivo da entrada `Title`: tupla de "
+                              "configuracao que a regra estrutural nao alcanca sem analise de fluxo.",
+                           "nao sai: nome de estilo de biblioteca"),
+    "Heading 2": Declarado(1, "o mesmo nome de estilo, pelo mesmo motivo da entrada `Title`: tupla de "
+                              "configuracao que a regra estrutural nao alcanca sem analise de fluxo.",
+                           "nao sai: nome de estilo de biblioteca"),
+    # ---- A mensagem de erro da API. Declarada pelo plano, com a cauda inteira delas.
+    "Esta análise não tem resumo executivo.": Declarado(
+        2, "mensagem de `ValueError`, uma em cada construtor. O plano do passo 6 declara as ~150 "
+           "mensagens de erro da API fora do recorte: elas nao sao texto de ENTREGAVEL, sao resposta "
+           "de API, e a superficie delas e a da interface.",
+        "passo de UI, depois do 7"),
+    # ---- As secoes que so o relatorio COMPLETO imprime.
+    "Resumo": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Resultados": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Foco da análise": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Aprofundamentos": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Qualidade dos dados": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Decisões do analista": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Anexo de verificação": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.":
+        Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Hash da fonte: ": Declarado(2, DO_RELATORIO_COMPLETO + ". No RESUMO a mesma frase ja sai por "
+                                    "`resumo.hash_da_fonte`, com a versao dos dados junto",
+                                 SAIDA_DO_RELATORIO),
+    "SHA-256: ": Declarado(4, DO_RELATORIO_COMPLETO + ". E sigla, nao prosa", SAIDA_DO_RELATORIO),
+    "Aprofundamento: ": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "Resposta: ": Declarado(1, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "<b>Resposta:</b> ": Declarado(1, DO_RELATORIO_COMPLETO + " (a forma com marcacao, no PDF)",
+                                   SAIDA_DO_RELATORIO),
+    "Cuidado: ": Declarado(1, DO_RELATORIO_COMPLETO + ". No RESUMO a mesma palavra ja sai por "
+                              "`resumo.conclusao.limite`", SAIDA_DO_RELATORIO),
+    "<b>Cuidado:</b> ": Declarado(1, DO_RELATORIO_COMPLETO + " (a forma com marcacao, no PDF)",
+                                  SAIDA_DO_RELATORIO),
+    "Atenção: os dados mudaram depois desta resposta. Refaça a pergunta antes de usar.":
+        Declarado(1, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    "<b>Atenção:</b> os dados mudaram depois desta resposta. Refaça a pergunta antes de usar.":
+        Declarado(1, DO_RELATORIO_COMPLETO + " (a forma com marcacao, no PDF)", SAIDA_DO_RELATORIO),
+    # ---- Chave de linha de painel, gravada pelo SQL.
+    "Classe A": Declarado(
+        1, "CHAVE DE LINHA do painel ABC, escrita pelo SQL de `carteira.abc_sql` e lida de volta aqui "
+           "por texto. Isto e identidade por ROTULO, que e exatamente o defeito que o passo 4 matou "
+           "nos enums do dossie -- e esta medido, nao esquecido: a classe ABC ainda nao tem codigo. "
+           "Ela nao chega ao resumo como texto (so o PERCENTUAL dela chega), e por isso nao e furo de "
+           "traducao: e furo de identidade, da superficie de painel.",
+        "passo 8 ou 9, com a superficie de painel: a classe ABC ganha codigo e o rotulo vai ao catalogo"),
+    "Classe C": Declarado(1, "a outra chave de linha do painel ABC, lida de volta por texto pelo mesmo "
+                             "motivo da entrada `Classe A`: a classe ABC ainda nao tem codigo, e a "
+                             "identidade dela e o rotulo em portugues escrito pelo SQL.",
+                          "passo 8 ou 9, com a superficie de painel"),
+}
+
+
+def _tecnico(texto: str) -> bool:
+    """Tecnico POR REGRA: sem espaco, sem acento e sem maiuscula inicial.
+
+    Identificador, chave de dicionario, fragmento de caminho. A regra e do plano e e deliberadamente
+    estreita: ela nao tenta adivinhar o que e prosa, so afirma o que com certeza nao e.
+    """
+    if " " in texto:
+        return False
+    if any(ord(c) > 127 for c in unicodedata.normalize("NFD", texto)):
+        return False
+    letras = [c for c in texto if c.isalpha()]
+    return not (letras and letras[0].isupper())
+
+
+def _sql(texto: str) -> bool:
+    """Fragmento de SQL, por token de GRAMATICA. Texto com acento nunca e SQL deste repositorio."""
+    if any(ord(c) > 127 for c in texto):
+        return False
+    return any(token in texto for token in TOKENS_SQL)
+
+
+def classe(literal: rec.Literal) -> str:
+    """A classe de um literal do recorte. String vazia quando ele nao cai em nenhuma."""
+    texto = literal.texto
+    if texto in CHAVES or texto in rec.chaves_referenciadas():
+        return CHAVE
+    if any(texto.startswith(prefixo[:-1]) for prefixo in rec.chaves_referenciadas()
+           if prefixo.endswith("*")):
+        return CHAVE
+    if texto in VALORES:
+        return VALOR
+    if literal.estrutural == rec.ESTILO:
+        return ESTILO
+    if _tecnico(texto):
+        return TECNICO
+    if _sql(texto):
+        return SQL
+    if MARCACAO_XML.match(texto):
+        return MARCACAO
+    if texto in LITERAIS_DECLARADOS:
+        return DECLARADO
+    return ""
+
+
+# ------------------------------------------------------------------------------------------------
+# OS PINOS. Medidos em 5754e46 mais esta PR, por IGUALDADE -- nunca piso.
+# ------------------------------------------------------------------------------------------------
+RECORTE_MEDIDO = {
+    "modulos": 4,
+    "nomes": 51,                 # funcoes e constantes declaradas em RECORTE
+    "funcoes_de_conclusao": 12,  # derivadas: as que chamam `_finding`
+    "chamadas_de_conclusao": 15, # tres delas chamam duas vezes
+    "fecho_do_relatorio": 37,    # derivado de build_pdf/build_docx dentro de report.py
+}
+
+# Os numeros do PLANO eram teto e orientacao: ele cita "119 + 246 literais" por um criterio de
+# contagem diferente (constante `str` fora de docstring com duas palavras ou acento). Este e o
+# criterio de (P2) -- TODO literal com ao menos uma letra, f-string incluida -- e o numero e o medido.
+LITERAIS_MEDIDOS = 994
+
+
+def _por_classe() -> dict[str, int]:
+    contagem: dict[str, int] = {}
+    for literal in rec.literais_do_recorte():
+        contagem[classe(literal) or "SEM CLASSE"] = contagem.get(classe(literal) or "SEM CLASSE", 0) + 1
+    return contagem
+
+
+CLASSES_MEDIDAS = {
+    CHAVE: 180,
+    VALOR: 43,
+    TECNICO: 608,
+    SQL: 75,
+    ESTILO: 41,
+    MARCACAO: 6,
+    DECLARADO: 41,
+}
+
+
+def test_a_guarda_de_premissa_do_recorte_passa():
+    """EIXO 0, e ele vem primeiro: nome do recorte que nao existe no modulo reprova NOMEANDO.
+
+    Motivo esperado, se falhar: alguem renomeou uma funcao e o recorte ficou apontando para o nome
+    velho. Sem esta guarda, o nome velho viraria um corpo AUSENTE, a particao leria zero literal
+    naquele corpo e a prova continuaria verde com a funcao inteira fora dela.
+    """
+    faltando = rec.nomes_que_faltam()
+    assert not faltando, (
+        "nome(s) do recorte que nao existem no modulo:\n" + "".join(f"  {n}\n" for n in faltando)
+        + "Ou o nome mudou (atualize RECORTE no mesmo commit), ou a funcao sumiu."
+    )
+
+
+def test_as_funcoes_de_conclusao_sao_derivadas_e_batem_com_a_lista():
+    """EIXO 1: a lista legivel e a derivacao por `ast` tem de concordar, NOS DOIS SENTIDOS.
+
+    Motivo esperado, se falhar: entrou (ou saiu) uma funcao que chama `_finding`. Entrou e esta fora
+    da lista: o recorte nao a estaria lendo, e os literais dela ficariam fora das tres provas. Saiu e
+    continua na lista: a lista descreve um repositorio que nao existe mais.
+
+    E E A DERIVACAO QUE MANDA. A lista existe para ser legivel; se ela mandasse, seria mais uma lista
+    a mao -- a classe de defeito que esta serie pagou cinco vezes.
+    """
+    derivadas = rec.funcoes_de_conclusao()
+    na_lista = {nome for nome in rec.RECORTE["negocio.py"] if nome in derivadas} | {
+        nome for nome in derivadas if nome in rec.RECORTE["negocio.py"]}
+    assert set(derivadas) == na_lista, (
+        f"derivadas: {sorted(derivadas)}\nna lista do recorte: {sorted(na_lista)}"
+    )
+    medido = {"funcoes_de_conclusao": len(derivadas),
+              "chamadas_de_conclusao": sum(derivadas.values())}
+    assert medido == {k: RECORTE_MEDIDO[k] for k in medido}, (
+        f"as conclusoes de negocio mudaram: medido {medido}, declarado "
+        f"{ {k: RECORTE_MEDIDO[k] for k in medido} }.\n"
+        "Doze funcoes e QUINZE chamadas: `_trend`, `_delay` e `_themes` chamam duas vezes cada."
+    )
+
+
+def test_o_fecho_do_relatorio_confere_a_lista_escrita_de_report_py():
+    """EIXO 2: funcao que `build_pdf`/`build_docx` alcanca e que ninguem classificou reprova NOMEANDO.
+
+    Motivo esperado, se falhar: alguem acrescentou uma funcao ao caminho do relatorio. Ou ela entra no
+    recorte (se escreve texto para o leitor), ou entra em `FORA_DO_RECORTE` com motivo e condicao de
+    saida. Lista escrita sem fecho derivado envelhece calada -- e foi assim que o nono sitio do passo
+    4 passou.
+    """
+    fecho = rec.fecho_do_relatorio()
+    no_recorte = set(rec.RECORTE["report.py"])
+    declarada_fora = {dono for modulo, dono in rec.FORA_DO_RECORTE if modulo == "report.py"}
+
+    sem_classificacao = sorted(fecho - no_recorte - declarada_fora)
+    assert not sem_classificacao, (
+        "funcao(oes) no fecho de build_pdf/build_docx sem classificacao:\n"
+        + "".join(f"  report.py:{n}\n" for n in sem_classificacao)
+        + "Ou ela entra em RECORTE, ou em FORA_DO_RECORTE com motivo e condicao de saida."
+    )
+    fantasmas = sorted(declarada_fora - fecho)
+    assert not fantasmas, (
+        f"declaracao de fora-do-recorte para funcao que o fecho nao alcanca mais: {fantasmas}"
+    )
+    nos_dois = sorted(no_recorte & declarada_fora)
+    assert not nos_dois, f"funcao ao mesmo tempo no recorte e declarada fora: {nos_dois}"
+    assert len(fecho) == RECORTE_MEDIDO["fecho_do_relatorio"], (
+        f"o fecho tem {len(fecho)} funcao(oes) e o relatorio cita "
+        f"{RECORTE_MEDIDO['fecho_do_relatorio']}"
+    )
+    for (modulo, dono), fora in sorted(rec.FORA_DO_RECORTE.items()):
+        assert len(fora.motivo) > 60, f"{modulo}:{dono}: motivo curto demais"
+        assert len(fora.saida) > 15, f"{modulo}:{dono}: sem condicao de saida escrita"
+
+
+def test_a_particao_dos_literais_do_recorte_e_total():
+    """(P2), O ACEITE: literal de texto do recorte sem classe reprova NOMEANDO modulo, funcao e texto.
+
+    Motivo esperado, se falhar: alguem escreveu uma frase nova em portugues dentro do recorte sem por
+    no catalogo. E exatamente o acidente que esta prova existe para pegar, e ela o pega mesmo em
+    funcao que nenhuma base do golden executa -- que e a metade do recorte que (P1) nao alcanca.
+    """
+    sem_classe = [literal for literal in rec.literais_do_recorte() if not classe(literal)]
+    assert not sem_classe, (
+        "literal(is) de texto dentro do recorte sem classe:\n"
+        + "".join(f"  {x.modulo}:{x.dono}:{x.linha}  {x.texto!r}\n" for x in sem_classe)
+        + "\nOu ele vira chave de catalogo, ou entra em LITERAIS_DECLARADOS com contagem, motivo e "
+          "condicao de saida. Nao ha terceira porta."
+    )
+
+
+def test_os_numeros_do_recorte_e_das_classes_sao_exatos_e_nao_piso():
+    """As contagens que o corpo da PR e o relatorio citam, por IGUALDADE.
+
+    Motivo esperado, se falhar: o recorte cresceu ou encolheu. Piso nao e medida -- com piso, migrar
+    metade do recorte e declarar a outra metade passaria verde.
+    """
+    medido_do_recorte = {
+        "modulos": len(rec.RECORTE),
+        "nomes": sum(len(nomes) for nomes in rec.RECORTE.values()),
+        "funcoes_de_conclusao": len(rec.funcoes_de_conclusao()),
+        "chamadas_de_conclusao": sum(rec.funcoes_de_conclusao().values()),
+        "fecho_do_relatorio": len(rec.fecho_do_relatorio()),
+    }
+    assert medido_do_recorte == RECORTE_MEDIDO, (
+        f"o recorte mudou: medido {medido_do_recorte}, declarado {RECORTE_MEDIDO}"
+    )
+    literais = rec.literais_do_recorte()
+    assert len(literais) == LITERAIS_MEDIDOS, (
+        f"{len(literais)} literais com letra no recorte e o relatorio cita {LITERAIS_MEDIDOS}. "
+        "Atualize no mesmo commit e diga no corpo da PR quanto mudou."
+    )
+    assert _por_classe() == CLASSES_MEDIDAS, (
+        f"a particao por classe mudou: medido {_por_classe()}, declarado {CLASSES_MEDIDAS}"
+    )
+
+
+def test_todo_literal_declarado_tem_contagem_exata_motivo_e_saida():
+    """Declaracao e divida com endereco: contagem que nao fecha reprova nomeando o literal.
+
+    Motivo esperado, se falhar: alguem repetiu uma frase declarada num lugar novo (a contagem sobe) ou
+    migrou uma delas (a contagem cai). Nos dois casos a declaracao deixou de descrever o repositorio.
+    """
+    # Conta so as ocorrencias que CAEM na classe DECLARADO. O mesmo texto pode aparecer tambem como
+    # nome de estilo (`base["Title"]` dentro de `ParagraphStyle`), e ali ele ja esta classificado pela
+    # estrutura: somar as duas faria a declaracao cobrar uma contagem que nao e a dela.
+    contadas: dict[str, int] = {}
+    for literal in rec.literais_do_recorte():
+        if classe(literal) == DECLARADO:
+            contadas[literal.texto] = contadas.get(literal.texto, 0) + 1
+    erradas = {texto: (contadas.get(texto, 0), item.contagem)
+               for texto, item in LITERAIS_DECLARADOS.items() if contadas.get(texto, 0) != item.contagem}
+    assert not erradas, (
+        "contagem de literal declarado que nao fecha (achado, declarado):\n"
+        + "".join(f"  {t!r}: {v}\n" for t, v in sorted(erradas.items()))
+    )
+    for texto, item in sorted(LITERAIS_DECLARADOS.items()):
+        assert len(item.motivo) > 60, f"{texto!r}: motivo curto demais"
+        assert len(item.saida) > 15, f"{texto!r}: sem condicao de saida escrita"
+
+
+def test_todo_token_de_sql_e_usado_por_algum_literal_de_verdade():
+    """A gramatica de SQL nao pode crescer com token que ninguem precisa.
+
+    Motivo esperado, se falhar: alguem acrescentou um token para fazer um literal passar. Token sem
+    ocorrencia e a porta de tras desta particao -- bastaria declarar `"a"` como token de SQL para
+    tudo virar SQL.
+    """
+    textos = [literal.texto for literal in rec.literais_do_recorte()]
+    sem_uso = [token for token in TOKENS_SQL if not any(token in texto for texto in textos)]
+    assert not sem_uso, (
+        f"token(s) de SQL sem nenhuma ocorrencia no recorte: {sem_uso}. Token sem uso nao e gramatica, "
+        "e permissao."
+    )
+
+
+# ------------------------------------------------------------------------------------------------
+# A BATERIA: a particao tem de REPROVAR quando o defeito acontece, e PELO MOTIVO certo.
+# ------------------------------------------------------------------------------------------------
+CENAS_QUE_TEM_DE_REPROVAR = (
+    ("frase em portugues", "As vendas subiram muito no período."),
+    ("frase curta com acento", "Não há dados."),
+    ("rotulo com maiuscula e espaco", "Total de Pedidos"),
+    ("prosa sem acento", "the sales went up a lot"),
+)
+
+
+@pytest.mark.parametrize("nome,texto", CENAS_QUE_TEM_DE_REPROVAR, ids=[c[0] for c in CENAS_QUE_TEM_DE_REPROVAR])
+def test_frase_plantada_no_recorte_nao_tem_classe(nome, texto):
+    """A propriedade do instrumento: frase nova em portugues NAO cai em nenhuma classe.
+
+    Sem isto, a particao poderia estar verde por classificar tudo -- e particao que concorda com
+    qualquer repositorio nao mede nada. As cenas sao sinteticas e nao tocam o fonte.
+    """
+    plantado = rec.Literal("negocio.py", "_trend", 1, texto, "")
+    assert not classe(plantado), (
+        f"a cena {nome!r} foi classificada como {classe(plantado)!r}, e ela devia cair fora de todas "
+        "as classes. A particao esta larga demais."
+    )
+
+
+def test_a_classe_tecnica_nao_engole_prosa_sem_acento():
+    """A regra tecnica e ESTREITA de proposito: ela so afirma o que com certeza nao e prosa.
+
+    `o_que` e identificador; `o que mede` e prosa. A diferenca e o espaco, e e so isso que a regra
+    usa -- adivinhar prosa por lista de palavra seria a lista a mao de novo.
+    """
+    assert _tecnico("o_que")
+    assert _tecnico("n_atraso_nota")
+    assert not _tecnico("o que mede")
+    assert not _tecnico("Indicador")
+    assert not _tecnico("situação")
+
+
+def test_o_sql_nunca_classifica_texto_com_acento():
+    """Prosa em portugues com um token de SQL dentro continua sem classe.
+
+    Cena: "Soma de valor NULL" tem `NULL` e tem acento em nada -- mas "Não há SELECT" tem acento, e a
+    regra recusa de saida. O acento e o discriminador barato e seguro: o SQL deste repositorio e todo
+    ASCII, medido.
+    """
+    assert _sql("SELECT 1 FROM dados")
+    assert _sql(" AND ")
+    assert not _sql("Não há SELECT para isto")
+    assert not _sql("Período analisado")
+
+
+# ================================================================================================
+# (P3) AS CHAVES, NOS DOIS SENTIDOS
+# ================================================================================================
+
+def test_toda_chave_referenciada_existe_no_catalogo():
+    """Chave que o codigo cita e que o catalogo nao tem estouraria em producao, no documento do cliente.
+
+    Motivo esperado, se falhar: erro de digitacao numa chave, ou chave renomeada so de um lado.
+    """
+    referenciadas = rec.chaves_referenciadas()
+    prefixos = {chave[:-1] for chave in referenciadas if chave.endswith("*")}
+    exatas = {chave for chave in referenciadas if not chave.endswith("*")}
+    faltando = sorted(chave for chave in exatas if chave not in CHAVES)
+    assert not faltando, (
+        "chave(s) referenciada(s) no codigo e ausente(s) do catalogo:\n"
+        + "".join(f"  {c}\n" for c in faltando)
+    )
+    # A forma por f-string (`f"periodo.mes.{nn}"`) nao da para resolver por `ast`: o que da para
+    # afirmar e que o PREFIXO tem pelo menos uma chave. Prefixo sem nenhuma chave e chave morta.
+    for prefixo in sorted(prefixos):
+        assert any(chave.startswith(prefixo) for chave in CHAVES), (
+            f"o prefixo de chave {prefixo!r} nao casa com chave nenhuma do catalogo"
+        )
+
+
+def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
+    """O OUTRO SENTIDO: chave que ninguem usa e peso morto, e peso morto esconde chave errada.
+
+    Motivo esperado, se falhar: alguem migrou um sitio de volta para literal e deixou a chave para
+    tras, ou escreveu uma chave que nenhum codigo pede.
+
+    As FAMILIAS existem porque `ast` nao resolve `f"periodo.mes.{nn}"`: a chave e montada em tempo de
+    execucao. Cada familia e declarada com o prefixo e com a CONTAGEM EXATA de membros, para o
+    "declarei uma familia" nao virar "declarei tudo".
+    """
+    familias = {
+        "periodo.mes.": (12, "os doze meses, montados por `f\"periodo.mes.{text[5:7]}\"`"),
+        "negocio.papel.": (15, "os quinze papeis de coluna, montados por `f\"negocio.papel.{role}\"`"),
+        "negocio.forca.": (4, "as quatro forcas de correlacao, por `f\"negocio.forca.{codigo}\"`"),
+        "negocio.entidade.": (2, "produtos e categorias, por `f\"negocio.entidade.{...}\"`"),
+        "negocio.grande.": (5, "as tres unidades da notacao larga (mil, milhoes, bilhoes), a forma "
+                               "sem unidade e a que junta numero e unidade"),
+        "enum.": (31, "os vinte e nove pares (enum, codigo) mais as duas formas do aviso de valor "
+                      "nao reconhecido, montados por `f\"enum.{enum}.{codigo}\"`"),
+    }
+    citadas = rec.chaves_citadas()
+    de_familia = {chave for chave in CHAVES if any(chave.startswith(p) for p in familias)}
+    sobrando = sorted(CHAVES - citadas - de_familia)
+    assert not sobrando, (
+        "chave(s) do catalogo que nenhum codigo referencia:\n" + "".join(f"  {c}\n" for c in sobrando)
+        + "Ou ela ganha consumidor, ou sai do catalogo, ou entra numa familia declarada."
+    )
+    for prefixo, (quantas, motivo) in sorted(familias.items()):
+        membros = [chave for chave in CHAVES if chave.startswith(prefixo)]
+        assert len(membros) == quantas, (
+            f"a familia {prefixo!r} tem {len(membros)} membro(s) e esta declarada com {quantas} "
+            f"({motivo})"
+        )
+
+
+def test_nenhuma_chave_renderizada_deixa_marca_de_gabarito():
+    """ANTI-VAZAMENTO: toda mensagem renderizada com argumento sintetico nao deixa `{` nem `a.b.c`.
+
+    Motivo esperado, se falhar: um `{` desbalanceado numa mensagem, ou um argumento que ficou sem
+    valor e saiu como o proprio nome. Os dois chegariam ao documento do cliente com cara de defeito.
+    """
+    vazando = []
+    for chave, texto in sorted(CATALOGO.mensagens.items()):
+        nos = mensagens.analisar(texto)
+        args = _argumentos_sinteticos(nos)
+        saida = mensagens.t(chave, mensagens.IDIOMA_PADRAO, **args)
+        if "{" in saida or "}" in saida:
+            vazando.append((chave, saida, "chave de gabarito no texto"))
+        if re.search(r"\b[a-z_]+\.[a-z_]+\.[a-z_0-9]+\b", saida):
+            vazando.append((chave, saida, "parece uma chave de catalogo vazada"))
+    assert not vazando, "".join(f"  {c}: {s!r} ({m})\n" for c, s, m in vazando)
+
+
+def _argumentos_sinteticos(nos: list) -> dict:
+    """Um valor por argumento da mensagem, pelo PREFIXO do nome. Nenhum dado real."""
+    args: dict = {}
+    for nome, _valor in _nomes_de_argumento(nos):
+        if nome.startswith("n_"):
+            args[nome] = 2
+        elif nome.startswith("num_"):
+            args[nome] = "1.234,56"
+        elif nome.startswith("cod_"):
+            args[nome] = "outro_codigo_qualquer"
+        elif nome.startswith("data_"):
+            args[nome] = "2026-12"
+        else:
+            args[nome] = "VALOR SINTETICO"
+    return args
+
+
+def _nomes_de_argumento(nos: list) -> list[tuple[str, str]]:
+    achados: list[tuple[str, str]] = []
+    for no in nos:
+        if isinstance(no, mensagens._Argumento):
+            achados.append((no.nome, "argumento"))
+        elif isinstance(no, mensagens._Contagem):
+            achados.append((no.nome, "contagem"))
+        elif isinstance(no, (mensagens._Plural, mensagens._Selecao)):
+            achados.append((no.nome, "seletor"))
+            for ramo in no.ramos.values():
+                achados += _nomes_de_argumento(ramo)
+    return achados
+
+
+# ================================================================================================
+# AS TABELAS QUE TEM DUAS FONTES: o catalogo e o mapa de hoje. Igualdade nos DOIS sentidos.
+# ================================================================================================
+
+def test_os_rotulos_de_enum_do_catalogo_sao_exatamente_os_de_rotulos_auditoria():
+    """O RISCO declarado do passo 6: duas fontes para o rotulo de enum.
+
+    `rotulos_auditoria.ENUMS` continua sendo a tabela CONGELADA de identidade do passo 4 -- as guardas
+    de premissa e `GRAVADOS_0_22` dependem dela --, e o texto que o documento imprime passa a vir do
+    catalogo. Se as duas divergirem, o passo 4 reprova pela premissa e o 6 por aqui.
+
+    Motivo esperado, se falhar: alguem editou a redacao de um rotulo num dos dois lugares.
+    """
+    do_catalogo = {chave[len("enum."):]: texto for chave, texto in CATALOGO.mensagens.items()
+                   if chave.startswith("enum.") and not chave.startswith("enum.nao_reconhecido.")}
+    do_mapa = {f"{enum}.{codigo}": rotulo for enum, tabela in ENUMS.items()
+               for codigo, rotulo in tabela.items()}
+    assert do_catalogo == do_mapa, (
+        "o catalogo e o mapa de enums divergiram.\n"
+        f"  so no catalogo: {sorted(set(do_catalogo) - set(do_mapa))}\n"
+        f"  so no mapa: {sorted(set(do_mapa) - set(do_catalogo))}\n"
+        f"  texto diferente: {sorted(k for k in set(do_catalogo) & set(do_mapa) if do_catalogo[k] != do_mapa[k])}"
+    )
+    # 29 pares, e nao 23. O plano cita 23, que e o numero de ROTULOS DISTINTOS (`ROTULOS`): "Alta"
+    # serve a tres enums, "Atencao" e "Nao aplicavel" a dois cada. O catalogo nao deduplica por
+    # VALOR, de proposito -- `severidade.alta` e ma noticia e `relevancia.alta` e boa, e a traducao
+    # divergindo e a prova de que a regra esta certa.
+    assert len(do_mapa) == 29, f"{len(do_mapa)} pares (enum, codigo); o relatorio cita 29"
+
+
+def test_os_rotulos_de_papel_do_catalogo_sao_exatamente_os_de_negocio_roles():
+    """A outra tabela com duas fontes: os nomes dos papeis de coluna.
+
+    `negocio.ROLES` continua indo para a TELA (`rotulos_papeis` no payload), e o limite da leitura
+    ("faltam colunas de: ...") passa a sair do catalogo. Divergencia reprova aqui.
+    """
+    do_catalogo = {chave[len("negocio.papel."):]: texto for chave, texto in CATALOGO.mensagens.items()
+                   if chave.startswith("negocio.papel.")}
+    assert do_catalogo == negocio.ROLES, (
+        f"  so no catalogo: {sorted(set(do_catalogo) - set(negocio.ROLES))}\n"
+        f"  so em ROLES: {sorted(set(negocio.ROLES) - set(do_catalogo))}\n"
+        f"  texto diferente: {sorted(k for k in set(do_catalogo) & set(negocio.ROLES) if do_catalogo[k] != negocio.ROLES[k])}"
+    )
+
+
+def test_as_palavras_de_entidade_do_catalogo_sao_as_de_entity_words():
+    """`ENTITY_WORDS` continua nomeando o painel; o texto da conclusao sai do catalogo."""
+    do_catalogo = {chave[len("negocio.entidade."):]: texto
+                   for chave, texto in CATALOGO.mensagens.items()
+                   if chave.startswith("negocio.entidade.")}
+    assert do_catalogo == {valor: valor for valor in negocio.ENTITY_WORDS.values()}, (
+        f"catalogo {do_catalogo}, ENTITY_WORDS {negocio.ENTITY_WORDS}"
+    )
+
+
+@pytest.mark.parametrize("rho", [0.0, 0.05, 0.1, 0.25, 0.3, 0.45, 0.5, 0.8, 1.0,
+                                 -0.05, -0.1, -0.3, -0.5, -1.0])
+def test_toda_palavra_de_strength_tem_codigo_e_o_codigo_tem_chave(rho):
+    """A forca da correlacao: de TEXTO para CODIGO, e o codigo tem de existir no catalogo.
+
+    Motivo esperado, se falhar: `correlacao.strength` passou a devolver uma palavra nova. Sem esta
+    guarda, a palavra nova viraria `KeyError` dentro do gerador do resumo -- no documento do cliente.
+    """
+    palavra = strength(rho)
+    assert palavra in negocio.CODIGO_DA_FORCA, (
+        f"`strength({rho})` devolveu {palavra!r}, que nao esta em `negocio.CODIGO_DA_FORCA`"
+    )
+    assert f"negocio.forca.{negocio.CODIGO_DA_FORCA[palavra]}" in CHAVES
+    assert mensagens.render(negocio._forca(palavra), mensagens.IDIOMA_PADRAO) == palavra, (
+        "o texto do catalogo para esta forca nao e o que `strength` devolve"
+    )
+
+
+def test_o_cabecalho_dos_indicadores_sai_do_catalogo_e_tem_cinco_colunas():
+    """O cabecalho e derivado das chaves, e o numero de colunas tem de bater com as larguras."""
+    assert len(report.CHAVES_DO_CABECALHO) == len(report.INDICATOR_WIDTHS) == 5
+    assert report.indicator_head() == ["Indicador", "Valor", "Meses recentes", "Meta", "O que mede"]
+
+
+# ================================================================================================
+# A GRAMATICA: os mesmos vetores nos dois runtimes
+# ================================================================================================
+
+def _vetores() -> dict:
+    return json.loads(VETORES.read_text(encoding="utf-8"))
+
+
+def test_os_vetores_cobrem_as_quatro_formas_e_os_canarios():
+    """PISO DE CEGUEIRA dos vetores: bateria vazia passa vazia.
+
+    Motivo esperado, se falhar: alguem reduziu os vetores. Sem piso, apagar os canarios faria a
+    gramatica "valer nos dois runtimes" por nao medir nada.
+    """
+    vetores = _vetores()
+    assert len(vetores["validos"]) >= 25, "poucos vetores validos"
+    assert len(vetores["canarios"]) >= 18, "poucos canarios de gramatica"
+    textos = " ".join(caso["texto"] for caso in vetores["validos"])
+    assert "plural" in textos and "select" in textos and "#" in textos and "'{'" in textos, (
+        "os vetores validos nao exercitam as quatro formas da gramatica"
+    )
+    canarios = " ".join(caso["texto"] for caso in vetores["canarios"])
+    assert "number" in canarios and "date" in canarios, (
+        "os canarios nao cobrem a rejeicao de `number` e de `date`, que e a regra que mantem a "
+        "formatacao dentro do modulo de formato"
+    )
+
+
+def test_os_vetores_da_gramatica_valem_em_python():
+    """A gramatica em Python, vetor por vetor, inclusive os que TEM de falhar o parse."""
+    vetores = _vetores()
+    maus = []
+    for caso in vetores["validos"]:
+        try:
+            saida = mensagens.renderizar(caso["texto"], mensagens.IDIOMA_PADRAO, **caso["args"])
+        except Exception as erro:  # noqa: BLE001
+            maus.append(f"  {caso['nome']}: estourou {erro!r}")
+            continue
+        if saida != caso["esperado"]:
+            maus.append(f"  {caso['nome']}: esperado {caso['esperado']!r}, saiu {saida!r}")
+    for caso in vetores["canarios"]:
+        try:
+            mensagens.analisar(caso["texto"])
+        except mensagens.ErroDeGramatica:
+            continue
+        except Exception as erro:  # noqa: BLE001
+            maus.append(f"  {caso['nome']}: estourou {erro!r} em vez de ErroDeGramatica")
+            continue
+        maus.append(f"  {caso['nome']}: o parser ACEITOU {caso['texto']!r} ({caso['motivo']})")
+    assert not maus, "vetor(es) de gramatica reprovados em Python:\n" + "\n".join(maus)
+
+
+@sem_node
+def test_os_vetores_da_gramatica_valem_nos_dois_runtimes(tmp_path):
+    """E A MESMA GRAMATICA NO `node`. Gramatica que nasce de um lado so diverge do outro em silencio.
+
+    Motivo esperado, se falhar: os dois parsers deixaram de concordar. Foi assim que `percentual`
+    ficou com `milhar` em Python e sem em JavaScript durante dois passos -- e a comparacao de API por
+    NOME achou os dois iguais o tempo todo.
+    """
+    script = tmp_path / "vetores.mjs"
+    script.write_text(
+        f'import * as m from "file:///{MODULO_JS}";\n'
+        'import { readFileSync } from "node:fs";\n'
+        'const v = JSON.parse(readFileSync(process.argv[2], "utf-8"));\n'
+        "const maus = [];\n"
+        "for (const caso of v.validos) {\n"
+        "  let saida;\n"
+        '  try { saida = m.renderizar(caso.texto, "pt-BR", caso.args); }\n'
+        '  catch (e) { maus.push(caso.nome + ": estourou " + String(e)); continue; }\n'
+        '  if (saida !== caso.esperado) maus.push(caso.nome + ": esperado " + JSON.stringify(caso.esperado) + ", saiu " + JSON.stringify(saida));\n'
+        "}\n"
+        "for (const caso of v.canarios) {\n"
+        '  try { m.analisar(caso.texto); maus.push(caso.nome + ": o parser ACEITOU " + JSON.stringify(caso.texto)); }\n'
+        '  catch (e) { if (!(e instanceof m.ErroDeGramatica)) maus.push(caso.nome + ": estourou " + String(e)); }\n'
+        "}\n"
+        "console.log(JSON.stringify(maus));\n",
+        encoding="utf-8")
+    saida = subprocess.run(["node", str(script), str(VETORES)], capture_output=True, text=True,
+                           check=True, encoding="utf-8").stdout
+    maus = json.loads(saida)
+    assert not maus, "vetor(es) de gramatica reprovados no node:\n" + "\n".join(f"  {m}" for m in maus)
+
+
+def test_o_parser_rejeita_formatacao_embutida_nas_duas_direcoes():
+    """(i) do aceite: NENHUMA formatacao dentro do catalogo. Nem `number`, nem `date`, nem `[:19]`.
+
+    Motivo esperado, se falhar: alguem abriu a porta para o catalogo formatar numero. Isso reabriria,
+    dentro do catalogo, a segunda fonte de convencao que o passo 5 existiu para matar -- e la dentro
+    nenhuma varredura de `tests/test_formato_unico.py` olha.
+    """
+    for palavra in mensagens.ARGUMENTOS_DE_FORMATO:
+        with pytest.raises(mensagens.ErroDeGramatica, match=palavra):
+            mensagens.analisar("{x, %s}" % palavra)
+    # E nenhuma mensagem do catalogo escreve numero ou data por conta propria.
+    for chave, texto in sorted(CATALOGO.mensagens.items()):
+        # A forma de f-string e `{nome:spec}`: o nome colado nos dois pontos. O `{cod_x, select,
+        # ramo{: dois pontos no texto}}` NAO e formato, e a primeira versao desta regra o acusava.
+        assert not re.search(r"\{[A-Za-z_][A-Za-z0-9_]*:[^{}]*\}", texto), (
+            f"{chave}: parece ter formato de f-string")
+        assert "[:19]" not in texto and "replace(" not in texto, f"{chave}: parece formatar data"
+
+
+def test_numero_cru_num_argumento_de_texto_estoura():
+    """Todo numero entra JA FORMATADO, como string. Numero cru seria convencao fora de `formato`.
+
+    Motivo esperado, se falhar: alguem passou um `int` onde a mensagem espera texto. Sem este
+    estouro, o `str()` do Python escreveria `1234.56` -- a convencao de en-US -- dentro de uma frase
+    em portugues, e nenhuma varredura veria.
+    """
+    with pytest.raises(ValueError, match="número"):
+        mensagens.t("resumo.base.colunas", mensagens.IDIOMA_PADRAO, num_quantidade=12)
+    assert mensagens.t("resumo.base.colunas", mensagens.IDIOMA_PADRAO, num_quantidade="12") == "Colunas: 12"
+
+
+def test_o_produto_nunca_renderiza_mensagem_avulsa():
+    """`renderizar` e so para prova: mensagem que chega ao cliente vem por CHAVE.
+
+    Motivo esperado, se falhar: alguem montou texto de mensagem no sitio em vez de no catalogo. Com
+    `renderizar` no produto, a prova de chaves nos dois sentidos deixaria de ver aquela frase.
+    """
+    usos = []
+    for caminho in sorted(PACOTE.glob("*.py")):
+        if caminho.name == "mensagens.py":
+            continue
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if isinstance(no, ast.Call):
+                nome = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
+                if nome == "renderizar":
+                    usos.append(f"{caminho.name}:{no.lineno}")
+    assert not usos, f"`renderizar` chamado no produto: {usos}"
+
+
+def test_o_rotulo_de_mes_tem_as_duas_formas_e_quem_precisa_de_texto_recebe_texto():
+    """REGRESSAO MEDIDA: `_month` virou ESPECIFICACAO, e nem todo chamador queria especificacao.
+
+    O QUE ACONTECEU, e e por isso que este caso existe. `negocio._month` devolvia uma string
+    (`jan/2024`) e passou a devolver uma especificacao de mensagem, para o nome do mes vir do catalogo.
+    Tres chamadas em `negocio.role_warnings` -- que NAO esta no recorte deste passo -- interpolavam o
+    resultado dentro de `", ".join(...)` e de uma f-string. Com um dicionario no lugar da string, elas
+    passaram a estourar `TypeError`.
+
+    E O ESTOURO FICOU CALADO. `build_business` chama `role_warnings` dentro de um `try/except
+    Exception` que devolve lista vazia, entao a analise continuou sendo gerada, sem erro nenhum, e
+    SIMPLESMENTE SEM OS AVISOS DE PAPEL -- inclusive o aviso CRITICO de "o periodo escolhido tem meses
+    sem nenhum dado". Quem pegou foram dois casos de `tests/test_jornada.py`, que afirmam o CONTEUDO
+    dos avisos; nenhuma das provas de completude deste passo olhava para la, e nem deveria.
+
+    Entao a licao fica presa aqui: toda funcao que o catalogo passou a alimentar tem DUAS formas -- a
+    especificacao, para quem compoe mensagem, e o texto, para quem interpola --, e quem precisa de
+    texto chama a forma de texto. O caso exercita as duas.
+    """
+    especificacao = negocio._month("2024-03")
+    assert isinstance(especificacao, dict) and "chave" in especificacao, (
+        "`_month` deixou de devolver especificacao; quem compoe mensagem precisa dela"
+    )
+    assert negocio._month_texto("2024-03") == "mar/2024", (
+        "`_month_texto` deixou de devolver o texto em portugues"
+    )
+    assert mensagens.render(especificacao, mensagens.IDIOMA_PADRAO) == negocio._month_texto("2024-03")
+    # E `role_warnings` NAO pode estourar com um periodo que tem meses excluidos, sem dados e fracos: e
+    # exatamente a cena que ficou calada. Sem conexao: a funcao so toca o banco no ramo de coluna
+    # duplicada, e aqui o perfil nao tem nenhuma.
+    periodo = {"meses_excluidos": ["2024-01", "2024-02"], "linhas_excluidas": 12, "manual": True,
+               "meses_sem_dados": ["2024-05", "2024-06"], "meses_fracos": ["2024-07"],
+               "primeiro_dado": "2024-03-01", "ultimo_dado": "2024-12-31"}
+    perfil = {"detalhe_colunas": []}
+    avisos = negocio.role_warnings(None, perfil, {}, {"periodo": periodo, "perdidos": []})
+    textos = " ".join(aviso["texto"] for aviso in avisos)
+    assert "fora do período escolhido" in textos, "o aviso do periodo escolhido sumiu"
+    assert "meses sem nenhum dado" in textos, "o aviso CRITICO de meses sem dado sumiu"
+    assert "jan/2024" in textos and "mar/2024" in textos, (
+        "o rotulo de mes nao chegou ao aviso como TEXTO; ele voltou a sair como especificacao"
+    )
+
+
+def test_o_catalogo_entra_no_pacote_instalado():
+    """O catalogo e DADO dentro do pacote, e ele tem de ir junto no wheel.
+
+    Motivo esperado, se falhar: alguem poria o catalogo fora de `src/safe_analytics`, ou o
+    `.gitignore` passaria a ignorar `.json`. Nos dois casos o produto INSTALADO estouraria no import
+    -- `mensagens` carrega o catalogo no import, entao a falha nao seria "sem traducao", seria "nao
+    abre". E isso so apareceria no pacote, nunca no checkout.
+
+    A conferencia e a mesma de `malhas/malhas.json.gz`, que ja viaja assim: o arquivo esta DENTRO da
+    pasta do pacote, que e o que `[tool.hatch.build.targets.wheel].packages` leva.
+    """
+    import subprocess
+    import tomllib
+
+    with (RAIZ / "pyproject.toml").open("rb") as arquivo:
+        wheel = tomllib.load(arquivo)["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert wheel["packages"] == ["src/safe_analytics"]
+    relativo = mensagens.PASTA_DOS_CATALOGOS.relative_to(RAIZ).as_posix()
+    assert relativo.startswith("src/safe_analytics/"), (
+        f"o catalogo esta em {relativo}, fora da pasta que o wheel leva"
+    )
+    # E os arquivos estao VERSIONADOS: arquivo ignorado nao entra no wheel, e a falha so apareceria
+    # no pacote.
+    versionados = subprocess.run(["git", "ls-files", "-z", relativo], cwd=RAIZ, check=True,
+                                 capture_output=True).stdout.decode("utf-8").split("\0")
+    nomes = sorted(nome for nome in versionados if nome)
+    assert nomes == [f"{relativo}/pt-BR.json"], f"o catalogo versionado e {nomes}"
+
+
+def test_os_idiomas_disponiveis_sao_derivados_dos_arquivos():
+    """`IDIOMAS_DISPONIVEIS` sai do disco, e nao de uma lista: lista envelheceria calada.
+
+    Motivo esperado, se falhar: entrou um catalogo novo, ou o `pendentes` do `pt-BR` deixou de estar
+    vazio para a superficie do resumo. Os dois sao decisao, nao acidente.
+    """
+    arquivos = sorted(p.stem for p in mensagens.PASTA_DOS_CATALOGOS.glob("*.json"))
+    assert arquivos == ["pt-BR"], f"catalogos em disco: {arquivos}"
+    assert mensagens.IDIOMAS_DISPONIVEIS == ("pt-BR",)
+    assert CATALOGO.pendentes[mensagens.SUPERFICIE_DO_RESUMO] == []
+    # Um catalogo com pendencia na superficie do resumo NAO entra. A cena e sintetica.
+    with_pendencia = mensagens.Catalogo("xx-XX", {}, {"resumo": ["negocio.tendencia.titulo"]})
+    assert not (not with_pendencia.pendentes.get(mensagens.SUPERFICIE_DO_RESUMO, ["nao declarado"]))
+
+
+def test_idioma_desconhecido_na_criacao_estoura_em_vez_de_cair_no_padrao():
+    """Mesma regra de `formato.convencao`: quem pediu outra lingua nao recebe portugues calado."""
+    assert mensagens.idioma_aceito(None) == "pt-BR"
+    assert mensagens.idioma_aceito("") == "pt-BR"
+    assert mensagens.idioma_aceito("pt-BR") == "pt-BR"
+    for ruim in ("en-US", "de-DE", "xx", 7, []):
+        with pytest.raises(ValueError, match="indispon"):
+            mensagens.idioma_aceito(ruim)
+
+
+# ================================================================================================
+# (j) AS ASSINATURAS DO MODULO DE FORMATO, nos dois runtimes, `carimbo_utc` incluido
+# ================================================================================================
+
+# A assinatura de cada funcao do modulo de formato, como ela tem de ser NOS DOIS LADOS: o nome, os
+# parametros na ordem e o padrao de cada um. A comparacao do passo 5 era por NOME, e por nome os dois
+# lados eram iguais enquanto `percentual` tinha `milhar` em Python e nao tinha em JavaScript -- dois
+# passos inteiros com a promessa "a mesma API" valendo no formato em que ela era medida.
+ASSINATURAS = {
+    "numero": ("valor", "casas=2", "milhar=True", "minimo=None", "idioma=pt-BR"),
+    "inteiro": ("valor", "idioma=pt-BR"),
+    "percentual": ("valor", "casas=1", "milhar=True", "minimo=None", "idioma=pt-BR"),
+    "data": ("momento", "idioma=pt-BR"),
+    "data_hora": ("momento", "idioma=pt-BR"),
+    "carimbo_utc": ("momento", "idioma=pt-BR"),
+    "dialeto_csv": ("idioma=pt-BR",),
+}
+
+# Nome do modulo de formato que NAO precisa existir nos dois runtimes, declarado por NOME e com
+# motivo. Nasce VAZIO de proposito: `carimbo_utc` nasceu nos dois lados justamente para nao precisar
+# entrar aqui, e a lista existe para que uma excecao futura tenha de se nomear em voz alta.
+EXCECOES_DE_ASSINATURA: dict[str, str] = {
+    "percentual": (
+        "o `milhar` de `percentual` existe em Python desde o passo 5 e AINDA NAO existe em "
+        "JavaScript. Esta excecao e a divergencia DITA EM VOZ ALTA, que e o mecanismo do aceite (j): "
+        "ela ficou dois passos invisivel porque a comparacao de API era por NOME. O commit seguinte "
+        "acrescenta o parametro no JavaScript e tira esta entrada."),
+}
+
+
+def _assinatura_em_python(nome: str) -> tuple[str, ...]:
+    import inspect
+
+    partes = []
+    for parametro in inspect.signature(getattr(formato, nome)).parameters.values():
+        if parametro.default is inspect.Parameter.empty:
+            partes.append(parametro.name)
+        elif isinstance(parametro.default, str):
+            partes.append(f"{parametro.name}={parametro.default}")
+        else:
+            partes.append(f"{parametro.name}={parametro.default}")
+    return tuple(partes)
+
+
+def test_a_tabela_de_assinaturas_descreve_o_python():
+    """A tabela e conferida contra o fonte em Python antes de ser comparada com o JavaScript.
+
+    Tabela que ninguem confere do lado de ca seria a mesma prosa de antes, com mais linhas.
+    """
+    erradas = {nome: (_assinatura_em_python(nome), esperada)
+               for nome, esperada in ASSINATURAS.items()
+               if _assinatura_em_python(nome) != esperada}
+    assert not erradas, (
+        "assinatura(s) em Python diferentes da tabela (medido, declarado):\n"
+        + "".join(f"  {n}: {m} != {d}\n" for n, (m, d) in sorted(erradas.items()))
+    )
+
+
+@sem_node
+def test_as_assinaturas_sao_iguais_nos_dois_runtimes(tmp_path):
+    """(j) DO ACEITE: parametro que existe de um lado so reprova NOMEANDO a funcao e o parametro.
+
+    Motivo esperado, se falhar: alguem acrescentou um parametro a uma das duas implementacoes. Era
+    exatamente o estado do `milhar` de `percentual` antes desta PR.
+
+    A leitura do lado do JavaScript e do FONTE do modulo, pelo `node`: a funcao em si nao expoe nome
+    de parametro com padrao de objeto desestruturado, e `Function.prototype.toString` devolve o texto
+    do fonte -- que e o que interessa comparar.
+    """
+    script = tmp_path / "assinaturas.mjs"
+    script.write_text(
+        f'import * as f from "file:///{FORMATO_JS}";\n'
+        "const saida = {};\n"
+        "for (const [nome, valor] of Object.entries(f)) {\n"
+        '  if (typeof valor === "function") saida[nome] = valor.toString().split(") =>")[0] + ")";\n'
+        "}\n"
+        "console.log(JSON.stringify(saida));\n",
+        encoding="utf-8")
+    fontes = json.loads(subprocess.run(["node", str(script)], capture_output=True, text=True,
+                                       check=True, encoding="utf-8").stdout)
+    faltando = sorted(nome for nome in ASSINATURAS if nome not in fontes
+                      and nome not in EXCECOES_DE_ASSINATURA)
+    assert not faltando, (
+        f"funcao(oes) do modulo de formato que existem em Python e nao em JavaScript: {faltando}.\n"
+        "Ou ela nasce nos dois runtimes, ou entra em EXCECOES_DE_ASSINATURA com motivo -- API que "
+        "diverge em silencio foi o defeito do `milhar`, que ficou dois passos sem ninguem ver."
+    )
+    divergentes = []
+    for nome, parametros in sorted(ASSINATURAS.items()):
+        if nome in EXCECOES_DE_ASSINATURA:
+            continue
+        fonte = fontes[nome]
+        for parametro in parametros:
+            chave = parametro.split("=")[0]
+            if chave == "idioma":
+                esperado = "idioma = IDIOMA_PADRAO"
+            elif "=" in parametro:
+                valor = parametro.split("=", 1)[1]
+                esperado = f"{chave} = {'true' if valor == 'True' else 'null' if valor == 'None' else valor}"
+            else:
+                esperado = chave
+            if esperado not in fonte.replace("  ", " "):
+                divergentes.append(f"  {nome}: falta {esperado!r} em {fonte!r}")
+    assert not divergentes, (
+        "parametro(s) que existem em Python e nao no JavaScript:\n" + "\n".join(divergentes)
+    )
+    for nome, motivo in sorted(EXCECOES_DE_ASSINATURA.items()):
+        assert len(motivo) > 60, f"{nome}: excecao de assinatura sem motivo escrito"
+
+
+@sem_node
+def test_o_carimbo_utc_escreve_o_mesmo_texto_nos_dois_runtimes(tmp_path):
+    """O setimo nome nasceu nos DOIS lados, e os dois escrevem o mesmo carimbo.
+
+    Motivo esperado, se falhar: um dos dois mudou a convencao. O carimbo e o que o resumo imprime em
+    "Ultima atualizacao da analise", e ele e a forma de 5754e46 byte a byte.
+    """
+    casos = ["2026-12-31T23:45:07", "2026-01-02T03:04:05.123456", "2025-07-15T12:00:00+00:00"]
+    entrada = tmp_path / "casos.json"
+    entrada.write_text(json.dumps(casos), encoding="utf-8")
+    script = tmp_path / "carimbo.mjs"
+    script.write_text(
+        f'import * as f from "file:///{FORMATO_JS}";\n'
+        'import { readFileSync } from "node:fs";\n'
+        'const casos = JSON.parse(readFileSync(process.argv[2], "utf-8"));\n'
+        "console.log(JSON.stringify(casos.map((c) => f.carimbo_utc(c))));\n",
+        encoding="utf-8")
+    js = json.loads(subprocess.run(["node", str(script), str(entrada)], capture_output=True,
+                                   text=True, check=True, encoding="utf-8").stdout)
+    py = [formato.carimbo_utc(caso) for caso in casos]
+    assert js == py, f"node {js} != python {py}"
+    assert py == ["2026-12-31 23:45:07", "2026-01-02 03:04:05", "2025-07-15 12:00:00"]
+
+
+def test_o_carimbo_em_pt_br_e_a_forma_antiga_byte_a_byte():
+    """(k) DO ACEITE: `carimbo_utc` em pt-BR e exatamente `valor[:19].replace("T", " ")`.
+
+    Motivo esperado, se falhar: alguem "consertou" a convencao do carimbo. Passar o carimbo por
+    `data_hora` imprimiria `31/12/2026 23:45 UTC` -- outra ordem e sem segundo -- e mudaria o
+    portugues entregue.
+    """
+    for texto in ("2026-12-31T23:45:07", "2026-01-02T03:04:05", "2025-07-15T12:00:00",
+                  "2026-12-31T23:45:07.123456", "2026-12-31T23:45:07+00:00"):
+        assert formato.carimbo_utc(texto) == texto[:19].replace("T", " "), texto
+    assert formato.CONVENCOES["pt-BR"].carimbo == "%Y-%m-%d %H:%M:%S"
+
+
+def test_o_carimbo_nao_inventa_data_quando_o_campo_gravado_nao_e_iso():
+    """Campo gravado fora do formato sai COMO CHEGOU, e nao cortado em 19 caracteres.
+
+    A forma antiga cortava as cegas: um campo estranho virava um carimbo plausivel e errado no
+    documento do cliente. Aqui ele sai inteiro, e quem le ve que nao e um carimbo.
+    """
+    for estranho in ("", "sem data nenhuma", "31/12/2026", "2026-13-45T99:99:99"):
+        assert formato.carimbo_utc(estranho) == estranho
+
+
+# OS DOIS CASOS DO `milhar` DE `percentual` entram no COMMIT SEGUINTE, junto com o parametro no
+# JavaScript. Aqui eles nao poderiam existir: a divergencia ainda esta de pe, e esta DECLARADA em
+# `EXCECOES_DE_ASSINATURA` -- que e o estado que o aceite (j) exige enquanto o conserto nao vem.

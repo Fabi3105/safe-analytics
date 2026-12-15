@@ -76,10 +76,18 @@ jobs:
       # verde com menos testes rodando. Entao a trava confere as duas coisas no XML do
       # pytest.
       #
-      # Pulado: sete testes ficam atras de skipif (cinco pelo csc.exe do .NET Framework,
-      # dois pelo node) e nenhum pula neste runner. Se um deles passar a pular, o CI tem
-      # de reprovar: suite mais magra em silencio esconde regressao melhor do que teste
-      # vermelho.
+      # Pulado: alguns testes ficam atras de skipif -- o csc.exe do .NET Framework, o
+      # `node` e a interface compilada --, e NENHUM pula neste runner, porque os tres
+      # estao presentes (os passos acima instalam o Node e compilam a interface).
+      #
+      # A CONTAGEM DELES NAO FICA ESCRITA AQUI, de proposito, e isso e conserto: a versao
+      # anterior deste comentario dizia "sete testes (cinco pelo csc.exe, dois pelo node)"
+      # e o numero envelheceu em silencio -- o passo 5 acrescentou cinco testes atras do
+      # `node` e a prosa continuou dizendo dois. Numero narrado sem nada que o sustente e
+      # a classe de defeito que esta serie ja pagou cinco vezes, e aqui ele nao precisa
+      # existir: a trava reprova QUALQUER pulado, entao o que importa nao e quantos sao,
+      # e sim que nenhum pule. Se um deles passar a pular, o CI reprova nomeando o caso:
+      # suite mais magra em silencio esconde regressao melhor do que teste vermelho.
       #
       # Encolhimento: o piso e a contagem exata da suite declarada no marcador em
       # comentario HTML do README.md, logo abaixo da frase visivel. A frase em prosa nao

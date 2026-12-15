@@ -34,14 +34,23 @@ from reportlab.platypus import Image as RLImage
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from . import formato
+from . import mensagens
+from .mensagens import t
 from .acompanhamento import change, target_status, target_text, value_of
 from .analysis import chart_series, clean_visual, donut_slices, is_number, resolve_chart
 from .brand import CYAN, NAVY, SIGNATURE, mark_png
 
 DONUT_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 
+# O tema PADRAO. `titulo` e `rodape` vem do catalogo: sao o texto que o produto escreve quando o dono
+# nao escreveu o seu. Tema EDITADO pelo dono e autoral e fica fora do catalogo, sempre -- o que ele
+# escreveu nao se traduz.
+#
+# O tema e GRAVADO no cofre (`vault["tema"]`), entao o padrao e resolvido em portugues aqui e so o
+# que o documento imprime passa pelo idioma da analise: trocar o conteudo gravado do tema por chave
+# faria o tema de um cliente mudar de texto quando o idioma mudasse, e tema e identidade dele.
 DEFAULT_THEME = {
-    "empresa": "", "titulo": "Relatório de Análise de Dados", "autor": "", "rodape": "Documento confidencial",
+    "empresa": "", "titulo": t("resumo.tema.titulo"), "autor": "", "rodape": t("resumo.tema.rodape"),
     "cor_primaria": "#1c5cab", "cor_secundaria": "#52514e", "logo": None, "modelo_docx": None,
 }
 MAX_TABLE_ROWS = 15
@@ -94,22 +103,32 @@ def palette_from_image(raw: bytes) -> dict:
     }
 
 
-def _fmt(value) -> str:
+def _fmt(value, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """Um valor de celula em texto. `idioma` chega por parametro, como em todo o caminho.
+
+    `Sim`/`Não` continuam literais e estao DECLARADOS em `tests/test_catalogo_do_resumo.py`: medido,
+    nenhum booleano chega a celula no resumo das quatro bases do golden, e celula de tabela e
+    superficie do relatorio completo, que sai no passo 8.
+    """
     if value is None:
         return "-"
     if isinstance(value, bool):
         return "Sim" if value else "Não"
     if isinstance(value, int):
-        return formato.inteiro(value)
+        return formato.inteiro(value, idioma=idioma)
     if isinstance(value, float):
-        return formato.numero(value, 2)
+        return formato.numero(value, 2, idioma=idioma)
     return str(value)
 
 
-def _with_unit(value, visual: dict | None) -> str:
-    """Valor com a unidade: R$ 13.449.529,68, 97.905 pedidos, 6,8%."""
+def _with_unit(value, visual: dict | None, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """Valor com a unidade: R$ 13.449.529,68, 97.905 pedidos, 6,8%.
+
+    O PREFIXO e o SUFIXO sao texto de PAINEL GRAVADO (`visual`), declarado fora do recorte do passo 6.
+    O que este sitio controla e o NUMERO, e ele sai pelo idioma.
+    """
     visual = visual or {}
-    text = _fmt(value)
+    text = _fmt(value, idioma)
     if value is None:
         return text
     suffix = visual.get("sufixo") or ""
@@ -120,16 +139,16 @@ def _with_unit(value, visual: dict | None) -> str:
 MIN_GROUP = 30
 
 
-def _value_cell(result: dict, visual: dict | None) -> str:
-    text = _with_unit(value_of(result), visual)
+def _value_cell(result: dict, visual: dict | None, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    text = _with_unit(value_of(result), visual, idioma)
     margin = value_of(result, "margem")
     if margin is not None:
         suffix = "%" if (visual or {}).get("sufixo") == "%" else ""
-        text += f" ± {_fmt(float(margin))}{suffix}"
+        text += f" ± {_fmt(float(margin), idioma)}{suffix}"
     return text
 
 
-def _change_cell(result: dict, visual: dict | None) -> str:
+def _change_cell(result: dict, visual: dict | None, idioma: str = formato.IDIOMA_PADRAO) -> str:
     """Meses recentes contra o periodo de referencia, com o sentido do que e melhor."""
     visual = visual or {}
     percent = visual.get("sufixo") == "%"
@@ -138,9 +157,9 @@ def _change_cell(result: dict, visual: dict | None) -> str:
         return "-"
     better = visual.get("melhor", "maior")
     if abs(moved) < 0.05:
-        word = "estável"
+        sentido = "estavel"
     else:
-        word = "melhorou" if (moved > 0) == (better == "maior") else "piorou"
+        sentido = "melhorou" if (moved > 0) == (better == "maior") else "piorou"
     # `milhar=False` porque a forma de 27d43df era `f"{moved:+.1f}"`, SEM agrupamento, e `moved` e
     # variacao relativa em % sem teto: um indicador que vai de 2 para 300 da +14900,0%. Com
     # agrupamento, a coluna "Meses recentes" do relatorio entregue passava a imprimir `+14.900,0%`.
@@ -148,9 +167,15 @@ def _change_cell(result: dict, visual: dict | None) -> str:
     #
     # O sinal vem do texto ja formatado: `moved` pode ser -0.0, e `+` escrito a mao produziria
     # "+-0,0" -- a forma antiga nunca produzia isso.
-    movimento = formato.numero(moved, 1, milhar=False)
-    amount = (movimento if movimento.startswith("-") else f"+{movimento}") + (" p.p." if percent else "%")
-    return f"{amount}, {word} ({visual['comparacao']})"
+    movimento = formato.numero(moved, 1, milhar=False, idioma=idioma)
+    # O sinal vem antes de a unidade entrar: `+` escrito aqui e simbolo, nao texto.
+    com_sinal = movimento if movimento.startswith("-") else f"+{movimento}"
+    variacao = t("resumo.variacao.pontos_percentuais" if percent else "resumo.variacao.percentual",
+                 idioma, num_quantidade=com_sinal)
+    # `dado_comparacao` e a JANELA GRAVADA do painel (`visual["comparacao"]`, montada por
+    # `indicadores.windows`): texto de painel, que esta declarado fora do recorte deste passo.
+    return t("resumo.variacao.celula", idioma, msg_variacao=variacao, cod_sentido=sentido,
+             dado_comparacao=visual["comparacao"])
 
 
 def _target_cell(result: dict, visual: dict | None, target: dict | None) -> str:
@@ -158,8 +183,9 @@ def _target_cell(result: dict, visual: dict | None, target: dict | None) -> str:
     return f"{status['texto']} ({target_text(target, visual)})" if status else "-"
 
 
-def _indicator_rows(panels: list[dict], results: dict, keep, targets: dict | None = None) -> list[list[str]]:
-    return [[p["titulo"], _value_cell(results[p["id"]], p.get("visual")), _change_cell(results[p["id"]], p.get("visual")),
+def _indicator_rows(panels: list[dict], results: dict, keep, targets: dict | None = None,
+                    idioma: str = formato.IDIOMA_PADRAO) -> list[list[str]]:
+    return [[p["titulo"], _value_cell(results[p["id"]], p.get("visual"), idioma), _change_cell(results[p["id"]], p.get("visual"), idioma),
              _target_cell(results[p["id"]], p.get("visual"), (targets or {}).get(p["id"])), (p.get("visual") or {}).get("legenda", "")]
             for p in panels if p["tipo"] == "indicador" and results.get(p["id"], {}).get("linhas") and keep(p)]
 
@@ -173,11 +199,30 @@ def small_groups(result: dict, panel: dict | None = None) -> int:
     return sum(1 for row in result.get("linhas") or [] if is_number(row[index]) and row[index] < MIN_GROUP)
 
 
-def small_note(count: int) -> str:
-    return f"{count} {'grupo tem' if count == 1 else 'grupos têm'} menos de {MIN_GROUP} registros. Trate esses valores com cautela." if count else ""
+def small_note(count: int, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """O aviso de grupos pequenos. O plural vem do catalogo, e nao de um ternario aqui.
+
+    `num_quantidade` e `num_minimo` saem com `str()` e NAO por `formato.inteiro`: a forma de 5754e46
+    era `f"{count} ..."`, sem agrupamento de milhar, e passar por `formato` mudaria `1000` para
+    `1.000` num aviso entregue. Declarado em tests/test_catalogo_do_resumo.py, com condicao de saida
+    no passo 7 (o lote que decide os `(s)` e o `grupo tem`/`grupos têm`).
+    """
+    if not count:
+        return ""
+    return t("resumo.grupos_pequenos.aviso", idioma, num_quantidade=str(count), n_total=count,
+             num_minimo=str(MIN_GROUP))
 
 
-INDICATOR_HEAD = ["Indicador", "Valor", "Meses recentes", "Meta", "O que mede"]
+# As chaves do cabecalho da tabela de indicadores, na ordem das colunas. O texto vem do catalogo;
+# `INDICATOR_WIDTHS` continua ao lado porque largura de coluna nao e texto.
+CHAVES_DO_CABECALHO = ("resumo.indicadores.cabecalho.indicador", "resumo.indicadores.cabecalho.valor",
+                       "resumo.indicadores.cabecalho.meses_recentes", "resumo.indicadores.cabecalho.meta",
+                       "resumo.indicadores.cabecalho.o_que_mede")
+
+
+def indicator_head(idioma: str = formato.IDIOMA_PADRAO) -> list[str]:
+    """O cabecalho da tabela de indicadores no idioma pedido."""
+    return [t(chave, idioma) for chave in CHAVES_DO_CABECALHO]
 INDICATOR_WIDTHS = [3.6, 2.9, 3.7, 2.8, 4.0]
 
 
@@ -621,53 +666,137 @@ def _chosen_focus(doc: dict) -> list[dict]:
     return [item for item in doc.get("focos") or [] if item["id"] in chosen]
 
 
-def _credit_lines(theme: dict) -> list[str]:
+def _credit_lines(theme: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[str]:
     analyst = " · ".join(item for item in (theme.get("autor"), theme.get("cargo"), theme.get("contato")) if item)
     lines = []
     if theme.get("empresa"):
-        lines.append(f"Preparado para: {theme['empresa']}")
+        lines.append(t("resumo.credito.empresa", idioma, dado_empresa=theme["empresa"]))
     if analyst:
-        lines.append(f"Analista: {analyst}")
-    lines.append(f"Emitido em: {formato.data_hora(datetime.now())}")
+        lines.append(t("resumo.credito.analista", idioma, dado_analista=analyst))
+    lines.append(t("resumo.credito.emitido", idioma,
+                   num_momento=formato.data_hora(datetime.now(), idioma=idioma)))
     return lines
 
 
-def _summary_lines(doc: dict) -> list[str]:
+# As chaves das linhas de "Base analisada", na ordem. `_brief_lines` escolhe POR CHAVE, e nao pelo
+# comeco do texto: a versao anterior filtrava com `line.startswith("Última atualização")`, e com o
+# texto vindo do catalogo esse filtro casaria so em portugues -- o resumo em outra lingua perderia
+# silenciosamente as duas linhas que ele existe para mostrar.
+CHAVE_DA_ATUALIZACAO = "resumo.base.atualizacao"
+CHAVE_DAS_FONTES = "resumo.base.fontes_cruzadas"
+CHAVES_DO_RESUMO_CURTO = (CHAVE_DA_ATUALIZACAO, CHAVE_DAS_FONTES)
+
+# As cinco contagens extras da higienizacao, cada uma com a sua chave. A lista e (campo do registro,
+# chave), e nao (campo, rotulo): o rotulo mora no catalogo.
+EXTRAS_DA_HIGIENIZACAO = (
+    ("grafias_unificadas", "resumo.higienizacao.grafias_unificadas"),
+    ("acentos_corrigidos", "resumo.higienizacao.acentos_corrigidos"),
+    ("datas_sentinela", "resumo.higienizacao.datas_sentinela"),
+    ("linhas_vazias_removidas", "resumo.higienizacao.linhas_vazias_removidas"),
+    ("cabecalhos_repetidos_removidos", "resumo.higienizacao.cabecalhos_repetidos_removidos"),
+)
+
+
+def _summary_items(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple[str, str]]:
+    """As linhas de "Base analisada" como (chave, texto).
+
+    A CHAVE ANDA JUNTO DO TEXTO porque `_brief_lines` precisa escolher duas destas linhas, e escolher
+    por prefixo de texto so funciona enquanto o texto esta em portugues.
+    """
     profile, result = doc["resultado"]["perfil"], doc["resultado"]
     decisions = doc.get("privacidade_resumo", {})
     cleaning = doc.get("higienizacao_registro") or {}
-    return [
-        f"Registros analisados: {_fmt(profile['linhas'])}",
-        (f"Higienização: {_fmt(cleaning.get('valores_ajustados', 0))} valores ajustados, "
-         f"{_fmt(cleaning.get('colunas_convertidas', 0))} colunas convertidas, "
-         f"{_fmt(cleaning.get('duplicatas_removidas', 0))} duplicatas removidas"
-         + "".join(f", {_fmt(cleaning[key])} {label}" for key, label in (("grafias_unificadas", "grafias unificadas"), ("acentos_corrigidos", "acentos corrigidos"),
-                                                                        ("datas_sentinela", "datas-sentinela tratadas como ausentes"),
-                                                                        ("linhas_vazias_removidas", "linhas vazias removidas"),
-                                                                        ("cabecalhos_repetidos_removidos", "cabeçalhos repetidos removidos")) if cleaning.get(key))),
-    ] + ([f"Correções do analista: {len([r for r in cleaning['correcoes']['regras'] if r['ativa']])} regra(s) ativa(s), "
-           f"{_fmt(cleaning['correcoes']['valores_alterados'])} valores alterados e {_fmt(cleaning['correcoes']['linhas_excluidas'])} registros excluídos"]
-         if (cleaning.get("correcoes") or {}).get("regras") else []) + [
-        f"Colunas: {profile['colunas']}",
-        "Linhas duplicadas: " + ("não calculado (base grande)" if profile["linhas_duplicadas"] is None else _fmt(profile["linhas_duplicadas"])),
-        f"Apontamentos de qualidade: {profile['total_problemas']}",
-        "Proteção aplicada: " + (", ".join(f"{k} em {v} coluna(s)" for k, v in decisions.items() if v) or "nenhuma coluna alterada"),
-        f"Última atualização da análise: {result['atualizado_em'][:19].replace('T', ' ')} UTC",
-    ] + ([f"Fontes cruzadas por {doc['fonte']['nivel'].get('nome', 'campo comum')}: {', '.join(f['apelido'] for f in doc['fonte']['nivel'].get('fontes', []))}. {doc['aviso_nivel']}"]
-         if doc.get("aviso_nivel") else []) + ([doc["sigilo"]["nota"]] if doc.get("sigilo") else [])
+    extras = [mensagens.especificacao(chave, num_quantidade=_fmt(cleaning[campo], idioma))
+              for campo, chave in EXTRAS_DA_HIGIENIZACAO if cleaning.get(campo)]
+    protecao = [mensagens.especificacao("resumo.protecao.por_coluna", cod_acao=acao,
+                                        num_quantidade=_fmt(quantas, idioma))
+                for acao, quantas in decisions.items() if quantas]
+    itens: list[tuple[str, str]] = [
+        ("resumo.base.registros", t("resumo.base.registros", idioma,
+                                    num_quantidade=_fmt(profile["linhas"], idioma))),
+        ("resumo.base.higienizacao", t(
+            "resumo.base.higienizacao", idioma,
+            num_ajustados=_fmt(cleaning.get("valores_ajustados", 0), idioma),
+            num_convertidas=_fmt(cleaning.get("colunas_convertidas", 0), idioma),
+            num_duplicatas=_fmt(cleaning.get("duplicatas_removidas", 0), idioma),
+            # A continuacao ausente tambem sai do catalogo (`lista.vazio`): texto cru num argumento de
+            # mensagem furaria a regra de (P4), que exige que todo `msg_` carregue uma especificacao.
+            msg_extras=mensagens.render(mensagens.especificacao(
+                "resumo.higienizacao.continuacao", msg_itens=mensagens.juncao(extras))
+                if extras else mensagens.especificacao("lista.vazio"), idioma))),
+    ]
+    if (cleaning.get("correcoes") or {}).get("regras"):
+        itens.append(("resumo.base.correcoes", t(
+            "resumo.base.correcoes", idioma,
+            num_regras=str(len([r for r in cleaning["correcoes"]["regras"] if r["ativa"]])),
+            num_alterados=_fmt(cleaning["correcoes"]["valores_alterados"], idioma),
+            num_excluidos=_fmt(cleaning["correcoes"]["linhas_excluidas"], idioma))))
+    itens += [
+        ("resumo.base.colunas", t("resumo.base.colunas", idioma,
+                                  num_quantidade=str(profile["colunas"]))),
+        ("resumo.base.duplicadas", t("resumo.base.duplicadas_nao_calculado", idioma)
+         if profile["linhas_duplicadas"] is None
+         else t("resumo.base.duplicadas", idioma, num_quantidade=_fmt(profile["linhas_duplicadas"], idioma))),
+        ("resumo.base.apontamentos", t("resumo.base.apontamentos", idioma,
+                                       num_quantidade=str(profile["total_problemas"]))),
+        ("resumo.base.protecao", t("resumo.base.protecao", idioma,
+                                   msg_detalhe=mensagens.render(mensagens.juncao(protecao), idioma))
+         if protecao else t("resumo.base.protecao_nenhuma", idioma)),
+        (CHAVE_DA_ATUALIZACAO, t(CHAVE_DA_ATUALIZACAO, idioma,
+                                 num_carimbo=formato.carimbo_utc(result["atualizado_em"], idioma=idioma))),
+    ]
+    if doc.get("aviso_nivel"):
+        nivel = doc["fonte"]["nivel"]
+        itens.append((CHAVE_DAS_FONTES, t(
+            CHAVE_DAS_FONTES, idioma,
+            # `nome` AUSENTE cai no texto do catalogo; `nome` vazio continua vazio, como em 5754e46
+            # (`nivel.get("nome", "campo comum")` so devolve o padrao quando a chave nao existe).
+            dado_campo=(nivel["nome"] if "nome" in nivel else t("resumo.base.campo_comum", idioma)),
+            dado_apelidos=", ".join(f["apelido"] for f in nivel.get("fontes", [])),
+            dado_aviso=doc["aviso_nivel"])))
+    if doc.get("sigilo"):
+        # A nota de sigilo e texto de `sigilo.py`, FORA do recorte do passo 6: ela entra como linha
+        # pronta, e esta declarada como furo em tests/test_catalogo_do_resumo.py.
+        itens.append(("sigilo.nota", doc["sigilo"]["nota"]))
+    return itens
 
 
-def _executive(doc: dict) -> dict | None:
+def _summary_lines(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[str]:
+    return [texto for _chave, texto in _summary_items(doc, idioma)]
+
+
+def _executive(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> dict | None:
     """Reune o que o gestor precisa ler primeiro. So existe com indicadores de negocio."""
     business = doc.get("negocio") or {}
     results = doc["resultado"]["paineis"]
-    kpis = _indicator_rows(doc["paineis"], results, lambda panel: panel["id"].startswith("n_"), doc.get("metas"))
+    kpis = _indicator_rows(doc["paineis"], results, lambda panel: panel["id"].startswith("n_"), doc.get("metas"), idioma)
     # Sem indicadores de vendas, as conclusoes ainda formam um resumo (bases de reservas, pesquisas, saude).
     if not kpis and not business.get("conclusoes"):
         return None
     period = business.get("periodo") or {}
-    scope = f"Período analisado: {period['rotulo']} ({period['meses']} meses completos)." if period.get("rotulo") else ""
+    # A JANELA SAI DO CATALOGO, e nao do `rotulo` GRAVADO. O `rotulo` continua no cofre, em portugues,
+    # e campo gravado nao muda de valor nesta rodada -- mas imprimi-lo aqui congelaria o portugues no
+    # resumo de uma analise em outra lingua. Os meses saem de `inicio` e `fim`, que sao chave ISO:
+    # `inicio` e o primeiro dia do primeiro mes e `fim` e o primeiro dia do mes SEGUINTE ao ultimo.
+    scope = t("resumo.periodo.escopo", idioma, num_meses=str(period["meses"]),
+              msg_janela=mensagens.render(_janela_do_periodo(period), idioma)) if period.get("rotulo") else ""
     return {"escopo": scope, "indicadores": kpis, "conclusoes": (business.get("conclusoes") or [])[:MAX_CONCLUSIONS], "limites": business.get("limites") or []}
+
+
+def _janela_do_periodo(period: dict) -> dict:
+    """A janela do periodo analisado, derivada das chaves ISO gravadas em `inicio` e `fim`."""
+    inicio = str(period["inicio"])[:7]
+    ano, mes = int(str(period["fim"])[:4]), int(str(period["fim"])[5:7])
+    ano, mes = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
+    fim = f"{ano:04d}-{mes:02d}"
+    mes_do_inicio = mensagens.especificacao("periodo.rotulo_do_mes", num_ano=inicio[:4],
+                                            msg_mes=mensagens.especificacao(f"periodo.mes.{inicio[5:7]}"))
+    if inicio == fim:
+        return mes_do_inicio
+    return mensagens.especificacao(
+        "periodo.janela", msg_inicio=mes_do_inicio,
+        msg_fim=mensagens.especificacao("periodo.rotulo_do_mes", num_ano=fim[:4],
+                                        msg_mes=mensagens.especificacao(f"periodo.mes.{fim[5:7]}")))
 
 
 NOTES_HEAD = ["Quando", "Decisão", "Sobre", "Justificativa"]
@@ -684,14 +813,15 @@ def _support(doc: dict, item: dict) -> tuple[dict, dict] | None:
     return None
 
 
-def _brief_lines(doc: dict) -> list[str]:
-    """Base analisada em duas linhas: quantos registros e de quando sao os dados."""
-    lines = _summary_lines(doc)
-    return [lines[0], *[line for line in lines if line.startswith(("Última atualização", "Fontes cruzadas por"))]]
+def _brief_lines(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[str]:
+    """Base analisada em duas linhas: quantos registros e de quando sao os dados.
 
-
-SUMMARY_NOTE = ("Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, "
-                "as decisões do analista e as consultas para conferência, está com o analista responsável.")
+    A escolha e POR CHAVE. Antes era por prefixo do texto (`startswith("Última atualização")`), e
+    isso parava de funcionar no dia em que o texto deixasse o portugues -- o resumo em outra lingua
+    perderia as duas linhas em silencio, que e a classe de defeito desta serie.
+    """
+    itens = _summary_items(doc, idioma)
+    return [itens[0][1], *[texto for chave, texto in itens if chave in CHAVES_DO_RESUMO_CURTO]]
 
 
 def _notes(doc: dict) -> list[list[str]]:
@@ -740,8 +870,14 @@ def _sheet_lines(item: dict) -> list[str]:
     return lines
 
 
-def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Path:
-    """Relatorio completo ou, com `resumo`, so a capa e o resumo executivo para o gestor."""
+def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False,
+              idioma: str = formato.IDIOMA_PADRAO) -> Path:
+    """Relatorio completo ou, com `resumo`, so a capa e o resumo executivo para o gestor.
+
+    `idioma` chega por PARAMETRO, nunca por variavel global nem por atributo do servico: o `Service`
+    o calcula uma vez (`mensagens.idioma_da_analise`) e o passa a cada gerador. O rastreio de
+    `tests/test_idioma_por_analise.py` afirma que ele chega aos onze pontos de entrada.
+    """
     primary, secondary = theme["cor_primaria"], theme["cor_secundaria"]
     base = getSampleStyleSheet()
     title = ParagraphStyle("T", parent=base["Title"], alignment=TA_LEFT, fontName="Helvetica-Bold", fontSize=24, leading=29, textColor=colors.HexColor(primary))
@@ -765,41 +901,41 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
     story: list = [Spacer(1, 4.2 * cm)]
     story.append(Paragraph(escape(theme["titulo"]), title))
     story.append(Paragraph(escape(doc["nome"]), h1))
-    story += [Paragraph(escape(line), body) for line in _credit_lines(theme)]
-    executive = _executive(doc)
+    story += [Paragraph(escape(line), body) for line in _credit_lines(theme, idioma)]
+    executive = _executive(doc, idioma)
     if resumo and not executive:
         raise ValueError("Esta análise não tem resumo executivo.")
     if doc.get("objetivo"):
-        story += [Spacer(1, 0.4 * cm), Paragraph(f"<b>Pergunta do negócio:</b> {escape(doc['objetivo'])}", body)]
+        story += [Spacer(1, 0.4 * cm), Paragraph(f"<b>{escape(t('resumo.objetivo', idioma))}</b> {escape(doc['objetivo'])}", body)]
     if executive:
-        story += [PageBreak(), Paragraph("Resumo executivo", h1)]
+        story += [PageBreak(), Paragraph(escape(t("resumo.secao.resumo_executivo", idioma)), h1)]
         if executive["escopo"]:
             story.append(Paragraph(escape(executive["escopo"]), body))
         if executive["indicadores"]:
-            story += [Spacer(1, 0.2 * cm), table([INDICATOR_HEAD, *executive["indicadores"]], [w * cm for w in INDICATOR_WIDTHS])]
+            story += [Spacer(1, 0.2 * cm), table([indicator_head(idioma), *executive["indicadores"]], [w * cm for w in INDICATOR_WIDTHS])]
         for number, item in enumerate(executive["conclusoes"], 1):
             # O titulo da secao vai junto da primeira conclusao, para nao ficar sozinho no pe da pagina.
-            block = [Paragraph("Principais conclusões", h1)] if number == 1 else []
-            block += [Paragraph(escape(f"{number}. {item['titulo']}"), h2), Paragraph(escape(item["o_que"]), body),
-                     Paragraph(f"<b>Por que importa:</b> {escape(item['por_que'])}", body), Paragraph(f"<b>Próximo passo sugerido:</b> {escape(item['acao'])}", body)]
+            block = [Paragraph(escape(t("resumo.secao.principais_conclusoes", idioma)), h1)] if number == 1 else []
+            block += [Paragraph(escape(t("resumo.conclusao.numerada", idioma, num_numero=str(number), dado_titulo=item["titulo"])), h2), Paragraph(escape(item["o_que"]), body),
+                     Paragraph(f"<b>{escape(t('resumo.conclusao.por_que', idioma))}</b> {escape(item['por_que'])}", body), Paragraph(f"<b>{escape(t('resumo.conclusao.acao', idioma))}</b> {escape(item['acao'])}", body)]
             if item.get("limite"):
-                block.append(Paragraph(f"<b>Cuidado:</b> {escape(item['limite'])}", body))
+                block.append(Paragraph(f"<b>{escape(t('resumo.conclusao.limite', idioma))}</b> {escape(item['limite'])}", body))
             support = _support(doc, item) if resumo else None
             png = _chart(*support, primary) if support else None
             if png:
                 block += [Paragraph(escape(support[0]["titulo"]), cell), RLImage(io.BytesIO(png), width=15 * cm, height=15 * cm * 3.1 / 7.2)]
             story.append(KeepTogether(block))
-        story.append(Paragraph("Limites desta leitura", h2))
+        story.append(Paragraph(escape(t("resumo.secao.limites", idioma)), h2))
         story += [Paragraph(escape(line), body) for line in executive["limites"]]
-        story.append(Paragraph("Base analisada", h1))
+        story.append(Paragraph(escape(t("resumo.secao.base_analisada", idioma)), h1))
     if resumo:
-        story += [Paragraph(escape(line), body) for line in _brief_lines(doc)]
-        story += [Spacer(1, 0.3 * cm), Paragraph(escape(SUMMARY_NOTE), cell),
-                  Paragraph(f"Hash da fonte: {escape(doc['resultado']['fonte_hash'])} · versão {doc['resultado']['versao']} dos dados", mono)]
+        story += [Paragraph(escape(line), body) for line in _brief_lines(doc, idioma)]
+        story += [Spacer(1, 0.3 * cm), Paragraph(escape(t("resumo.nota", idioma)), cell),
+                  Paragraph(escape(t("resumo.hash_da_fonte", idioma, cod_hash=doc["resultado"]["fonte_hash"], num_versao=str(doc["resultado"]["versao"]))), mono)]
     elif not executive:
         story += [Spacer(1, 0.8 * cm), Paragraph("Resumo", h1)]
     if not resumo:
-        story += [Paragraph(escape(line), body) for line in _summary_lines(doc)]
+        story += [Paragraph(escape(line), body) for line in _summary_lines(doc, idioma)]
         focus = _chosen_focus(doc)
         if focus:
             story.append(Paragraph("Foco da análise", h1))
@@ -813,7 +949,7 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
         # Os indicadores de negocio ja aparecem no resumo executivo.
         indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
         if indicators:
-            story.append(table([INDICATOR_HEAD, *indicators], [w * cm for w in INDICATOR_WIDTHS]))
+            story.append(table([indicator_head(idioma), *indicators], [w * cm for w in INDICATOR_WIDTHS]))
         section = None
         for panel in panels:
             result = results.get(panel["id"])
@@ -832,9 +968,9 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
                 rows = [result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]]
                 block.append(table(rows, [17 * cm / len(result["colunas"])] * len(result["colunas"])))
             if small_groups(result, panel):
-                block.append(Paragraph(f"<b>Atenção:</b> {escape(small_note(small_groups(result, panel)))}", cell))
+                block.append(Paragraph(f"<b>{escape(t('resumo.atencao', idioma))}</b> {escape(small_note(small_groups(result, panel), idioma))}", cell))
             if panel.get("comentario"):
-                block.append(Paragraph(f"<b>Comentário do analista:</b> {escape(panel['comentario'])}", body))
+                block.append(Paragraph(f"<b>{escape(t('resumo.comentario_do_analista', idioma))}</b> {escape(panel['comentario'])}", body))
             story.append(KeepTogether(block))
 
         investigations = _investigations(doc)
@@ -874,7 +1010,7 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pat
         canvas.drawImage(ImageReader(io.BytesIO(mark_png(128))), 2 * cm, 0.95 * cm, width=0.45 * cm, height=0.45 * cm, mask="auto")
         canvas.drawString(2.6 * cm, 1.1 * cm, SIGNATURE)
         canvas.drawCentredString(A4[0] / 2, 1.1 * cm, footer)
-        canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, f"Página {document.page}")
+        canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, t("resumo.rodape.pagina", idioma, num_numero=str(document.page)))
         canvas.restoreState()
 
     def on_cover(canvas, document):
@@ -913,9 +1049,13 @@ def _rgb(hex_color: str) -> RGBColor:
     return RGBColor.from_string(hex_color[1:].upper())
 
 
-def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Path:
-    """Relatorio completo ou, com `resumo`, so a capa e o resumo executivo para o gestor."""
-    if resumo and not _executive(doc):
+def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False,
+               idioma: str = formato.IDIOMA_PADRAO) -> Path:
+    """Relatorio completo ou, com `resumo`, so a capa e o resumo executivo para o gestor.
+
+    `idioma` chega por PARAMETRO, igual ao gemeo em PDF. Veja `build_pdf`.
+    """
+    if resumo and not _executive(doc, idioma):
         raise ValueError("Esta análise não tem resumo executivo.")
     document = Document(io.BytesIO(base64.b64decode(theme["modelo_docx"]))) if theme.get("modelo_docx") else Document()
     primary = _rgb(theme["cor_primaria"])
@@ -957,29 +1097,29 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
         client.add_run().add_picture(io.BytesIO(base64.b64decode(theme["logo"])), height=Cm(1.8))
     document.add_heading(theme["titulo"], 0)
     document.add_heading(doc["nome"], 1)
-    for line in _credit_lines(theme):
+    for line in _credit_lines(theme, idioma):
         document.add_paragraph(line)
     if doc.get("objetivo"):
         paragraph = document.add_paragraph()
-        paragraph.add_run("Pergunta do negócio: ").bold = True
+        paragraph.add_run(f"{t('resumo.objetivo', idioma)} ").bold = True
         paragraph.add_run(doc["objetivo"])
-    executive = _executive(doc)
+    executive = _executive(doc, idioma)
     if executive:
         document.add_page_break()
-        document.add_heading("Resumo executivo", 1)
+        document.add_heading(t("resumo.secao.resumo_executivo", idioma), 1)
         if executive["escopo"]:
             document.add_paragraph(executive["escopo"])
         if executive["indicadores"]:
-            add_table([INDICATOR_HEAD, *executive["indicadores"]])
+            add_table([indicator_head(idioma), *executive["indicadores"]])
         if executive["conclusoes"]:
-            document.add_heading("Principais conclusões", 1)
+            document.add_heading(t("resumo.secao.principais_conclusoes", idioma), 1)
         for number, item in enumerate(executive["conclusoes"], 1):
-            document.add_heading(f"{number}. {item['titulo']}", 2)
+            document.add_heading(t("resumo.conclusao.numerada", idioma, num_numero=str(number), dado_titulo=item["titulo"]), 2)
             document.add_paragraph(item["o_que"])
-            for label, key in (("Por que importa: ", "por_que"), ("Próximo passo sugerido: ", "acao"), ("Cuidado: ", "limite")):
+            for chave, key in (("resumo.conclusao.por_que", "por_que"), ("resumo.conclusao.acao", "acao"), ("resumo.conclusao.limite", "limite")):
                 if item.get(key):
                     paragraph = document.add_paragraph()
-                    paragraph.add_run(label).bold = True
+                    paragraph.add_run(f"{t(chave, idioma)} ").bold = True
                     paragraph.add_run(item[key])
             support = _support(doc, item) if resumo else None
             png = _chart(*support, theme["cor_primaria"]) if support else None
@@ -989,21 +1129,21 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
                 caption.paragraph_format.keep_with_next = True
                 document.add_picture(io.BytesIO(png), width=Cm(15))
                 document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        document.add_heading("Limites desta leitura", 2)
+        document.add_heading(t("resumo.secao.limites", idioma), 2)
         for line in executive["limites"]:
             document.add_paragraph(line, style="List Bullet")
         if resumo:
-            document.add_heading("Base analisada", 2)
-            for line in _brief_lines(doc):
+            document.add_heading(t("resumo.secao.base_analisada", idioma), 2)
+            for line in _brief_lines(doc, idioma):
                 document.add_paragraph(line, style="List Bullet")
-            note = document.add_paragraph(SUMMARY_NOTE)
+            note = document.add_paragraph(t("resumo.nota", idioma))
             note.runs[0].font.size = Pt(8)
-            stamp = document.add_paragraph(f"Hash da fonte: {doc['resultado']['fonte_hash']} · versão {doc['resultado']['versao']} dos dados")
+            stamp = document.add_paragraph(t("resumo.hash_da_fonte", idioma, cod_hash=doc["resultado"]["fonte_hash"], num_versao=str(doc["resultado"]["versao"])))
             stamp.runs[0].font.size = Pt(7)
             return _save_docx(document, theme, output)
         document.add_page_break()
-    document.add_heading("Base analisada" if executive else "Resumo", 1)
-    for line in _summary_lines(doc):
+    document.add_heading(t("resumo.secao.base_analisada", idioma) if executive else "Resumo", 1)
+    for line in _summary_lines(doc, idioma):
         document.add_paragraph(line, style="List Bullet")
     focus = _chosen_focus(doc)
     if focus:
@@ -1015,9 +1155,9 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
 
     document.add_heading("Resultados", 1)
     panels, results = doc["paineis"], doc["resultado"]["paineis"]
-    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"))
+    indicators = _indicator_rows(panels, results, lambda p: not (executive and p["id"].startswith("n_")), doc.get("metas"), idioma)
     if indicators:
-        add_table([INDICATOR_HEAD, *indicators])
+        add_table([indicator_head(idioma), *indicators])
     section = None
     for panel in panels:
         result = results.get(panel["id"])
@@ -1039,11 +1179,11 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False) -> Pa
             add_table([result["colunas"], *[[_fmt(v) for v in row] for row in result["linhas"][:MAX_TABLE_ROWS]]])
         if small_groups(result, panel):
             note = document.add_paragraph()
-            note.add_run("Atenção: ").bold = True
-            note.add_run(small_note(small_groups(result, panel)))
+            note.add_run(f"{t('resumo.atencao', idioma)} ").bold = True
+            note.add_run(small_note(small_groups(result, panel), idioma))
         if panel.get("comentario"):
             comment = document.add_paragraph()
-            comment.add_run("Comentário do analista: ").bold = True
+            comment.add_run(f"{t('resumo.comentario_do_analista', idioma)} ").bold = True
             comment.add_run(panel["comentario"])
 
     investigations = _investigations(doc)

@@ -118,7 +118,7 @@ FURO_DECLARADO = (
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
      "nem um, e a guarda de premissa pega rename nao declarado.",
      "nao sai: a guarda propria e mais forte do que esta varredura seria"),
-    ("tests/*.py", 54,
+    ("tests/*.py", 59,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 54o entrou "
      "nesta rodada: tests/test_capturas_do_tutorial.py, o inventario declarado das capturas do "
@@ -135,10 +135,12 @@ FURO_DECLARADO = (
      "fim de linha fixo para o golden do passo 5, para um CR solto vindo do documento nao virar quebra "
      "de linha no arquivo gravado. Nao e texto para leitor nenhum.",
      "nao sai: nao e texto para leitor nenhum"),
-    ("tests/fixtures/*.json", 2,
-     "o dossie congelado da 0.22 e a revisao congelada: sao DADO gravado, e os rotulos dentro deles "
-     "sao o formato de arquivo que tests/test_cofre_dossie.py prende de proposito.",
-     "nao sai: a fixture vale por ser byte a byte o que a 0.22 gravou"),
+    ("tests/fixtures/*.json", 3,
+     "o dossie congelado da 0.22 e a revisao congelada (DADO gravado, e os rotulos dentro deles sao o "
+     "formato de arquivo que tests/test_cofre_dossie.py prende de proposito) mais os vetores da "
+     "gramatica do catalogo de mensagens, que sao cena sintetica de teste -- medido: nenhum rotulo de "
+     "enum dentro deles.",
+     "nao sai: a fixture vale por ser byte a byte o que a 0.22 gravou, e o vetor por ser a cena"),
     ("*.md", 5,
      "documentacao do repositorio (README, CLAUDE, SECURITY, VALIDACAO, HASHES). Nao vai para o "
      "cliente. Medido: nenhum dos cinco tem rotulo entre aspas hoje; VALIDACAO.md tem a palavra "
@@ -188,10 +190,18 @@ FURO_DECLARADO = (
      "a mesma configuracao de compilacao, para o painel exportado: entrada, saida e plugins.",
      "nao sai: mesmo motivo"),
     ("src/safe_analytics/rotulos_auditoria.py", 1,
-     "o MAPA de rotulos: o unico arquivo onde rotulo PODE morar, e varre-lo procurando rotulo reprovaria por "
+     "o MAPA de rotulos: uma das duas casas onde rotulo PODE morar, e varre-lo procurando rotulo reprovaria por "
      "definicao. A exclusao tem guarda propria -- test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele "
      "exige que ele contenha todos os 23 rotulos e que nao ganhe funcao, classe nem desvio.",
-     "nao sai: o passo 6 absorve o mapa no catalogo, e la a guarda muda de forma junto"),
+     "nao sai: o mapa continua sendo a tabela de IDENTIDADE, e as guardas de premissa do passo 4 "
+     "dependem dela; o que o passo 6 moveu foi o TEXTO, para o catalogo"),
+    ("src/safe_analytics/catalogo/*.json", 1,
+     "o CATALOGO DE MENSAGENS: desde o passo 6 ele e a casa do TEXTO de exibicao, e varre-lo procurando "
+     "rotulo reprovaria por definicao, como no mapa. A exclusao tem a mesma guarda propria, que exige "
+     "que ele contenha os 23 rotulos, que continue sendo JSON valido e que o mapa e ele concordem -- "
+     "esta ultima cobrada nos DOIS SENTIDOS em tests/test_catalogo_do_resumo.py.",
+     "passo 7: quando `en-US` entrar, a casa continua sendo esta e a guarda da igualdade passa a "
+     "valer por idioma"),
 )
 
 # Os sufixos que a varredura LE, e a linguagem de cada um. Achado da busca adversarial: com a lista
@@ -212,9 +222,26 @@ SUFIXOS_BINARIOS = {".png": 14, ".gz": 1}
 # Saidas de compilacao que moram dentro de src/safe_analytics e nao sao fonte deste repositorio.
 PASTAS_FORA = ("src/safe_analytics/web/", "src/safe_analytics/web_painel/", "/node_modules/", "__pycache__/")
 
-# O unico arquivo onde rotulo PODE morar. Nao entra na varredura porque varrer o mapa de rotulos
+# Os arquivos onde rotulo PODE morar. Nao entram na varredura porque varrer o mapa de rotulos
 # procurando rotulo reprovaria por definicao.
 MAPA = "src/safe_analytics/rotulos_auditoria.py"
+
+# O SEGUNDO, desde o passo 6: o catalogo de mensagens. Ele nao e excecao nem homonimo -- ele e a nova
+# CASA do texto de exibicao. `rotulos_auditoria.ENUMS` continua sendo a tabela congelada de IDENTIDADE
+# (as guardas de premissa do passo 4 e o `GRAVADOS_0_22` dependem dela) e o TEXTO que o documento
+# imprime passa a vir de `enum.<enum>.<codigo>`.
+#
+# DUAS CASAS E RISCO, e por isso ele e MEDIDO e nao prometido:
+# `tests/test_catalogo_do_resumo.py::test_os_rotulos_de_enum_do_catalogo_sao_exatamente_os_de_rotulos_auditoria`
+# afirma a igualdade NOS DOIS SENTIDOS -- chave so no catalogo, chave so no mapa e texto diferente,
+# as tres reprovam nomeando a chave. Se as duas divergirem, o passo 4 reprova pela premissa e o 6 pela
+# igualdade. Isso e mais forte do que esta varredura: ela acharia o texto, a igualdade compara o
+# conteudo.
+#
+# E ele continua sendo SO DADO, como o mapa: `test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele`
+# cobra que nenhum dos dois ganhe logica.
+CATALOGO = "src/safe_analytics/catalogo/pt-BR.json"
+FORA_DA_VARREDURA_DE_ROTULO = (MAPA, CATALOGO)
 
 # Canarios: literais que a varredura TEM DE achar de verdade nos arquivos de verdade.
 #
@@ -642,7 +669,7 @@ def fontes_do_produto() -> dict[str, str]:
     """Os arquivos de verdade que a guarda le, por caminho relativo e em ordem estavel."""
     arquivos: dict[str, str] = {}
     for nome in _nas_raizes():
-        if nome != MAPA and Path(nome).suffix in SUFIXOS_LIDOS:
+        if nome not in FORA_DA_VARREDURA_DE_ROTULO and Path(nome).suffix in SUFIXOS_LIDOS:
             arquivos[nome] = (RAIZ / nome).read_text(encoding="utf-8")
     for nome in ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES:
         arquivos[nome] = (RAIZ / nome).read_text(encoding="utf-8")
@@ -921,15 +948,26 @@ def test_nenhum_rotulo_de_enum_escrito_fora_do_mapa():
 
 
 def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
-    """O unico arquivo excluido e o mapa, e ele existe: exclusao que nao se mede alarga sozinha."""
-    assert (RAIZ / MAPA).is_file(), f"{MAPA} nao existe e a exclusao ficaria sem sentido"
+    """Os DOIS arquivos excluidos existem, carregam os rotulos de verdade e sao SO DADO.
+
+    Exclusao que nao se mede alarga sozinha. Desde o passo 6 sao dois: o mapa de identidade
+    (`rotulos_auditoria.py`) e o catalogo de mensagens, que e a casa do TEXTO. Os dois sao conferidos
+    aqui pelos mesmos tres eixos -- existe, tem os rotulos, nao tem logica --, e a igualdade entre
+    eles e cobrada em `tests/test_catalogo_do_resumo.py`, nos dois sentidos.
+    """
+    for nome in FORA_DA_VARREDURA_DE_ROTULO:
+        assert (RAIZ / nome).is_file(), f"{nome} nao existe e a exclusao ficaria sem sentido"
     arquivos = fontes_do_produto()
-    assert MAPA not in arquivos
+    for nome in FORA_DA_VARREDURA_DE_ROTULO:
+        assert nome not in arquivos
     assert len(arquivos) >= MINIMO_DE_ARQUIVOS, f"so {len(arquivos)} arquivo(s) na varredura"
-    # E o mapa tem de ser onde os rotulos de verdade estao, senao a exclusao estaria escondendo nada.
+    # E os dois tem de ser onde os rotulos de verdade estao, senao a exclusao estaria escondendo nada.
     fonte = (RAIZ / MAPA).read_text(encoding="utf-8")
     fora = sorted(rotulo for rotulo in ROTULOS if f'"{rotulo}"' not in fonte)
     assert not fora, f"rotulos que nao estao no mapa: {fora}"
+    do_catalogo = (RAIZ / CATALOGO).read_text(encoding="utf-8")
+    fora = sorted(rotulo for rotulo in ROTULOS if f'"{rotulo}"' not in do_catalogo)
+    assert not fora, f"rotulos que nao estao no catalogo: {fora}"
 
     # A exclusao so e segura enquanto o arquivo excluido for DADO. Se ele ganhar logica, passa a
     # haver um lugar no produto onde decisao por rotulo nao e varrida por ninguem -- e o mapa viraria
@@ -941,6 +979,13 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
         f"{MAPA} ganhou logica ({sorted(set(logica))}), e ele e o unico arquivo que a varredura nao le. "
         "Mapa e so dado: quem precisa decidir decide no modulo que compara, nunca aqui."
     )
+    # O catalogo e JSON: ele nao TEM como ganhar logica, e e por isso que ele pode ficar de fora. O
+    # que se confere nele e que ele continua sendo JSON -- um `.py` com o mesmo nome passaria a ser um
+    # arquivo de produto nao varrido por ninguem.
+    assert CATALOGO.endswith(".json"), "o catalogo deixou de ser dado"
+    import json as _json
+
+    _json.loads(do_catalogo)
 
 
 def _arquivos_por_sufixo() -> dict[str, list[str]]:
@@ -949,9 +994,16 @@ def _arquivos_por_sufixo() -> dict[str, list[str]]:
     Nao so as raizes: os dois HTML de montagem sao varridos e moram fora delas, e a regra de canario
     e piso por sufixo tem de alcanca-los. Contar so as raizes deixaria `.html` como piso orfao e a
     porta aberta de novo, agora um nivel acima.
+
+    E os arquivos EXCLUIDOS nao entram, porque a regra de canario e sobre o que a varredura LE. Com
+    eles dentro, o catalogo de mensagens (`.json`, nas raizes, excluido) exigiria um canario que so
+    poderia morar nele -- e canario dentro do arquivo excluido nunca seria achado, entao a exigencia
+    seria impossivel de cumprir. Guarda que nao da para satisfazer acaba desligada.
     """
     por_sufixo: dict[str, list[str]] = {}
     for nome in _nas_raizes():
+        if nome in FORA_DA_VARREDURA_DE_ROTULO:
+            continue
         por_sufixo.setdefault(Path(nome).suffix, []).append(nome)
     for nome in ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES:
         por_sufixo.setdefault(Path(nome).suffix, []).append(nome)
@@ -1029,7 +1081,7 @@ def test_todo_tipo_de_arquivo_das_raizes_esta_classificado():
         "Deixar de fora e abrir uma porta em silencio."
     )
     lidos = fontes_do_produto()
-    das_raizes = {nome for nome in nomes if nome != MAPA and Path(nome).suffix in SUFIXOS_LIDOS}
+    das_raizes = {nome for nome in nomes if nome not in FORA_DA_VARREDURA_DE_ROTULO and Path(nome).suffix in SUFIXOS_LIDOS}
     assert set(lidos) == das_raizes | set(ARQUIVOS_VARRIDOS_FORA_DAS_RAIZES), (
         "o conjunto varrido deixou de ser as raizes mais os arquivos soltos declarados"
     )
@@ -1102,7 +1154,7 @@ def test_declarar_sufixo_de_producao_como_sem_literal_reprova():
     # fica fora da varredura de CONVENCAO, nao da de rotulo.
     sem_js = {nome: texto for nome, texto in com_violacao.items() if not nome.endswith(".js")}
     apagados = sorted(set(com_violacao) - set(sem_js))
-    assert len(apagados) == 6, f"esperava apagar 6 arquivos .js de producao, apaguei {apagados}"
+    assert len(apagados) == 7, f"esperava apagar 7 arquivos .js de producao, apaguei {apagados}"
     veredito = guarda_reprova(sem_js)
     assert veredito.motivo == CEGA, (
         f"declarar .js como sem literal deu motivo {veredito.motivo!r} em vez de cegueira. "
@@ -1169,12 +1221,12 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 # medido E o escrito. Eles sao os numeros que a prosa narra; arquivo novo no repositorio muda um
 # deles, e atualizar a linha e o passo que mantem a prosa e o medido no mesmo lugar.
 PARTICAO_MEDIDA = {
-    "universo": 188,   # git ls-files, tudo que esta versionado
-    "varridos": 67,    # o que a varredura abre e le
-    "furo": 106,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "universo": 197,   # git ls-files, tudo que esta versionado (188 + os 9 arquivos do passo 6)
+    "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
+    "furo": 113,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
-ENTRADAS_DO_FURO = 23  # padroes em FURO_DECLARADO, nao arquivos
+ENTRADAS_DO_FURO = 24  # padroes em FURO_DECLARADO, nao arquivos
 
 
 def test_os_numeros_da_particao_sao_exatos_e_nao_piso():
@@ -1289,7 +1341,11 @@ FURO_QUE_CARREGA_ROTULO = {
                   "congelado, que existe para SER uma lista dos 23 rotulos",
     "tests/fixtures/*.json": "dado gravado pela 0.22: os rotulos dentro dele sao o formato de "
                              "arquivo que tests/test_cofre_dossie.py prende de proposito",
-    "src/safe_analytics/rotulos_auditoria.py": "o mapa: e o unico lugar onde rotulo pode morar",
+    "src/safe_analytics/rotulos_auditoria.py": "o mapa de identidade: e uma das duas casas onde o "
+                                               "rotulo de exibicao pode morar",
+    "src/safe_analytics/catalogo/*.json": "o catalogo de mensagens: desde o passo 6 ele e a casa do "
+                                          "TEXTO de exibicao, e a igualdade dele com o mapa e cobrada "
+                                          "nos dois sentidos em tests/test_catalogo_do_resumo.py",
 }
 
 
