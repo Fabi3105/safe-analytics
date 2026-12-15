@@ -572,6 +572,21 @@ def sequencia(nome: str, caminho: Path) -> list[str]:
 
 
 def gravar(nome: str, linhas: list[str]) -> Path:
+    """Grava o arquivo de golden. A ESCRITA E INCONDICIONAL: ele sobrescreve golden existente.
+
+    E SOBRE ISTO QUE A PR #13 AFIRMOU ERRADO, e a auditoria mediu: a mensagem do commit `f1282f2` diz
+    que "o gravador recusa sobrescrever golden existente". Nao recusa -- a recusa estava num roteiro de
+    scratchpad que gravou os doze arquivos novos, e nao aqui. O FATO continuava de pe (os catorze
+    goldens antigos nao foram regravados), mas pelo outro motivo: nao existe chamador nenhum desta
+    funcao na arvore.
+
+    Protecao que depende de ninguem ter escrito a primeira chamada deixa de existir no dia em que
+    alguem escrever. Entao o acidente virou pino:
+    `tests/test_golden_documentos.py::test_o_gravador_de_golden_nao_tem_chamador_na_arvore` deriva por
+    `ast` os chamadores de `gravar` em todo arquivo versionado e reprova nomeando o arquivo e a linha.
+    Quem precisar regravar golden escreve o roteiro FORA da arvore, de propósito: regravar golden e
+    decisao dita em voz alta, nao efeito de rodar a suite.
+    """
     PASTA_GOLDEN.mkdir(parents=True, exist_ok=True)
     alvo = PASTA_GOLDEN / f"{nome}.txt"
     alvo.write_text("\n".join(linhas) + "\n", encoding="utf-8", newline="\n")

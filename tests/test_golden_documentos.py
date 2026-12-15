@@ -20,8 +20,11 @@ O mecanismo esta descrito em `tests/golden_documentos.py`. Aqui ficam as asercoe
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import subprocess
 import sys
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -354,6 +357,155 @@ def test_o_hash_do_dossie_e_comparado_e_e_exatamente_um_item(entregues, nome):
 
 
 # ------------------------------------------------------------------------------------------------
+# O QUE PROTEGE OS CATORZE GOLDENS ANTIGOS: nao haver chamador do gravador.
+#
+# A PR #13 afirmou, na mensagem do commit `f1282f2`, que "o gravador recusa sobrescrever golden
+# existente". MEDIDO pela auditoria: nao recusa -- `golden.gravar` escreve incondicionalmente. A recusa
+# estava num roteiro de scratchpad, que e quem gravou os doze arquivos novos. O FATO era verdadeiro (os
+# catorze nao foram regravados) e o MOTIVO era falso, que e a pior combinacao: quem le confia na
+# protecao errada.
+#
+# O motivo de verdade e que a arvore nao tem nenhum chamador de `gravar`. Isso e um ACIDENTE enquanto
+# nao for pino: basta alguem escrever a primeira chamada, dentro de um teste, para a suite passar a
+# regravar o golden que ela deveria comparar -- e golden regravado pela propria suite concorda com
+# qualquer documento. Entao a varredura abaixo deriva os chamadores por `ast`, em todo arquivo
+# versionado, e reprova nomeando arquivo e linha.
+# ------------------------------------------------------------------------------------------------
+
+# Onde a funcao e DEFINIDA; a definicao nao e chamada.
+MODULO_DO_GRAVADOR = "tests/golden_documentos.py"
+NOME_DO_GRAVADOR = "gravar"
+
+
+def _chamadores_do_gravador(fontes: dict[str, str]) -> list[str]:
+    """Os `arquivo:linha` que CHAMAM o gravador de golden. Vazio quando nenhum chama.
+
+    A chamada e resolvida pelo IMPORT, e nao pelo nome solto. Pega as duas formas de alcancar a funcao
+    -- `golden.gravar(...)` com o modulo importado sob qualquer apelido, e `gravar(...)` depois de um
+    `from golden_documentos import gravar` -- porque casar so a primeira deixaria a segunda entrar
+    calada, que e a classe de furo que esta rodada esta fechando no pino de era.
+
+    E NAO casa `gravar` por nome: MEDIDO, `tests/test_correcoes.py`, `tests/test_rigor.py` e
+    `tests/test_uso_real.py` definem um `gravar` PROPRIO (escreve CSV sintetico) e o chamam dezesseis
+    vezes. Uma varredura por nome os acusaria, e guarda que grita em dezesseis usos legitimos acaba
+    desligada -- que e como esta protecao deixaria de existir pelo caminho oposto.
+
+    `fontes` existe para a bateria: a mesma funcao classifica a cena sintetica, e nao uma regra
+    parecida escrita ao lado dela.
+    """
+    modulo = Path(MODULO_DO_GRAVADOR).stem
+    achados: list[str] = []
+    for nome, texto in sorted(fontes.items()):
+        try:
+            # O silenciador nao e preguica: `scripts/build_portable.py` guarda um trecho de PowerShell
+            # com `\S` dentro de uma string, e analisa-lo emite SyntaxWarning. O aviso e do arquivo
+            # lido, nao desta varredura, e deixa-lo passar sujaria a contagem de avisos da suite, que o
+            # CI narra.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                arvore = ast.parse(texto, filename=nome)
+        except SyntaxError:  # pragma: no cover - a arvore nao tem arquivo assim
+            continue
+        apelidos_do_modulo, nomes_da_funcao = set(), set()
+        for no in ast.walk(arvore):
+            if isinstance(no, ast.Import):
+                for item in no.names:
+                    if item.name == modulo:
+                        apelidos_do_modulo.add(item.asname or item.name)
+            elif isinstance(no, ast.ImportFrom) and no.module == modulo:
+                for item in no.names:
+                    if item.name == NOME_DO_GRAVADOR:
+                        nomes_da_funcao.add(item.asname or item.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call):
+                continue
+            alvo = no.func
+            pega = (isinstance(alvo, ast.Attribute) and alvo.attr == NOME_DO_GRAVADOR
+                    and isinstance(alvo.value, ast.Name) and alvo.value.id in apelidos_do_modulo)
+            pega = pega or (isinstance(alvo, ast.Name) and alvo.id in nomes_da_funcao)
+            if pega:
+                achados.append(f"{nome}:{no.lineno}")
+    return achados
+
+
+def _fontes_versionadas() -> dict[str, str]:
+    """Todo `.py` versionado, lido do disco. O universo vem do git, nao de um glob escrito aqui."""
+    saida = subprocess.run(["git", "ls-files", "-z", "*.py"], cwd=RAIZ, check=True,
+                           capture_output=True)
+    nomes = [n for n in saida.stdout.decode("utf-8").split("\0") if n]
+    return {nome: (RAIZ / nome).read_text(encoding="utf-8") for nome in nomes
+            if (RAIZ / nome).is_file()}
+
+
+# Piso de cegueira do universo: varredura que leia zero arquivo concorda com qualquer arvore. Folgado
+# de proposito -- medido 124 arquivos `.py` versionados nesta arvore, e o piso mede COLAPSO da leitura
+# (git indisponivel, padrao errado), nao variacao normal do repositorio.
+PISO_DE_FONTES = 100
+
+
+def test_o_gravador_de_golden_nao_tem_chamador_na_arvore():
+    """O QUE PROTEGE OS CATORZE GOLDENS, agora como pino e nao como acidente.
+
+    Motivo esperado, se falhar: alguem escreveu uma chamada a `golden.gravar` dentro da arvore. A
+    partir dai, rodar a suite passa a REGRAVAR o golden que ela deveria comparar, e a comparacao
+    concorda com qualquer documento -- em silencio, porque golden regravado nunca diverge.
+
+    Regravar golden continua possivel e continua certo quando e decisao: o roteiro vive FORA da arvore.
+    """
+    fontes = _fontes_versionadas()
+    assert len(fontes) >= PISO_DE_FONTES, (
+        f"a varredura leu so {len(fontes)} arquivo(s) `.py` versionado(s); ela parou de enxergar, e "
+        "varredura cega concorda com qualquer arvore."
+    )
+    assert MODULO_DO_GRAVADOR in fontes, f"{MODULO_DO_GRAVADOR} nao esta entre os arquivos lidos"
+    assert f"def {NOME_DO_GRAVADOR}(" in fontes[MODULO_DO_GRAVADOR], (
+        f"`{NOME_DO_GRAVADOR}` nao esta mais definido em {MODULO_DO_GRAVADOR}: a varredura perdeu o "
+        "alvo e ficaria verde por nao achar o que nem existe."
+    )
+    chamadores = _chamadores_do_gravador(fontes)
+    assert not chamadores, (
+        f"chamador(es) de `{NOME_DO_GRAVADOR}` dentro da arvore: {chamadores}. O golden existe para "
+        "COMPARAR; suite que o regrava passa verde com o documento trocado. Se a regravacao for "
+        "intencional, o roteiro fica fora da arvore e a decisao vai dita no corpo da PR."
+    )
+
+
+def test_a_varredura_do_gravador_pega_chamador_sintetico():
+    """A PROPRIEDADE DO INSTRUMENTO, pela MESMA funcao: as duas formas de chamar sao pegas.
+
+    Sem esta bateria, o caso acima poderia estar verde por a varredura nao achar nada -- e varredura
+    que nao acha nada e identica a nenhuma varredura. As cenas sao sinteticas.
+    """
+    por_atributo = "import golden_documentos as golden\n\n\ndef f(nos):\n    golden.gravar('x', nos)\n"
+    por_nome = "from golden_documentos import gravar\n\n\ndef f(nos):\n    gravar('x', nos)\n"
+    assert _chamadores_do_gravador({"cena_a.py": por_atributo}) == ["cena_a.py:5"], (
+        "a varredura nao pegou a chamada por atributo (`golden.gravar(...)`)"
+    )
+    assert _chamadores_do_gravador({"cena_b.py": por_nome}) == ["cena_b.py:5"], (
+        "a varredura nao pegou a chamada por nome importado (`gravar(...)`)"
+    )
+    # E o que NAO e chamada continua passando: a definicao e a referencia sem chamar.
+    legitimo = "def gravar(nome, linhas):\n    return nome\n\n\nALVO = gravar\n"
+    assert _chamadores_do_gravador({"cena_c.py": legitimo}) == [], (
+        "a varredura acusou a definicao ou a referencia sem chamada; guarda que grita no legitimo "
+        "acaba desligada"
+    )
+    # E o `gravar` PROPRIO de outro modulo tambem passa -- este e o caso de verdade da arvore, nao
+    # hipotese: tres arquivos de teste definem e chamam um `gravar` que escreve CSV sintetico.
+    homonimo = ("def gravar(caminho, linhas):\n    caminho.write_text('x')\n    return caminho\n\n\n"
+                "def base(caminho):\n    return gravar(caminho, [])\n")
+    assert _chamadores_do_gravador({"cena_d.py": homonimo}) == [], (
+        "a varredura acusou um `gravar` homonimo de outro modulo. Ela resolve pelo IMPORT; se voltar a "
+        "casar por nome, ela reprova dezesseis usos legitimos e acaba desligada."
+    )
+    # E o apelido do modulo e seguido: importar sob outro nome nao esconde a chamada.
+    apelidado = "import golden_documentos as zzz\n\n\ndef f(nos):\n    zzz.gravar('x', nos)\n"
+    assert _chamadores_do_gravador({"cena_e.py": apelidado}) == ["cena_e.py:5"], (
+        "a varredura perdeu a chamada feita pelo modulo importado sob outro apelido"
+    )
+
+
+# ------------------------------------------------------------------------------------------------
 # A MUDANCA DE ERA, MEDIDA: o que mudou no texto entregue entre `8a9a209` e hoje.
 #
 # O aceite desta PR e que o conjunto de itens que muda no texto entregue seja EXATAMENTE as linhas de
@@ -397,37 +549,102 @@ HASH_IMPRESSO_EM_8A9A209 = {
 # commit especifico, entao entregavel que nao existia la nao tem digesto para comparar -- e isso tem de
 # estar DITO, e nao resolvido por um `.get()` que deixaria qualquer entregavel novo fora do pino sem
 # ninguem perceber.
+#
+# A CHAVE E O NOME INTEIRO DO ENTREGAVEL, e nao uma marca dentro dele. A primeira versao desta tabela
+# tinha as chaves `"resumo"` e `"categorias"` e casava por `marca in nome` -- e a auditoria mediu o
+# tamanho disso: `vendas-resumo-anexo.docx` e `categorias-ficha.docx` passavam CALADOS, herdando uma
+# declaracao que nao fala deles, enquanto `vendas-ficha.docx` reprovava. Particao que casa por
+# substring nao e particao: ela cobre, sem dizer, tudo o que contiver uma palavra ja declarada. Nada
+# caia nisso no repositorio, e esse e justamente o motivo de consertar agora, antes de cair.
 FORA_DO_PINO_DE_ERA = {
-    "resumo": "o resumo executivo nunca esteve no golden ate esta rodada: `montar_documentos` gerava "
-              "so `\"relatorio\"`. Nao ha digesto de 8a9a209 para comparar, e inventar um a partir "
-              "deste head mediria este head contra ele mesmo. Que esta PR nao mudou o texto do resumo "
-              "esta provado por geracao antes/depois dos vinte entregaveis (zero divergencias), e o "
-              "golden gravado agora prende o resumo daqui para a frente.",
-    "categorias": "a quinta base entrou nesta rodada, para alcancar os dois sitios de juncao que "
-                  "nenhuma das quatro imprime. Ela nao existia em 8a9a209, entao nao ha o que "
-                  "comparar; o antes/depois dela foi medido fora do golden, com o mesmo extrator.",
+    **{f"{base}-resumo.{formato_}": (
+        "o resumo executivo nunca esteve no golden ate a PR #13: `montar_documentos` gerava so "
+        "`\"relatorio\"`. Nao ha digesto de 8a9a209 para comparar, e inventar um a partir deste head "
+        "mediria este head contra ele mesmo. Que a PR #13 nao mudou o texto do resumo esta provado "
+        "por geracao antes/depois dos vinte entregaveis (zero divergencias), e o golden gravado "
+        "agora prende o resumo daqui para a frente.")
+       for base in ("vendas", "qualidade", "pequena", "negocio", "categorias")
+       for formato_ in ("docx", "pdf")},
+    **{f"categorias-relatorio.{formato_}": (
+        "a quinta base entrou na PR #13, para alcancar os dois sitios de juncao que nenhuma das "
+        "quatro imprime. Ela nao existia em 8a9a209, entao nao ha o que comparar; o antes/depois "
+        "dela foi medido fora do golden, com o mesmo extrator e as mesmas bases nos dois heads.")
+       for formato_ in ("docx", "pdf")},
 }
 
 
+def _sem_pino_de_era(nomes) -> list[str]:
+    """Os entregaveis que nao tem digesto de 8a9a209 nem declaracao PROPRIA. Vazio quando fecha.
+
+    E a MESMA funcao que o teste dos entregaveis de verdade e a bateria de falsificacao chamam: se a
+    bateria conferisse com regra propria, ela estaria provando o comportamento de uma particao que nao
+    existe aqui -- e foi exatamente assim que o casamento por substring sobreviveu a um teste verde.
+    """
+    return sorted(nome for nome in nomes
+                  if nome not in TEXTO_SEM_HASH_EM_8A9A209 and nome not in FORA_DO_PINO_DE_ERA)
+
+
+# Quantos entregaveis cada metade da particao cobre, por IGUALDADE. Sem os numeros, a particao fecharia
+# igual com uma das metades vazia.
+PARTICAO_DO_PINO_DE_ERA = {"com_digesto": 14, "declarados_fora": 12}
+
+
 def test_todo_entregavel_esta_no_pino_de_era_ou_declarado_fora():
-    """A particao do pino de era e TOTAL: ou tem digesto de 8a9a209, ou tem motivo escrito.
+    """A particao do pino de era e TOTAL e por IDENTIDADE: digesto de 8a9a209, ou motivo escrito.
 
     Sem este caso, acrescentar entregavel ao golden o deixaria fora do pino de era em silencio -- e o
     pino de era e o que responde "o que mudou no texto entregue desde a PR passada", que o golden de
     hoje nao pode responder porque ele ja foi gravado depois da mudanca.
     """
-    for nome in ENTREGAVEIS:
-        if nome in TEXTO_SEM_HASH_EM_8A9A209:
-            continue
-        motivo = next((texto for marca, texto in FORA_DO_PINO_DE_ERA.items() if marca in nome), "")
-        assert motivo, (
-            f"{nome}: nao tem digesto de 8a9a209 e nao esta declarado fora do pino de era. Ou meca o "
-            "digesto naquele commit, ou escreva aqui por que ele nao existe."
-        )
-        assert len(motivo) > 120, f"{nome}: motivo de ficar fora do pino de era curto demais"
-    nos_dois = sorted(nome for nome in TEXTO_SEM_HASH_EM_8A9A209
-                      if any(marca in nome for marca in FORA_DO_PINO_DE_ERA))
+    faltando = _sem_pino_de_era(ENTREGAVEIS)
+    assert not faltando, (
+        f"entregavel(eis) sem digesto de 8a9a209 e sem declaracao propria: {faltando}. Ou meca o "
+        "digesto naquele commit, ou escreva a declaracao PELO NOME INTEIRO do entregavel."
+    )
+    medido = {
+        "com_digesto": len([n for n in ENTREGAVEIS if n in TEXTO_SEM_HASH_EM_8A9A209]),
+        "declarados_fora": len([n for n in ENTREGAVEIS if n in FORA_DO_PINO_DE_ERA]),
+    }
+    assert medido == PARTICAO_DO_PINO_DE_ERA, (
+        f"a particao do pino de era mudou: medido {medido}, declarado {PARTICAO_DO_PINO_DE_ERA}"
+    )
+    assert sum(medido.values()) == len(ENTREGAVEIS), (
+        f"as duas metades somam {sum(medido.values())} e os entregaveis sao {len(ENTREGAVEIS)}"
+    )
+    for nome in sorted(FORA_DO_PINO_DE_ERA):
+        assert len(FORA_DO_PINO_DE_ERA[nome]) > 120, f"{nome}: motivo de ficar fora curto demais"
+    nos_dois = sorted(set(TEXTO_SEM_HASH_EM_8A9A209) & set(FORA_DO_PINO_DE_ERA))
     assert not nos_dois, f"entregavel com digesto E declarado fora ao mesmo tempo: {nos_dois}"
+    # E nenhuma declaracao e MORTA: nome declarado que nao e entregavel de ninguem e permissao
+    # guardada para o dia em que alguem criar um entregavel com aquele nome.
+    orfas = sorted(set(FORA_DO_PINO_DE_ERA) - set(ENTREGAVEIS))
+    assert not orfas, f"declaracao(oes) para entregavel que nao existe: {orfas}"
+
+
+# As tres cenas que a auditoria mediu sobre a versao por substring: as duas primeiras passavam CALADAS
+# (cada uma contem um nome declarado) e a terceira reprovava. Pela regra por identidade, as tres tem de
+# reprovar -- e a diferenca entre "passa" e "reprova" aqui e a diferenca entre particao e aparencia.
+CENAS_DO_PINO_DE_ERA = (
+    "vendas-resumo-anexo.docx",   # contem "vendas-resumo" -- passava por substring
+    "categorias-ficha.docx",      # contem "categorias" -- passava por substring
+    "vendas-ficha.docx",          # nao contem nome declarado nenhum -- ja reprovava
+)
+
+
+def test_a_particao_do_pino_de_era_casa_por_identidade_e_nao_por_conter():
+    """A PROPRIEDADE DA PARTICAO, pela MESMA funcao: nome que CONTEM um declarado nao herda a declaracao.
+
+    Motivo esperado, se falhar: alguem voltou a casar por `in`. A cena ruim nao e teorica -- um
+    entregavel novo cujo nome contenha "resumo" ou "categorias" entraria no golden sem pino de era e
+    sem ninguem escrever uma linha sobre ele, com este teste VERDE.
+    """
+    achados = _sem_pino_de_era(CENAS_DO_PINO_DE_ERA)
+    assert achados == sorted(CENAS_DO_PINO_DE_ERA), (
+        f"a particao aceitou cena(s) que nao estao declaradas: as tres deviam reprovar e reprovaram "
+        f"{achados}. Casamento por substring faz um nome novo herdar declaracao que nao fala dele."
+    )
+    # E o controle do outro lado, para a regra nao ser "reprova tudo": os declarados de verdade passam.
+    assert _sem_pino_de_era(ENTREGAVEIS) == []
 
 
 @pytest.mark.parametrize("nome", [n for n in ENTREGAVEIS if n in TEXTO_SEM_HASH_EM_8A9A209])
