@@ -46,10 +46,12 @@ from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
 from .identidade import (
     CAMPO_DE_DIVERGENCIA,
+    CAMPO_GRAVADO,
     CODIGO_NAO_RECONHECIDO,
     codigo_de,
     codigo_de_rotulo as _codigo_de_rotulo,
     contar_por_codigo,
+    para_documento,
     derivar as _derivar,
     divergencia_do_par,
 )
@@ -212,7 +214,7 @@ def _sitios_de_identidade(dossie: dict):
         yield chave, dossie.get(chave), "decisao"
 
 
-def _normalizar_dossie(dossie: dict | None) -> dict | None:
+def _normalizar_dossie(dossie: dict | None, idioma: str = mensagens.IDIOMA_PADRAO) -> dict | None:
     """Acrescenta os campos de identidade derivados EM MEMORIA, sem tocar no que esta gravado.
 
     Dossie novo ja chega completo e nada aqui o altera. Dossie antigo ganha `codigo` em cada item de
@@ -258,7 +260,41 @@ def _normalizar_dossie(dossie: dict | None) -> dict | None:
     for caminho, item, enum in _sitios_de_identidade(dossie):
         divergencias += divergencia_do_par(caminho, item, enum)
     dossie[CAMPO_DE_DIVERGENCIA] = divergencias
+    # O IDIOMA VEM DA ANALISE, e nao do dossie: o dossie nao tem o campo -- ele e conteudo da
+    # analise, nao a analise. Ler o campo DELE daria sempre o padrao, e a tela de uma analise em
+    # outra lingua mostraria o veredito em portugues enquanto o documento o mostraria traduzido. Os
+    # dois voltariam a poder divergir, que e exatamente o que esta mudanca fecha.
+    _acrescentar_texto(dossie, idioma)
     return dossie
+
+
+# O sufixo do irmao de TEXTO de um campo de enum. `situacao` -> `situacao_texto`.
+SUFIXO_DO_TEXTO = "_texto"
+
+
+def _acrescentar_texto(dossie: dict, idioma: str) -> None:
+    """A DIVIDA DO PASSO 4, paga: a tela passa a imprimir o que o documento imprime.
+
+    O DEFEITO, medido: `AuditPage.jsx` imprimia `{o.situacao}` -- o ROTULO GRAVADO -- e `audit_report`
+    imprimia `para_documento(...)`, que resolve o rotulo pelo CODIGO. Com rotulo gravado diferente do
+    codigo (o caso que a bateria do passo 4 planta), os dois afirmavam vereditos DIFERENTES: tela
+    "Apta", PDF "Nao apta". E e o auditor que assina a revisao olhando a tela.
+
+    O CONSERTO E UMA FUNCAO SO, e por isso ela mora aqui: cada sitio de identidade ganha um irmao
+    `*_texto` igual ao que `para_documento` escreve no documento, pela MESMA lista
+    (`_sitios_de_identidade`) que deriva o codigo e confere o par. Tres listas diferentes -- uma para
+    derivar, uma para conferir, uma para o texto -- deixariam um sitio fora de uma delas sem nada
+    ficar vermelho.
+
+    EM MEMORIA, NUNCA GRAVADO, e o selo do dossie vigia isso: o `sha256` e calculado sobre os bytes
+    gravados ANTES da normalizacao (`generate_dossier`), e `get_dossier` so normaliza na leitura. Se
+    alguem puser `*_texto` dentro de `build_dossier`, o campo entra no payload do selo, o hash muda e
+    o golden dos seis dossies fica vermelho sozinho.
+    """
+    for _caminho, item, enum in _sitios_de_identidade(dossie):
+        if isinstance(item, dict):
+            campo_do_rotulo, _campo_do_codigo = CAMPO_GRAVADO[enum]
+            item[campo_do_rotulo + SUFIXO_DO_TEXTO] = para_documento(item, enum, idioma)
 
 
 class Service:
@@ -1055,18 +1091,24 @@ class Service:
         items = []
         for name in vault.list("analises"):
             doc = vault.read_json(name)
-            saved = _normalizar_dossie(vault.read_json(f"auditorias/{doc['id']}"))
+            saved = _normalizar_dossie(vault.read_json(f"auditorias/{doc['id']}"), mensagens.idioma_da_analise(doc))
             current = (doc.get("resultado") or {}).get("versao")
             items.append({
                 "id": doc["id"], "nome": doc["nome"], "empresa": (doc.get("identificacao") or {}).get("empresa", ""), "versao_dados": current,
-                "situacao": saved["parecer"]["situacao"] if saved else None, "situacao_codigo": saved["parecer"].get("codigo") if saved else None,
+                # `situacao` e o rotulo GRAVADO e continua no payload (apagar campo sem contar leitores
+                # e a classe de defeito desta serie); `situacao_texto` e o que a tela imprime, e ele
+                # sai do CODIGO pela mesma funcao que o documento usa -- `_normalizar_dossie` ja o
+                # acrescentou ao `parecer` acima.
+                "situacao": saved["parecer"]["situacao"] if saved else None,
+                "situacao_texto": saved["parecer"].get("situacao_texto") if saved else None,
+                "situacao_codigo": saved["parecer"].get("codigo") if saved else None,
                 "gerado_em": saved["gerado_em"] if saved else None,
                 "desatualizado": bool(saved) and saved["versao_dados"] != current, "precisa_senha": self._needs_secret(doc),
             })
         return {"integra": ok, "eventos": total, "primeiro_invalido": bad, "analises": items}
 
     def get_dossier(self, analysis_id: str) -> dict | None:
-        self._load(analysis_id)
+        doc = self._load(analysis_id)
         dossier = self.require_vault().read_json(f"auditorias/{analysis_id}")
         if dossier:
             review = self.require_vault().read_json(f"revisoes/{analysis_id}")
@@ -1077,7 +1119,7 @@ class Service:
             # As opcoes de decisao sao vocabulario de tela, nao dado do dossie: entram na leitura,
             # em memoria, para o JSX nunca precisar escrever rotulo nenhum.
             dossier["revisao_opcoes"] = [{"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in DECISAO.items()]
-        return _normalizar_dossie(dossier)
+        return _normalizar_dossie(dossier, mensagens.idioma_da_analise(doc))
 
     def save_review(self, analysis_id: str, revisor: str, decisao: str, comentario: str = "") -> dict:
         dossier = self.get_dossier(analysis_id)
@@ -1140,7 +1182,7 @@ class Service:
             self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao_codigo=codigo_de(dossier["parecer"], "situacao"), versao_dados=dossier["versao_dados"], versao=__version__)
             # Normaliza DEPOIS de gravar e de calcular o hash: o byte gravado nao muda, e quem
             # recebe o dossie recebe a mesma garantia de presenca que `get_dossier` da.
-            return _normalizar_dossie(dossier)
+            return _normalizar_dossie(dossier, mensagens.idioma_da_analise(doc))
 
     def export_dossier(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
                        confirmado: bool = False, sobrescrever: bool = False) -> dict:

@@ -25,8 +25,12 @@ TRES ACEITES do passo 6 vivem aqui, e os tres sao sobre CAMINHO e nao sobre text
       poderia cair num padrao diferente sem nada ficar vermelho. E o mesmo desenho do inventario
       `LEITORES` de `tests/test_identidade_total.py`.
 
-  (e) A divida do passo 4 -- a tela imprimindo o que o documento imprime -- entra no commit
-      seguinte, com as tres medidas dela.
+  (e) A TELA IMPRIME O QUE O DOCUMENTO IMPRIME. E a divida do passo 4, e ela tinha dano medido:
+      `AuditPage.jsx` imprimia o rotulo GRAVADO e `audit_report` imprimia o rotulo do CODIGO, entao com
+      rotulo gravado diferente do codigo os dois afirmavam vereditos DIFERENTES -- tela "Apta", PDF
+      "Nao apta" --, e e o auditor que assina a revisao olhando a tela. Tres medidas: contrato derivado
+      sobre o JSX (e1), fixture com o par divergente comparando tela e DOCX (e2) e a guarda de que o
+      e2e nao ficou preso ao campo cru (e3).
 """
 
 from __future__ import annotations
@@ -316,10 +320,7 @@ def _pontos(service, analise_id: str, destino: Path) -> tuple[Ponto, ...]:
 # antes: ponto que nao faz chamada nenhuma nao prova que o parametro chegou -- ele prova que ninguem
 # olhou.
 CHAMADAS_POR_PONTO = {
-    # MEDIDO NESTE COMMIT. Os pontos 5 e 6 (o dossie) sobem de 182 para 229 no commit seguinte,
-    # quando `_acrescentar_texto` passa a resolver o rotulo de cada campo de enum pela mesma
-    # funcao que o documento usa -- 47 chamadas a mais em cada um dos dois.
-    "1": 544, "2": 544, "3": 183, "4": 200, "5": 182, "6": 182, "7": 3, "8": 28, "9": 31,
+    "1": 544, "2": 544, "3": 183, "4": 200, "5": 229, "6": 229, "7": 3, "8": 28, "9": 31,
     "10": 0, "11": 29,
 }
 
@@ -491,5 +492,234 @@ def test_a_ficha_e_o_script_recebem_o_idioma_na_assinatura():
         )
 
 
-# A METADE (e) -- a divida do passo 4, com o contrato do JSX, a fixture do par divergente e a guarda
-# do e2e -- entra no COMMIT SEGUINTE, junto com a mudanca de tela que ela mede.
+# ================================================================================================
+# (e) A TELA IMPRIME O QUE O DOCUMENTO IMPRIME
+# ================================================================================================
+
+# Os sete nomes de campo BRUTO de enum do dossie, derivados de `CAMPO_GRAVADO` -- nunca escritos.
+CAMPOS_BRUTOS = tuple(sorted({rotulo for rotulo, _codigo in CAMPO_GRAVADO.values()}))
+
+# Leitura de campo bruto no JSX que continua PERMITIDA, com arquivo, contagem e motivo. Nasce com UMA
+# entrada e ela e medida: `conciliacao.colunas[].status` e classificacao LEGADA (`StatusLegado`), que
+# o backend ainda entrega como texto solto sem codigo nenhum -- ela nao e enum do dossie e nao tem
+# `*_texto` para ler.
+PERMITIDOS_NO_JSX = {
+    ("AuditPage.jsx", "status"): (
+        1,
+        "`conciliacao.colunas[].status` e classificacao LEGADA, entregue como TEXTO SOLTO sem codigo: "
+        "ela nao esta em `rotulos_auditoria.ENUMS`, nao passa por `_normalizar_dossie` e por isso nao "
+        "tem irmao `*_texto` para ler. O componente que a mostra e `StatusLegado`, separado de "
+        "`Status` justamente por isso.",
+        "passo de UI: quando a conciliacao devolver codigo, ela ganha `*_texto` e esta entrada sai"),
+}
+
+# A PARTICAO DO FRONTEND E TOTAL: todo arquivo ou e varrido como tela do DOSSIE, ou esta declarado
+# aqui com CONTAGEM EXATA e motivo. Sem isto, restringir a varredura ao `AuditPage.jsx` seria outra
+# lista a mao um nivel acima -- o defeito desta serie mudado de lugar.
+#
+# Os tres arquivos abaixo usam os MESMOS NOMES para coisas diferentes, e isso esta medido: `situacao`
+# de meta, `severidade` de aviso, `situacao` de atualizacao de pergunta e `status` de resposta HTTP.
+# Nenhum deles e enum do dossie, nenhum vem de `_normalizar_dossie`, e dar `*_texto` a eles seria
+# inventar campo que o backend nao manda.
+FORA_DO_DOSSIE = {
+    ("App.jsx", "situacao"): (
+        6, "`status.situacao` de META (verde/amarelo/vermelho, de `acompanhamento.target_status`) e "
+           "`item.situacao` do estado de uma pergunta na atualizacao guiada. Nenhum dos dois e enum "
+           "do dossie de auditoria."),
+    ("App.jsx", "severidade"): (
+        16, "a severidade de AVISO da tela (`critico`/`atencao`/`info`), que vem de `delivery`, de "
+            "`profiler` e de `negocio.role_warnings`. Homonimo do enum `severidade` do dossie, e "
+            "coisa diferente -- e o proprio `rotulos_auditoria` ja registra que homonimo nao se "
+            "deduplica."),
+    ("App.jsx", "relevancia"): (
+        3, "a relevancia de um FOCO sugerido (`insights.py`), que a tela mostra fora da pagina de "
+           "auditoria. O enum `relevancia` do dossie e lido so em `AuditPage.jsx`, por `*_texto`."),
+    ("painel.jsx", "situacao"): (
+        2, "a mesma `status.situacao` de META do `App.jsx`, no painel HTML exportado. O painel nao "
+           "mostra dossie nenhum."),
+    ("api.js", "status"): (
+        3, "o `status` da RESPOSTA HTTP (`response.status`). Nao tem nada a ver com enum."),
+}
+
+
+def _acessos_no_jsx(texto: str) -> list[tuple[str, int]]:
+    """Acesso de membro aos campos brutos de enum, por linha. Leitura a mao, declarada como tal.
+
+    ACESSO SOBRE CONSTANTE DO PROPRIO MODULO NAO CONTA, e a regra e derivada do nome: um receptor
+    todo em MAIUSCULA e tabela escrita no componente (`PIOR_CASO.situacao`, `TOM.severidade`), e nao
+    campo de payload. Sem esta regra, a guarda reprovaria a tabela que ela propria existe para
+    sustentar -- e guarda que grita no legitimo acaba desligada.
+    """
+    achados: list[tuple[str, int]] = []
+    for numero, linha in enumerate(texto.split("\n"), 1):
+        limpa = re.sub(r"//.*", "", linha) if "://" not in linha else linha
+        for campo in CAMPOS_BRUTOS:
+            # Acesso de MEMBRO: um identificador, o ponto e o campo. A primeira versao exigia que
+            # o caractere ANTES do ponto nao fosse identificador, que e o contrario de acesso de
+            # membro -- e a varredura nao achava nada, nem o permitido declarado.
+            for achado in re.finditer(r"([A-Za-z0-9_$]*[A-Za-z0-9_$)\]])\.(" + re.escape(campo)
+                                      + r")(?![A-Za-z0-9_])", limpa):
+                receptor = achado.group(1)
+                if receptor.isupper() and receptor.replace("_", "").isalpha():
+                    continue
+                achados.append((achado.group(2), numero))
+    return achados
+
+
+def test_o_jsx_nao_le_mais_campo_bruto_de_enum():
+    """(e1) DO ACEITE: contrato DERIVADO sobre o JSX, com a lista de permitidos medida.
+
+    Motivo esperado, se falhar: um componente voltou a imprimir o rotulo GRAVADO. Era o estado de
+    `AuditPage.jsx` antes desta PR, e o dano estava medido: tela e documento afirmando vereditos
+    diferentes para o mesmo dossie.
+
+    A lista de campos e DERIVADA de `identidade.CAMPO_GRAVADO`: enum novo entra sozinho na varredura.
+    A versao anterior desta classe de guarda era uma lista de dois nomes escrita a mao, e foi
+    exatamente isso que deixou seis sitios de fora no passo 4.
+    """
+    contadas: dict[tuple[str, str], int] = {}
+    for caminho in sorted(FRONTEND.glob("*.jsx")) + sorted(FRONTEND.glob("*.js")):
+        for campo, _linha in _acessos_no_jsx(caminho.read_text(encoding="utf-8")):
+            contadas[(caminho.name, campo)] = contadas.get((caminho.name, campo), 0) + 1
+    nao_declarados = sorted(chave for chave in contadas
+                            if chave not in PERMITIDOS_NO_JSX and chave not in FORA_DO_DOSSIE)
+    assert not nao_declarados, (
+        "leitura(s) de campo bruto de enum no JSX fora de toda declaracao:\n"
+        + "".join(f"  {arquivo}: .{campo}\n" for arquivo, campo in nao_declarados)
+        + "\nA tela do dossie le `*_texto`, que e o MESMO texto que o documento imprime. Campo bruto "
+          "na tela faz os dois poderem divergir, e e o auditor que assina olhando a tela. Se o nome e "
+          "HOMONIMO (outra coisa com o mesmo nome), declare em FORA_DO_DOSSIE com a contagem."
+    )
+    erradas = {chave: (contadas.get(chave, 0), item[0])
+               for chave, item in {**PERMITIDOS_NO_JSX, **FORA_DO_DOSSIE}.items()
+               if contadas.get(chave, 0) != item[0]}
+    assert not erradas, f"contagem declarada que nao fecha (achada, declarada): {erradas}"
+    for chave, (_quantas, motivo, saida) in sorted(PERMITIDOS_NO_JSX.items()):
+        assert len(motivo) > 80, f"{chave}: motivo curto demais"
+        assert len(saida) > 20, f"{chave}: sem condicao de saida escrita"
+    for chave, (_quantas, motivo) in sorted(FORA_DO_DOSSIE.items()):
+        assert len(motivo) > 60, f"{chave}: motivo curto demais"
+    # E o `AuditPage.jsx` -- a UNICA tela que mostra dossie -- nao tem leitura bruta alem da legada.
+    da_tela = {chave for chave in contadas if chave[0] == "AuditPage.jsx"}
+    assert da_tela <= set(PERMITIDOS_NO_JSX), (
+        f"leitura bruta nova na tela do dossie: {sorted(da_tela - set(PERMITIDOS_NO_JSX))}"
+    )
+
+
+def test_a_varredura_do_jsx_acha_o_que_tem_de_achar():
+    """PISO DE CEGUEIRA de (e1): varredura que nao acha nada passa verde com a tela inteira errada.
+
+    Os canarios sao os irmaos `*_texto` que a tela agora le: se a varredura parou de enxergar acesso
+    de membro, ela nao os acha, e e isso que denuncia.
+    """
+    texto = (FRONTEND / "AuditPage.jsx").read_text(encoding="utf-8")
+    for campo in CAMPOS_BRUTOS:
+        esperado = f".{campo}_texto"
+        if campo == "status":
+            continue  # `status_texto` existe, mas `status` tambem e campo legado: canario a parte
+        assert esperado in texto, (
+            f"a tela nao le `{esperado}`; ou ela voltou ao campo bruto, ou este enum sumiu do JSX"
+        )
+    assert ".status_texto" in texto, "a tela nao le `status_texto`"
+    # E a varredura ACHA o permitido declarado: se ela nao achasse, a contagem do caso acima fecharia
+    # por cegueira.
+    assert _acessos_no_jsx(texto), "a varredura nao achou nenhum acesso de membro; ela esta cega"
+
+
+def test_o_e2e_nao_ficou_preso_ao_campo_bruto():
+    """(e3) DO ACEITE: o e2e compara `situacao_texto`, e nao `situacao`.
+
+    Motivo esperado, se falhar: alguem voltou a comparar a tela com o rotulo gravado. O e2e passaria
+    a afirmar o contrario do aceite -- que a tela mostra o campo cru.
+    """
+    texto = JORNADA.read_text(encoding="utf-8")
+    assert "dossie.parecer.situacao_texto" in texto, (
+        "o e2e nao compara mais a tela com `situacao_texto`"
+    )
+    cru = re.findall(r"parecer\.situacao(?!_texto)(?![A-Za-z0-9_])", texto)
+    assert not cru, (
+        f"o e2e voltou a comparar com o campo cru `parecer.situacao` ({len(cru)} ocorrencia(s))"
+    )
+
+
+# ------------------------------------------------------------------------------------------------
+# (e2) A FIXTURE COM O PAR DIVERGENTE: tela e documento tem de dizer a MESMA coisa.
+# ------------------------------------------------------------------------------------------------
+TEXTO_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+
+
+def _textos_do_docx(caminho: Path) -> list[str]:
+    from xml.etree import ElementTree
+
+    with zipfile.ZipFile(caminho) as pacote:
+        arvore = ElementTree.fromstring(pacote.read("word/document.xml"))
+        return [no.text or "" for no in arvore.iter(TEXTO_W)]
+
+
+@pytest.mark.parametrize("enum", sorted(ENUMS))
+def test_o_texto_da_tela_e_o_do_documento_para_cada_enum(enum):
+    """(e2) DO ACEITE: o irmao `*_texto` e EXATAMENTE o que `para_documento` escreve.
+
+    A cena e a que a bateria do passo 4 planta: rotulo GRAVADO diferente do codigo. Com ela, a versao
+    anterior da tela imprimia uma coisa e o documento outra.
+
+    Motivo esperado, se falhar: o irmao deixou de sair pela mesma funcao do documento -- e ai os dois
+    voltam a poder divergir.
+    """
+    from safe_analytics.service import _acrescentar_texto
+
+    campo_do_rotulo, campo_do_codigo = CAMPO_GRAVADO[enum]
+    for codigo in list(ENUMS[enum]) + ["codigo_que_ninguem_conhece"]:
+        item = {campo_do_rotulo: "Texto Que Nenhuma Tabela Conhece", campo_do_codigo: codigo}
+        dossie = _dossie_com(enum, item)
+        _acrescentar_texto(dossie, formato.IDIOMA_PADRAO)
+        achado = _item_do_sitio(dossie, enum)
+        assert achado[campo_do_rotulo + "_texto"] == para_documento(item, enum), (
+            f"{enum}/{codigo}: o irmao `*_texto` nao e o texto do documento"
+        )
+
+
+def _dossie_com(enum: str, item: dict) -> dict:
+    """Um dossie minimo com UM sitio daquele enum preenchido. Cena sintetica, sem dado real."""
+    campo_do_rotulo, _ = CAMPO_GRAVADO[enum]
+    por_enum = {
+        "situacao": lambda: {"parecer": item},
+        "decisao": lambda: {"parecer": {}, "revisao": item},
+        "checklist": lambda: {"parecer": {}, "checklist": [item]},
+        "reproducao": lambda: {"parecer": {}, "reprodutibilidade": {"paineis": [item]}},
+        "relevancia": lambda: {"parecer": {}, "resultados": [item]},
+        "avaliacao": lambda: {"parecer": {}, "criterios_analise": [item]},
+        "severidade": lambda: {"parecer": {}, "pontos": [item]},
+        "faixa": lambda: {"parecer": {}, "aptidao": item},
+    }
+    return por_enum[enum]()
+
+
+def _item_do_sitio(dossie: dict, enum: str) -> dict:
+    """O item daquele enum de volta, pela MESMA lista que o normalizador percorre."""
+    from safe_analytics.service import _sitios_de_identidade
+
+    for _caminho, item, outro in _sitios_de_identidade(dossie):
+        if outro == enum and isinstance(item, dict) and item:
+            return item
+    raise AssertionError(f"o dossie sintetico nao tem sitio de {enum}")
+
+
+def test_o_texto_nao_e_gravado_no_cofre(analise_em_pseudo):
+    """O irmao `*_texto` existe SO EM MEMORIA, e o selo do dossie vigia isso.
+
+    Motivo esperado, se falhar: alguem pos `*_texto` dentro de `build_dossier`. O campo entraria no
+    payload que o `sha256` cobre, o selo mudaria, a revisao do auditor se prenderia a outro hash e o
+    golden dos seis dossies ficaria vermelho -- este caso reprova antes, nomeando o campo.
+    """
+    service, analise_id, _destino = analise_em_pseudo
+    gravado = service.require_vault().read_json(f"auditorias/{analise_id}")
+    achados = [chave for chave in json.dumps(gravado, ensure_ascii=False).split('"')
+               if chave.endswith("_texto")]
+    assert not achados, (
+        f"campo(s) `*_texto` DENTRO do dossie gravado: {sorted(set(achados))}. Eles sao de memoria: "
+        "gravados, entram no payload do selo e mudam o `sha256` que a revisao do auditor assinou."
+    )
+    # E o dossie que SAI do servico tem os irmaos, pela mesma leitura que a tela usa.
+    lido = service.get_dossier(analise_id)
+    assert lido["parecer"].get("situacao_texto"), "o dossie lido nao traz `situacao_texto`"

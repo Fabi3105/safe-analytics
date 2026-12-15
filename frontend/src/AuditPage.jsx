@@ -71,12 +71,19 @@ const ACTIONS = { mascarar: "Mascarada", pseudonimizar: "Pseudonimizada", remove
 // e a tela escreve que o valor gravado nao foi reconhecido. O tom generico era mais brando que o
 // pior caso em severidade e em reproducao -- ponto grave aparecendo como atencao -- e calar sobre
 // dado estranho e a unica resposta que um dossie de auditoria nao admite.
+//
+// O PASSO 6 TIROU DAQUI O AVISO DE TEXTO, e isso e a divida do passo 4 sendo paga. O `rotulo` que
+// chega agora e `*_texto`, o MESMO que o documento imprime (`identidade.para_documento`), e ele JA
+// carrega `(valor gravado nao reconhecido)` quando e o caso. Acrescentar o aviso aqui de novo o
+// imprimiria duas vezes -- e, pior, manteria DUAS fontes para a mesma frase: a tela e o documento
+// podiam divergir, que e exatamente o defeito que esta mudanca fecha. O TOM continua sendo decidido
+// aqui, porque tom e apresentacao e nao texto.
 function Status({ enun, codigo, rotulo }) {
   const estranho = desconhecido(enun, codigo);
   const tom = TOM[enun][estranho ? PIOR_CASO[enun] : codigo];
   return (
     <span className={`tag ${tom}`} data-status={estranho ? NAO_RECONHECIDO : codigo} title={estranho ? `${AVISO_NAO_RECONHECIDO}: ${codigo ?? "campo ausente"}` : undefined}>
-      {MARCA[tom]} {rotulo}{estranho ? ` (${AVISO_NAO_RECONHECIDO})` : ""}
+      {MARCA[tom]} {rotulo}
     </span>
   );
 }
@@ -119,7 +126,7 @@ function Divergences({ d, onRefresh, busy, onOpenTab }) {
         const g = p.diagnostico || {};
         return (
           <div key={p.id} className="notice critical divergence">
-            <p><b>{p.titulo}</b> · {g.causa || p.status}{desconhecido("reproducao", p.codigo) ? ` · ${AVISO_NAO_RECONHECIDO}` : ""}</p>
+            <p><b>{p.titulo}</b> · {g.causa || p.status_texto}</p>
             {g.explicacao && <p>{g.explicacao}</p>}
             {g.linhas_guardadas !== undefined && <p className="muted small">Linhas guardadas: {fmt(g.linhas_guardadas)} · linhas agora: {fmt(g.linhas_agora)} · linhas diferentes: {fmt(g.linhas_diferentes)}</p>}
             {g.correcao && <p><b>Como corrigir:</b> {g.correcao}</p>}
@@ -145,7 +152,7 @@ function Summary({ d, onRefresh, busy, onOpenTab }) {
       <section className={`verdict ${parecer === "apta" ? "ok" : parecer === "nao_apta" ? "bad" : "mid"}`}>
         <span>Situação da análise</span>
         <strong data-testid="parecer-situacao" data-situacao={desconhecido("situacao", o.codigo) ? NAO_RECONHECIDO : o.codigo}>
-          {o.situacao}{desconhecido("situacao", o.codigo) ? ` (${AVISO_NAO_RECONHECIDO})` : ""}
+          {o.situacao_texto}
         </strong>
         <ul>{o.motivos.map((item) => <li key={item}>{item}</li>)}</ul>
         {(d.divergencias_do_cofre || []).length > 0 && (
@@ -157,23 +164,23 @@ function Summary({ d, onRefresh, busy, onOpenTab }) {
       </section>
       <Divergences d={d} onRefresh={onRefresh} busy={busy} onOpenTab={onOpenTab} />
       <div className="kpis">
-        <article className="card kpi"><span>Aptidão dos dados</span><strong>{num(o.aptidao, 1)}</strong><small>de 100 · {d.aptidao.faixa}</small></article>
+        <article className="card kpi"><span>Aptidão dos dados</span><strong>{num(o.aptidao, 1)}</strong><small>de 100 · {d.aptidao.faixa_texto}</small></article>
         <article className="card kpi"><span>Checklist conforme</span><strong data-testid="checklist-conforme">{c.conforme} de {d.checklist.length}</strong><small>{c.atencao} em atenção · {c.nao_conforme} não conformes</small></article>
         <article className="card kpi"><span>Achados sustentados</span><strong>{o.achados_relevantes} de {o.achados_total}</strong><small>relevância alta ou moderada</small></article>
         <article className="card kpi"><span>Resultados reproduzidos</span><strong>{o.reproduzidos} de {o.paineis}</strong><small>recalculados da fonte</small></article>
       </div>
       <Block title="Pontos de auditoria" intro="Itens que pedem ação do auditor, do mais grave para o menos grave.">
-        {d.pontos.length ? <Grid rowTestId="ponto" head={["Severidade", "Ponto", "Evidência", "Risco", "Recomendação"]} rows={d.pontos.map((p) => [<Status key="s" enun="severidade" codigo={p.codigo} rotulo={p.severidade} />, p.ponto, p.evidencia, p.risco, p.recomendacao])} /> : <p className="notice good" data-testid="pontos-vazio"><b>✓ Nenhum ponto em aberto.</b></p>}
+        {d.pontos.length ? <Grid rowTestId="ponto" head={["Severidade", "Ponto", "Evidência", "Risco", "Recomendação"]} rows={d.pontos.map((p) => [<Status key="s" enun="severidade" codigo={p.codigo} rotulo={p.severidade_texto} />, p.ponto, p.evidencia, p.risco, p.recomendacao])} /> : <p className="notice good" data-testid="pontos-vazio"><b>✓ Nenhum ponto em aberto.</b></p>}
       </Block>
       <Block title="Relevância da análise" intro="Critérios objetivos para julgar se a análise tem base suficiente.">
-        <Grid head={["Critério", "Resultado", "Avaliação", "Por que importa"]} rows={d.criterios_analise.map((c2) => [c2.criterio, c2.resultado, <Status key="s" enun="avaliacao" codigo={c2.codigo} rotulo={c2.avaliacao} />, c2.porque])} />
+        <Grid head={["Critério", "Resultado", "Avaliação", "Por que importa"]} rows={d.criterios_analise.map((c2) => [c2.criterio, c2.resultado, <Status key="s" enun="avaliacao" codigo={c2.codigo} rotulo={c2.avaliacao_texto} />, c2.porque])} />
       </Block>
     </>
   );
 }
 
 function Checklist({ d }) {
-  return <Block title="Checklist do auditor" intro="Cada resposta traz a evidência que a sustenta."><Grid head={["Área", "Pergunta", "Situação", "Evidência"]} rows={d.checklist.map((c) => [c.area, c.pergunta, <Status key="s" enun="checklist" codigo={c.codigo} rotulo={c.status} />, c.evidencia])} /></Block>;
+  return <Block title="Checklist do auditor" intro="Cada resposta traz a evidência que a sustenta."><Grid head={["Área", "Pergunta", "Situação", "Evidência"]} rows={d.checklist.map((c) => [c.area, c.pergunta, <Status key="s" enun="checklist" codigo={c.codigo} rotulo={c.status_texto} />, c.evidencia])} /></Block>;
 }
 
 function Origin({ d }) {
@@ -229,7 +236,7 @@ function Findings({ d }) {
       <div className="findings">
         {d.resultados.map((f, index) => (
           <details key={f.id} open={index === 0}>
-            <summary><span className="grow"><b>{f.titulo}</b>{f.escolhido && <span className="tag good">Foco</span>}<small>{f.tipo_nome} · valor-p ajustado {pValue(f.p_ajustado)} · efeito {f.efeito.banda.toLowerCase()}</small></span><Status enun="relevancia" codigo={f.codigo} rotulo={f.relevancia} /></summary>
+            <summary><span className="grow"><b>{f.titulo}</b>{f.escolhido && <span className="tag good">Foco</span>}<small>{f.tipo_nome} · valor-p ajustado {pValue(f.p_ajustado)} · efeito {f.efeito.banda.toLowerCase()}</small></span><Status enun="relevancia" codigo={f.codigo} rotulo={f.relevancia_texto} /></summary>
             <dl>
               <dt>Achado</dt><dd>{f.achado}</dd><dt>Leitura</dt><dd>{f.leitura}</dd><dt>Hipótese</dt><dd>{f.hipotese}</dd><dt>Método</dt><dd>{f.metodo}</dd>
               <dt>Observações</dt><dd>{fmt(f.n)}{f.n_total > f.n ? ` de ${fmt(f.n_total)}` : ""}</dd>
@@ -264,7 +271,7 @@ function Reproduction({ d }) {
   return (
     <>
       <Block title="Reprodução dos resultados" intro={r.fonte_inalterada ? "A fonte é a mesma da última atualização. Cada painel foi recalculado e comparado." : "A fonte mudou desde a última atualização da análise."}>
-        <Grid head={["Painel", "Situação", "Causa provável", "Linhas", "SHA-256"]} numeric={[3]} rows={r.paineis.map((p) => [p.titulo, <Status key="s" enun="reproducao" codigo={p.codigo} rotulo={p.status} />, p.diagnostico ? <span key="c" title={`${p.diagnostico.explicacao} ${p.diagnostico.correcao}`}>{p.diagnostico.causa}</span> : "–", fmt(p.linhas), <code key="h" title={p.sha256 || ""}>{(p.sha256 || "–").slice(0, 16)}…</code>])} />
+        <Grid head={["Painel", "Situação", "Causa provável", "Linhas", "SHA-256"]} numeric={[3]} rows={r.paineis.map((p) => [p.titulo, <Status key="s" enun="reproducao" codigo={p.codigo} rotulo={p.status_texto} />, p.diagnostico ? <span key="c" title={`${p.diagnostico.explicacao} ${p.diagnostico.correcao}`}>{p.diagnostico.causa}</span> : "–", fmt(p.linhas), <code key="h" title={p.sha256 || ""}>{(p.sha256 || "–").slice(0, 16)}…</code>])} />
         <p className="muted small">Hash da fonte: <code>{d.escopo.fonte_hash}</code><br />Ambiente: Safe Analytics {env.safe_analytics}, Python {env.python}, DuckDB {env.duckdb}, SciPy {env.scipy}, NumPy {env.numpy}</p>
       </Block>
       {!!d.alteracoes_manuais.length && <Block title="Consultas criadas ou alteradas pelo analista" intro="Merecem revisão de lógica, pois não vieram das regras automáticas."><Grid head={["Painel", "Origem"]} rows={d.alteracoes_manuais.map((m) => [m.titulo, m.origem])} /></Block>}
@@ -301,8 +308,8 @@ function Review({ d, id, onSaved }) {
   };
   return (
     <Block title="Revisão do auditor" intro="O parecer fica vinculado ao hash deste dossiê. Se a análise mudar, será preciso revisar de novo.">
-      {current && <p className="notice good" data-testid="revisao-atual" data-decisao={current.decisao_codigo}><b>{current.decisao}</b> por {current.revisor} em {fmtDate(current.registrado_em)}.</p>}
-      {!current && d.revisao_anterior && <p className="notice warning"><b>Revisão anterior não vale para esta versão:</b> {d.revisao_anterior.decisao} por {d.revisao_anterior.revisor}.</p>}
+      {current && <p className="notice good" data-testid="revisao-atual" data-decisao={current.decisao_codigo}><b>{current.decisao_texto}</b> por {current.revisor} em {fmtDate(current.registrado_em)}.</p>}
+      {!current && d.revisao_anterior && <p className="notice warning"><b>Revisão anterior não vale para esta versão:</b> {d.revisao_anterior.decisao_texto} por {d.revisao_anterior.revisor}.</p>}
       <div className="grid-form">
         <label>Nome do revisor<input data-testid="revisao-revisor" value={revisor} maxLength={120} onChange={(e) => setRevisor(e.target.value)} /></label>
         {/* value e o codigo e o texto e o rotulo que a API trouxe: a tela nao escreve rotulo. */}
@@ -363,7 +370,7 @@ export default function AuditPage({ ExportDialog }) {
         <label>Análise
           <select data-testid="auditoria-analise" value={id} onChange={(e) => open(e.target.value)}>
             <option value="">Selecione...</option>
-            {overview?.analises.map((a) => <option key={a.id} value={a.id}>{a.nome}{a.empresa ? ` · ${a.empresa}` : ""}{a.situacao ? ` · ${a.situacao}` : ""}</option>)}
+            {overview?.analises.map((a) => <option key={a.id} value={a.id}>{a.nome}{a.empresa ? ` · ${a.empresa}` : ""}{a.situacao_texto ? ` · ${a.situacao_texto}` : ""}</option>)}
           </select>
         </label>
         {id && <div className="actions">
