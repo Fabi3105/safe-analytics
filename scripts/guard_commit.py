@@ -111,8 +111,11 @@ SECRET_PATTERNS = {
     #     delas estao so no `package-lock.json`. Guarda que grita no legitimo acaba desligada, e e o
     #     principio que ja mantem `.venv` fora do padrao de cima.
     #   - tirar `\b` SO da barra invertida custa ZERO linhas novas: URL nao usa barra invertida, e
-    #     nenhum dos 188 arquivos ganha uma ocorrencia. As 35 linhas legitimas continuam as mesmas 35
-    #     nos mesmos 10 arquivos, com a mesma contagem por arquivo.
+    #     nenhum arquivo da arvore de cfa6268 ganha uma ocorrencia. As linhas legitimas daquela
+    #     arvore (35, medidas nela e nao na de agora) continuam as mesmas 35, nos mesmos arquivos e
+    #     com a mesma contagem em cada um -- nenhum permitido novo precisou ser adjudicado. A arvore
+    #     de AGORA conta mais, porque esta rodada acrescentou as cenas coladas a bateria; o numero de
+    #     agora sai da coluna de `CAMINHO_ABSOLUTO_LEGITIMO`, nao daqui.
     # Entao: barra invertida sem ancora (pega o colado), barra normal COM ancora (protege a URL).
     #
     # O `{2,}` e a negativa antes do UNC continuam intactos, e as formas que eles existem para deixar
@@ -296,10 +299,16 @@ CAMINHO_DE_MAQUINA_PERMITIDO = {
 # rotulos derivados, que nao tem permitido nenhum, e a contagem exata em dois inventarios.
 #
 # CADA ENTRADA FOI MEDIDA ANTES DE SER ESCRITA, rodando o padrao sobre a arvore inteira do head:
-# 35 linhas em 10 arquivos, todas adjudicadas uma a uma, nenhuma delas estrutura local de quem
-# desenvolve. O numero e a SOMA DA COLUNA do dicionario da suite, recontada depois de as cenas
-# novas entrarem -- a primeira versao desta linha dizia 22, que era a medida de antes das cenas
-# mais o arquivo novo, isto e, um numero derivado de cabeca com a coluna certa do lado.
+# todas adjudicadas uma a uma, nenhuma delas estrutura local de quem desenvolve.
+#
+# A CONTAGEM NAO MORA MAIS NESTE COMENTARIO, e a ausencia dela e deliberada. Ela vivia aqui como
+# numero digitado e saiu errada TRES vezes seguidas -- 22, depois 35, e 35 de novo depois de a coluna
+# da suite passar a somar outra coisa --, sempre com a coluna certa do lado. Na segunda falha da
+# mesma correcao o que se revisa e o desenho: comentario de portao nao carrega contagem que vive
+# medida em outro lugar. Quem quiser o numero le a coluna de
+# `tests/test_identidade_auditoria.py::CAMINHO_ABSOLUTO_LEGITIMO`, que e quem o prende por arquivo, e
+# o texto de `FURO_DO_NOME_NU_DE_PASTA`, logo abaixo dela, compoe o total DA PROPRIA coluna em vez de
+# o repetir.
 #
 # A mesma lista, com a CONTAGEM EXATA de linhas de cada arquivo e o motivo de cada uma, vive em
 # `tests/test_identidade_auditoria.py::CAMINHO_ABSOLUTO_LEGITIMO`, e as duas sao conferidas uma

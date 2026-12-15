@@ -549,30 +549,9 @@ PADRAO_DE_CAMINHO_DE_MAQUINA = (
     r"orca[\\/]+workspaces"
 )
 
-# Nome nu de pasta que a varredura NAO ve, com motivo e condicao de saida. Qualquer palavra pode ser
-# nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
-# nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
-FURO_DO_NOME_NU_DE_PASTA = (
-    "nome NU de pasta, SEM letra de unidade, nao e detectado por nada: nem pelo padrao congelado nem "
-    "pela sonda do inventario. Qualquer palavra pode ser nome de pasta, e `split('umapasta/')` ou "
-    "`Path('umapasta') / 'dados'` sao indistinguiveis de codigo legitimo. MEDIDO no head final, com "
-    "a arvore conferida limpa: a sonda de caminho absoluto casa em 10 arquivos versionados, 35 "
-    "linhas, TODAS legitimas e todas declaradas em `CAMINHO_ABSOLUTO_LEGITIMO` -- e 35 e a SOMA "
-    "DA COLUNA daquele dicionario, doze linhas abaixo, e nao um numero derivado a parte: a "
-    "primeira versao desta frase dizia 22, que era a medida de ANTES das cenas novas, e o "
-    "arquivo se contradizia sozinho -- o texto de "
-    "exemplo de caminho de rede no tutorial, "
-    "`C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do campo de pasta na tela, os "
-    "caminhos sinteticos do classificador de destino e da rota de pasta, e o caminho de exemplo do "
-    "pacote do Power Query. Padrao generico sobre isso gritaria no legitimo e acabaria desligado, que "
-    "e o mesmo motivo de `.venv` estar fora do congelado. "
-    "O FURO ENCOLHEU DE NOVO, e o texto diz o tamanho de agora: caminho com letra de unidade e "
-    "caminho de rede passaram a ter pino NAS DUAS PORTAS -- o portao de commit os reprova antes de "
-    "o commit existir, com permitido declarado por arquivo, e o inventario acima reprova linha nova "
-    "dentro dos dez arquivos permitidos. O que sobra sem testemunha nenhuma e so a forma sem letra "
-    "de unidade. "
-    "Condicao de saida: nao sai -- a deteccao generica de nome nu nao existe sem reprovar o legitimo."
-)
+# O furo do nome nu de pasta MUDOU DE LUGAR nesta rodada: ele agora vive logo DEPOIS de
+# `CAMINHO_ABSOLUTO_LEGITIMO`, porque a contagem que ele cita passou a ser COMPOSTA da coluna daquele
+# dicionario em vez de digitada. Ver o comentario de la.
 
 # As ocorrencias LEGITIMAS, com CONTAGEM EXATA e motivo. Mesma forma do furo declarado: linha nova
 # que case o padrao em qualquer um dos dois arquivos reprova nomeando o arquivo e a contagem.
@@ -913,6 +892,106 @@ CAMINHO_ABSOLUTO_LEGITIMO = {
         "devolve o mesmo, sem tocar em disco. Nao e pasta de maquina nenhuma.",
     ),
 }
+
+# Nome nu de pasta que a varredura NAO ve, com motivo e condicao de saida. Qualquer palavra pode ser
+# nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
+# nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
+#
+# POR QUE ELE FICA AQUI, abaixo do dicionario, e nao mais acima do padrao congelado: a contagem que
+# este texto cita e COMPOSTA da coluna de `CAMINHO_ABSOLUTO_LEGITIMO`, logo acima, em vez de
+# digitada. Esta e a TERCEIRA vez que esse mesmo numero sai errado neste mesmo texto -- 22, depois
+# 35, e 35 de novo depois de a coluna passar a somar 38 --, e na segunda falha da mesma correcao o
+# que se revisa e o DESENHO, nao o numero. Entao nao sobra numero para envelhecer: quem mexe na
+# coluna mexe nesta frase junto, sem precisar lembrar. O unico numero digitado aqui e o do padrao
+# ANTERIOR, que nao tem coluna de onde sair, e ele vem nomeado como medida daquele padrao.
+# A composicao e FUNCAO, e nao uma f-string solta no corpo do modulo, por um motivo medido: constante
+# montada no import nao pode ser testada: mudar o dicionario depois nao mexeria nela, e o teste so
+# ficaria verde reimplementando a propria f-string, isto e, provando a si mesmo. Como funcao que
+# RECEBE o inventario, o caso de baixo chama exatamente este montador -- o mesmo que a constante
+# publica usa -- com uma copia alterada, e a frase tem de acompanhar.
+def _texto_do_furo_do_nome_nu(inventario: dict[str, tuple[int, str]] | None = None) -> str:
+    """O texto do furo, com a contagem COMPOSTA da coluna de `inventario`.
+
+    `inventario` existe para a testemunha poder passar uma copia alterada; em producao e sempre o
+    dicionario de verdade.
+    """
+    inventario = CAMINHO_ABSOLUTO_LEGITIMO if inventario is None else inventario
+    arquivos = len(inventario)
+    linhas = sum(quantas for quantas, _motivo in inventario.values())
+    return (
+        "nome NU de pasta, SEM letra de unidade, nao e detectado por nada: nem pelo padrao congelado "
+        "nem pela sonda do inventario. Qualquer palavra pode ser nome de pasta, e `split('umapasta/')` "
+        "ou `Path('umapasta') / 'dados'` sao indistinguiveis de codigo legitimo. MEDIDO no head "
+        f"final, com a arvore conferida limpa: a sonda de caminho absoluto casa em {arquivos} "
+        f"arquivos versionados, {linhas} linhas, TODAS legitimas e todas declaradas em "
+        "`CAMINHO_ABSOLUTO_LEGITIMO` -- e esses dois numeros sao COMPOSTOS do dicionario logo acima, "
+        "nao digitados aqui, que e o conserto de desenho desta rodada: a primeira versao desta frase "
+        "dizia 22, a segunda dizia 35, e as duas envelheceram caladas enquanto a coluna do lado dizia "
+        "outra coisa. Sob o padrao ANTERIOR -- o que exigia fronteira de palavra antes da letra de "
+        "unidade nas DUAS alternativas -- a mesma arvore dava 35 linhas, e esse numero continua "
+        "digitado porque nao ha coluna de onde tira-lo; a diferenca sao as cenas coladas que o aperto "
+        "da ancora passou a pegar. As ocorrencias sao o texto de exemplo de caminho de rede no "
+        "tutorial, `C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do campo de "
+        "pasta na tela, os caminhos sinteticos do classificador de destino e da rota de pasta, o "
+        "caminho de exemplo do pacote do Power Query, e as cenas que medem a propria sonda. Padrao "
+        "generico sobre isso gritaria no legitimo e acabaria desligado, que e o mesmo motivo de "
+        "`.venv` estar fora do congelado. "
+        "O FURO ENCOLHEU DE NOVO, e o texto diz o tamanho de agora: caminho com letra de unidade e "
+        "caminho de rede passaram a ter pino NAS DUAS PORTAS -- o portao de commit os reprova antes "
+        "de o commit existir, com permitido declarado por arquivo, e o inventario acima reprova linha "
+        f"nova dentro dos {arquivos} arquivos permitidos. O que sobra sem testemunha nenhuma e so a "
+        "forma sem letra de unidade. "
+        "Condicao de saida: nao sai -- a deteccao generica de nome nu nao existe sem reprovar o "
+        "legitimo."
+    )
+
+
+FURO_DO_NOME_NU_DE_PASTA = _texto_do_furo_do_nome_nu()
+
+
+def test_a_contagem_do_furo_sai_da_coluna_e_nao_de_numero_digitado():
+    """EIXO: mexer na coluna do inventario move a frase do furo junto, sem ninguem lembrar.
+
+    Motivo esperado, se falhar: ou a frase voltou a carregar numero DIGITADO, ou ela deixou de sair
+    do montador. `sum()` dentro de uma f-string prova que alguem escreveu uma soma, nao que ela soma
+    a coluna certa -- e o modo de falhar que sobraria sem este caso e o pior de todos: frase com
+    numero errado que PARECE derivada, e que por parecer derivada ninguem mais confere. Este numero
+    ja saiu errado tres vezes neste mesmo texto (22, 35, e 35 contra uma coluna de 38).
+
+    O caso chama `_texto_do_furo_do_nome_nu`, que e o MESMO montador de que a constante publica sai
+    -- reimplementar a f-string aqui provaria esta funcao a si mesma, e seria verde cego.
+    """
+    real = sum(quantas for quantas, _motivo in CAMINHO_ABSOLUTO_LEGITIMO.values())
+
+    # Copia com a coluna alterada. O acrescimo e escolhido para que os dois totais sejam
+    # DISTINGUIVEIS: nenhum e substring do outro, senao a segunda metade da asercao nao pegaria nada.
+    alvo = "tests/test_identidade_auditoria.py"
+    quantas, motivo = CAMINHO_ABSOLUTO_LEGITIMO[alvo]
+    copia = dict(CAMINHO_ABSOLUTO_LEGITIMO)
+    copia[alvo] = (quantas + 433, motivo)
+    novo = sum(q for q, _m in copia.values())
+    assert str(novo) not in str(real) and str(real) not in str(novo), (
+        f"os dois totais ({real} e {novo}) precisam ser distinguiveis para esta asercao valer"
+    )
+
+    frase = _texto_do_furo_do_nome_nu(copia)
+
+    # Metade 1: a frase traz o valor NOVO.
+    assert str(novo) in frase, (
+        f"a coluna somaria {novo} e a frase do furo nao diz esse numero. Ou a frase parou de sair da "
+        "coluna, ou ela voltou a carregar numero digitado."
+    )
+    # Metade 2, e e esta que pega o defeito: o valor REAL nao sobrou ao lado do derivado. So a
+    # metade 1 deixaria passar texto carregando os dois numeros -- frase antiga mantida ao lado da
+    # derivada, sufixo colado --, que e exatamente como este defeito sobreviveu as duas correcoes
+    # anteriores.
+    assert str(real) not in frase, (
+        f"a frase composta sobre a coluna alterada ainda carrega o total real ({real}). Numero "
+        "digitado sobrando ao lado do derivado e o modo de falhar que este caso existe para pegar."
+    )
+    # E a constante publica continua sendo a composicao do inventario DE VERDADE.
+    assert FURO_DO_NOME_NU_DE_PASTA == _texto_do_furo_do_nome_nu(CAMINHO_ABSOLUTO_LEGITIMO)
+    assert str(real) in FURO_DO_NOME_NU_DE_PASTA
 
 
 def test_o_inventario_de_caminho_absoluto_esta_medido_arquivo_por_arquivo():
