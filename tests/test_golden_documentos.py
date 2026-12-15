@@ -836,14 +836,41 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
-    "formas_no_inventario": 41,   # tests/formato_sitios.py, derivado por `ast`
-    "formas_alcancadas": 26,      # medido pelo rastreio desta fixture, com as cinco bases
+    "formas_no_inventario": 42,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_alcancadas": 24,      # medido pelo rastreio desta fixture, com as cinco bases
+}
+
+# O ALCANCE CAIU DE 26 PARA 24 NO PASSO 7, E A QUEDA E DO INSTRUMENTO E NAO DO DOCUMENTO. As duas
+# formas que sumiram sao `negocio._num` e `negocio._pct`, que formatavam o numero NA GRAVACAO; a
+# formatacao mudou de camada e agora acontece em `mensagens._render_numero`, NA LEITURA, com o idioma
+# da analise. O documento exercita as duas formas novas -- medido, e nao suposto, pela assercao de
+# `FORMAS_SEM_CASAS_LITERAIS` logo abaixo --, mas `_efetiva` nao consegue casa-las POR VALOR: o
+# numero de casas delas vem da ESPECIFICACAO gravada, e nao do fonte.
+#
+# ISSO E LIMITE DA CONFIGURACAO DO INSTRUMENTO, com o numero junto: `_efetiva` so resolve forma cujo
+# `casas` e literal (ou parametro com padrao literal) no fonte, e sao TRES as formas do inventario em
+# que ele nao e. A classe nao e nova -- `acompanhamento.number_text` CALCULA as casas desde o passo 5
+# e ja caia aqui --, e a declaracao abaixo e por forma, com o alcance de cada uma medido por arquivo e
+# funcao, que e a chave mais grossa que o rastreio sustenta.
+FORMAS_SEM_CASAS_LITERAIS = {
+    ('src/safe_analytics/acompanhamento.py', 'number_text', 'numero', 'digits', 'sim', '-'):
+        (False, "as casas sao CALCULADAS dentro da funcao (`0 if ... else 2`), conforme o valor da "
+                "vez; e nenhuma base do golden tem meta definida, entao o documento nao a exercita. A "
+                "rede dela e o caso direto de tests/test_formato.py"),
+    ('src/safe_analytics/mensagens.py', '_render_numero', 'numero', 'casas', 'nao', 'minimo'):
+        (True, "as casas vem da ESPECIFICACAO gravada no cofre, nao do fonte. O documento exercita "
+               "esta forma em toda conclusao com numero, e o alcance dela esta medido por arquivo e "
+               "funcao nesta mesma declaracao"),
+    ('src/safe_analytics/mensagens.py', '_render_numero', 'percentual', 'casas', 'nao', 'minimo'):
+        (True, "o mesmo, para percentual: as casas vem da especificacao gravada, e o documento "
+               "exercita a forma em toda conclusao com taxa ou participacao"),
 }
 # Historico do numero, para a proxima pessoa ver que ele se move com as bases e nao sozinho:
 #   com as tres bases originais:  21 de 40  (a auditoria mediu 20 pela chave dela, mais fina)
 #   com a quarta base (negocio):  25 de 40
 #   com o passo 6 (catalogo):     25 de 41
 #   com a quinta base e o resumo: 26 de 41
+#   com o passo 7 (numero por especificacao): 24 de 42 -- veja FORMAS_SEM_CASAS_LITERAIS
 # A forma que ENTROU com esta rodada esta medida, e nao suposta -- a diferenca entre os dois conjuntos
 # de formas alcancadas, rodado nos dois heads, e exatamente uma:
 #   ('src/safe_analytics/negocio.py', '_pct', 'percentual', 'digits=1', 'sim', '-')
@@ -854,7 +881,8 @@ ALCANCE_MEDIDO = {
 # `str(count)` da forma de 5754e46. O sitio tem caso proprio em
 # `tests/test_equivalencia_por_sitio.py`, declarado como `PARA_ANTES` por esse motivo.
 #
-# Dezesseis formas continuam fora do alcance do documento, e a rede delas e o caso POR SITIO de
+# Dezoito formas ficam fora do alcance medido do documento -- duas delas por limite do tradutor,
+# declaradas acima --, e a rede delas e o caso POR SITIO de
 # `tests/test_equivalencia_por_sitio.py`, cuja particao sobre o inventario derivado e total.
 
 # O PISO DE CEGUEIRA do rastreio continua existindo, separado da medida: se ele parar de observar
@@ -883,6 +911,23 @@ def test_o_alcance_do_golden_e_numero_exato_e_nao_piso(entregues):
         "Se uma base entrou ou saiu do golden, atualize ALCANCE_MEDIDO no mesmo commit e diga no corpo "
         "da PR quanto do inventario passou a ser coberto pelo documento."
     )
+    # AS FORMAS QUE `_efetiva` NAO RESOLVE POR VALOR, declaradas uma a uma com o alcance medido por
+    # arquivo e funcao. Sem isto, "24 de 43" leria como "dezenove formas fora do documento", e duas
+    # delas estao DENTRO -- o que esta fora e a capacidade do tradutor de casa-las.
+    dinamicas = {forma for forma in formas if _efetiva(forma) is None}
+    assert dinamicas == set(FORMAS_SEM_CASAS_LITERAIS), (
+        "as formas sem `casas` literal mudaram.\n"
+        f"  so no fonte: {sorted(dinamicas - set(FORMAS_SEM_CASAS_LITERAIS))}\n"
+        f"  so na declaracao: {sorted(set(FORMAS_SEM_CASAS_LITERAIS) - dinamicas)}"
+    )
+    pares = {(arquivo, funcao) for arquivo, funcao, *_resto in alcancados}
+    for forma, (esperado, motivo) in sorted(FORMAS_SEM_CASAS_LITERAIS.items()):
+        arquivo, _dono, funcao = forma[0], forma[1], forma[2]
+        assert ((arquivo, funcao) in pares) is esperado, (
+            f"{arquivo}:{forma[1]}:{funcao} esta declarada como "
+            f"{'alcancada' if esperado else 'fora do alcance'} e o rastreio diz o contrario. {motivo}"
+        )
+        assert len(motivo) > 60, f"{forma}: motivo curto demais"
     # E a metade de fora nao fica sem nada: ela e coberta pelo caso POR SITIO, cuja particao sobre o
     # inventario derivado e total. O apontamento e conferido importando o modulo, nao escrito em prosa.
     import test_equivalencia_por_sitio as por_sitio

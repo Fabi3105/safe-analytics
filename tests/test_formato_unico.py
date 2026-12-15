@@ -1113,8 +1113,20 @@ def test_o_que_a_varredura_nao_ve_esta_declarado_com_caso_executavel():
 # sitio, e linha nao e unidade: as duas chamadas de `audit_checks.py:316` sao dois sitios.
 FUNCOES_COM_MILHAR = ("numero", "percentual", "inteiro")
 
-# Medido em `81b789b` por `_sitios_sem_milhar`. Pinado POR MODULO, nunca so pelo total: um total fecha
-# por acidente quando um sitio sai de um modulo e outro entra em outro.
+# AS DUAS FAMILIAS, e elas sao coisas diferentes -- misturar as duas foi o primeiro estado deste
+# inventario, e a medida o reprovou nomeando dois arquivos:
+#
+#   `formato.<f>(..., milhar=False)`   -- o SITIO QUE ESCREVE o numero. Sao os 21 que nao podem mudar,
+#                                         porque a forma antiga de cada um nunca agrupava. O
+#                                         `agrupa_sempre` do idioma os alcanca por construcao: ele mora
+#                                         DENTRO de `formato.numero`.
+#   `mensagens.<f>(..., milhar=False)` -- a ESPECIFICACAO gravada no cofre, que nasceu no passo 7. Ela
+#                                         nao escreve numero nenhum: `mensagens._render_numero` repassa
+#                                         o `milhar` dela a `formato.numero`, e e la que a convencao do
+#                                         idioma entra. Sao seis, e o portugues delas e o de 5754e46.
+#
+# As duas sao pinadas, separadas pelo MODULO da chamada. Sem a separacao, uma especificacao nova somaria
+# aos 21 e a pergunta "algum sitio de formatacao mudou?" deixaria de ter resposta.
 SITIOS_SEM_MILHAR = {
     "acompanhamento.py": 1,
     "audit_checks.py": 4,
@@ -1127,9 +1139,22 @@ SITIOS_SEM_MILHAR = {
 }
 TOTAL_SEM_MILHAR = 21
 
+# As ESPECIFICACOES que gravam "este numero nao agrupa", medidas. Cada uma reproduz uma forma de
+# 5754e46 que escrevia o numero com `str()` ou com f-string sem agrupamento:
+#   negocio.py: a contagem de categorias (`{len(rows)}`), os registros e os meses do limite de meses
+#               incompletos (`{period['linhas_excluidas']}`, `{len(...)}`) e o ANO do rotulo de mes;
+#   report.py:  o ANO das duas pontas da janela do periodo.
+ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "report.py": 2}
+TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 6
 
-def _sitios_sem_milhar(raiz: Path | None = None) -> dict[str, int]:
-    """Toda CHAMADA a `formato.numero`/`percentual`/`inteiro` com `milhar=False`, por modulo.
+
+def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dict[str, int]:
+    """Toda CHAMADA a `<modulo>.numero`/`percentual`/`inteiro` com `milhar=False` literal, por arquivo.
+
+    O MODULO DA CHAMADA E PARTE DA CHAVE, e isso foi MEDIDO: a primeira versao desta funcao casava
+    pelo NOME da funcao e mais nada, entao `mensagens.numero(n, 0, milhar=False)` -- que e
+    ESPECIFICACAO, e nao formatacao -- somava aos 21 sitios de `formato`, e a varredura reprovou
+    nomeando `negocio.py` e `report.py`. Contagem certa sobre o conjunto errado, de novo.
 
     `raiz` existe para a bateria: a mesma funcao classifica a cena sintetica, e nao uma regra parecida
     escrita ao lado dela. Bateria com regra propria prova o comportamento de uma guarda que nao existe
@@ -1142,10 +1167,11 @@ def _sitios_sem_milhar(raiz: Path | None = None) -> dict[str, int]:
     for caminho in sorted(pasta.glob("*.py")):
         arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
         for no in ast.walk(arvore):
-            if not isinstance(no, ast.Call):
+            if not isinstance(no, ast.Call) or not isinstance(no.func, ast.Attribute):
                 continue
-            nome = no.func.attr if isinstance(no.func, ast.Attribute) else getattr(no.func, "id", "")
-            if nome not in FUNCOES_COM_MILHAR:
+            if no.func.attr not in FUNCOES_COM_MILHAR:
+                continue
+            if not (isinstance(no.func.value, ast.Name) and no.func.value.id == modulo):
                 continue
             for palavra in no.keywords:
                 if palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant) \
@@ -1164,7 +1190,7 @@ def test_os_sitios_que_desligam_o_agrupamento_sao_exatos_por_modulo():
     Nos dois casos a decisao e escrita: atualize o pino no mesmo commit e diga no corpo da PR qual
     numero do relatorio muda.
     """
-    medido = _sitios_sem_milhar()
+    medido = _sitios_sem_milhar("formato")
     assert medido == SITIOS_SEM_MILHAR, (
         f"os sitios que desligam o agrupamento mudaram: medido {medido}, declarado "
         f"{SITIOS_SEM_MILHAR}"
@@ -1174,6 +1200,46 @@ def test_os_sitios_que_desligam_o_agrupamento_sao_exatos_por_modulo():
     )
     # E o universo nao colapsou: o inventario tem de ter achado modulo de verdade.
     assert len(medido) == 8, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
+
+
+def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
+    """A OUTRA FAMILIA, pinada pela mesma regra: a ESPECIFICACAO que grava "este numero nao agrupa".
+
+    Ela nao e sitio de formatacao -- `mensagens._render_numero` e quem chama `formato`, e e la que a
+    convencao do idioma entra --, mas ela escolhe o agrupamento do portugues, entao uma a mais ou a
+    menos muda numero entregue do mesmo jeito.
+
+    Motivo esperado, se falhar: um `args` gravado passou a ligar (ou desligar) o agrupamento. Desligar
+    reproduz uma forma antiga que nao agrupava; ligar muda `1000` para `1.000` num texto entregue.
+    """
+    medido = _sitios_sem_milhar("mensagens")
+    assert medido == ESPECIFICACOES_SEM_MILHAR, (
+        f"as especificacoes sem agrupamento mudaram: medido {medido}, declarado "
+        f"{ESPECIFICACOES_SEM_MILHAR}"
+    )
+    assert sum(medido.values()) == TOTAL_DE_ESPECIFICACOES_SEM_MILHAR, (
+        f"{sum(medido.values())} especificacoes e esta declarado {TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}"
+    )
+    # E AS DUAS FAMILIAS NAO SE MISTURAM: nenhum arquivo e contado nas duas pela mesma chamada. O
+    # controle e direto -- a soma das duas tem de ser a contagem por NOME de funcao, que e o que a
+    # versao anterior desta varredura media e que lhe custou o reprovado.
+    import ast
+
+    por_nome = 0
+    for caminho in sorted((RAIZ / "src" / "safe_analytics").glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not (isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute)
+                    and no.func.attr in FUNCOES_COM_MILHAR):
+                continue
+            if any(palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant)
+                   and palavra.value.value is False for palavra in no.keywords):
+                por_nome += 1
+    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 27, (
+        f"a contagem por NOME de funcao deu {por_nome} e as duas familias somam "
+        f"{TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}. Se elas nao fecham, ha uma terceira "
+        "familia (outro modulo com uma funcao de mesmo nome) que ninguem declarou."
+    )
 
 
 def test_a_contagem_por_chamada_nao_e_a_contagem_por_linha(tmp_path):
@@ -1195,7 +1261,7 @@ def test_a_contagem_por_chamada_nao_e_a_contagem_por_linha(tmp_path):
         'from safe_analytics import formato\n'
         'texto = formato.numero(1.0, 2)\n',
         encoding="utf-8")
-    medido = _sitios_sem_milhar(cena)
+    medido = _sitios_sem_milhar("formato", cena)
     assert medido == {"duas_na_linha.py": 2}, (
         f"a derivacao por chamada mediu {medido}; ela tem de contar DUAS chamadas na mesma linha e "
         "NENHUMA em comentario ou docstring"
@@ -1206,6 +1272,18 @@ def test_a_contagem_por_chamada_nao_e_a_contagem_por_linha(tmp_path):
         'a = formato.numero(1.0, 2, milhar=True)\n'
         'b = formato.percentual(1.0, 1)\n',
         encoding="utf-8")
-    assert _sitios_sem_milhar(cena) == {"duas_na_linha.py": 2}, (
+    assert _sitios_sem_milhar("formato", cena) == {"duas_na_linha.py": 2}, (
         "a derivacao passou a contar sitio que AGRUPA; ela mede so quem desliga o agrupamento"
+    )
+    # E O MODULO DISCRIMINA: a MESMA chamada escrita sobre `mensagens` nao entra na familia de
+    # `formato`, e vice-versa. Sem esta direcao, a separacao por modulo seria so uma promessa.
+    (cena / "especifica.py").write_text(
+        'from safe_analytics import mensagens\n'
+        'spec = mensagens.numero(1400, 0, milhar=False)\n',
+        encoding="utf-8")
+    assert _sitios_sem_milhar("formato", cena) == {"duas_na_linha.py": 2}, (
+        "a familia de `formato` passou a contar especificacao de `mensagens`"
+    )
+    assert _sitios_sem_milhar("mensagens", cena) == {"especifica.py": 1}, (
+        "a familia de `mensagens` nao achou a especificacao, ou achou sitio de `formato` junto"
     )

@@ -39,11 +39,12 @@ from safe_analytics import mensagens, negocio
 # fixture viraria "uma analise atual", com a prova verde por nao regenerar nada.
 VERSAO_GRAVADA = negocio.BUSINESS_VERSION - 1
 
-# A FORMA DO NUMERO dentro dos `args` GRAVADOS, depois da regeneracao. ESTA LINHA E A CARACTERIZACAO:
-# hoje o numero e gravado como STRING ja formatada em portugues (`"2.214,4"`), e o commit que conserta
-# INVERTE esta declaracao para `"especificacao"`. Sem ela, esta prova poderia ficar verde por a
-# regeneracao nao ter mudado nada -- e ai ela nao estaria medindo regeneracao nenhuma.
-FORMA_DO_NUMERO_GRAVADO = "string"
+# A FORMA DO NUMERO dentro dos `args` GRAVADOS, depois da regeneracao. ESTA LINHA E A INVERSAO: o
+# commit anterior desta PR declarava `"string"` -- o numero era gravado ja formatado em portugues
+# (`"2.214,4"`) -- e ficava verde na `main`. Agora a regeneracao grava ESPECIFICACAO, e e por isso que
+# a igualdade byte a byte abaixo passou a medir alguma coisa: ela compara um resumo lido pela porta de
+# tras (string gravada) com um resumo lido da forma nova, e os dois tem de sair identicos.
+FORMA_DO_NUMERO_GRAVADO = "especificacao"
 
 CAMPOS = ("titulo", "o_que", "por_que", "acao", "limite")
 
@@ -176,10 +177,20 @@ def test_a_fixture_esta_mesmo_na_forma_anterior(analise_na_forma_anterior):
     carregar o campo `versao`. Nos dois casos a prova seguinte ficaria verde por nao haver o que
     regenerar -- que e a forma mais barata de uma prova de regeneracao mentir.
     """
-    service, analysis_id, _raiz, _convertidas = analise_na_forma_anterior
+    service, analysis_id, _raiz, convertidas = analise_na_forma_anterior
     doc = service._load(analysis_id)
     assert doc["negocio"]["versao"] == VERSAO_GRAVADA != negocio.BUSINESS_VERSION, (
         "a fixture nao esta marcada como gravada pela regra anterior"
+    )
+    # A CONVERSAO FEZ ALGUMA COISA. Enquanto o produto gravava string, ela era identidade e este
+    # numero era zero -- era o estado que a caracterizacao do commit anterior afirmava. Com o conserto
+    # dentro, ela desfaz a especificacao de verdade, e zero aqui significaria que a fixture nao esta na
+    # forma anterior coisa nenhuma: ela seria uma analise ATUAL, e a prova seguinte ficaria verde sem
+    # comparar forma nenhuma.
+    assert convertidas >= 8, (
+        f"a conversao para a forma de 81b789b desfez {convertidas} especificacao(oes) de numero. Com "
+        "o numero gravado como especificacao, ela tem de desfazer todas -- se ela desfaz zero, ou o "
+        "produto voltou a gravar string, ou a conversao parou de achar."
     )
     folhas = _folhas_de_numero(doc)
     assert len(folhas) >= 8, (

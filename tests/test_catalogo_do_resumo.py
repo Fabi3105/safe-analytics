@@ -622,7 +622,10 @@ def test_nenhuma_chave_renderizada_deixa_marca_de_gabarito():
     for chave, texto in sorted(CATALOGO.mensagens.items()):
         nos = mensagens.analisar(texto)
         args = _argumentos_sinteticos(nos)
-        saida = mensagens.t(chave, mensagens.IDIOMA_PADRAO, **args)
+        # POR `render` E NAO POR `t`, desde o passo 7: os argumentos sinteticos de `num_` sao
+        # ESPECIFICACAO, que e a forma que o cofre guarda, e quem a resolve e `render`. Passa-los a
+        # `t` mediria a forma que o produto nao grava mais.
+        saida = mensagens.render(mensagens.especificacao(chave, **args), mensagens.IDIOMA_PADRAO)
         if "{" in saida or "}" in saida:
             vazando.append((chave, saida, "chave de gabarito no texto"))
         if re.search(r"\b[a-z_]+\.[a-z_]+\.[a-z_0-9]+\b", saida):
@@ -637,7 +640,10 @@ def _argumentos_sinteticos(nos: list) -> dict:
         if nome.startswith("n_"):
             args[nome] = 2
         elif nome.startswith("num_"):
-            args[nome] = "1.234,56"
+            # ESPECIFICACAO, e nao string: e a forma que o passo 7 grava. O valor escolhido passa do
+            # milhar de proposito -- abaixo de 999,95 o agrupamento nem aparece, e um gabarito vazado
+            # num numero pequeno passaria despercebido.
+            args[nome] = mensagens.numero(1234.56, 2)
         elif nome.startswith("cod_"):
             args[nome] = "outro_codigo_qualquer"
         elif nome.startswith("data_"):
@@ -841,6 +847,85 @@ def test_o_parser_rejeita_formatacao_embutida_nas_duas_direcoes():
         assert not re.search(r"\{[A-Za-z_][A-Za-z0-9_]*:[^{}]*\}", texto), (
             f"{chave}: parece ter formato de f-string")
         assert "[:19]" not in texto and "replace(" not in texto, f"{chave}: parece formatar data"
+
+
+def test_a_especificacao_de_numero_honra_casas_milhar_e_minimo():
+    """A ESPECIFICACAO DE NUMERO, por VALOR, nas duas direcoes de cada parametro.
+
+    POR QUE ESTA PROVA EXISTE AQUI, e ela e nomeada de dois outros arquivos. O inventario de
+    `tests/formato_sitios.py` registra a forma de cada chamada ao modulo de formato lendo o FONTE, e a
+    coluna `milhar` dele so sabe ler literal: em `mensagens._render_numero` o argumento vem da
+    especificacao gravada, entao a coluna diz `nao` sem o sitio ter decidido nada. Limite da
+    CONFIGURACAO do instrumento, declarado em `tests/test_equivalencia_por_sitio.py`
+    (`AGRUPAMENTO_DINAMICO`) e em `tests/test_golden_documentos.py` (`FORMAS_SEM_CASAS_LITERAIS`), e o
+    que a coluna nao consegue descrever fica preso aqui, por valor.
+
+    Motivo esperado, se falhar: `_render_numero` parou de repassar um dos tres parametros. Seria
+    silencioso -- o numero continuaria saindo, com outra cara.
+    """
+    # `casas`: as duas direcoes.
+    assert mensagens.render(mensagens.numero(1234.5, 1)) == "1.234,5"
+    assert mensagens.render(mensagens.numero(1234.5, 3)) == "1.234,500"
+    # `milhar`: as duas direcoes, no regime em que ele muda o texto.
+    assert mensagens.render(mensagens.numero(1234.5, 1, milhar=False)) == "1234,5"
+    assert mensagens.render(mensagens.numero(1234.5, 1, milhar=True)) == "1.234,5"
+    # `minimo`: as duas direcoes (a casa decimal cai ou nao).
+    assert mensagens.render(mensagens.numero(2.0, 2, minimo=0)) == "2"
+    assert mensagens.render(mensagens.numero(2.0, 2, minimo=1)) == "2,0"
+    assert mensagens.render(mensagens.numero(2.0, 2)) == "2,00"
+    # E o percentual, a outra forma, com os mesmos tres parametros.
+    assert mensagens.render(mensagens.percentual(1234.5, 1)) == "1.234,5%"
+    assert mensagens.render(mensagens.percentual(1234.5, 1, milhar=False)) == "1234,5%"
+    assert mensagens.render(mensagens.percentual(42.0, 2)) == "42,00%"
+    # A ESPECIFICACAO NAO CARREGA CONVENCAO: o mesmo dicionario, outro idioma, outro texto.
+    spec = mensagens.numero(1234.5, 1)
+    assert mensagens.render(spec, "pt-BR") == "1.234,5"
+    assert mensagens.render(spec, "en-US") == "1,234.5"
+    assert set(spec) == {"numero", "casas"}, (
+        f"a especificacao guardou mais do que valor e casas: {spec!r}. Campo a mais e convencao "
+        "entrando por uma porta que ninguem declarou."
+    )
+
+
+def test_a_especificacao_de_numero_recusa_o_que_nao_e_numero():
+    """A PROPRIEDADE DO INSTRUMENTO: especificacao que aceita tudo nao e especificacao.
+
+    `bool` estoura porque `True` e `1` para toda aritmetica do Python, e um indicador que virasse
+    `True` por acidente imprimiria `1` com cara de numero certo. Texto estoura porque `float("12")`
+    funciona: aceitar string transformaria "numero entra como numero" numa frase, e seria a volta
+    exata do defeito que esta PR conserta.
+    """
+    for ruim in (True, False, "12", "1,5", b"12", None, [1]):
+        with pytest.raises((ValueError, TypeError)):
+            mensagens.numero(ruim, 2)
+        with pytest.raises((ValueError, TypeError)):
+            mensagens.percentual(ruim, 1)
+    # E `numpy` nao estoura: metade dos valores chega de `scipy`/`statistics`, e `numpy.int64` nao e
+    # subclasse de `int` -- sem a conversao, a gravacao no cofre quebraria so na analise que tivesse
+    # aquele ramo.
+    import numpy as np
+
+    assert mensagens.numero(np.float64(1234.5), 1)["numero"] == 1234.5
+    assert isinstance(mensagens.numero(np.float64(1234.5), 1)["numero"], float)
+    assert mensagens.numero(np.int64(1400), 0)["numero"] == 1400
+    assert isinstance(mensagens.numero(np.int64(1400), 0)["numero"], int)
+    # O que vai para o cofre tem de passar por `json`: este e o teste que a gravacao faria.
+    json.dumps(mensagens.numero(np.float64(1234.5), 1))
+    json.dumps(mensagens.numero(np.int64(1400), 0))
+
+
+def test_a_especificacao_de_numero_nunca_chega_a_t_sem_ser_resolvida():
+    """`t` recebe TEXTO; especificacao que chegue ate la estoura em vez de virar `str(dict)`.
+
+    Sem este estouro, um `{'numero': 1234.5, 'casas': 1}` que escapasse da resolucao sairia impresso
+    no documento do cliente como o proprio dicionario -- com chave, valor e chaves. Cena sintetica.
+    """
+    with pytest.raises(ValueError, match="especificação"):
+        mensagens.t("resumo.base.colunas", mensagens.IDIOMA_PADRAO,
+                    num_quantidade=mensagens.numero(12, 0))
+    # E pelo caminho certo ela se resolve.
+    assert mensagens.render(mensagens.especificacao(
+        "resumo.base.colunas", num_quantidade=mensagens.numero(12, 0))) == "Colunas: 12"
 
 
 def test_numero_cru_num_argumento_de_texto_estoura():

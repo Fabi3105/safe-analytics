@@ -17,10 +17,17 @@ parametro chega em TODOS.
 
 O QUE ESTE MODULO NAO FAZ, dito aqui para ninguem contar com o que nao existe:
 
-  - NAO FORMATA NUMERO NEM DATA. Todo valor numerico ou de data entra JA FORMATADO por `formato`,
-    como string. O parser REJEITA `{x, number}` e `{x, date}`, e a rejeicao tem vetor proprio: duas
-    fontes de convencao foi o defeito que o passo 5 existiu para matar, e um `number` aqui dentro a
-    reabriria dentro do catalogo, onde nenhuma varredura de `tests/test_formato_unico.py` olha.
+  - NAO FORMATA NUMERO NEM DATA DENTRO DA MENSAGEM. O parser REJEITA `{x, number}` e `{x, date}`, e
+    a rejeicao tem vetor proprio: duas fontes de convencao foi o defeito que o passo 5 existiu para
+    matar, e um `number` aqui dentro a reabriria dentro do catalogo, onde nenhuma varredura de
+    `tests/test_formato_unico.py` olha. A MENSAGEM recebe texto, sempre.
+
+    O QUE MUDOU NO PASSO 7, e a distincao e entre `t` e `render`. `t(chave, idioma, **args)` recebe
+    args em TEXTO: e a API de quem renderiza na hora, e o sitio ja formatou pelo idioma. `render(spec,
+    idioma)` recebe ESPECIFICACAO -- e e ela que o cofre guarda --, e ali uma folha `num_*` e o par
+    (valor, casas), sem convencao nenhuma dentro; quem escreve o numero e `formato`, no idioma da
+    renderizacao, uma camada ANTES da mensagem. Antes do passo 7 o numero gravado era string formatada
+    em portugues, e por isso nenhum idioma de saida o alcancava. Veja `FORMAS_DE_NUMERO`.
   - NAO e idioma de INTERFACE. A tela segue em portugues neste passo, e isso e declaracao, nao
     esquecimento: nao ha preferencia nova nem tela nova. `doc["idioma"]` e o idioma do CONTEUDO da
     analise, e por isso um dossie de analise em ingles mostraria veredito em ingles numa tela em
@@ -39,6 +46,7 @@ os vetores que TEM de falhar o parse. Gramatica "igual" conferida a olho nao e g
 from __future__ import annotations
 
 import json
+import operator
 import re
 from pathlib import Path
 from typing import NamedTuple
@@ -306,6 +314,14 @@ def _valor(nome: str, args: dict, chave: str) -> str:
             f"{chave}: o argumento {nome!r} chegou como número. Todo número entra já formatado "
             "por `formato`, como string."
         )
+    if isinstance(valor, dict):
+        # Especificacao que chegou ate aqui SEM ser resolvida: `t()` recebe TEXTO, e quem resolve
+        # especificacao e `render`. Sem este estouro, um `{'numero': 1234.5, 'casas': 1}` viraria
+        # `str(dict)` e o documento do cliente imprimiria a chave e o valor entre chaves.
+        raise ValueError(
+            f"{chave}: o argumento {nome!r} chegou como especificação e não como texto. "
+            "Especificação se resolve por `render`, nunca por `t`."
+        )
     return str(valor)
 
 
@@ -375,10 +391,117 @@ def juncao(itens: list, separador: str = CHAVE_DO_SEPARADOR, ultima: str = "") -
     return item
 
 
+# ------------------------------------------------------------------------------------------------
+# NUMERO NUM `args` GRAVADO: ESPECIFICACAO, e nunca texto ja formatado.
+#
+# POR QUE ISTO EXISTE, e o defeito e medido e nao imaginado. Ate `81b789b`, `negocio._num`/`_pct`
+# chamavam `formato.numero(value, digits)` SEM idioma e gravavam a STRING PRONTA (`"2.214,4"`,
+# `"75,7%"`) dentro de `mensagens[campo].args.num_*`, no cofre. `render` so interpolava. Entao o
+# numero de uma conclusao era portugues GRAVADO, e nenhum idioma de saida o alcancava: uma analise
+# criada em `en-US` imprimiria "2.214,4" no meio de frase inglesa, e REGERAR nao consertaria, porque
+# `_update_business` gravava do mesmo jeito. Medido pelo pseudo-idioma com convencao propria, o
+# defeito chegava as CINCO bases do golden, nos dois formatos.
+#
+# ENTAO O QUE SE GRAVA E O VALOR MAIS A FORMA DE ARREDONDAR, sem convencao nenhuma dentro, e quem
+# escolhe a convencao passa a ser a RENDERIZACAO -- `formato`, no idioma da analise, na hora de ler.
+# O catalogo continua NAO formatando numero: o parser continua rejeitando `{x, number}` e `{x, date}`,
+# a mensagem continua recebendo texto, e quem escreve o numero e `formato` -- aqui, uma camada antes
+# da mensagem, e nao dentro dela.
+#
+# DUAS FORMAS, E SO DUAS, e a lista e medida: `numero` e `percentual`. `inteiro` NAO entra porque
+# nenhum sitio precisa dele -- os dois sitios que gravavam `str(n)` (a contagem de categorias e os
+# registros do limite de meses incompletos) precisam de numero SEM agrupamento, que e
+# `numero(n, 0, milhar=False)`, e `formato.inteiro` sempre agrupa. Forma sem consumidor e peso morto,
+# e peso morto e porta de tras: bastaria declarar uma forma a mais para um numero entrar por ela sem
+# nenhum sitio pedindo.
+FORMAS_DE_NUMERO = ("numero", "percentual")
+
+
+def _numero_puro(valor):
+    """O valor como numero do PYTHON, e nao do motor de calculo. `bool` e texto estouram.
+
+    POR QUE A CONVERSAO EXISTE: a especificacao vai para o JSON do cofre, e metade dos valores chega
+    de `scipy`/`statistics` como `numpy.float64` e de consultas como `numpy.int64`. `numpy.float64` e
+    subclasse de `float` e passaria no `json`; `numpy.int64` NAO e subclasse de `int` e estouraria na
+    gravacao -- calado ate a primeira analise com aquele ramo. Antes do passo 7 isso nao acontecia
+    porque o numero virava string antes de ser gravado.
+
+    `bool` estoura porque `True` e `1` para toda aritmetica do Python, e um indicador que virasse
+    `True` por acidente imprimiria `1` com cara de numero certo. Texto estoura porque `float("12")`
+    funciona: aceitar string transformaria "numero entra como numero" numa frase.
+    """
+    if isinstance(valor, (bool, str, bytes)):
+        raise ValueError(f"Especificação de número com valor que não é número: {valor!r}")
+    try:
+        return operator.index(valor)
+    except TypeError:
+        return float(valor)
+
+
+def numero(valor: float, casas: int = 2, *, milhar: bool = True, minimo: int | None = None) -> dict:
+    """A ESPECIFICACAO de um numero: o valor e como arredonda-lo, sem convencao de idioma nenhuma.
+
+    Os parametros sao os de `formato.numero`, nome por nome, de proposito: especificacao com
+    vocabulario proprio precisaria de uma tabela de traducao, e tabela de traducao e onde uma
+    divergencia se esconde. `milhar` e `minimo` so entram no dicionario quando NAO sao o padrao --
+    o que e gravado fica o menor possivel, porque ele entra no JSON do cofre.
+    """
+    return {"numero": _numero_puro(valor), "casas": casas,
+            **({} if milhar else {"milhar": False}),
+            **({} if minimo is None else {"minimo": minimo})}
+
+
+def percentual(valor: float, casas: int = 1, *, milhar: bool = True, minimo: int | None = None) -> dict:
+    """A especificacao de um percentual JA EM PONTOS PERCENTUAIS. Veja `numero` e `formato.percentual`."""
+    return {"percentual": _numero_puro(valor), "casas": casas,
+            **({} if milhar else {"milhar": False}),
+            **({} if minimo is None else {"minimo": minimo})}
+
+
+def e_numero(spec) -> bool:
+    """Esta folha e especificacao de numero? Exatamente UMA forma, e nem mensagem nem juncao."""
+    if not isinstance(spec, dict) or "chave" in spec or "itens" in spec:
+        return False
+    return sum(1 for forma in FORMAS_DE_NUMERO if forma in spec) == 1
+
+
+def _render_numero(spec: dict, idioma: str) -> str:
+    """A especificacao de numero virando texto, pelo modulo de formato, no idioma da renderizacao.
+
+    AS DUAS CHAMADAS SAO ESCRITAS, e nao escolhidas numa variavel, e isso e medida e nao estilo: o
+    inventario de `tests/formato_sitios.py` acha sitio de formatacao procurando `formato.<funcao>(...)`
+    por `ast`, e `escrever = formato.numero if ... else formato.percentual` seguido de `escrever(...)`
+    some do inventario inteiro -- a formatacao passaria a acontecer num sitio que nenhuma varredura
+    enxerga, que e exatamente a classe de defeito que o passo 5 existiu para fechar.
+    """
+    forma = next(forma for forma in FORMAS_DE_NUMERO if forma in spec)
+    valor = spec[forma]
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        raise ValueError(f"Especificação de número com valor que não é número: {spec!r}")
+    if "casas" not in spec:
+        # O padrao mora na assinatura de `formato`, e repeti-lo aqui seriam DUAS fontes para a mesma
+        # escolha -- o defeito que o passo 5 existiu para matar. Quem constroi a especificacao sempre
+        # escreve `casas`; especificacao sem ele e defeito, e defeito estoura.
+        raise ValueError(f"Especificação de número sem `casas`: {spec!r}")
+    casas, milhar, minimo = spec["casas"], spec.get("milhar", True), spec.get("minimo")
+    if forma == "numero":
+        return formato.numero(valor, casas, milhar=milhar, minimo=minimo, idioma=idioma)
+    return formato.percentual(valor, casas, milhar=milhar, minimo=minimo, idioma=idioma)
+
+
 def render(spec, idioma: str = IDIOMA_PADRAO) -> str:
-    """O texto de uma especificacao: mensagem, juncao de mensagens, ou folha ja em texto."""
+    """O texto de uma especificacao: mensagem, juncao, numero, ou folha ja em texto.
+
+    FOLHA JA EM TEXTO E A PORTA DE TRAS, e ela e obrigatoria: analise gravada antes desta PR tem o
+    numero como string formatada em portugues dentro de `args`, e recusa-la deixaria a conclusao
+    daquela analise sem o numero. Com string, vale o que esta gravado; com especificacao, `formato`
+    escreve no idioma da renderizacao. `tests/test_regeneracao_do_resumo.py` prova que a analise
+    antiga REGERADA da o mesmo resumo byte a byte, e o golden prova o portugues de hoje.
+    """
     if isinstance(spec, str):
         return spec
+    if e_numero(spec):
+        return _render_numero(spec, idioma)
     if isinstance(spec, dict) and "itens" in spec:
         partes = [render(item, idioma) for item in spec["itens"]]
         if not partes:
@@ -411,14 +534,21 @@ def chaves_da_especificacao(spec) -> set[str]:
 
 
 def folhas_da_especificacao(spec) -> list[tuple[str, object]]:
-    """Todo par (nome do argumento, valor) que NAO e outra mensagem. O universo de (P4)."""
+    """Todo par (nome do argumento, valor) que NAO e outra mensagem. O universo de (P4).
+
+    ESPECIFICACAO DE NUMERO E FOLHA, e nao no intermediario: ela nao referencia chave nenhuma e nao
+    tem argumento dentro -- descer nela devolveria `("numero", 1234.5)` e `("casas", 1)` como se
+    fossem argumentos de mensagem, e (P4) passaria a cobrar prefixo de nome onde nao ha nome de
+    argumento nenhum. O que (P4) precisa ver dela e o valor INTEIRO, para dizer se ele e
+    especificacao ou string.
+    """
     folhas: list[tuple[str, object]] = []
     if isinstance(spec, dict) and "itens" in spec:
         for item in spec["itens"]:
             folhas += folhas_da_especificacao(item)
     elif isinstance(spec, dict) and "chave" in spec:
         for nome, valor in (spec.get("args") or {}).items():
-            if isinstance(valor, dict):
+            if isinstance(valor, dict) and not e_numero(valor):
                 folhas += folhas_da_especificacao(valor)
             else:
                 folhas.append((nome, valor))

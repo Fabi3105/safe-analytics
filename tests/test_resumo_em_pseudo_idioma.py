@@ -21,11 +21,6 @@ A PARTICAO, classe por classe:
          dos argumentos e vazio;
   (ii)   NUMERO, PERCENTUAL, DATA ou CARIMBO ESCRITO NA RENDERIZACAO, pela expressao derivada da
          convencao do PSEUDO-IDIOMA -- regex montada a partir da `Convencao`, nao escrita a mao;
-  (ii-pt) NUMERO GRAVADO EM PORTUGUES: numero com separador de `pt-BR` dentro de um resumo
-         renderizado em `xx`. Ele nao foi escrito na renderizacao -- veio PRONTO do cofre, e nenhum
-         idioma de saida o alcanca. E A CARACTERIZACAO DO DEFEITO que esta PR conserta, com contagem
-         por entregavel pinada por igualdade; o commit que conserta INVERTE a assercao para zero e
-         TIRA a classe, para que uma recaida vire no SEM CLASSE e reprove;
   (iii-a) DADO CRU DO CLIENTE: nome de coluna como esta no arquivo, valor como esta na base, nome da
          analise. Construido a partir de `doc["fonte"]`, do perfil e da base sintetica -- NUNCA a
          partir de `view["rotulos"]`, que e texto do produto e nao dado;
@@ -37,7 +32,15 @@ A PARTICAO, classe por classe:
   (iv)   DECLARADO: texto exato, contagem, motivo e condicao de saida;
   (v)    TEXTO DE PAINEL GRAVADO: titulo, legenda, unidade e janela de comparacao de painel, que
          `negocio.build_panels` e `indicadores.windows` escrevem e o cofre guarda. ESTA CLASSE E O
-         ACHADO DESTA PR, e ela nao estava no plano -- veja o bloco que a declara, com a medida.
+         ACHADO DA PR #13, e ela nao estava no plano -- veja o bloco que a declara, com a medida.
+
+E UMA RECUSA, que nao e classe e por isso vem depois: PEDACO COM NUMERO NA CONVENCAO DO PORTUGUES sai
+de `classificar` SEM CLASSE NENHUMA, e (P1) reprova nomeando o entregavel. Numero com separador de
+`pt-BR` dentro de um resumo renderizado em `xx` so pode ter sido formatado na GRAVACAO, e nenhum
+idioma de saida o alcanca -- era o defeito que o passo 7 consertou. A recusa fica aqui porque TIRAR a
+classe nao bastaria: medido, a expressao de (ii) casa com digito solto e engoliria `2.214,4` em
+pedacos, deixando a recaida invisivel. A excecao e dado do cliente com a mesma cara, conferida contra
+os valores da base e nao contra a forma.
 
 E O ALCANCE DE (P1) E PUBLICADO COMO NUMERO EXATO, nao como promessa: `sys.setprofile` mede quantas
 funcoes do recorte executaram durante a geracao com `xx`, e o numero e pinado por igualdade. Medido:
@@ -479,13 +482,23 @@ def classificar(sobra: str, geracao: Geracao, painel: set[str], rotulos_produto:
     tirar(SOBRAS_DECLARADAS, "iv")
     tirar([geracao.doc["nome"], *geracao.colunas], "iii-a")
     tirar(rotulos_produto, "iii-b")
-    # `ii-pt` VEM ANTES de (ii), e a ordem e medida e nao gosto: a expressao de (ii) tambem casa com
-    # digito solto, entao ela comeria `2`, `214` e `4` de `2.214,4%` e deixaria `. , %` para tras --
-    # sem alfanumerico, o pedaco passaria por (ii) e o numero gravado em portugues ficaria invisivel.
-    # Tirando primeiro o que SO o portugues escreve, cada numero cai na classe da sua origem.
-    if NUMERO_GRAVADO_EM_PORTUGUES.search(resto):
-        resto = NUMERO_GRAVADO_EM_PORTUGUES.sub(" ", resto)
-        classes.append("ii-pt")
+    # NUMERO GRAVADO EM PORTUGUES NAO TEM CLASSE, e esta RECUSA e o conserto desta PR.
+    #
+    # O commit anterior tinha aqui a classe `ii-pt`, que ACEITAVA o numero com separador de `pt-BR` e o
+    # contava -- era a caracterizacao do defeito. Com o defeito consertado, a tentacao e simplesmente
+    # TIRAR a classe e dizer que a recaida "vira no sem classe". MEDIDO, isso e falso: a expressao de
+    # (ii) tambem casa com digito solto, entao ela comeria `2`, `214` e `4` de `2.214,4` e deixaria
+    # `. ,` para tras -- sem alfanumerico, o pedaco passaria por (ii) e a recaida ficaria INVISIVEL.
+    #
+    # Entao a classe nao sai: ela inverte de sinal. Pedaco que carrega numero da convencao do portugues
+    # sai de `classificar` SEM CLASSE NENHUMA, e e (P1) quem reprova, nomeando entregavel e texto.
+    #
+    # A excecao e DADO DO CLIENTE: um valor da base pode ter a mesma cara (`12.345` como codigo), e
+    # acusa-lo seria reprovar no legitimo. A conferencia e contra os valores da base sintetica, e nao
+    # uma regra sobre a forma -- `tirar(geracao.valores, ...)` so roda depois, de proposito.
+    for casado in NUMERO_GRAVADO_EM_PORTUGUES.findall(resto):
+        if not any(casado in str(valor) for valor in geracao.valores):
+            return ""
     if NUMERO_INTERNO.search(resto):
         resto = NUMERO_INTERNO.sub(" ", resto)
         classes.append("ii")
@@ -657,63 +670,106 @@ def test_o_tamanho_do_furo_de_texto_de_painel_e_pinado_por_igualdade(em_pseudo):
 
 
 # ------------------------------------------------------------------------------------------------
-# A CARACTERIZACAO DO NUMERO GRAVADO EM PORTUGUES (classe `ii-pt`)
+# O NUMERO GRAVADO EM PORTUGUES, DEPOIS DO CONSERTO: nenhum.
 #
-# ISTO AFIRMA O COMPORTAMENTO DE HOJE, com a palavra exata que o produto produz hoje, e fica verde na
-# `main`. O commit que conserta INVERTE a assercao e TIRA a classe -- a ordem fica provada pelo
-# historico e a inversao aparece no diff.
+# ESTA E A INVERSAO. O commit anterior desta PR afirmava o contrario, com a contagem por entregavel
+# medida (vendas 8, qualidade 7, pequena 1, negocio 4, categorias 5, nos dois formatos: 50 pedacos), e
+# ficava verde na `main` -- `negocio._num`/`_pct` chamavam `formato.numero(value, digits)` SEM idioma e
+# gravavam a string pronta (`"2.214,4"`, `"75,7%"`) dentro de `mensagens[campo].args.num_*`, no cofre.
 #
-# O MECANISMO: `negocio._num`/`_pct` chamam `formato.numero(value, digits)` SEM idioma e gravam a
-# string pronta (`"2.214,4"`, `"75,7%"`) dentro de `mensagens[campo].args.num_*`, no cofre.
-# `mensagens.render` so interpola. Entao o numero de uma conclusao e portugues GRAVADO, e nenhum
-# idioma de saida o alcanca: um resumo em ingles imprimiria "2.214,4" no meio de frase inglesa.
+# A MEDIDA TINHA DIVERGIDO DO PLANO, e a divergencia vai no corpo da PR: o plano dizia que o defeito
+# chegava ao resumo "das bases com conclusao numerica (`negocio`, `categorias`)"; medido, ele chegava
+# as CINCO bases do golden, nos dois formatos.
 #
-# A MEDIDA DIVERGE DO PLANO, e a divergencia e o achado. O plano do passo 7 dizia que o defeito chega
-# ao resumo "das bases com conclusao numerica (`negocio`, `categorias`)". Medido aqui, ele chega as
-# CINCO bases do golden, nos DOIS formatos -- 50 pedacos no total. As contagens abaixo sao a medida,
-# nao a copia do plano.
+# AGORA O NUMERO SAI DA ESPECIFICACAO, escrito por `formato` no idioma da renderizacao, e a contagem e
+# ZERO. A classe `ii-pt` saiu de `classificar` junto: numero com separador de `pt-BR` dentro de um
+# resumo em `xx` nao tem mais classe nenhuma, e por isso a recaida reprova duas vezes -- aqui, pela
+# contagem, e em (P1), como no sem classe.
 NUMERO_GRAVADO_MEDIDO = {
-    "vendas": {"docx": 8, "pdf": 8},
-    "qualidade": {"docx": 7, "pdf": 7},
-    "pequena": {"docx": 1, "pdf": 1},
-    "negocio": {"docx": 4, "pdf": 4},
-    "categorias": {"docx": 5, "pdf": 5},
+    "vendas": {"docx": 0, "pdf": 0},
+    "qualidade": {"docx": 0, "pdf": 0},
+    "pequena": {"docx": 0, "pdf": 0},
+    "negocio": {"docx": 0, "pdf": 0},
+    "categorias": {"docx": 0, "pdf": 0},
 }
 
 
-def _por_classe_no_pseudo(em_pseudo, marca: str) -> dict[str, dict[str, int]]:
-    """Quantos pedacos de cada entregavel carregam `marca`, pela MESMA funcao de classificacao."""
-    medido: dict[str, dict[str, int]] = {}
-    for nome, geracao in sorted(em_pseudo.items()):
-        painel = _texto_de_painel(geracao.doc)
-        rotulos_produto = _rotulos_do_produto(geracao.colunas)
-        medido[nome] = {
-            formato_: sum(1 for sobra in sobras(nos)
-                          if marca in classificar(sobra, geracao, painel, rotulos_produto).split("+"))
-            for formato_, nos in sorted(geracao.nos.items())}
-    return medido
+def test_nenhum_numero_do_resumo_em_pseudo_idioma_vem_gravado_em_portugues(em_pseudo):
+    """O ACEITE (c1): numero algum do resumo em `xx` carrega separador de `pt-BR`.
 
+    Numero com separador do portugues dentro de um resumo renderizado em outro idioma so pode ter uma
+    origem: ele foi formatado na GRAVACAO, e nenhum idioma de saida o alcanca. Aqui ele e procurado no
+    artefato inteiro, pedaco por pedaco, e tem de nao existir.
 
-def test_o_numero_gravado_no_cofre_sai_na_convencao_do_portugues(em_pseudo):
-    """CARACTERIZACAO: hoje o resumo em `xx` imprime numero com separador de `pt-BR`, e isto e defeito.
-
-    O numero que o cofre guarda vem de `negocio._num`/`_pct`, que formatam SEM idioma. Com a convencao
-    do pseudo-idioma distinta da do portugues, esse numero aparece NU no artefato -- e e esta contagem
-    que o mede.
-
-    Motivo esperado, se falhar DEPOIS do conserto: um sitio voltou a gravar numero ja formatado em
-    portugues dentro de `args`. Motivo esperado, se falhar ANTES: a contagem por entregavel mudou, e
-    entao a caracterizacao deixou de descrever o repositorio -- remeca e atualize no mesmo commit.
+    Motivo esperado, se falhar: um sitio voltou a gravar numero ja formatado dentro de `args`, ou um
+    campo gravado novo (fora do catalogo) passou a chegar ao resumo com numero em portugues dentro.
     """
-    medido = _por_classe_no_pseudo(em_pseudo, "ii-pt")
-    assert medido == NUMERO_GRAVADO_MEDIDO, (
-        f"a contagem de numero gravado em portugues mudou: medido {medido}, declarado "
-        f"{NUMERO_GRAVADO_MEDIDO}"
+    achados = []
+    for nome, geracao in sorted(em_pseudo.items()):
+        for formato_, nos in sorted(geracao.nos.items()):
+            for sobra in sobras(nos):
+                for casado in NUMERO_GRAVADO_EM_PORTUGUES.findall(sobra):
+                    achados.append(f"  {nome}-resumo.{formato_}: {casado!r} em {sobra!r}")
+    assert not achados, (
+        f"{len(achados)} numero(s) com separador de `pt-BR` num resumo renderizado em `xx`:\n"
+        + "\n".join(achados[:20])
+        + "\n\nEle foi formatado na GRAVACAO, e nenhum idioma de saida o alcanca. O numero de um "
+          "`args` gravado tem de ser especificacao (`mensagens.numero`/`percentual`)."
     )
-    # E ela nao e zero: caracterizacao de defeito que mede zero nao caracterizou nada.
-    assert sum(q for por_formato in medido.values() for q in por_formato.values()) == 50, (
-        "o defeito do numero gravado sumiu da medida. Se ele foi consertado, esta prova INVERTE: a "
-        "classe `ii-pt` sai de `classificar` e o que sobra e um no SEM CLASSE, que (P1) reprova."
+    # E a contagem POR ENTREGAVEL fica pinada por igualdade, para a prova nao virar "nao achei nada"
+    # quando a geracao colapsar: o piso de nos e a particao total rodam ao lado, nos outros casos.
+    medido = {nome: {formato_: sum(1 for sobra in sobras(nos)
+                                   if NUMERO_GRAVADO_EM_PORTUGUES.search(sobra))
+                     for formato_, nos in sorted(geracao.nos.items())}
+              for nome, geracao in sorted(em_pseudo.items())}
+    assert medido == NUMERO_GRAVADO_MEDIDO, (
+        f"a contagem por entregavel mudou: medido {medido}, declarado {NUMERO_GRAVADO_MEDIDO}"
+    )
+
+
+def test_a_recaida_do_numero_gravado_fica_sem_classe_e_p1_reprova(em_pseudo):
+    """A OUTRA METADE DA INVERSAO, e ela foi MEDIDA e nao suposta.
+
+    A primeira tentativa desta prova dizia que bastava TIRAR a classe `ii-pt` para a recaida virar no
+    sem classe. Medido, isso era falso: a expressao de (ii) tambem casa com digito solto, entao ela
+    comia `2`, `214` e `4` de `2.214,4` e deixava `. ,` -- sem alfanumerico, o pedaco passava por (ii)
+    e a recaida ficava invisivel. A classe nao saiu: ela INVERTEU DE SINAL, e e isso que se mede aqui.
+
+    As cenas sao sinteticas e passam pela MESMA funcao que (P1) usa -- bateria com regra propria prova
+    o comportamento de uma guarda que nao existe em producao.
+    """
+    qualquer = em_pseudo["negocio"]
+    painel = _texto_de_painel(qualquer.doc)
+    rotulos_produto = _rotulos_do_produto(qualquer.colunas)
+    for plantado in ("2.214,4", "75,7%", "1.234,56", "inclinação de 2.214,4 ao mês"):
+        assert not classificar(plantado, qualquer, painel, rotulos_produto), (
+            f"a cena {plantado!r} tem classe. Numero gravado em portugues precisa cair FORA de toda "
+            "classe, senao (P1) nao reprova na recaida."
+        )
+    # E o controle da outra direcao: o MESMO numero na convencao da renderizacao TEM classe (ii), e o
+    # numero sem separador nenhum tambem -- senao a recusa reprovaria no legitimo.
+    for legitimo in ("2_214'4", "75'7%", "1_234'56", "1400", "2026-12-31 23:45:07"):
+        # "esta em (ii)" e nao "e so (ii)": o `%` tambem e sufixo GRAVADO de painel nesta base, entao
+        # `75'7%` sai como `v+ii`. Exigir igualdade mediria a base, e nao a classe.
+        assert "ii" in classificar(legitimo, qualquer, painel, rotulos_produto).split("+"), (
+            f"{legitimo!r} e numero escrito na renderizacao e devia cair em (ii)"
+        )
+    # E DADO DO CLIENTE com a mesma cara continua passando: a recusa confere contra os valores da base,
+    # e nao contra a forma. Sem esta excecao, um codigo como `12.345` na base reprovaria no legitimo.
+    valor_do_cliente = next((valor for valor in qualquer.valores
+                             if NUMERO_GRAVADO_EM_PORTUGUES.fullmatch(str(valor))), None)
+    cena = Geracao(qualquer.nos, qualquer.doc, qualquer.colunas, qualquer.valores | {"12.345"})
+    assert classificar("12.345", cena, painel, rotulos_produto), (
+        "valor da base com cara de numero em portugues tem de continuar COM classe; a recusa confere "
+        "contra os valores da base, e nao contra a forma"
+    )
+    assert not classificar("12.345", qualquer, painel, rotulos_produto), (
+        "o MESMO texto, sem estar na base, tem de ficar sem classe -- senao a recusa nao discrimina "
+        "origem nenhuma e a excecao de dado do cliente seria uma porta aberta"
+    )
+    assert valor_do_cliente is None, (
+        f"a base sintetica passou a ter um valor com a forma do portugues ({valor_do_cliente!r}); a "
+        "contagem de zero acima deixou de ser so sobre numero gravado"
     )
 
 

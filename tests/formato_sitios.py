@@ -227,10 +227,29 @@ FORMAS_DECLARADAS = {
     # de formato, como qualquer outra. `{x, number}` e `{x, date}` sao REJEITADOS pelo parser.
     ('src/safe_analytics/mensagens.py',
      '_render', 'inteiro', '-', '-', '-'): 1,
+    # OS DOIS SITIOS NOVOS DO PASSO 7, e eles sao a MUDANCA DE CAMADA. Ate `81b789b`, `negocio._num`
+    # e `negocio._pct` formatavam o numero NA GRAVACAO, sem idioma, e a string pronta ia para o cofre;
+    # agora o cofre guarda a especificacao e quem escreve o numero e `mensagens._render_numero`, NA
+    # LEITURA, com o idioma da analise. As duas entradas de `negocio` sairam daqui e estas entraram --
+    # a tabela mostra a migracao, em vez de so o resultado dela.
+    #
+    # A COLUNA `milhar` DIZ `nao` E ISSO E LIMITE DO INSTRUMENTO, nao do sitio: o valor vem da
+    # ESPECIFICACAO (`spec.get("milhar", True)`), e `_sitio` so sabe ler literal -- argumento que nao
+    # e `True` escrito vira `nao`. O mesmo vale por `minimo`, que aparece como o nome da variavel. O
+    # comportamento que a coluna nao consegue descrever tem prova PROPRIA, por valor, em
+    # `tests/test_catalogo_do_resumo.py::test_a_especificacao_de_numero_honra_casas_milhar_e_minimo`.
+    ('src/safe_analytics/mensagens.py',
+     '_render_numero', 'numero', 'casas', 'nao', 'minimo'): 1,
+    ('src/safe_analytics/mensagens.py',
+     '_render_numero', 'percentual', 'casas', 'nao', 'minimo'): 1,
+    # E `negocio._num_texto`, que e a OUTRA METADE da mesma migracao: os dois sitios deste modulo que
+    # escrevem TEXTO GRAVADO e nao passam por mensagem nenhuma -- o sufixo do painel de nota (classe
+    # (v) do pseudo-idioma) e o aviso de papel (`avisos_papeis`) -- continuam precisando de texto em
+    # portugues. Sao duas auxiliares e nao uma com dois comportamentos: uma `_num` que devolvesse
+    # texto ou especificacao conforme o chamador seria a porta de tras desta PR. A forma e a mesma que
+    # `negocio._num` tinha (`digits=0`, com agrupamento), e o caso de equivalencia foi junto.
     ('src/safe_analytics/negocio.py',
-     '_num', 'numero', 'digits=0', 'sim', '-'): 1,
-    ('src/safe_analytics/negocio.py',
-     '_pct', 'percentual', 'digits=1', 'sim', '-'): 1,
+     '_num_texto', 'numero', 'digits=0', 'sim', '-'): 1,
     ('src/safe_analytics/nivel.py',
      '_comma', 'numero', '2', 'nao', '1'): 1,
     ('src/safe_analytics/nivel.py',

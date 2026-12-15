@@ -207,7 +207,11 @@ def test_a_tabela_de_casas_por_sitio_e_exata_nos_dois_sentidos():
           "no mesmo commit e diga no corpo da PR qual numero do relatorio muda."
     )
     # 40 -> 41 no passo 6: `mensagens._render` escreve o `#` de um ramo de plural por `formato.inteiro`.
-    assert len(FORMAS_DECLARADAS) == 41, (
+    # 41 -> 42 no passo 7, e a conta e de MIGRACAO e nao de crescimento: sairam as duas formas de
+    # `negocio._num`/`_pct`, que formatavam na GRAVACAO, e entraram tres -- as duas de
+    # `mensagens._render_numero`, que formata na LEITURA pelo idioma da analise, e a de
+    # `negocio._num_texto`, que atende os dois campos GRAVADOS que nao passam por mensagem.
+    assert len(FORMAS_DECLARADAS) == 42, (
         f"{len(FORMAS_DECLARADAS)} formas; o corpo da PR e o relatorio citam este numero"
     )
 
@@ -251,7 +255,13 @@ PADRAO_VIVO = {
     # (`_num(lost[5])` em dois pedacos da mesma frase, concatenados). Com a frase vindo do catalogo, o
     # valor e formatado uma vez e a mensagem interpola `{num_dias}` nos dois lugares. Uma chamada a
     # menos, o mesmo texto -- e o golden afirma que o texto e o mesmo.
-    ("negocio.py", "_num"): 14,
+    #
+    # 14 -> 12 no passo 7, e as duas que sairam estao medidas: os dois sitios de `negocio.py` que
+    # escrevem TEXTO GRAVADO e nao passam por mensagem (o sufixo do painel de nota e o aviso de papel)
+    # passaram a chamar `_num_texto`, porque `_num` agora devolve ESPECIFICACAO. O padrao de 0 casas
+    # continua vivo nos dois lados, e por isso os dois aparecem nesta tabela.
+    ("negocio.py", "_num"): 12,
+    ("negocio.py", "_num_texto"): 2,
     ("evidence.py", "_br"): 9,
     ("audit_report.py", "num"): 75,
 }

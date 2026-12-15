@@ -796,14 +796,19 @@ def _janela_do_periodo(period: dict) -> dict:
     ano, mes = int(str(period["fim"])[:4]), int(str(period["fim"])[5:7])
     ano, mes = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
     fim = f"{ano:04d}-{mes:02d}"
-    mes_do_inicio = mensagens.especificacao("periodo.rotulo_do_mes", num_ano=inicio[:4],
-                                            msg_mes=mensagens.especificacao(f"periodo.mes.{inicio[5:7]}"))
+    # O ANO SAI POR ESPECIFICACAO DE NUMERO, igual ao de `negocio._month`: a chave e a mesma, e duas
+    # formas de `num_ano` na mesma chave seriam duas regras na mesma superficie. `milhar=False` porque
+    # `2.024` nao e ano em lingua nenhuma.
+    mes_do_inicio = mensagens.especificacao(
+        "periodo.rotulo_do_mes", num_ano=mensagens.numero(int(inicio[:4]), 0, milhar=False),
+        msg_mes=mensagens.especificacao(f"periodo.mes.{inicio[5:7]}"))
     if inicio == fim:
         return mes_do_inicio
     return mensagens.especificacao(
         "periodo.janela", msg_inicio=mes_do_inicio,
-        msg_fim=mensagens.especificacao("periodo.rotulo_do_mes", num_ano=fim[:4],
-                                        msg_mes=mensagens.especificacao(f"periodo.mes.{fim[5:7]}")))
+        msg_fim=mensagens.especificacao(
+            "periodo.rotulo_do_mes", num_ano=mensagens.numero(int(fim[:4]), 0, milhar=False),
+            msg_mes=mensagens.especificacao(f"periodo.mes.{fim[5:7]}")))
 
 
 NOTES_HEAD = ["Quando", "Decisão", "Sobre", "Justificativa"]
