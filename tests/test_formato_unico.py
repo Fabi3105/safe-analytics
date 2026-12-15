@@ -693,9 +693,9 @@ def test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora():
 # A PARTICAO TOTAL. Os numeros sao exatos, nao piso, e a soma fecha.
 # ------------------------------------------------------------------------------------------------
 PARTICAO_MEDIDA = {
-    "universo": 187,   # git ls-files, tudo que esta versionado
+    "universo": 188,   # git ls-files, tudo que esta versionado
     "varridos": 65,    # o codigo do produto que esta varredura abre e le
-    "fora": 107,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 108,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -722,10 +722,11 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 53, "sim",
+    ("tests/*.py", 54, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
-     "de falsificacao escritas dentro. Nao vai para o cliente.",
+     "de falsificacao escritas dentro. Nao vai para o cliente. O 54o entrou nesta rodada: "
+     "`tests/test_capturas_do_tutorial.py`, o inventario declarado das capturas do tutorial.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 2, "sim",
      "o dossie e a revisao congelados da 0.22: DADO gravado, que tests/test_cofre_dossie.py prende byte a "
