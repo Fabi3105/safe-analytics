@@ -105,10 +105,11 @@ SECRET_PATTERNS = {
     #
     # POR QUE SO A BARRA INVERTIDA PERDE A ANCORA, medido sobre a arvore inteira do head (188
     # arquivos rastreados), e esta e a razao de o aperto ser gratuito em vez de caro:
-    #   - tirar `\b` das DUAS alternativas faz o padrao pegar 152 LINHAS NOVAS, e 150 delas sao
-    #     esquema de URL -- `https://` casa como `s` + `:` + `//` + dominio --, 128 so no
-    #     `package-lock.json`. Guarda que grita no legitimo acaba desligada, e e o principio que ja
-    #     mantem `.venv` fora do padrao de cima.
+    #   - tirar `\b` das DUAS alternativas faz o padrao pegar 152 LINHAS NOVAS na arvore de cfa6268,
+    #     e TODAS AS 152 sao esquema de URL -- `https://` casa como `s` + `:` + `//` + dominio --,
+    #     sendo 151 escritas direto e 1 com as barras escapadas dentro de um literal de regex. 128
+    #     delas estao so no `package-lock.json`. Guarda que grita no legitimo acaba desligada, e e o
+    #     principio que ja mantem `.venv` fora do padrao de cima.
     #   - tirar `\b` SO da barra invertida custa ZERO linhas novas: URL nao usa barra invertida, e
     #     nenhum dos 188 arquivos ganha uma ocorrencia. As 35 linhas legitimas continuam as mesmas 35
     #     nos mesmos 10 arquivos, com a mesma contagem por arquivo.

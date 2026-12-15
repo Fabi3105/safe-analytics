@@ -835,7 +835,7 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
 #
 # POR QUE A BARRA INVERTIDA NAO TEM ANCORA DE PALAVRA E A NORMAL TEM: caminho de unidade colado a um
 # alfanumerico escapava das duas portas, e tirar a ancora das duas alternativas custaria 152 linhas
-# novas na arvore do head, 150 delas esquema de URL. Tirar so da barra invertida custa ZERO. A medida
+# novas na arvore do head, TODAS elas esquema de URL. Tirar so da barra invertida custa ZERO. A medida
 # inteira, com o furo que sobra, esta no comentario do padrao em `scripts/guard_commit.py`.
 SONDA_DE_CAMINHO_ABSOLUTO = (
     r"[A-Za-z]:\\+[A-Za-z0-9_.-]{2,}|"
@@ -1067,7 +1067,7 @@ FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE = {
         "caminho colado a um alfanumerico com barra para a frente continua escapando. A ancora teve "
         "de ficar nessa alternativa porque sem ela o padrao casa esquema de URL -- `https://` e `s` "
         "mais dois-pontos mais duas barras mais dominio --, o que medido sobre a arvore do head dava "
-        "152 linhas novas, 150 delas URL e 128 so no manifesto do npm. Das 4 formas coladas medidas, "
+        "152 linhas novas, TODAS elas URL, 128 so no manifesto do npm. Das 4 formas coladas medidas, "
         "3 passaram a reprovar e esta e a que sobra. Condicao de saida: nao sai enquanto a unica "
         "forma de pega-la for acender em toda URL do repositorio -- furo declarado com numero vale "
         "mais que guarda que grita no legitimo e acaba desligada."
