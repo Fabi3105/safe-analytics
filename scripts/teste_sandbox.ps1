@@ -82,7 +82,7 @@ $wsb = @"
 [IO.File]::WriteAllText((Join-Path $pasta "teste.wsb"), $wsb, $utf8)
 
 Write-Host "Abrindo o Windows Sandbox sem rede. Nao feche a janela ate o resultado aparecer aqui."
-# Entre aspas: com espacos no caminho ("Projeto de Analise"), o Sandbox recebe pedacos e falha com 0x80070057.
+# Entre aspas: com espacos no caminho ("Pasta Com Espaco"), o Sandbox recebe pedacos e falha com 0x80070057.
 Start-Process $sandbox ('"' + (Join-Path $pasta "teste.wsb") + '"')
 $resultado = Join-Path $pasta "resultado.txt"
 $limite = (Get-Date).AddMinutes($EsperaMinutos)

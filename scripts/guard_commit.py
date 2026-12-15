@@ -40,6 +40,47 @@ SECRET_PATTERNS = {
         rb"[A-Za-z]:[\\/]+Users[\\/]|/home/[a-z]|/Users/[A-Za-z]|"
         rb"orca[\\/]+workspaces",
         re.I),
+    # Caminho absoluto de UNIDADE e caminho de REDE (UNC). A quarta classe, e a que ja vazou.
+    #
+    # ACHADO MEDIDO: o padrao de cima so casa caminho de unidade QUE PASSE POR `Users`. Uma unidade
+    # nua -- letra de unidade, barra, e uma pasta qualquer que nao seja a do perfil -- e um
+    # caminho de rede, no formato de duas barras mais servidor mais compartilhamento, passavam
+    # pelas duas portas sem ninguem notar, e foi exatamente essa a forma dos dois incidentes desta
+    # serie. A prosa do padrao de cima promete "nome de pasta de workspace, caminho de usuario e
+    # nome de maquina", e as tres estao cobertas; o que nao estava era justamente a forma vazada.
+    #
+    # POR QUE E UM ROTULO SEPARADO, e nao mais uma alternativa no padrao de cima: os permitidos sao
+    # DIFERENTES. As dez ocorrencias legitimas desta forma (caminhos do proprio Windows, texto de
+    # exemplo na tela, caminhos sinteticos de teste) nao tem motivo nenhum para tambem ficarem cegas
+    # as tres formas que o padrao de cima pega. Juntar os dois rotulos num so faria cada
+    # permitido desta lista REABRIR as formas vazadas naquele arquivo -- e permitido largo demais e
+    # falha aberta, que e pior que guarda ausente. Separados, um arquivo permitido aqui continua
+    # sendo varrido pelo padrao de cima, e
+    # `tests/test_identidade_auditoria.py::test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada`
+    # mede isso entrada por entrada.
+    #
+    # DUAS CHAVES DE DESENHO, as duas medidas sobre a arvore inteira antes de serem escritas:
+    #
+    #   - `{2,}` depois da barra NAO e enfeite. Sem ele o padrao casa `class C:\n` dentro de um
+    #     fonte sintetico e casa `[^\s:/@]` dentro do proprio padrao de URL acima -- isto e, o
+    #     portao reprovaria o proprio portao, e um portao que precisa de permissao para si mesmo e o
+    #     que esta rodada acabou de tirar daqui.
+    #   - a negativa antes do UNC exclui `\` e caractere de caminho. Sem ela o padrao casa
+    #     `.venv\\Scripts`, `..\\lib` e `'^-?\\d{{1,3}}'` -- 17 das 19 ocorrencias da arvore eram
+    #     barra de escape, nao caminho de rede. Padrao que grita no legitimo acaba desligado.
+    #
+    # Caminho relativo nao e afetado: `.venv\Scripts\python.exe` nao tem letra de unidade.
+    #
+    # A expressao e igual byte a byte a `SONDA_DE_CAMINHO_ABSOLUTO` da suite, e os dois sao
+    # conferidos um contra o outro: la ela prende o INVENTARIO (quantas linhas em cada arquivo), aqui
+    # ela prende o COMMIT (quais arquivos podem carregar a forma). Ate esta rodada a sonda existia so
+    # na suite, e a assimetria era declarada como inofensiva "porque `main` so e alcancada por PR" --
+    # com `main` sem protecao de branch, essa condicao nunca esteve garantida. Agora as duas portas
+    # cobram a mesma coisa.
+    "caminho absoluto de unidade": re.compile(
+        rb"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}|"
+        rb"(?<![\\A-Za-z0-9_.:-])\\{2,4}[A-Za-z0-9][A-Za-z0-9._-]{1,62}\\{1,2}[A-Za-z0-9]",
+        re.I),
 }
 
 # ------------------------------------------------------------------------------------------------
@@ -194,6 +235,43 @@ CAMINHO_DE_MAQUINA_PERMITIDO = {
     "scripts/teste_sandbox.ps1",
 }
 
+# Os arquivos que podem carregar CAMINHO ABSOLUTO DE UNIDADE ou CAMINHO DE REDE, e por que.
+#
+# Lista SEPARADA de proposito, e a separacao e o que impede que um permitido daqui reabra a forma
+# vazada: um arquivo desta lista continua sendo varrido pelo padrao `caminho de maquina`, entao
+# as tres formas do padrao de cima continuam reprovando dentro dele.
+#
+# CADA ENTRADA FOI MEDIDA ANTES DE SER ESCRITA, rodando o padrao sobre a arvore inteira do head:
+# 35 linhas em 10 arquivos, todas adjudicadas uma a uma, nenhuma delas estrutura local de quem
+# desenvolve. O numero e a SOMA DA COLUNA do dicionario da suite, recontada depois de as cenas
+# novas entrarem -- a primeira versao desta linha dizia 22, que era a medida de antes das cenas
+# mais o arquivo novo, isto e, um numero derivado de cabeca com a coluna certa do lado.
+#
+# A mesma lista, com a CONTAGEM EXATA de linhas de cada arquivo e o motivo de cada uma, vive em
+# `tests/test_identidade_auditoria.py::CAMINHO_ABSOLUTO_LEGITIMO`, e as duas sao conferidas uma
+# contra a outra -- aqui o portao diz QUAIS arquivos, la a suite diz QUANTAS linhas. Linha nova
+# em qualquer um deles muda uma contagem e reprova nomeando o arquivo, que e o pino que torna um
+# permitido por arquivo aceitavel.
+CAMINHO_ABSOLUTO_PERMITIDO = {
+    "frontend/public/tutorial.html",
+    "frontend/src/App.jsx",
+    "scripts/build_portable.py",
+    "scripts/teste_pacote_limpo.py",
+    "scripts/teste_sandbox.ps1",
+    "src/safe_analytics/exportacao.py",
+    "tests/test_entregas.py",
+    "tests/test_exportacao.py",
+    "tests/test_identidade_auditoria.py",
+    "tests/test_plataforma.py",
+}
+
+# Por rotulo de padrao, os arquivos que podem carrega-lo. Rotulo que nao esta aqui nao tem permitido
+# nenhum, e e assim que a parte derivada e os padroes de segredo continuam valendo em todo arquivo.
+PERMITIDOS_POR_PADRAO = {
+    "caminho de maquina": CAMINHO_DE_MAQUINA_PERMITIDO,
+    "caminho absoluto de unidade": CAMINHO_ABSOLUTO_PERMITIDO,
+}
+
 
 def check_path(path: str) -> str | None:
     pure = PurePosixPath(path)
@@ -210,7 +288,7 @@ def check_content(content: bytes, path: str = "", raiz: Path | None = None) -> s
     if len(content) > MAX_BYTES:
         return "arquivo maior que 1 MB"
     for label, pattern in SECRET_PATTERNS.items():
-        if label == "caminho de maquina" and path in CAMINHO_DE_MAQUINA_PERMITIDO:
+        if path in PERMITIDOS_POR_PADRAO.get(label, frozenset()):
             continue  # declarado acima, com motivo, e com a contagem presa pela suite
         if pattern.search(content):
             return label

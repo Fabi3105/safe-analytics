@@ -556,15 +556,21 @@ FURO_DO_NOME_NU_DE_PASTA = (
     "nome NU de pasta, SEM letra de unidade, nao e detectado por nada: nem pelo padrao congelado nem "
     "pela sonda do inventario. Qualquer palavra pode ser nome de pasta, e `split('umapasta/')` ou "
     "`Path('umapasta') / 'dados'` sao indistinguiveis de codigo legitimo. MEDIDO no head final, com "
-    "a arvore conferida limpa: a sonda de caminho absoluto com letra de unidade casa em 9 arquivos "
-    "versionados, 21 linhas, TODAS legitimas e todas declaradas em `CAMINHO_ABSOLUTO_LEGITIMO` -- "
+    "a arvore conferida limpa: a sonda de caminho absoluto casa em 10 arquivos versionados, 35 "
+    "linhas, TODAS legitimas e todas declaradas em `CAMINHO_ABSOLUTO_LEGITIMO` -- e 35 e a SOMA "
+    "DA COLUNA daquele dicionario, doze linhas abaixo, e nao um numero derivado a parte: a "
+    "primeira versao desta frase dizia 22, que era a medida de ANTES das cenas novas, e o "
+    "arquivo se contradizia sozinho -- o texto de "
+    "exemplo de caminho de rede no tutorial, "
     "`C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do campo de pasta na tela, os "
     "caminhos sinteticos do classificador de destino e da rota de pasta, e o caminho de exemplo do "
     "pacote do Power Query. Padrao generico sobre isso gritaria no legitimo e acabaria desligado, que "
     "e o mesmo motivo de `.venv` estar fora do congelado. "
-    "O FURO ENCOLHEU e o texto diz o tamanho de agora: caminho COM letra de unidade passou a ter "
-    "pino -- o inventario acima reprova qualquer um novo, declarado ou nao, em qualquer arquivo "
-    "versionado. O que sobra sem testemunha nenhuma e so a forma sem letra de unidade. "
+    "O FURO ENCOLHEU DE NOVO, e o texto diz o tamanho de agora: caminho com letra de unidade e "
+    "caminho de rede passaram a ter pino NAS DUAS PORTAS -- o portao de commit os reprova antes de "
+    "o commit existir, com permitido declarado por arquivo, e o inventario acima reprova linha nova "
+    "dentro dos dez arquivos permitidos. O que sobra sem testemunha nenhuma e so a forma sem letra "
+    "de unidade. "
     "Condicao de saida: nao sai -- a deteccao generica de nome nu nao existe sem reprovar o legitimo."
 )
 
@@ -585,14 +591,17 @@ CAMINHO_DE_MAQUINA_DECLARADO = {
         "Toolbox nao. Anteriores a esta rodada, sem nome de maquina nem de usuario real.",
     ),
     "tests/test_identidade_auditoria.py": (
-        7,
-        "este arquivo DEFINE o padrao congelado e MEDE as duas pontas dele: os sete casos positivos "
-        "-- caminho de usuario Windows, de usuario Linux, as "
-        "duas formas de caminho completo de pasta de workspace, o caso do furo, e os dois que "
-        "afirmam que o permitido vale SO no arquivo declarado. Varrer o proprio definidor procurando "
-        "o que ele define reprovaria por definicao, e tirar os casos positivos deixaria a guarda "
-        "verde sem nunca ter provado que pega o que promete. O que este arquivo NAO carrega, e nao "
-        "pode: nome de maquina nem nome de pasta -- a parte derivada nunca e escrita.",
+        13,
+        "este arquivo DEFINE o padrao congelado e MEDE as duas pontas dele: caminho de usuario "
+        "Windows, caminho de usuario Linux, as duas formas de caminho completo de pasta de "
+        "workspace, o caso do furo, os dois que afirmam que o permitido vale SO no arquivo "
+        "declarado, as tres cenas da bateria do padrao NOVO que tem de continuar saindo pelo rotulo "
+        "ANTIGO, e a tabela das formas vazadas que nenhum permitido pode reabrir. Varrer o proprio "
+        "definidor procurando o que ele define reprovaria por definicao, e tirar os casos positivos "
+        "deixaria a guarda verde sem nunca ter provado que pega o que promete. Subiu de 7 para 13 "
+        "nesta rodada, e cada linha nova e uma cena de teste com valor INVENTADO: o que este arquivo "
+        "NAO carrega, e nao pode, e nome de maquina, nome de pasta de trabalho ou valor historico de "
+        "um vazamento real -- a parte derivada nunca e escrita e o valor que vazou nao se copia.",
     ),
 }
 
@@ -771,30 +780,57 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
 # MEDIDA, na mesma forma que `CAMINHO_DE_MAQUINA_DECLARADO` ja usa -- contagem exata por arquivo,
 # motivo escrito em cada um, e zero nao declaradas.
 #
-# A sonda e mais larga que o padrao do portao DE PROPOSITO, e ela nao entra no portao: as ocorrencias
-# abaixo sao todas legitimas, e padrao que grita no legitimo acaba desligado. O que esta tabela faz e
-# outra coisa -- ela prende o INVENTARIO, para caminho absoluto novo em qualquer arquivo versionado
-# mudar uma contagem e reprovar nomeando o arquivo.
+# A ASSIMETRIA ENTRE AS DUAS PORTAS FECHOU NESTA RODADA, e e por isso que o bloco abaixo mudou.
 #
-# ASSIMETRIA ENTRE AS DUAS PORTAS, e a condicao que a torna aceitavel, dita junto porque sem ela a
-# frase seria mais larga que o medido: para ESTE eixo a suite pega mais que o portao de commit --
-# caminho com letra de unidade passa pelo gancho e e a suite que o reprova depois. Isso so e
-# inofensivo PORQUE `main` e alcancada apenas por PR, e toda PR roda a suite no CI.
+# Ate aqui a sonda existia SO na suite, de proposito, com o argumento de que as ocorrencias que ela
+# acha sao todas legitimas e padrao que grita no legitimo acaba desligado. O custo estava escrito e
+# era real: caminho com letra de unidade passava pelo gancho de commit e so a suite o reprovava
+# depois, e isso so seria inofensivo se `main` fosse alcancada apenas por PR -- condicao que este
+# repositorio NUNCA teve, porque `main` nao tem protecao de branch. Um push direto pulava a suite
+# inteira, e a porta mais larga era justamente a que nao rodava.
 #
-# A condicao nao esta garantida: este repositorio NAO tem protecao de branch em `main`. Enquanto nao
-# tiver, um push direto em `main` pula a suite inteira, e ai a porta mais larga e justamente a que
-# nao roda. A divida de protecao de branch e do coordenador com o dono e ainda nao foi decidida; no
-# dia em que a resposta for "nao", esta assimetria deixa de ser inofensiva e o inventario precisa de
-# outra casa.
+# MEDIDO nesta rodada, e e a medida que desarma o argumento original: o padrao congelado so casa
+# caminho de unidade QUE PASSE POR `Users`, entao unidade nua e caminho de rede passavam pelas duas
+# portas -- e foi essa a forma dos dois vazamentos desta serie. O universo estava certo e o padrao
+# errado.
+#
+# Entao a sonda VIROU PADRAO DO PORTAO, com rotulo e permitido proprios
+# (`guard_commit.SECRET_PATTERNS["caminho absoluto de unidade"]` e `CAMINHO_ABSOLUTO_PERMITIDO`), e
+# o que esta tabela faz continua sendo a outra metade: ela prende o INVENTARIO -- quantas linhas em
+# cada arquivo --, para caminho absoluto novo em arquivo JA PERMITIDO mudar uma contagem e reprovar
+# nomeando o arquivo. Sem esta tabela o permitido por arquivo seria cego dentro daqueles dez
+# arquivos; com ela, cada linha nova ali e decisao para tomar na hora.
+#
+# E o permitido e de ROTULO SEPARADO pelo motivo medido em
+# `test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada`: arquivo permitido aqui continua
+# varrido pelo padrao congelado, entao nenhuma destas dez permissoes reabre a forma que vazou.
 #
 # Antes do item 6 desta rodada havia SETE linhas que eram estrutura local de verdade, em tres
 # arquivos: `scripts/preparar_malhas.py` (docstring e os dois defaults de `sys.argv`),
 # `scripts/validar_estudos.py` (duas constantes de modulo) e `VALIDACAO.md` (a raiz, em prosa). As
 # tres saíram: a pasta passa a vir de argumento ou de `SAFE_ANALYTICS_DADOS`, e a ausencia dela e
 # erro nomeado. Hoje sao ZERO reais contra as legitimas abaixo.
-SONDA_DE_CAMINHO_ABSOLUTO = r"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}"
+# A expressao, igual byte a byte a do portao. Duas alternativas: caminho absoluto de UNIDADE e
+# caminho de REDE (UNC). As duas escolhas estreitas estao medidas no comentario do portao -- o
+# `{2,}` impede que o padrao case `class C:` seguido de barra num fonte sintetico e que case o
+# proprio padrao de URL do portao; a negativa antes do UNC impede que ele case barra de escape
+# (`.venv` com duas barras, `..` com duas barras, classe de regex), que era 17 das 19 ocorrencias
+# da arvore quando o padrao de rede foi medido sem ela.
+SONDA_DE_CAMINHO_ABSOLUTO = (
+    r"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}|"
+    r"(?<![\\A-Za-z0-9_.:-])\\{2,4}[A-Za-z0-9][A-Za-z0-9._-]{1,62}\\{1,2}[A-Za-z0-9]"
+)
 
 CAMINHO_ABSOLUTO_LEGITIMO = {
+    "frontend/public/tutorial.html": (
+        1,
+        "o texto do tutorial que ENSINA a digitar um endereco de servidor no campo de destino, para "
+        "o arquivo ir direto para a pasta aprovada pela empresa em vez de passar pelo pen drive. E "
+        "a forma de um caminho de rede escrita como exemplo, com servidor e compartilhamento "
+        "genericos; nao e servidor de empresa nenhuma. Entrou no inventario nesta rodada, com a "
+        "alternativa de caminho de rede: antes dela o padrao nao via caminho de rede em lugar "
+        "nenhum.",
+    ),
     "frontend/src/App.jsx": (
         1,
         "texto de EXEMPLO do campo de pasta na tela (`placeholder`): mostra ao usuario a forma de um "
@@ -833,11 +869,18 @@ CAMINHO_ABSOLUTO_LEGITIMO = {
         "`exportacao.py` gera, e tirar a citacao deixaria a asercao sem o que afirmar.",
     ),
     "tests/test_identidade_auditoria.py": (
-        6,
-        "este arquivo DEFINE a sonda e os casos positivos do padrao congelado: a expressao da sonda, "
-        "o motivo desta tabela e o de `teste_pacote_limpo`, que citam `C:\\Windows`, e os tres casos que afirmam que caminho de "
-        "usuario e caminho completo de workspace reprovam. Varrer o definidor procurando o que ele "
-        "define reprovaria por definicao.",
+        19,
+        "este arquivo DEFINE a sonda, que desde esta rodada e tambem o padrao do portao, e MEDE as "
+        "duas pontas dela: a expressao, o motivo desta tabela e o de `teste_pacote_limpo` (que citam "
+        "`C:\\Windows`), os casos positivos do padrao congelado, as doze cenas da bateria do padrao "
+        "novo -- unidade nua em docstring, em default de argumento e em constante, caminho de rede "
+        "nu e escapado, servidor com hifen e ponto, barra para a frente, letra minuscula --, as duas "
+        "cenas do furo declarado e a cena do controle positivo do permitido. Varrer o definidor "
+        "procurando o que ele define reprovaria por definicao, e tirar as cenas deixaria a guarda "
+        "verde sem nunca ter provado que pega o que promete. Subiu de 6 para 19 nesta rodada, e "
+        "TODO valor novo e inventado e neutro: nenhuma pasta, nenhum servidor e nenhuma rodada de "
+        "captura real entra aqui, porque copiar o valor historico cometeria, dentro da bateria, o "
+        "vazamento que ela mede.",
     ),
     "tests/test_plataforma.py": (
         2,
@@ -909,6 +952,213 @@ def test_o_inventario_de_caminho_absoluto_esta_medido_arquivo_por_arquivo():
         )
 
 
+# ------------------------------------------------------------------------------------------------
+# A BATERIA DO PADRAO NOVO: as cenas que tem de reprovar, as que tem de passar, e o furo que sobra
+# ------------------------------------------------------------------------------------------------
+#
+# TODO VALOR AQUI E INVENTADO E NEUTRO. As formas sao as dos dois vazamentos desta serie; os valores
+# nao sao. Copiar o valor historico para dentro do repositorio cometeria, dentro da bateria, o
+# vazamento que ela mede -- e e por isso que a pasta, o servidor e o numero de rodada abaixo nao
+# existem em maquina nenhuma.
+#
+# Cada cena diz o VEREDITO ESPERADO E O MOTIVO, e nao um booleano: cena que reprova pelo rotulo
+# errado conta como cena que nao reprova. Foi assim que a forma de unidade nua ficou tres rodadas
+# "coberta" -- o portao reprovava alguma coisa em volta, e ninguem olhou qual rotulo era.
+CENAS_DE_CAMINHO_ABSOLUTO = (
+    # As quatro que o portao DEIXAVA PASSAR ate esta rodada, e que sao a forma dos dois incidentes.
+    (r"guardada em D:\Pasta-de-dados\13_Conjunto_Qualquer.", "caminho absoluto de unidade",
+     "docstring com unidade nua: a forma do primeiro incidente, que ficou 11 dias publica"),
+    (r'alvo = sys.argv[1] if len(sys.argv) > 1 else r"D:\Pasta-de-dados\13_Conjunto_Qualquer"',
+     "caminho absoluto de unidade",
+     "default de argumento com unidade nua: a mesma linha, na forma que de fato vazou"),
+    (r"BASE = r'E:\Pasta-exemplo\Contabil\2026'", "caminho absoluto de unidade",
+     "constante de modulo com outra letra de unidade: a unidade nao precisa ser a do perfil"),
+    (r"share = r'\\servidor01\compartilhado$'", "caminho absoluto de unidade",
+     "caminho de rede: nenhuma das duas portas via esta forma antes desta rodada"),
+    # As tres que o padrao congelado JA reprovava, e que tem de continuar reprovando COM O MESMO
+    # ROTULO -- se elas passassem a sair como "caminho absoluto de unidade", o rotulo novo teria
+    # engolido o antigo e a mensagem de falha mandaria a pessoa para a lista de permitidos errada.
+    (r"x = r'C:\Users\Maria\dados'", "caminho de maquina",
+     "caminho de usuario do Windows: continua no rotulo antigo, que e o que tem a lista certa"),
+    (r"x = '/home/joao/dados'", "caminho de maquina",
+     "caminho de usuario de Linux: nao tem letra de unidade, entao so o padrao congelado o pega"),
+    (r"x = r'D:\orca\workspaces\projeto'", "caminho de maquina",
+     "caminho completo de pasta de workspace: os dois padroes casam, e o congelado vem primeiro"),
+    # A legitima, que tem de continuar passando: guarda que grita no legitimo acaba desligada.
+    (r"Uso:  .venv\Scripts\python.exe scripts\e2e.py", None,
+     "caminho RELATIVO do interpretador do projeto, escrito na linha de uso de quatro scripts"),
+    # E as cenas novas desta rodada, que a tabela do relatorio nao tinha.
+    (r"DESTINO = " + '"' + r"\\\\servidor02\\publico" + '"', "caminho absoluto de unidade",
+     "caminho de rede ESCAPADO dentro de uma string Python: a forma em que ele de fato se escreve"),
+    (r"share = r'\\srv-arq.local\dados'", "caminho absoluto de unidade",
+     "servidor com hifen e ponto no nome: o padrao nao pode parar no primeiro caractere estranho"),
+    (r"BASE = 'D:/Pasta-exemplo/sub'", "caminho absoluto de unidade",
+     "unidade com barra para a frente, que e como o Python costuma escrever caminho do Windows"),
+    (r"BASE = r'd:\pasta-exemplo\sub'", "caminho absoluto de unidade",
+     "letra de unidade em minuscula: o padrao e insensivel a caixa, e ninguem escreve so maiuscula"),
+    (r"caminho = Path(__file__).resolve().parents[1]", None,
+     "a forma CERTA de derivar caminho neste repositorio: tem de passar, senao ninguem a usa"),
+    (r"SPACES = " + '"' + r"[\\s\\u00a0]+" + '"', None,
+     "classe de regex com barra de escape dobrada: nao e caminho de rede, e havia 17 assim na arvore"),
+    (r'arquivos = {"python/python312._pth": b"python312.zip\n.\n..\\lib\n..\\app\n"}', None,
+     "caminho RELATIVO com barra dobrada dentro de uma string: `..` nao e nome de servidor"),
+    (r'"class C:\n    PADRAO = x\n"', None,
+     "fonte Python sintetico dentro de uma string: `C:` seguido de `\\n` nao e caminho de unidade, e "
+     "e por isso que o padrao exige dois caracteres de nome depois da barra"),
+)
+
+# O QUE O PADRAO NOVO NAO VE, medido e com condicao de saida -- lacuna declarada, nao frase de
+# cobertura. As duas formas abaixo sao reais e passam; elas estao aqui porque furo medido e divida
+# com endereco, e furo calado e surpresa.
+FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE = {
+    "primeiro segmento de um caractere": (
+        r"BASE = r'D:\x\y'",
+        "o padrao exige DOIS caracteres de nome depois da barra, e essa exigencia nao e enfeite: sem "
+        "ela ele casa `class C:` seguido de barra-n dentro de um fonte sintetico e casa o proprio "
+        "padrao de URL com senha do portao, isto e, o portao passaria a precisar de permissao para "
+        "si mesmo. Uma pasta de raiz com UMA letra escapa. Condicao de saida: nao sai sem um leitor "
+        "que saiba a diferenca entre texto e codigo, que nao se justifica aqui."
+    ),
+    "servidor de rede de um caractere": (
+        r"share = r'\\a\b'",
+        "o padrao exige servidor com pelo menos dois caracteres, pelo mesmo motivo: sem o minimo ele "
+        "casa barra de escape dobrada seguida de qualquer letra, que e a forma de 17 das 19 "
+        "ocorrencias da arvore. Servidor de rede de um caractere so escapa. Condicao de saida: nao "
+        "sai -- baixar o minimo reabre os 17 falsos positivos e a guarda acaba desligada."
+    ),
+}
+
+# As formas VAZADAS, que nenhum permitido pode reabrir. Elas existem como tabela porque o teste de
+# baixo as roda contra TODO arquivo da lista de permitidos, um por um.
+FORMAS_VAZADAS_QUE_NAO_PODEM_REABRIR = (
+    (rb"x = r'C:\Users\Maria\dados'", "caminho de maquina"),
+    (rb"x = '/home/joao/dados'", "caminho de maquina"),
+    (rb"x = r'D:\orca\workspaces\projeto'", "caminho de maquina"),
+)
+
+
+def test_a_bateria_do_caminho_absoluto_mede_as_duas_pontas():
+    """EIXO: unidade nua e caminho de rede reprovam no PORTAO, e o legitimo continua passando.
+
+    Motivo esperado, se falhar: o padrao novo saiu do portao, encolheu, ou engoliu o rotulo antigo.
+    As quatro primeiras cenas sao as que o portao DEIXAVA PASSAR ate esta rodada, e sao a forma dos
+    dois caminhos que de fato ficaram publicos nesta serie.
+
+    O veredito conferido e o ROTULO, nao um booleano: cena que reprova pelo rotulo errado manda quem
+    for consertar para a lista de permitidos errada, e la ela seria permitida por engano.
+    """
+    from guard_commit import check_content
+
+    erradas = []
+    for cena, esperado, motivo in CENAS_DE_CAMINHO_ABSOLUTO:
+        medido = check_content(cena.encode("utf-8"))
+        if medido != esperado:
+            erradas.append((motivo, esperado, medido))
+        assert len(motivo) > 40, f"cena sem motivo escrito: {motivo!r}"
+    assert not erradas, (
+        "cena da bateria com veredito errado (motivo, esperado, medido):\n"
+        + "\n".join(f"  {m}\n      esperado {e!r}, medido {d!r}" for m, e, d in erradas)
+    )
+    # A BATERIA TEM DE TER OLHADO dos dois lados: so reprovacoes mede um padrao largo demais, e so
+    # aprovacoes mede um padrao morto.
+    assert sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is not None) >= 11
+    assert sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is None) >= 5
+
+
+def test_o_furo_do_caminho_absoluto_esta_declarado_e_medido():
+    """O que o padrao novo NAO ve, afirmado como lacuna em vez de prometido como cobertura.
+
+    Motivo esperado, se falhar: ou a deteccao dessas formas apareceu (bom: tire a entrada do furo e
+    mova a cena para a bateria), ou o furo deixou de descrever a medida.
+    """
+    from guard_commit import check_content
+
+    for forma, (cena, motivo) in FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE.items():
+        assert check_content(cena.encode("utf-8")) is None, (
+            f"{forma}: a cena do furo passou a ser detectada. Se a deteccao existe agora, o furo tem "
+            "de sair daqui e a cena vira caso positivo da bateria."
+        )
+        assert len(motivo) > 150, f"{forma}: motivo curto demais para um furo declarado"
+        assert "ondicao de saida" in motivo, f"{forma}: furo sem condicao de saida"
+
+
+def test_o_portao_e_a_sonda_de_caminho_absoluto_usam_o_mesmo_padrao():
+    """As duas portas cobram a MESMA forma, e sobre o MESMO conjunto de arquivos.
+
+    Motivo esperado, se falhar: o padrao de caminho absoluto saiu do portao, ou os dois divergiram,
+    ou uma das duas listas de permitido ganhou um arquivo que a outra nao tem. Padrao em dois lugares
+    que discordam deixa uma das duas portas aberta -- e este eixo passou tres rodadas com a porta do
+    gancho aberta justamente porque a sonda morava so aqui.
+    """
+    from guard_commit import CAMINHO_ABSOLUTO_PERMITIDO, PERMITIDOS_POR_PADRAO, SECRET_PATTERNS
+
+    assert "caminho absoluto de unidade" in SECRET_PATTERNS, (
+        "o portao de commit perdeu o padrao de caminho absoluto de unidade. Ele e o que pega a linha "
+        "ANTES de ela entrar, e e a forma dos dois vazamentos desta serie."
+    )
+    assert (SECRET_PATTERNS["caminho absoluto de unidade"].pattern.decode("utf-8")
+            == SONDA_DE_CAMINHO_ABSOLUTO), (
+        "o padrao do portao divergiu da sonda desta guarda. O portao diz QUAIS arquivos podem "
+        "carregar a forma e a sonda diz QUANTAS linhas em cada um: expressoes diferentes fariam as "
+        "duas contarem coisas diferentes, e a contagem deixaria de prender o permitido."
+    )
+    assert CAMINHO_ABSOLUTO_PERMITIDO == set(CAMINHO_ABSOLUTO_LEGITIMO), (
+        f"o portao permite {sorted(CAMINHO_ABSOLUTO_PERMITIDO)} e esta guarda declara "
+        f"{sorted(CAMINHO_ABSOLUTO_LEGITIMO)}. Arquivo permitido no portao e nao declarado aqui "
+        "carrega a forma sem contagem que o prenda, que e um permitido cego."
+    )
+    # E as duas listas de permitido sao SEPARADAS. Fundi-las e exatamente o erro que o teste de
+    # baixo mede, e aqui fica a forma dele: rotulo com permitido proprio, nao um permitido global.
+    # Igualdade de CONTEUDO, e nao identidade de objeto: a mutacao que funde as duas listas escreve
+    # `A | B` nas duas chaves, que sao objetos diferentes com o mesmo conteudo. Medido na bateria --
+    # com `is not` esta asercao ficava verde debaixo da propria mutacao que ela existe para pegar.
+    assert (PERMITIDOS_POR_PADRAO["caminho de maquina"]
+            != PERMITIDOS_POR_PADRAO["caminho absoluto de unidade"]), (
+        "as duas listas de permitido viraram a mesma. Cada permitido de caminho absoluto passaria a "
+        "cegar aquele arquivo tambem para caminho de usuario e para pasta de workspace."
+    )
+
+
+def test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada():
+    """EIXO: nenhum dos permitidos novos deixa passar o que o padrao congelado pega.
+
+    Motivo esperado, se falhar: os dois rotulos foram fundidos, ou um arquivo entrou na lista errada.
+    Permitido largo demais e falha aberta, e falha aberta e pior que guarda ausente -- a pessoa que
+    ve o arquivo na lista acredita que ele foi pensado.
+
+    Dez arquivos ganharam permissao para carregar caminho absoluto de unidade nesta rodada. Nenhum
+    deles tem motivo para ficar cego a caminho de usuario, a caminho de Linux ou a pasta de
+    workspace, e este caso afirma isso ARQUIVO POR ARQUIVO em vez de confiar no desenho.
+    """
+    from pathlib import Path as _Path
+
+    from guard_commit import CAMINHO_ABSOLUTO_PERMITIDO, check_content
+
+    raiz = _Path(__file__).resolve().parents[1]
+    reabertas = []
+    for arquivo in sorted(CAMINHO_ABSOLUTO_PERMITIDO):
+        for cena, rotulo in FORMAS_VAZADAS_QUE_NAO_PODEM_REABRIR:
+            if arquivo in __import__("guard_commit").CAMINHO_DE_MAQUINA_PERMITIDO:
+                continue  # este arquivo ja tinha permissao declarada e contada no outro inventario
+            medido = check_content(cena, arquivo, raiz)
+            if medido != rotulo:
+                reabertas.append((arquivo, rotulo, medido))
+    assert not reabertas, (
+        "permitido de caminho absoluto que REABRIU uma forma vazada (arquivo, esperado, medido):\n"
+        + "\n".join(f"  {a}: esperado {e!r}, medido {d!r}" for a, e, d in reabertas)
+    )
+    # E o controle positivo do proprio permitido: a forma permitida PASSA no arquivo declarado e
+    # REPROVA em qualquer outro. Permissao que valesse em toda parte nao seria permissao.
+    declarado = sorted(CAMINHO_ABSOLUTO_PERMITIDO)[0]
+    cena = rb"BASE = r'E:\Pasta-exemplo\Contabil\2026'"
+    assert check_content(cena, declarado, raiz) is None, (
+        f"o permitido nao vale no arquivo declarado ({declarado}); entao ele nao pode ser comitado"
+    )
+    assert check_content(cena, "src/safe_analytics/service.py", raiz) == "caminho absoluto de unidade", (
+        "o permitido passou a valer fora do arquivo declarado"
+    )
+
+
 def test_os_dois_portoes_concordam_sobre_quais_arquivos_tambem():
     """EIXO: nenhum arquivo versionado pode ser reprovado pelo portao e invisivel a esta varredura.
 
@@ -927,37 +1177,50 @@ def test_os_dois_portoes_concordam_sobre_quais_arquivos_tambem():
     """
     from pathlib import Path as _Path
 
-    from guard_commit import CAMINHO_DE_MAQUINA_PERMITIDO, check_content
+    from guard_commit import (CAMINHO_ABSOLUTO_PERMITIDO, CAMINHO_DE_MAQUINA_PERMITIDO,
+                              PERMITIDOS_POR_PADRAO, SECRET_PATTERNS, check_content)
 
     raiz = _Path(__file__).resolve().parents[1]
     universo = _universo_de_texto()
+    # POR ROTULO, e nao so pelo veredito do portao. `check_content` aplica o permitido e devolve o
+    # PRIMEIRO rotulo que casa: um arquivo que carregasse as duas formas sairia so com a primeira, e
+    # a permissao da segunda ficaria sem ninguem a conferir. Entao aqui o cruzamento e padrao a
+    # padrao, cada um contra a lista DAQUELE rotulo -- que e a forma que o permitido tem desde que
+    # ele deixou de ser um so.
     reprovados: dict[str, str] = {}
     for nome in universo:
         try:
             bruto = (raiz / nome).read_bytes()
         except OSError:
             continue
-        # O portao com o caminho REAL: e assim que ele roda no gancho, arquivo por arquivo.
+        for rotulo, padrao in SECRET_PATTERNS.items():
+            if nome in PERMITIDOS_POR_PADRAO.get(rotulo, frozenset()):
+                continue
+            if padrao.search(bruto):
+                reprovados[nome] = rotulo
+        # E o portao com o caminho REAL: e assim que ele roda no gancho, arquivo por arquivo.
         veredito = check_content(bruto, nome, raiz)
         if veredito is not None:
             reprovados[nome] = veredito
 
-    nao_declarados = {nome: v for nome, v in reprovados.items()
-                      if nome not in CAMINHO_DE_MAQUINA_PERMITIDO}
-    assert not nao_declarados, (
+    assert not reprovados, (
         "arquivo versionado que o PORTAO DE COMMIT reprova e que esta varredura nao declara:\n"
-        + "\n".join(f"  {nome}: {veredito}" for nome, veredito in sorted(nao_declarados.items()))
+        + "\n".join(f"  {nome}: {veredito}" for nome, veredito in sorted(reprovados.items()))
         + "\n\nOs dois portoes tem de concordar sobre QUAIS ARQUIVOS, e nao so sobre qual padrao. "
           "Enquanto nao concordam, a suite fica verde em cima de um arquivo que o commit bloqueia, e "
           "quem tocar nele descobre no meio de outro trabalho -- e desliga o portao."
     )
     # E o outro sentido: arquivo permitido no portao tem de estar DENTRO do universo que a varredura
-    # olha, senao a permissao vale sobre algo que ninguem conta.
-    fora_do_universo = sorted(set(CAMINHO_DE_MAQUINA_PERMITIDO) - set(universo))
+    # olha, senao a permissao vale sobre algo que ninguem conta. Vale para as DUAS listas.
+    fora_do_universo = sorted((set(CAMINHO_DE_MAQUINA_PERMITIDO) | set(CAMINHO_ABSOLUTO_PERMITIDO))
+                              - set(universo))
     assert not fora_do_universo, (
         f"arquivo permitido no portao que a varredura nem olha: {fora_do_universo}. A permissao "
         "existe para ser contada, e contagem sobre arquivo invisivel nao prende nada."
     )
+    # E a guarda tem de ter OLHADO por rotulo: sem permissao nenhuma exercitada, o cruzamento acima
+    # passaria por nao haver nada para cruzar.
+    assert len(CAMINHO_ABSOLUTO_PERMITIDO) >= 10 and len(CAMINHO_DE_MAQUINA_PERMITIDO) >= 3
     # E a guarda tem de ter OLHADO: o universo inclui os tipos que nao sao `.py`, que e onde a
     # divergencia morava.
     assert any(not nome.endswith(".py") for nome in CAMINHO_DE_MAQUINA_PERMITIDO), (
