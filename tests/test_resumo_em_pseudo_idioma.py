@@ -174,7 +174,15 @@ class Geracao(NamedTuple):
 # (decisao do dono de 2026-12-15), e muda-lo aqui mediria outra coisa.
 CONVENCAO_DO_PSEUDO = formato.Convencao(
     milhar="_", decimal="'", data="%Y.%m.%d", data_hora="%Y.%m.%d %H:%M",
-    carimbo="%Y-%m-%d %H:%M:%S", csv_separador=";", csv_decimal="'", csv_bom=True)
+    carimbo="%Y-%m-%d %H:%M:%S", csv_separador=";", csv_decimal="'", csv_bom=True,
+    # O pseudo-idioma NAO agrupa sempre, e isso e escolha do instrumento: ele existe para medir TEXTO,
+    # e o agrupamento por convencao de idioma tem prova propria (`tests/test_formato.py`, nos dois
+    # runtimes). Com `agrupa_sempre=True` aqui, os sitios com `milhar=False` passariam a agrupar no
+    # artefato em `xx` e a comparacao de (ii) mediria duas mudancas de uma vez.
+    #
+    # O campo e OBRIGATORIO: `Convencao` nao tem padrao, de proposito, para que idioma novo tenha de
+    # dizer o que faz. Este `False` e a resposta do pseudo-idioma, escrita em voz alta.
+    agrupa_sempre=False)
 
 
 def test_a_convencao_do_pseudo_idioma_nao_colide_com_a_do_portugues():
@@ -867,8 +875,14 @@ ALCANCE_DO_PSEUDO = {
     # CHEGOU AO ARTEFATO. Os dois numeros sao diferentes de proposito e a diferenca e o achado:
     # `build_business` chama as doze regras dentro de `try`, entao as doze executam -- e so TRES
     # produzem conclusao nas quatro bases do golden.
-    "funcoes_do_recorte": 51,
-    "funcoes_alcancadas": 31,
+    # 51 -> 53 no passo 7: `sigilo.protect_view` e a constante da chave dela entraram no recorte.
+    "funcoes_do_recorte": 53,
+    # 31 -> 32 no passo 7: `sigilo.protect_view` entrou no recorte e o rastreio o ve, porque o servico
+    # o CHAMA em toda geracao. O alcance aqui e de CHAMADA: nenhuma base do golden liga o minimo de
+    # grupo (`minimo_celula`), entao `protect_view` devolve a copia de exibicao na primeira linha e a
+    # nota de protecao NAO chega a entregavel nenhum destas cinco bases. Quem prende o texto dela e
+    # `tests/test_grupos_pequenos.py`, que liga a protecao e le o documento.
+    "funcoes_alcancadas": 32,
     "conclusoes_no_recorte": 12,
     # 3 ate a rodada 1 da auditoria da PR #13. A quinta base do golden (`categorias`) entrou para
     # alcancar os dois sitios de juncao, e ela trouxe `_categories` junto: o alcance de (P1) subiu de

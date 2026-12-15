@@ -1143,9 +1143,11 @@ TOTAL_SEM_MILHAR = 21
 # 5754e46 que escrevia o numero com `str()` ou com f-string sem agrupamento:
 #   negocio.py: a contagem de categorias (`{len(rows)}`), os registros e os meses do limite de meses
 #               incompletos (`{period['linhas_excluidas']}`, `{len(...)}`) e o ANO do rotulo de mes;
-#   report.py:  o ANO das duas pontas da janela do periodo.
-ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "report.py": 2}
-TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 6
+#   report.py:  o ANO das duas pontas da janela do periodo;
+#   sigilo.py:  o minimo de grupo e o total de linhas ocultadas da nota de protecao (`{minimum}` e
+#               `{total}` na forma antiga).
+ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "report.py": 2, "sigilo.py": 2}
+TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 8
 
 
 def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dict[str, int]:
@@ -1235,7 +1237,7 @@ def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
             if any(palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant)
                    and palavra.value.value is False for palavra in no.keywords):
                 por_nome += 1
-    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 27, (
+    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 29, (
         f"a contagem por NOME de funcao deu {por_nome} e as duas familias somam "
         f"{TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}. Se elas nao fecham, ha uma terceira "
         "familia (outro modulo com uma funcao de mesmo nome) que ninguem declarou."

@@ -230,8 +230,11 @@ def classe(literal: rec.Literal) -> str:
 # OS PINOS. Medidos em 5754e46 mais esta PR, por IGUALDADE -- nunca piso.
 # ------------------------------------------------------------------------------------------------
 RECORTE_MEDIDO = {
-    "modulos": 4,
-    "nomes": 51,                 # funcoes e constantes declaradas em RECORTE
+    # 4 -> 5 no passo 7: `sigilo.py` entrou com `protect_view` e com a constante que guarda a chave da
+    # nota de protecao de grupos pequenos. Ate `81b789b` essa nota era f-string em portugues fora do
+    # catalogo, e o plano do passo 6 a declarava como furo da classe (iv).
+    "modulos": 5,
+    "nomes": 53,                 # funcoes e constantes declaradas em RECORTE
     "funcoes_de_conclusao": 12,  # derivadas: as que chamam `_finding`
     "chamadas_de_conclusao": 15, # tres delas chamam duas vezes
     "fecho_do_relatorio": 37,    # derivado de build_pdf/build_docx dentro de report.py
@@ -240,7 +243,8 @@ RECORTE_MEDIDO = {
 # Os numeros do PLANO eram teto e orientacao: ele cita "119 + 246 literais" por um criterio de
 # contagem diferente (constante `str` fora de docstring com duas palavras ou acento). Este e o
 # criterio de (P2) -- TODO literal com ao menos uma letra, f-string incluida -- e o numero e o medido.
-LITERAIS_MEDIDOS = 997
+# 997 ate o passo 6; 1012 com `sigilo.protect_view` e a constante dela no recorte.
+LITERAIS_MEDIDOS = 1012
 
 
 def _por_classe() -> dict[str, int]:
@@ -251,11 +255,13 @@ def _por_classe() -> dict[str, int]:
 
 
 CLASSES_MEDIDAS = {
-    # 180 antes desta rodada; os tres a mais sao as chaves novas da juncao por catalogo
-    # (negocio.categorias.lider, resumo.credito.parte e resumo.credito.separador).
-    CHAVE: 183,
+    # 180 na PR #13; os tres a mais eram as chaves novas da juncao por catalogo
+    # (negocio.categorias.lider, resumo.credito.parte e resumo.credito.separador). 184 no passo 7, com
+    # `sigilo.nota`. E TECNICO sobe 14 com os identificadores do corpo de `protect_view` ("resultado",
+    # "paineis", "minimo", "ocultadas"...), que sao chave de dicionario e nao texto de leitor.
+    CHAVE: 184,
     VALOR: 43,
-    TECNICO: 608,
+    TECNICO: 622,
     SQL: 75,
     ESTILO: 41,
     MARCACAO: 6,
@@ -499,8 +505,11 @@ def test_toda_chave_referenciada_existe_no_catalogo():
 # o sustente e a classe de defeito que esta serie ja pagou cinco vezes, e o marcador do README e a
 # cicatriz dela. Entao ele vira pino, por prefixo (para "214 continua 214" nao esconder uma chave que
 # trocou de familia) e por total.
-CHAVES_POR_PREFIXO = {"enum": 31, "lista": 3, "negocio": 116, "periodo": 14, "resumo": 50}
-CHAVES_MEDIDAS = 214
+CHAVES_POR_PREFIXO = {"enum": 31, "lista": 3, "negocio": 116, "periodo": 14, "resumo": 50,
+                      # A chave que o passo 7 acrescentou: a nota de protecao de grupos pequenos, que
+                      # ate `81b789b` era f-string em portugues dentro de `sigilo.py`.
+                      "sigilo": 1}
+CHAVES_MEDIDAS = 215
 
 
 def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
@@ -570,9 +579,11 @@ def test_as_formas_com_parenteses_sao_decisao_nos_dois_idiomas():
             )
     # E a gramatica CONTINUA tendo plural de verdade, usado por quem precisa dele: a decisao e sobre
     # estas duas chaves, nao sobre a regra. Sem isto, "nao usa plural" passaria verde num catalogo que
-    # tivesse perdido o plural inteiro.
+    # tivesse perdido o plural inteiro. Sao DUAS chaves com plural desde o passo 7: a segunda e
+    # `sigilo.nota`, que escolhe entre `linha` e `linhas` -- e ela nasceu ja com plural de verdade,
+    # porque a forma antiga dela ja era um `if total == 1` e nao um parentese.
     com_plural = {chave for chave, texto in CATALOGO.mensagens.items() if "plural" in texto}
-    assert com_plural == {"resumo.grupos_pequenos.aviso"}, (
+    assert com_plural == {"resumo.grupos_pequenos.aviso", "sigilo.nota"}, (
         f"as chaves com plural de verdade mudaram: {sorted(com_plural)}"
     )
 
@@ -1489,3 +1500,94 @@ def test_o_dado_par_da_correlacao_nao_e_a_mesma_classe_e_a_medida_diz_por_que():
         "`correlacao.py` entrou no recorte: entao o rotulo do par passou a ser desta PR, e o motivo "
         "declarado acima nao vale mais."
     )
+
+
+# ================================================================================================
+# O FURO QUE A PORTA DE `agrupa_sempre` NAO ALCANCA: `num_*` vivo montado com `str()`
+#
+# A decisao do dono de 2026-12-15 poe o agrupamento de milhar na CONVENCAO DO IDIOMA, e o mecanismo e
+# uma porta so -- `Convencao.agrupa_sempre`, honrada DENTRO de `formato.numero`. Quem nao passa por
+# `formato` nao e alcancado por ela, e isso esta MEDIDO: onze argumentos `num_*` de `report.py` sao
+# montados com `str(...)` e entregues direto a `t(...)`, na renderizacao.
+#
+# ELES NAO SAO O ESCOPO DESTA PR, e dizer isso e parte da medida. O que esta PR conserta e o numero
+# GRAVADO -- aquele que carrega a convencao de quem gravou para dentro do cofre, onde nenhum idioma de
+# saida o alcanca. Estes onze sao numero VIVO: eles saem na renderizacao, no idioma da analise, e o
+# unico defeito deles e nao agrupar o milhar em ingles. E defeito de SAIDA EM INGLES, e a superficie
+# que o mede e a da PR C (o anti-vazamento sobre os resumos em `en-US`), que nem existe ainda.
+#
+# ENTAO ELES FICAM DECLARADOS, com contagem exata, forma e condicao de saida -- e nao como prosa: a
+# condicao de saida que `report.small_note` carregava desde o passo 6 dizia "passo 7, o lote que decide
+# os `(s)` e o `grupo tem`/`grupos tem`", e esse lote JA FOI DECIDIDO (as duas formas ficam). Promessa
+# que sobrevive a decisao que ela esperava e promessa que ninguem mais vai cobrar.
+#
+# DOS ONZE, TRES PODEM PASSAR DE MIL na pratica, e a diferenca importa para quem for consertar: a
+# contagem de grupos pequenos (`small_note`), os apontamentos de qualidade e, marginalmente, o numero
+# de colunas. Os outros oito sao numero de pagina, numero de conclusao, versao dos dados, meses do
+# periodo, regras ativas do analista e o `MIN_GROUP` (constante, 30) -- nenhum deles chega a mil num
+# documento que alguem leia.
+ARGUMENTOS_VIVOS_COM_STR = {
+    "report.py": 11,
+}
+SAIDA_DOS_ARGUMENTOS_VIVOS = (
+    "PR C do passo 7, junto com o anti-vazamento do ingles: so la existe resumo em `en-US` para medir "
+    "o efeito, e o conserto de cada um e `formato.numero(n, 0, milhar=False, idioma=idioma)`, que em "
+    "portugues escreve exatamente o mesmo texto de hoje e em ingles agrupa pela convencao"
+)
+
+
+def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str]]]:
+    """Todo `num_*=str(...)` passado a uma chamada de mensagem, por arquivo. Derivado por `ast`.
+
+    A unidade e o ARGUMENTO e nao a linha: `report.small_note` monta dois (`num_quantidade` e
+    `num_minimo`) na mesma chamada, e contar linha diria um.
+    """
+    achados: dict[str, list[tuple[int, str]]] = {}
+    for caminho in sorted(PACOTE.glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call):
+                continue
+            chamada = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
+            if chamada not in CHAMADAS_DE_MENSAGEM:
+                continue
+            for palavra in no.keywords:
+                if not (palavra.arg or "").startswith("num_"):
+                    continue
+                valor = palavra.value
+                if isinstance(valor, ast.Call) and isinstance(valor.func, ast.Name) \
+                        and valor.func.id == "str":
+                    achados.setdefault(caminho.name, []).append((no.lineno, palavra.arg))
+    return achados
+
+
+def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida():
+    """Furo com nome e sem numero e a forma que "declarado" assume quando ninguem mede.
+
+    Motivo esperado, se falhar: um `num_*` novo passou a ser montado com `str(...)`, ou um dos onze
+    foi consertado. Consertado e bom -- a contagem desce e a linha desce junto. Novo e divida nova, e
+    ela tem de ser dita: em ingles aquele numero nao vai agrupar.
+
+    E A DIRECAO QUE IMPORTA MAIS: nenhum argumento `num_*` GRAVADO pode entrar nesta lista. O gravado
+    e o que esta PR conserta, e ele tem regra propria em (P4) -- string com digito reprova la. Aqui so
+    cabe numero VIVO, montado na renderizacao, e por isso a varredura e sobre chamadas de mensagem no
+    pacote inteiro e nao sobre o recorte.
+    """
+    medido = {arquivo: len(itens) for arquivo, itens in _argumentos_vivos_com_str().items()}
+    assert medido == ARGUMENTOS_VIVOS_COM_STR, (
+        f"os argumentos vivos montados com `str()` mudaram: medido {medido}, declarado "
+        f"{ARGUMENTOS_VIVOS_COM_STR}.\n{SAIDA_DOS_ARGUMENTOS_VIVOS}"
+    )
+    assert len(SAIDA_DOS_ARGUMENTOS_VIVOS) > 60
+    # E NENHUM DELES ESTA EM `negocio.py`: o modulo que GRAVA `args` no cofre nao pode ter nenhum, e e
+    # (P4) quem cobra isso por caso. Aqui a afirmacao e sobre o universo, para a declaracao nao virar
+    # abrigo do defeito que a PR conserta.
+    assert "negocio.py" not in medido, (
+        "um `num_*` de `negocio.py` voltou a ser montado com `str()`. `negocio.py` grava `args` no "
+        "cofre: string com digito ali e portugues gravado, e isso e o defeito que esta PR conserta."
+    )
+    # E O MECANISMO NAO OS ALCANCA, afirmado por valor em vez de narrado: `str(1400)` nao agrupa em
+    # idioma nenhum, e `formato.numero(1400, 0, milhar=False, idioma="en-US")` agrupa.
+    assert str(1400) == "1400"
+    assert formato.numero(1400, 0, milhar=False, idioma="en-US") == "1,400"
+    assert formato.numero(1400, 0, milhar=False) == "1400", "o conserto nao muda o portugues"

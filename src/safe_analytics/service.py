@@ -1303,7 +1303,7 @@ class Service:
             extension = "html" if formato == "html" else "zip"
             target, kind = self._export_target(analysis_id, doc, kind_name, extension, destino, nome, confirmado, sobrescrever)
             idioma = mensagens.idioma_da_analise(doc)
-            view = sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0))
+            view = sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0), idioma)
             work = Path(tempfile.mkdtemp(prefix="safe-analytics-saida-"))
             try:
                 progresso.step(20, "Montando o painel")
@@ -2237,7 +2237,8 @@ class Service:
         try:
             draft = work / f"relatorio.{formato}"
             progresso.step(15, "Montando gráficos e textos")
-            (build_pdf if formato == "pdf" else build_docx)(sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0)), theme, draft, resumo=resumo, idioma=mensagens.idioma_da_analise(doc))
+            idioma = mensagens.idioma_da_analise(doc)
+            (build_pdf if formato == "pdf" else build_docx)(sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0), idioma), theme, draft, resumo=resumo, idioma=idioma)
             progresso.step(92, "Salvando o arquivo")
             digest = deliver(draft, target, sobrescrever)
         finally:

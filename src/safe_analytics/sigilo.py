@@ -13,6 +13,14 @@ import copy
 import sqlglot
 from sqlglot import exp
 
+from . import formato, mensagens
+
+# A nota que a protecao escreve no limite da leitura. Ela e a UNICA frase deste modulo que chega ao
+# cliente, e desde o passo 7 ela mora no catalogo -- ate `81b789b` era f-string em portugues aqui
+# dentro, e por isso o resumo de uma analise em outra lingua a imprimiria em portugues no meio do
+# texto traduzido. `sigilo.protect_view` entrou no recorte de (P2) junto com ela.
+CHAVE_DA_NOTA = "sigilo.nota"
+
 SIZE_COLUMN = "__registros_do_grupo__"
 OPTIONS = (0, 3, 5, 10, 20)
 HIDDEN = None
@@ -56,8 +64,19 @@ def suppress(result: dict, minimum: int) -> tuple[dict, int]:
     return out, hidden
 
 
-def protect_view(view: dict, minimum: int) -> dict:
-    """Aplica a protecao a todos os paineis de uma copia de exibicao e anota o que foi ocultado."""
+def protect_view(view: dict, minimum: int, idioma: str = formato.IDIOMA_PADRAO) -> dict:
+    """Aplica a protecao a todos os paineis de uma copia de exibicao e anota o que foi ocultado.
+
+    `idioma` CHEGA POR PARAMETRO, como em todo o caminho migrado: a nota e texto do cliente, e quem
+    sabe o idioma e o servico, que o le uma vez de `doc["idioma"]`. A nota nao e campo gravado -- ela e
+    escrita sobre a copia de EXIBICAO --, entao nao ha forma antiga no cofre para preservar: o
+    portugues dela e o de `81b789b`, byte a byte, e e o golden que afirma isso.
+
+    OS DOIS NUMEROS NAO AGRUPAM, e isso reproduz a forma antiga (`{minimum}` e `{total}`, sem
+    `formato`): agrupar mudaria `1000` para `1.000` numa nota entregue. Em ingles eles agrupam, pela
+    convencao do idioma -- a decisao do dono de 2026-12-15 passa por `Convencao.agrupa_sempre`, dentro
+    de `formato`, sem este sitio escolher nada.
+    """
     if not minimum:
         return view
     results = (view.get("resultado") or {}).get("paineis") or {}
@@ -67,8 +86,11 @@ def protect_view(view: dict, minimum: int) -> dict:
         protected[panel_id], hidden = suppress(result, minimum)
         total += hidden
     view = {**view, "resultado": {**view["resultado"], "paineis": protected}}
-    note = (f"Proteção de grupos pequenos: números de grupos com menos de {minimum} registros foram ocultados "
-            f"({total} {'linha' if total == 1 else 'linhas'} em todos os painéis).")
+    note = mensagens.render(mensagens.especificacao(
+        CHAVE_DA_NOTA,
+        num_minimo=mensagens.numero(minimum, 0, milhar=False),
+        num_total=mensagens.numero(total, 0, milhar=False),
+        n_total=total), idioma)
     view["sigilo"] = {"minimo": minimum, "ocultadas": total, "nota": note}
     if view.get("negocio"):
         # Vai para os limites da leitura, que aparecem no relatorio, no resumo e no painel exportado.

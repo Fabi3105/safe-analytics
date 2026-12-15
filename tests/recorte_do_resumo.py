@@ -74,6 +74,14 @@ RECORTE: dict[str, tuple[str, ...]] = {
         "SEVERIDADE", "FAIXA",
     ),
     "identidade.py": ("rotulo", "para_documento", "rotulo_do_codigo", "_com_aviso"),
+    # O SITIO QUE ENTROU NO PASSO 7. `protect_view` escreve a nota de protecao de grupos pequenos, que
+    # vai para os limites da leitura e chega ao resumo, ao relatorio e ao painel exportado. Ate
+    # `81b789b` ela era f-string em portugues dentro de `sigilo.py`, e o plano do passo 6 a declarava
+    # como furo da classe (iv) -- texto que o resumo imprime e que nao estava no catalogo. Agora ela e
+    # `sigilo.nota`, e o corpo dela entra no recorte de (P2) junto.
+    # A constante entra junto: ela GUARDA a chave de catalogo, e um recorte que leia so o corpo da
+    # funcao deixaria o literal dela fora da particao -- o mesmo motivo de `CHAVES_DO_CABECALHO`.
+    "sigilo.py": ("protect_view", "CHAVE_DA_NOTA"),
 }
 
 
