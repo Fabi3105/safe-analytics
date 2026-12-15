@@ -327,6 +327,78 @@ def test_en_us_mantem_o_relogio_de_24_horas():
     assert formato.CONVENCOES["en-US"].data_hora.endswith("%H:%M")
 
 
+# ------------------------------------------------------------------------------------------------
+# 2b. AS DUAS NAO-MUDANCAS DELIBERADAS DO PASSO 7, presas por teste para ninguem "consertar" depois.
+#
+# Nenhuma das duas muda uma linha do produto. Elas existem AQUI, como caso executavel e docstring
+# datada, porque "decidimos manter" guardado so na memoria de quem decidiu e exatamente o que a
+# proxima pessoa desfaz de boa-fe, achando que esta consertando um descuido.
+# ------------------------------------------------------------------------------------------------
+
+def test_o_carimbo_utc_e_iso_nos_dois_idiomas_por_decisao():
+    """DECISAO DO DONO, 2026-12-15, NAO-MUDANCA DELIBERADA: o carimbo tecnico segue ISO em todo idioma.
+
+    A pergunta aberta desde o passo 5 era "o carimbo UTC se localiza em `en-US`?". A resposta e NAO:
+    ele e CARIMBO TECNICO, nao data de leitura, e o `UTC` escrito ao lado ja diz que nao e hora local.
+    Localiza-lo daria `12/31/2026 23:45:07` em ingles -- outra ordem, sem ganho nenhum para quem le, e
+    um instante que deixa de ser ordenavel como texto.
+
+    O campo ja era igual nos dois idiomas em `81b789b`, com o comentario "provisorio e declarado" ao
+    lado. O que muda nesta PR e o STATUS: sai o provisorio, entra a decisao datada, e este caso fica
+    vermelho se alguem trocar a forma de um dos dois lados.
+
+    Motivo esperado, se falhar: alguem "corrigiu" `en-US` para `%m/%d/%Y` ou para `%I:%M %p`.
+    """
+    assert formato.CONVENCOES["en-US"].carimbo == formato.CONVENCOES["pt-BR"].carimbo == "%Y-%m-%d %H:%M:%S"
+    # E a forma e ISO de verdade: ano primeiro, com quatro digitos, e segundo no fim.
+    momento = datetime(2026, 12, 31, 23, 45, 7)
+    for idioma in sorted(formato.CONVENCOES):
+        assert formato.carimbo_utc(momento, idioma=idioma) == "2026-12-31 23:45:07", idioma
+
+
+# ------------------------------------------------------------------------------------------------
+# 2c. CARACTERIZACAO: o agrupamento de milhar NAO e convencao de idioma hoje.
+#
+# ISTO AFIRMA O COMPORTAMENTO DE HOJE e fica verde na `main`. O commit que conserta INVERTE as duas
+# asercoes, no mesmo PR: a ordem fica provada pelo historico e a inversao aparece no diff.
+#
+# POR QUE NAO `xfail`: o CI entrega o JUnit XML a `scripts/trava_ci.py`, que reprova QUALQUER
+# `<skipped>` nomeando o caso, e o pytest grava `xfail` como `<skipped type="pytest.xfail">`. Prova de
+# ordem por `xfail` deixaria o CI vermelho por construcao. Caracterizacao invertida nao precisa de
+# marca nenhuma e deixa a ordem no historico.
+# ------------------------------------------------------------------------------------------------
+
+def test_caracterizacao_o_agrupamento_nao_vem_da_convencao_do_idioma():
+    """Hoje `milhar=False` desliga o agrupamento em QUALQUER idioma, inclusive `en-US`.
+
+    O que isto caracteriza: os 21 sitios do produto que passam `milhar=False` existem porque a forma
+    antiga deles nunca agrupava, e a decisao de nao agrupar e deles, de sitio em sitio. Em ingles isso
+    entrega `1234.5` dentro de frase inglesa -- numero grande sem agrupamento, que em `en-US` se le
+    como erro de digitacao.
+
+    A decisao do dono (2026-12-15) e que o agrupamento passa a ser CONVENCAO DE IDIOMA: `en-US` agrupa
+    sempre, inclusive onde o `pt-BR` nao agrupa, e nenhum dos 21 sitios muda. Enquanto o conserto nao
+    entra, este caso afirma o que o produto faz.
+
+    Motivo esperado, se falhar: o conserto entrou e esta prova precisa ser INVERTIDA no mesmo commit.
+    """
+    assert formato.numero(1234.5, 1, milhar=False, idioma="en-US") == "1234.5"
+    assert formato.percentual(1234.5, 1, milhar=False, idioma="en-US") == "1234.5%"
+    # E em portugues, que e o que NAO pode mudar em nenhum momento desta PR.
+    assert formato.numero(1234.5, 1, milhar=False) == "1234,5"
+
+
+def test_caracterizacao_a_convencao_nao_tem_campo_de_agrupamento():
+    """Hoje a `Convencao` tem sete campos e nenhum deles fala de agrupamento.
+
+    Motivo esperado, se falhar: `agrupa_sempre` entrou na convencao. Entao o conserto chegou, e esta
+    prova INVERTE -- o campo passa a ser exigido nos dois idiomas, com `pt-BR` falso e `en-US` certo.
+    """
+    assert "agrupa_sempre" not in formato.Convencao._fields
+    assert formato.Convencao._fields == ("milhar", "decimal", "data", "data_hora", "carimbo",
+                                         "csv_separador", "csv_decimal", "csv_bom")
+
+
 def test_idioma_desconhecido_estoura_em_vez_de_cair_no_padrao():
     """Cair no padrao mostraria numero em portugues para quem pediu outra lingua, com cara de certo."""
     for chamada in (lambda: formato.numero(1.5, 2, idioma="de-DE"),

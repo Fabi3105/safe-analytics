@@ -492,6 +492,91 @@ def test_toda_chave_referenciada_existe_no_catalogo():
         )
 
 
+# O TAMANHO DO CATALOGO, por prefixo de primeiro nivel e por total, PINADO POR IGUALDADE.
+#
+# O numero 214 circulava em prosa -- no plano do passo 7 e no corpo da PR #13 -- e nenhuma prova o
+# sustentava: chave que entrasse ou saisse nao reprovava em lugar nenhum. Numero narrado sem nada que
+# o sustente e a classe de defeito que esta serie ja pagou cinco vezes, e o marcador do README e a
+# cicatriz dela. Entao ele vira pino, por prefixo (para "214 continua 214" nao esconder uma chave que
+# trocou de familia) e por total.
+CHAVES_POR_PREFIXO = {"enum": 31, "lista": 3, "negocio": 116, "periodo": 14, "resumo": 50}
+CHAVES_MEDIDAS = 214
+
+
+def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
+    """Chave que entra ou sai reprova NOMEANDO a familia, e nao so o total.
+
+    Motivo esperado, se falhar: o catalogo cresceu ou encolheu. Se foi de proposito, atualize os dois
+    pinos no mesmo commit e diga no corpo da PR qual superficie entrou -- e o mesmo contrato do
+    marcador do README.
+
+    POR PREFIXO E NAO SO POR TOTAL, e a diferenca e medida: um total fecha por acidente quando uma
+    chave sai de uma familia e outra entra em outra. Foi exatamente assim que a contagem de
+    `FORA_DA_VARREDURA` fechou em 102 com uma entrada errada, em `tests/test_formato_unico.py`.
+    """
+    medido: dict[str, int] = {}
+    for chave in CHAVES:
+        prefixo = chave.partition(".")[0]
+        medido[prefixo] = medido.get(prefixo, 0) + 1
+    assert medido == CHAVES_POR_PREFIXO, (
+        f"o catalogo mudou de tamanho por familia: medido {medido}, declarado {CHAVES_POR_PREFIXO}"
+    )
+    assert len(CHAVES) == CHAVES_MEDIDAS == sum(CHAVES_POR_PREFIXO.values()), (
+        f"{len(CHAVES)} chaves no catalogo e esta declarado {CHAVES_MEDIDAS} "
+        f"(soma dos prefixos: {sum(CHAVES_POR_PREFIXO.values())})"
+    )
+
+
+# ------------------------------------------------------------------------------------------------
+# (k) AS FORMAS COM PARENTESES: a outra nao-mudanca deliberada do passo 7.
+#
+# `regra(s) ativa(s)` e `coluna(s)` sao as duas unicas chaves do catalogo que escrevem o plural entre
+# parenteses em vez de usar a regra de plural da gramatica. A gramatica TEM `plural`, e por isso a
+# vontade de "consertar" essas duas e permanente. O dono decidiu em 2026-12-15 que elas FICAM: a forma
+# com parenteses e a que o produto entrega desde antes do catalogo, e troca-la mudaria portugues
+# entregue -- que e o que nenhuma PR desta serie faz.
+# ------------------------------------------------------------------------------------------------
+CHAVES_COM_PARENTESES = {"resumo.base.correcoes", "resumo.protecao.por_coluna"}
+PARENTESES = re.compile(r"\w+\(s\)")
+
+
+def test_as_formas_com_parenteses_sao_decisao_nos_dois_idiomas():
+    """DECISAO DO DONO, 2026-12-15, NAO-MUDANCA DELIBERADA: as duas chaves ficam com `(s)`.
+
+    O conjunto e pinado POR IGUALDADE nos dois sentidos: chave nova com `(s)` reprova (alguem escreveu
+    uma forma com parenteses onde cabia plural de verdade) e chave que perdeu o `(s)` reprova tambem
+    (alguem "consertou" uma das duas e mudou o portugues entregue).
+
+    E NENHUMA DAS DUAS USA `plural`: se usasse, o parentese seria decoracao em cima de uma regra que ja
+    escolhe a palavra, e a frase sairia com as duas coisas.
+
+    Vale para TODO catalogo que existir -- hoje so `pt-BR`; quando `en-US` entrar, a mesma prova cobra
+    `rule(s)` e `column(s)` nas mesmas duas chaves, sem `plural`.
+
+    Motivo esperado, se falhar: alguem trocou uma das duas por plural real, ou acrescentou uma forma
+    com parenteses nova sem decidir.
+    """
+    for idioma, catalogo in sorted(mensagens.CATALOGOS.items()):
+        achadas = {chave for chave, texto in catalogo.mensagens.items() if PARENTESES.search(texto)}
+        assert achadas == CHAVES_COM_PARENTESES, (
+            f"{idioma}: as chaves com forma `(s)` mudaram.\n"
+            f"  so no catalogo: {sorted(achadas - CHAVES_COM_PARENTESES)}\n"
+            f"  so na decisao: {sorted(CHAVES_COM_PARENTESES - achadas)}"
+        )
+        assert len(achadas) == 2, f"{idioma}: o conjunto esta pinado em 2 e mediu {len(achadas)}"
+        for chave in sorted(achadas):
+            assert "plural" not in catalogo.mensagens[chave], (
+                f"{idioma}:{chave} usa `plural` E forma com parenteses ao mesmo tempo"
+            )
+    # E a gramatica CONTINUA tendo plural de verdade, usado por quem precisa dele: a decisao e sobre
+    # estas duas chaves, nao sobre a regra. Sem isto, "nao usa plural" passaria verde num catalogo que
+    # tivesse perdido o plural inteiro.
+    com_plural = {chave for chave, texto in CATALOGO.mensagens.items() if "plural" in texto}
+    assert com_plural == {"resumo.grupos_pequenos.aviso"}, (
+        f"as chaves com plural de verdade mudaram: {sorted(com_plural)}"
+    )
+
+
 def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
     """O OUTRO SENTIDO: chave que ninguem usa e peso morto, e peso morto esconde chave errada.
 

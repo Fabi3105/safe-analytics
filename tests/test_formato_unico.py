@@ -703,12 +703,13 @@ def test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora():
 # A PARTICAO TOTAL. Os numeros sao exatos, nao piso, e a soma fecha.
 # ------------------------------------------------------------------------------------------------
 PARTICAO_MEDIDA = {
-    # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais sao os doze arquivos novos de
+    # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais eram os doze arquivos novos de
     # golden (os dez resumos executivos e os dois entregaveis da quinta base) e o roteiro do oraculo
-    # de saida da tela.
-    "universo": 210,   # git ls-files, tudo que esta versionado
+    # de saida da tela. O 211o entrou nesta PR: `tests/test_regeneracao_do_resumo.py`, o eixo da
+    # regeneracao sob a versao nova das regras de negocio.
+    "universo": 211,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 128,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 129,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -735,11 +736,12 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 59, "sim",
+    ("tests/*.py", 60, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
-     "de falsificacao escritas dentro. Nao vai para o cliente. O 54o entrou nesta rodada: "
-     "`tests/test_capturas_do_tutorial.py`, o inventario declarado das capturas do tutorial.",
+     "de falsificacao escritas dentro. Nao vai para o cliente. O 60o entrou nesta PR: "
+     "`tests/test_regeneracao_do_resumo.py`, que REGERA uma analise na forma anterior e compara o "
+     "resumo byte a byte -- ele chama `formato` de proposito, pela conversao de volta a forma antiga.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
@@ -1084,4 +1086,126 @@ def test_o_que_a_varredura_nao_ve_esta_declarado_com_caso_executavel():
     cena = _fundo({"fuga.js": "const f = Number.prototype.toLocaleString;\nconst t = f.call(x, 'pt-BR');\n"})
     assert guarda_reprova(cena, canarios=FUNDO_CANARIOS, inventario=FUNDO_INVENTARIO).motivo == PASSA, (
         "a varredura passou a ver chamada por referencia; tire este furo da lista"
+    )
+
+
+# ================================================================================================
+# OS SITIOS QUE DESLIGAM O AGRUPAMENTO DE MILHAR, inventariados por `ast` e pinados POR MODULO
+#
+# POR QUE ISTO ENTRA AQUI. A decisao do dono de 2026-12-15 poe o agrupamento de milhar na CONVENCAO DO
+# IDIOMA: `en-US` agrupa sempre, inclusive onde o `pt-BR` nao agrupa. O mecanismo e uma porta so
+# (`Convencao.agrupa_sempre`, honrada dentro de `formato.numero`) e NENHUM dos sitios que passam
+# `milhar=False` muda. Esse "nenhum" e a parte que precisa de prova: a tentacao seguinte e "aproveitar
+# a viagem" e tirar um `milhar=False` que parece descuido -- e cada um deles e uma forma antiga
+# reproduzida caractere por caractere, com caso de equivalencia proprio em `tests/test_formato.py`.
+#
+# A MEDIDA DIVERGE DO PLANO, e a divergencia e o achado desta rodada:
+#
+#   - O plano do passo 7 diz "21 sitios" e lista "report 7, evidence 4, audit_checks 3, nivel 2,
+#     acompanhamento 1, capacidade 1, ficha 1, joins 1", que SOMA 20. As duas coisas estao certas por
+#     criterios diferentes: `audit_checks.py:316` tem DUAS chamadas na mesma linha. Por LINHA sao 3;
+#     por CHAMADA sao 4, e 21 e a conta por chamada.
+#   - `grep -c milhar=False` sobre `src/safe_analytics` devolve 23, e nao 21: dois COMENTARIOS
+#     (`report.py:163`, `acompanhamento.py:121`) e uma DOCSTRING (`formato.py:156`) citam a forma. Um
+#     pino sobre `grep` seria um pino sobre prosa -- escrever um comentario novo o reprovaria.
+#
+# Por isso o inventario e derivado por `ast` e a unidade e a CHAMADA. Comentario e docstring nao sao
+# sitio, e linha nao e unidade: as duas chamadas de `audit_checks.py:316` sao dois sitios.
+FUNCOES_COM_MILHAR = ("numero", "percentual", "inteiro")
+
+# Medido em `81b789b` por `_sitios_sem_milhar`. Pinado POR MODULO, nunca so pelo total: um total fecha
+# por acidente quando um sitio sai de um modulo e outro entra em outro.
+SITIOS_SEM_MILHAR = {
+    "acompanhamento.py": 1,
+    "audit_checks.py": 4,
+    "capacidade.py": 1,
+    "evidence.py": 4,
+    "ficha.py": 1,
+    "joins.py": 1,
+    "nivel.py": 2,
+    "report.py": 7,
+}
+TOTAL_SEM_MILHAR = 21
+
+
+def _sitios_sem_milhar(raiz: Path | None = None) -> dict[str, int]:
+    """Toda CHAMADA a `formato.numero`/`percentual`/`inteiro` com `milhar=False`, por modulo.
+
+    `raiz` existe para a bateria: a mesma funcao classifica a cena sintetica, e nao uma regra parecida
+    escrita ao lado dela. Bateria com regra propria prova o comportamento de uma guarda que nao existe
+    em producao.
+    """
+    import ast
+
+    pasta = raiz if raiz is not None else RAIZ / "src" / "safe_analytics"
+    achados: dict[str, int] = {}
+    for caminho in sorted(pasta.glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call):
+                continue
+            nome = no.func.attr if isinstance(no.func, ast.Attribute) else getattr(no.func, "id", "")
+            if nome not in FUNCOES_COM_MILHAR:
+                continue
+            for palavra in no.keywords:
+                if palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant) \
+                        and palavra.value.value is False:
+                    achados[caminho.name] = achados.get(caminho.name, 0) + 1
+    return achados
+
+
+def test_os_sitios_que_desligam_o_agrupamento_sao_exatos_por_modulo():
+    """Sitio que entra ou sai reprova NOMEANDO o modulo. Nao e piso: igualdade por modulo e no total.
+
+    Motivo esperado, se falhar: alguem acrescentou ou tirou um `milhar=False`. Tirou, e um numero do
+    relatorio em portugues acabou de ganhar separador de milhar -- `1234,5` virou `1.234,5`, e a forma
+    antiga daquele sitio deixou de ser reproduzida. Acrescentou, e um numero perdeu o agrupamento.
+
+    Nos dois casos a decisao e escrita: atualize o pino no mesmo commit e diga no corpo da PR qual
+    numero do relatorio muda.
+    """
+    medido = _sitios_sem_milhar()
+    assert medido == SITIOS_SEM_MILHAR, (
+        f"os sitios que desligam o agrupamento mudaram: medido {medido}, declarado "
+        f"{SITIOS_SEM_MILHAR}"
+    )
+    assert sum(medido.values()) == TOTAL_SEM_MILHAR == sum(SITIOS_SEM_MILHAR.values()), (
+        f"{sum(medido.values())} sitios e esta declarado {TOTAL_SEM_MILHAR}"
+    )
+    # E o universo nao colapsou: o inventario tem de ter achado modulo de verdade.
+    assert len(medido) == 8, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
+
+
+def test_a_contagem_por_chamada_nao_e_a_contagem_por_linha(tmp_path):
+    """A BATERIA, nos dois sentidos, e a cena que explica a divergencia com o plano.
+
+    Cena sintetica em pasta descartavel, fora do repositorio: duas chamadas na MESMA linha contam DOIS,
+    e comentario ou docstring que cite a forma conta ZERO. Sem isto, o pino poderia estar certo por
+    acidente -- e foi exatamente por contar linha que o plano somou 20 onde a medida da 21.
+    """
+    cena = tmp_path / "cena"
+    cena.mkdir()
+    (cena / "duas_na_linha.py").write_text(
+        'from safe_analytics import formato\n'
+        'texto = f"{formato.numero(1.0, 2, milhar=False)} e {formato.numero(2.0, 2, milhar=False)}"\n',
+        encoding="utf-8")
+    (cena / "so_prosa.py").write_text(
+        '"""Esta docstring cita `milhar=False` e nao e sitio nenhum."""\n'
+        '# E este comentario tambem cita milhar=False.\n'
+        'from safe_analytics import formato\n'
+        'texto = formato.numero(1.0, 2)\n',
+        encoding="utf-8")
+    medido = _sitios_sem_milhar(cena)
+    assert medido == {"duas_na_linha.py": 2}, (
+        f"a derivacao por chamada mediu {medido}; ela tem de contar DUAS chamadas na mesma linha e "
+        "NENHUMA em comentario ou docstring"
+    )
+    # E a direcao oposta: `milhar=True` (ou ausente) nao e sitio deste inventario.
+    (cena / "com_milhar.py").write_text(
+        'from safe_analytics import formato\n'
+        'a = formato.numero(1.0, 2, milhar=True)\n'
+        'b = formato.percentual(1.0, 1)\n',
+        encoding="utf-8")
+    assert _sitios_sem_milhar(cena) == {"duas_na_linha.py": 2}, (
+        "a derivacao passou a contar sitio que AGRUPA; ela mede so quem desliga o agrupamento"
     )
