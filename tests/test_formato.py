@@ -306,12 +306,29 @@ def test_quais_padroes_de_casas_sao_vivos_e_quais_sao_mortos(modulo, funcao):
 # ------------------------------------------------------------------------------------------------
 
 def test_os_dois_idiomas_tem_a_convencao_completa():
-    """Idioma sem algum dos sete campos daria texto vazio no lugar do separador, calado."""
+    """Idioma sem algum dos nove campos daria texto vazio no lugar do separador, calado.
+
+    NOVE, e o numero agora e CONFERIDO. Este docstring dizia "sete campos" desde o passo 5 e o
+    repositorio tinha OITO (`csv_bom` nunca entrou na conta), porque nada media: numero narrado sem
+    nada que o sustente e a classe de defeito que esta serie vem fechando, e ele estava dentro da
+    propria guarda de completude da convencao. Com o `agrupa_sempre` do passo 7 sao nove, e a contagem
+    passa a reprovar quando divergir.
+
+    O campo novo e `bool`, e por isso a conferencia separa texto de decisao: `False` E um valor
+    declarado, e exigir que ele seja "preenchido" reprovaria no legitimo.
+    """
     assert set(formato.CONVENCOES) == {"pt-BR", "en-US"}
     for idioma, modo in formato.CONVENCOES.items():
         for campo in formato.Convencao._fields:
             valor = getattr(modo, campo)
-            assert valor != "" and valor is not None, f"{idioma}: campo {campo} vazio"
+            assert valor is not None, f"{idioma}: campo {campo} ausente"
+            if isinstance(valor, str):
+                assert valor != "", f"{idioma}: campo {campo} vazio"
+            else:
+                assert isinstance(valor, bool), f"{idioma}: campo {campo} nao e texto nem decisao"
+    assert len(formato.Convencao._fields) == 9, (
+        f"a convencao tem {len(formato.Convencao._fields)} campos; o corpo da PR cita este numero"
+    )
 
 
 @pytest.mark.parametrize("valor,casas,esperado", [
@@ -364,13 +381,28 @@ def test_o_carimbo_utc_e_iso_nos_dois_idiomas_por_decisao():
     momento = datetime(2026, 12, 31, 23, 45, 7)
     for idioma in sorted(formato.CONVENCOES):
         assert formato.carimbo_utc(momento, idioma=idioma) == "2026-12-31 23:45:07", idioma
+    # E O STATUS MUDOU NO FONTE, nos dois runtimes: ate `81b789b` os dois modulos declaravam o campo
+    # como "PROVISORIO E DECLARADO". Palavra de status que sobrevive a decisao e convite para a proxima
+    # pessoa reabrir o assunto, entao ela sai e a data entra no lugar.
+    for arquivo in (RAIZ / "src" / "safe_analytics" / "formato.py",
+                    RAIZ / "frontend" / "src" / "formato.js"):
+        fonte = arquivo.read_text(encoding="utf-8")
+        # A FORMA EXATA do status antigo, e nao a palavra solta: os dois modulos CONTAM a historia do
+        # campo ("nao e mais o valor provisorio que este comentario declarava ate 81b789b"), e proibir a
+        # palavra proibiria contar a historia. O que nao pode voltar e a DECLARACAO.
+        assert "PROVISORIO E DECLARADO" not in fonte.upper(), (
+            f"{arquivo.name} voltou a declarar a convencao como provisoria; a decisao de 2026-12-15 "
+            "fechou o assunto do carimbo"
+        )
+        assert "2026-12-15" in fonte, f"{arquivo.name} nao cita a data da decisao"
 
 
 # ------------------------------------------------------------------------------------------------
-# 2c. CARACTERIZACAO: o agrupamento de milhar NAO e convencao de idioma hoje.
+# 2c. O AGRUPAMENTO DE MILHAR E CONVENCAO DE IDIOMA (decisao do dono, 2026-12-15).
 #
-# ISTO AFIRMA O COMPORTAMENTO DE HOJE e fica verde na `main`. O commit que conserta INVERTE as duas
-# asercoes, no mesmo PR: a ordem fica provada pelo historico e a inversao aparece no diff.
+# ESTAS DUAS PROVAS SAO A INVERSAO das duas caracterizacoes do primeiro commit desta PR, que afirmavam
+# o contrario -- `en-US` nao agrupava com `milhar=False` e a `Convencao` tinha sete campos -- e ficavam
+# verdes na `main`. A ordem fica provada pelo historico e a inversao aparece no diff.
 #
 # POR QUE NAO `xfail`: o CI entrega o JUnit XML a `scripts/trava_ci.py`, que reprova QUALQUER
 # `<skipped>` nomeando o caso, e o pytest grava `xfail` como `<skipped type="pytest.xfail">`. Prova de
@@ -378,35 +410,44 @@ def test_o_carimbo_utc_e_iso_nos_dois_idiomas_por_decisao():
 # marca nenhuma e deixa a ordem no historico.
 # ------------------------------------------------------------------------------------------------
 
-def test_caracterizacao_o_agrupamento_nao_vem_da_convencao_do_idioma():
-    """Hoje `milhar=False` desliga o agrupamento em QUALQUER idioma, inclusive `en-US`.
+def test_o_agrupamento_de_milhar_vem_da_convencao_do_idioma():
+    """`milhar=False` diz que AQUELE SITIO nao agrupa; a convencao do idioma tem a ultima palavra.
 
-    O que isto caracteriza: os 21 sitios do produto que passam `milhar=False` existem porque a forma
-    antiga deles nunca agrupava, e a decisao de nao agrupar e deles, de sitio em sitio. Em ingles isso
-    entrega `1234.5` dentro de frase inglesa -- numero grande sem agrupamento, que em `en-US` se le
-    como erro de digitacao.
+    Os 21 sitios do produto que passam `milhar=False` existem porque a forma antiga de cada um nunca
+    agrupava, e em ingles isso entregava `1234.5` dentro de frase inglesa -- numero grande sem
+    agrupamento, que em `en-US` se le como erro de digitacao. A decisao do dono e que o agrupamento
+    passa a ser convencao de IDIOMA, por uma porta so (`Convencao.agrupa_sempre`, honrada dentro de
+    `formato.numero`), e nenhum dos 21 muda.
 
-    A decisao do dono (2026-12-15) e que o agrupamento passa a ser CONVENCAO DE IDIOMA: `en-US` agrupa
-    sempre, inclusive onde o `pt-BR` nao agrupa, e nenhum dos 21 sitios muda. Enquanto o conserto nao
-    entra, este caso afirma o que o produto faz.
-
-    Motivo esperado, se falhar: o conserto entrou e esta prova precisa ser INVERTIDA no mesmo commit.
+    Motivo esperado, se falhar: alguem tirou o `or modo.agrupa_sempre` de `numero`, ou mexeu no campo
+    de um dos dois idiomas. Nos dois casos o ingles volta a entregar numero grande sem agrupamento.
     """
-    assert formato.numero(1234.5, 1, milhar=False, idioma="en-US") == "1234.5"
-    assert formato.percentual(1234.5, 1, milhar=False, idioma="en-US") == "1234.5%"
-    # E em portugues, que e o que NAO pode mudar em nenhum momento desta PR.
+    assert formato.numero(1234.5, 1, milhar=False, idioma="en-US") == "1,234.5"
+    assert formato.percentual(1234.5, 1, milhar=False, idioma="en-US") == "1,234.5%"
+    # E EM PORTUGUES NADA MUDA, que e o que esta PR nao faz em nenhum commit: a convencao do `pt-BR` e
+    # falsa, entao o sitio continua mandando.
     assert formato.numero(1234.5, 1, milhar=False) == "1234,5"
+    assert formato.percentual(1234.5, 1, milhar=False) == "1234,5%"
+    # E com `milhar=True` os dois idiomas agrupam, como sempre agruparam.
+    assert formato.numero(1234.5, 1) == "1.234,5"
+    assert formato.numero(1234.5, 1, idioma="en-US") == "1,234.5"
 
 
-def test_caracterizacao_a_convencao_nao_tem_campo_de_agrupamento():
-    """Hoje a `Convencao` tem sete campos e nenhum deles fala de agrupamento.
+def test_a_convencao_declara_o_agrupamento_nos_dois_idiomas():
+    """O campo existe nos dois, com o valor de cada um afirmado -- e SEM padrao na classe.
 
-    Motivo esperado, se falhar: `agrupa_sempre` entrou na convencao. Entao o conserto chegou, e esta
-    prova INVERTE -- o campo passa a ser exigido nos dois idiomas, com `pt-BR` falso e `en-US` certo.
+    Padrao faria um idioma novo herdar o agrupamento do portugues calado, e a pergunta nunca seria
+    feita. Sem padrao, quem acrescentar `de-DE` tem de dizer o que ele faz.
+
+    Motivo esperado, se falhar: o campo sumiu de um dos dois lados, ou ganhou padrao.
     """
-    assert "agrupa_sempre" not in formato.Convencao._fields
     assert formato.Convencao._fields == ("milhar", "decimal", "data", "data_hora", "carimbo",
-                                         "csv_separador", "csv_decimal", "csv_bom")
+                                         "csv_separador", "csv_decimal", "csv_bom", "agrupa_sempre")
+    assert formato.Convencao._field_defaults == {}, (
+        "a convencao ganhou padrao; idioma novo passaria a herdar escolha em silencio"
+    )
+    assert formato.CONVENCOES["pt-BR"].agrupa_sempre is False
+    assert formato.CONVENCOES["en-US"].agrupa_sempre is True
 
 
 def test_idioma_desconhecido_estoura_em_vez_de_cair_no_padrao():
@@ -502,6 +543,35 @@ def test_as_duas_implementacoes_exportam_os_mesmos_seis_nomes(tmp_path):
     )
     # E o `convencao`, que os dois tambem expoem, para idioma desconhecido estourar nos dois lados.
     assert "convencao" in nomes
+
+
+@sem_node
+def test_o_agrupamento_por_idioma_concorda_nos_dois_runtimes(tmp_path):
+    """(h) DO ACEITE: um lado da convencao sem o campo reprova NOMEANDO o idioma.
+
+    O campo nasce nos DOIS runtimes de proposito, e o motivo esta medido nesta mesma serie: o `milhar`
+    de `percentual` existiu em Python e nao em JavaScript durante dois passos inteiros, com a promessa
+    "a mesma API" valendo no formato em que ela era medida (por nome). Aqui a comparacao e por VALOR do
+    campo e por TEXTO do numero, rodada de verdade no `node`.
+    """
+    campos = _rodar_no_node(
+        tmp_path,
+        'console.log(JSON.stringify(Object.fromEntries(Object.entries(formato.CONVENCOES)'
+        '.map(([k, v]) => [k, v.agrupa_sempre]))));',
+        [])
+    assert campos == {idioma: modo.agrupa_sempre for idioma, modo in formato.CONVENCOES.items()}, (
+        f"as convencoes divergem no agrupamento: js {campos}, python "
+        f"{ {i: m.agrupa_sempre for i, m in formato.CONVENCOES.items()} }"
+    )
+    # E o TEXTO, no regime em que o campo muda alguma coisa.
+    casos = [{"idioma": idioma, "v": 1234.5, "casas": 1} for idioma in sorted(formato.CONVENCOES)]
+    js = _rodar_no_node(
+        tmp_path,
+        'console.log(JSON.stringify(casos.map((c) => formato.numero(c.v, c.casas, '
+        "{ milhar: false, idioma: c.idioma }))));",
+        casos)
+    py = [formato.numero(c["v"], c["casas"], milhar=False, idioma=c["idioma"]) for c in casos]
+    assert js == py == ["1,234.5", "1234,5"], f"node {js} != python {py}"
 
 
 # Empates exatos em binario, onde os tres motores (Python, `Intl` e `toFixed`) discordam. Ficam FORA

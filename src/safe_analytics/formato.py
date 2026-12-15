@@ -47,7 +47,7 @@ from typing import NamedTuple
 
 
 class Convencao(NamedTuple):
-    """Como um idioma escreve numero, data e CSV."""
+    """Como um idioma escreve numero, data e CSV, e quando ele agrupa o milhar."""
 
     milhar: str
     decimal: str
@@ -61,6 +61,21 @@ class Convencao(NamedTuple):
     csv_separador: str
     csv_decimal: str
     csv_bom: bool
+    # O AGRUPAMENTO DE MILHAR COMO CONVENCAO DE IDIOMA. Decisao do dono, 2026-12-15.
+    #
+    # Vinte e um sitios do produto passam `milhar=False` porque a forma antiga DELES nunca agrupava, e
+    # ligar o agrupamento em qualquer um mudaria numero no relatorio em portugues -- cada um tem caso
+    # de equivalencia proprio em `tests/test_equivalencia_por_sitio.py`. Em ingles isso entrega
+    # `1234.5` dentro de frase inglesa, que em `en-US` se le como erro de digitacao.
+    #
+    # A saida NAO e tocar os 21: e uma porta so. `agrupa_sempre` e TRUE em `en-US` e FALSE em `pt-BR`,
+    # e `numero` faz `agrupa = milhar or modo.agrupa_sempre`. Nenhum sitio muda, o portugues fica
+    # identico, e o ingles agrupa em toda parte. `percentual` herda por chamar `numero`, e `inteiro`
+    # ja agrupava sempre nos dois idiomas.
+    #
+    # SEM PADRAO, de proposito: idioma novo tem de dizer o que faz. Com padrao, ele herdaria o
+    # agrupamento do portugues calado, e a pergunta nunca seria feita.
+    agrupa_sempre: bool
 
 
 # As convencoes, uma por idioma. `pt-BR` reproduz, caractere por caractere, o que o produto ja fazia.
@@ -69,19 +84,26 @@ class Convencao(NamedTuple):
 # em ingles, e esta PR nao traduz nada. So a ORDEM da data muda aqui. O relogio de 12 horas entra com
 # o catalogo de mensagens, no passo 6, e esta declarado como furo na varredura.
 #
-# `carimbo` E IGUAL NOS DOIS IDIOMAS, e isso e PROVISORIO E DECLARADO, nao decisao tomada. A pergunta
-# "o carimbo UTC se localiza em en-US?" esta no lote de decisoes do passo 7 (recomendacao registrada
-# no plano: seguir ISO, porque e carimbo tecnico e o `UTC` ao lado ja diz que nao e hora local).
-# Enquanto a decisao nao vem, os dois idiomas escrevem a forma de hoje: `en-US` nao e usado por nada
-# do produto, entao um valor provisorio aqui nao chega a artefato nenhum, e deixar o campo fora da
-# convencao de `en-US` daria texto vazio no lugar do carimbo, calado.
+# `carimbo` E IGUAL NOS DOIS IDIOMAS, E ISSO E DECISAO DO DONO, de 2026-12-15 -- nao e mais o valor
+# provisorio que este comentario declarava ate `81b789b`. A pergunta era "o carimbo UTC se localiza em
+# en-US?", e a resposta e NAO: ele e CARIMBO TECNICO, nao data de leitura, e o `UTC` escrito ao lado ja
+# diz que nao e hora local. Localiza-lo daria `12/31/2026 23:45:07` em ingles -- outra ordem, sem ganho
+# nenhum para quem le, e um instante que deixa de ser ordenavel como texto.
+#
+# E NAO-MUDANCA DELIBERADA: nenhuma linha do produto muda por causa dela, e e por isso que ela tem caso
+# executavel (`tests/test_formato.py::test_o_carimbo_utc_e_iso_nos_dois_idiomas_por_decisao`). Decisao
+# guardada so na memoria de quem decidiu e exatamente o que a proxima pessoa desfaz de boa-fe, achando
+# que esta consertando um descuido.
 CONVENCOES = {
     "pt-BR": Convencao(milhar=".", decimal=",", data="%d/%m/%Y", data_hora="%d/%m/%Y %H:%M",
                        carimbo="%Y-%m-%d %H:%M:%S",
-                       csv_separador=";", csv_decimal=",", csv_bom=True),
+                       csv_separador=";", csv_decimal=",", csv_bom=True,
+                       agrupa_sempre=False),
     "en-US": Convencao(milhar=",", decimal=".", data="%m/%d/%Y", data_hora="%m/%d/%Y %H:%M",
                        carimbo="%Y-%m-%d %H:%M:%S",
-                       csv_separador=",", csv_decimal=".", csv_bom=True),
+                       csv_separador=",", csv_decimal=".", csv_bom=True,
+                       # Agrupa INCLUSIVE onde o portugues nao agrupa. Veja `Convencao.agrupa_sempre`.
+                       agrupa_sempre=True),
 }
 
 IDIOMA_PADRAO = "pt-BR"
@@ -155,9 +177,17 @@ def numero(valor: float, casas: int = 2, *, milhar: bool = True, minimo: int | N
 
     `milhar=False` para os sitios que nunca agrupavam (`str(round(...))` nao agrupa): ligar
     agrupamento neles mudaria `1234,5` para `1.234,5`.
+
+    E `milhar=False` NAO DESLIGA O AGRUPAMENTO EM TODO IDIOMA, desde o passo 7: ele diz que AQUELE
+    SITIO nao agrupa, e a convencao do idioma tem a ultima palavra (`Convencao.agrupa_sempre`). Em
+    `pt-BR` a convencao e falsa e o sitio manda, caractere por caractere como antes; em `en-US` ela e
+    verdadeira e o numero agrupa mesmo assim. E a porta UNICA da decisao do dono de 2026-12-15 -- os 21
+    sitios que passam `milhar=False` nao mudam, e o inventario deles esta pinado por modulo em
+    `tests/test_formato_unico.py`.
     """
     modo = convencao(idioma)
-    bruto = f"{valor:,.{casas}f}" if milhar else f"{valor:.{casas}f}"
+    agrupa = milhar or modo.agrupa_sempre
+    bruto = f"{valor:,.{casas}f}" if agrupa else f"{valor:.{casas}f}"
     if minimo is not None and minimo < casas:
         bruto = _sem_zero_a_direita(bruto, minimo)
     return _separadores(bruto, modo)
