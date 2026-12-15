@@ -16,7 +16,8 @@
   escapou. Texto tem portão (`scripts/guard_commit.py`); imagem não tem portão nenhum e se
   fecha por conferência declarada em `tests/test_capturas_do_tutorial.py`.
 - **Revisão de segurança do repositório público feita em 14/12/2026**, sobre `main` em `5754e46`.
-  O relatório dela é o arquivo `auditoria-repo-publico-2026-12-14.md`, guardado nas **notas de
-  plano do projeto, fora do repositório** — só o nome entra aqui, nunca o caminho: o caminho
-  passa pelo perfil de usuário da máquina do dono, e escrevê-lo cometeria dentro desta regra o
-  vazamento que ela proíbe.
+  O relatório dela está guardado nas **notas de plano do projeto, fora do repositório**, e o
+  arquivo **começa com** `auditoria-repo-publico-2026-12-14`. Nem o caminho nem o nome completo
+  entram aqui, e os dois têm o mesmo motivo: o caminho passa pelo perfil de usuário da máquina
+  do dono, e o fim do nome é nome de pasta de trabalho. Escrever qualquer um dos dois cometeria
+  dentro desta regra o vazamento que ela proíbe, e o portão bloquearia o commit, com razão.
