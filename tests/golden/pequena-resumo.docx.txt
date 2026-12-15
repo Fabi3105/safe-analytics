@@ -1,0 +1,23 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Relatório de Análise de Dados
+word/document.xml	Pequena
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	Resumo executivo
+word/document.xml	Período analisado: jan/2025 a dez/2025 (12 meses completos).
+word/document.xml	Principais conclusões
+word/document.xml	1. Os registros estão estáveis
+word/document.xml	De mai/2025 a dez/2025, não há tendência estatística de alta ou queda (inclinação estimada de -0,0% ao mês, sem confirmação).
+word/document.xml	Por que importa: 
+word/document.xml	Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar o valor por compra.
+word/document.xml	Pedidos por mês (meses completos)
+word/document.xml	Limites desta leitura
+word/document.xml	Não foi possível calcular tudo porque faltam colunas de: Valor de venda, Cliente.
+word/document.xml	As ações são sugestões para validação e não provam relação de causa.
+word/document.xml	Base analisada
+word/document.xml	Registros analisados: 120
+word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
+word/document.xml	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas para conferência, está com o analista responsável.
+word/document.xml	Hash da fonte: 9535355f07927b60efadb486b4e873597642ccb3cc2f4dc4d95450eec5eae699 · versão 1 dos dados
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial

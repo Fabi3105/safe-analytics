@@ -118,6 +118,12 @@ FURO_DECLARADO = (
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
      "nem um, e a guarda de premissa pega rename nao declarado.",
      "nao sai: a guarda propria e mais forte do que esta varredura seria"),
+    ("frontend/prova/*.mjs", 1,
+     "o roteiro do ORACULO DE SAIDA da tela de auditoria. Ele nao vai para o cliente e nao escreve "
+     "rotulo nenhum: o que ele faz e RENDERIZAR a tela e perguntar o que ela imprime -- e justamente a "
+     "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
+     "a sentinela sintetica dele, que existe para NAO poder aparecer.",
+     "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
     ("tests/*.py", 59,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 54o entrou "
@@ -125,8 +131,9 @@ FURO_DECLARADO = (
      "tutorial, que e a unica guarda possivel sobre `.png` -- portao nenhum deste repositorio "
      "enxerga pixel.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
-    ("tests/golden/*.txt", 14,
-     "o golden dos catorze entregaveis do passo 5, gravado a partir de 27d43df: e TEXTO DE DOCUMENTO, nao "
+    ("tests/golden/*.txt", 26,
+     "o golden dos vinte e seis entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando os "
+     "dez resumos executivos e os dois entregaveis da quinta base entraram): e TEXTO DE DOCUMENTO, nao "
      "codigo, e nao vai para o cliente -- o que vai e o documento de que ele e copia. MEDIDO: ele nao "
      "carrega rotulo ENTRE ASPAS, que e a forma que esta guarda procura; o veredito aparece no texto "
      "corrido do dossie, sem aspa em volta.",
@@ -347,7 +354,7 @@ PERMITIDOS = (
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
     Permitido("frontend/src/App.jsx", "Baixa", (2150,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/AuditPage.jsx", "Média", (260, 262), 2, HOMONIMO,
+    Permitido("frontend/src/AuditPage.jsx", "Média", (266, 268), 2, HOMONIMO,
               "homonimo: cabecalho da coluna de media estatistica nas duas tabelas"),
     Permitido("frontend/src/Perguntas.jsx", "Média", (8,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao oferecida na pergunta"),
@@ -1221,12 +1228,14 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 # medido E o escrito. Eles sao os numeros que a prosa narra; arquivo novo no repositorio muda um
 # deles, e atualizar a linha e o passo que mantem a prosa e o medido no mesmo lugar.
 PARTICAO_MEDIDA = {
-    "universo": 197,   # git ls-files, tudo que esta versionado (188 + os 9 arquivos do passo 6)
+    # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais sao os doze arquivos novos de
+    # golden e o roteiro do oraculo de saida da tela.
+    "universo": 210,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 113,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 126,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
-ENTRADAS_DO_FURO = 24  # padroes em FURO_DECLARADO, nao arquivos
+ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos
 
 
 def test_os_numeros_da_particao_sao_exatos_e_nao_piso():

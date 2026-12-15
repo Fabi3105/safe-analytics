@@ -452,6 +452,10 @@ def _texto_de_painel(doc: dict) -> set[str]:
 # do Power BI) e contrariaria a propria tabela de fora-de-escopo do plano.
 PAINEL_MEDIDO = {
     "vendas": 5, "qualidade": 6, "pequena": 1, "negocio": 29,
+    # A quinta base entrou nesta rodada e ela tem indicador: 31 pedacos de texto de painel gravado
+    # chegam ao resumo dela, o maior de todos. O furo nao mudou de natureza -- so passou a ser medido
+    # tambem onde ele e maior.
+    "categorias": 31,
 }
 SAIDA_DO_PAINEL = ("passo 8 ou 9, junto com o painel HTML e o pacote do Power BI: o titulo e a legenda "
                    "de painel sao campo GRAVADO lido por tres superficies, e migra-los e a PR daquele "
@@ -465,7 +469,7 @@ ENTREGAVEIS = tuple(f"{base.nome}" for base in golden.BASES)
 
 # Contagem de nos por entregavel e por classe, medida. O piso de cegueira vem antes: no total abaixo
 # do piso significa que a geracao ou o extrator colapsou, e ai a particao concordaria com tudo.
-PISO_DE_NOS = {"vendas": 35, "qualidade": 35, "pequena": 20, "negocio": 55}
+PISO_DE_NOS = {"vendas": 35, "qualidade": 35, "pequena": 20, "negocio": 55, "categorias": 60}
 
 
 def test_o_piso_de_nos_do_resumo_em_pseudo_idioma(em_pseudo):
@@ -512,6 +516,7 @@ DECLARADO_MEDIDO = {
     "qualidade": {"docx": 3, "pdf": 11},
     "pequena": {"docx": 3, "pdf": 7},
     "negocio": {"docx": 3, "pdf": 9},
+    "categorias": {"docx": 3, "pdf": 11},
 }
 
 
@@ -622,7 +627,10 @@ ALCANCE_DO_PSEUDO = {
     "funcoes_do_recorte": 51,
     "funcoes_alcancadas": 31,
     "conclusoes_no_recorte": 12,
-    "conclusoes_alcancadas": 3,
+    # 3 ate a rodada 1 da auditoria da PR #13. A quinta base do golden (`categorias`) entrou para
+    # alcancar os dois sitios de juncao, e ela trouxe `_categories` junto: o alcance de (P1) subiu de
+    # TRES para QUATRO conclusoes, medido pelos ids gravados e nao por chamada.
+    "conclusoes_alcancadas": 4,
 }
 
 # As funcoes de conclusao que as quatro bases do golden NAO executam, cada uma com o motivo MEDIDO.
@@ -637,8 +645,6 @@ FORA_DO_ALCANCE: dict[str, str] = {
                "do corte de 20% que a conclusao exige",
     "_freight": "as quatro bases do golden nao tem coluna de frete, e o frete e condicao da conclusao",
     "_losses": "as quatro bases nao tem coluna de situacao com valor de cancelamento dentro",
-    "_categories": "a base `negocio` tem categoria, mas so duas (`Linha A` e `Linha B`), e a "
-                   "conclusao exige cinco ou mais",
     "_abc": "a curva ABC precisa de produto ou categoria com valor; na base `negocio` o total de "
             "itens da classe fica abaixo do minimo de 20",
     "_rfm": "o segmento de alto valor sem retorno nao se forma nas bases do golden: nenhuma delas "

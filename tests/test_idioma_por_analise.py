@@ -28,9 +28,20 @@ TRES ACEITES do passo 6 vivem aqui, e os tres sao sobre CAMINHO e nao sobre text
   (e) A TELA IMPRIME O QUE O DOCUMENTO IMPRIME. E a divida do passo 4, e ela tinha dano medido:
       `AuditPage.jsx` imprimia o rotulo GRAVADO e `audit_report` imprimia o rotulo do CODIGO, entao com
       rotulo gravado diferente do codigo os dois afirmavam vereditos DIFERENTES -- tela "Apta", PDF
-      "Nao apta" --, e e o auditor que assina a revisao olhando a tela. Tres medidas: contrato derivado
-      sobre o JSX (e1), fixture com o par divergente comparando tela e DOCX (e2) e a guarda de que o
-      e2e nao ficou preso ao campo cru (e3).
+      "Nao apta" --, e e o auditor que assina a revisao olhando a tela. Quatro medidas: contrato
+      derivado sobre o JSX (e1), fixture com o par divergente comparando tela e DOCX (e2), a guarda de
+      que o e2e nao ficou preso ao campo cru (e3) e o ORACULO DE SAIDA (e4).
+
+      (e4) ENTROU NA RODADA 1 DA AUDITORIA DA PR #13, e ele e o OPOSTO de (e1). A auditoria mediu o
+      tamanho de (e1) em quatro cenas, cada uma reintroduzindo no JSX a leitura do rotulo gravado:
+      acesso de MEMBRO (`o.situacao`) fica vermelho; desestruturacao, chave calculada e espalhamento
+      com desestruturacao na assinatura ficam VERDES -- e as tres sao regressao completa do defeito do
+      passo 4, que nem o e2e pega (em pt-BR sem divergencia os dois textos coincidem). Cobrir mais
+      formas de escrita de JSX e perseguir um universo ilimitado. Entao (e4) pergunta por SAIDA: com um
+      dossie em que o rotulo GRAVADO difere do codigo, o que a tela IMPRIME tem de ser o texto derivado
+      do CODIGO, e o rotulo gravado nao pode aparecer em lugar nenhum. As quatro cenas ficam vermelhas,
+      inclusive as tres que (e1) nao via. (e1) FICA ONDE ESTA: ela e rede barata contra acidente, roda
+      sem `node` e aponta o arquivo e a linha; (e4) e a barreira.
 """
 
 from __future__ import annotations
@@ -38,6 +49,8 @@ from __future__ import annotations
 import ast
 import json
 import re
+import shutil
+import subprocess
 import zipfile
 from pathlib import Path
 from typing import NamedTuple
@@ -643,6 +656,267 @@ def test_o_e2e_nao_ficou_preso_ao_campo_bruto():
 
 
 # ------------------------------------------------------------------------------------------------
+# (e4) O ORACULO DE SAIDA: o que a tela IMPRIME sob divergencia.
+#
+# A pergunta de (e1) e "de que FORMA o JSX le o campo". A pergunta daqui e "o que sai na tela", e e
+# por isso que as tres formas de leitura que (e1) nao ve ficam vermelhas aqui: todas elas imprimem o
+# rotulo gravado, e sob divergencia o rotulo gravado NAO e o texto do codigo.
+#
+# O renderizador e `react-dom/server` sobre o JSX compilado por `esbuild` -- as duas ja sao
+# dependencias do projeto, entao nao ha toolchain nova. O roteiro vive em
+# `frontend/prova/oraculo_da_tela.mjs` e DERIVA do proprio JSX quais componentes de aba renderizar.
+# ------------------------------------------------------------------------------------------------
+
+ORACULO = RAIZ / "frontend" / "prova" / "oraculo_da_tela.mjs"
+MODULOS_DO_NODE = RAIZ / "frontend" / "node_modules"
+
+# O rotulo GRAVADO que nenhuma tabela conhece. Ele e a SENTINELA: sob divergencia, ele nao pode
+# aparecer em nenhum componente da tela, porque o que a tela imprime tem de sair do CODIGO.
+SENTINELA = "ROTULO_GRAVADO_QUE_NAO_PODE_APARECER"
+
+sem_renderizador = pytest.mark.skipif(
+    shutil.which("node") is None or not (MODULOS_DO_NODE / "react-dom").is_dir()
+    or not (MODULOS_DO_NODE / "esbuild").is_dir(),
+    reason="node ou as dependencias da interface indisponiveis")
+
+
+def _rodar_oraculo(jsx: Path, dossie: dict, tmp_path: Path) -> dict[str, str]:
+    """Os componentes de aba renderizados a partir daquele JSX com aquele dossie."""
+    cena = tmp_path / "cena.json"
+    cena.write_text(json.dumps({"dossie": dossie}, ensure_ascii=False), encoding="utf-8")
+    saida = subprocess.run(["node", str(ORACULO), str(jsx), str(cena)], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+    assert saida.returncode == 0, f"o oraculo de saida estourou:\n{saida.stderr[-3000:]}"
+    return json.loads(saida.stdout)["componentes"]
+
+
+class Cofre(NamedTuple):
+    """Um dossie de verdade ja gerado, com a leitura do servico disponivel para cada cena."""
+
+    service: object
+    analise_id: str
+    gravado: dict
+
+    def lido(self, mutar=None) -> dict:
+        """O dossie COMO A TELA O RECEBE, depois de mutar o que esta gravado no cofre.
+
+        A leitura passa pelo servico de proposito: e `get_dossier` que acrescenta os irmaos `*_texto`,
+        pela mesma funcao que o documento usa. Montar o dossie a mao aqui mediria a minha montagem.
+        """
+        import copy
+
+        gravado = copy.deepcopy(self.gravado)
+        if mutar is not None:
+            mutar(gravado)
+        self.service.require_vault().write_json(f"auditorias/{self.analise_id}", gravado)
+        return self.service.get_dossier(self.analise_id)
+
+
+@pytest.fixture(scope="module")
+def cofre() -> Cofre:
+    """Gera UMA analise com dossie e a deixa disponivel para as cenas, que mutam o cofre e releem.
+
+    Caro de montar (analise completa, com estatistica e grafico), entao e de modulo; cada cena faz a
+    sua mutacao sobre uma copia e le de novo.
+    """
+    import tempfile
+
+    import golden_documentos as golden
+    from safe_analytics.service import Service
+    from safe_analytics.vault import Vault
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        golden.congelar(monkeypatch)
+        raiz = Path(tempfile.mkdtemp(prefix="safe-analytics-oraculo-"))
+        service = Service(raiz / "drive" / "workspace")
+        service.vault = Vault.create(service.workspace, golden.FRASE)
+        fonte = golden.base_negocio(raiz / "base.csv")
+        doc = service.create("Negocio", {"tipo": "arquivo", "caminho": str(fonte)}, {})
+        service.ask(doc["id"], {"tipo": "variacao", "medida": {"funcao": "soma", "coluna": "valor_venda"},
+                                "grupo": "categoria", "data": "data_venda"})
+        service.generate_dossier(doc["id"])
+        gravado = service.require_vault().read_json(f"auditorias/{doc['id']}")
+        return Cofre(service, doc["id"], gravado)
+    finally:
+        monkeypatch.undo()
+
+
+def _trocar_todo_rotulo_gravado(gravado: dict) -> int:
+    """Poe a SENTINELA no rotulo gravado de todo sitio de enum, deixando o CODIGO intacto.
+
+    E a cena que a bateria do passo 4 planta: rotulo gravado diferente do codigo. O codigo fica, de
+    proposito -- e justamente porque ele continua valido que a tela TEM de imprimir o texto dele.
+    """
+    from safe_analytics.service import _sitios_de_identidade
+
+    sitios = 0
+    for _caminho, item, enum in _sitios_de_identidade(gravado):
+        if not isinstance(item, dict) or not item:
+            continue
+        campo_do_rotulo, _campo_do_codigo = CAMPO_GRAVADO[enum]
+        item[campo_do_rotulo] = SENTINELA
+        sitios += 1
+    return sitios
+
+
+@pytest.fixture(scope="module")
+def dossie_divergente(cofre) -> dict:
+    """O dossie lido pela tela com o rotulo GRAVADO diferente do codigo em todo sitio de enum."""
+    contados = []
+    lido = cofre.lido(lambda gravado: contados.append(_trocar_todo_rotulo_gravado(gravado)))
+    assert contados and contados[0] >= 8, (
+        f"so {contados} sitio(s) de enum no dossie sintetico; a cena ficou fraca"
+    )
+    return lido
+
+
+@sem_renderizador
+def test_a_cena_do_oraculo_e_mesmo_divergente(cofre, dossie_divergente):
+    """PISO DE CEGUEIRA DA CENA, e ele vem antes: sem a sentinela GRAVADA, o oraculo passa vazio.
+
+    Um oraculo que proibe uma string so e prova se a string estiver plantada: se a mutacao do cofre
+    deixar de pegar, o dossie volta a ser o normal, nenhum componente imprime a sentinela e o caso
+    abaixo fica VERDE sem ter medido nada. Foi o que aconteceu na primeira versao deste instrumento.
+    """
+    gravado = cofre.service.require_vault().read_json(f"auditorias/{cofre.analise_id}")
+    assert SENTINELA in json.dumps(gravado, ensure_ascii=False), (
+        "a sentinela nao esta no dossie GRAVADO: a cena nao foi plantada e o oraculo mediria o dossie "
+        "normal, onde rotulo e codigo concordam."
+    )
+    # E o par esta DIVERGENTE: o codigo continua valido, entao o texto do codigo nao e a sentinela.
+    assert dossie_divergente["parecer"]["codigo"] in ENUMS["situacao"], (
+        "o codigo do parecer deixou de ser valido; a cena viraria 'valor nao reconhecido', em que a "
+        "tela imprime o rotulo gravado DE PROPOSITO, e o oraculo acusaria o comportamento correto."
+    )
+
+
+@sem_renderizador
+def test_a_tela_imprime_o_texto_do_codigo_e_nunca_o_rotulo_gravado(dossie_divergente, tmp_path):
+    """(e4) DO ACEITE, por SAIDA: sob divergencia, nenhum componente imprime o rotulo gravado.
+
+    Motivo esperado, se falhar: algum componente voltou a imprimir o campo bruto do dossie -- por
+    acesso de membro, por desestruturacao, por chave calculada ou por espalhamento. (e1) so ve a
+    primeira forma; aqui as quatro aparecem, porque a pergunta e o que SAI e nao como foi escrito.
+
+    E o controle do outro lado vem junto: o texto do codigo tem de estar la. Sem ele, a tela poderia
+    passar imprimindo nada -- e nada tambem nao contem a sentinela.
+    """
+    componentes = _rodar_oraculo(FRONTEND / "AuditPage.jsx", dossie_divergente, tmp_path)
+    vazaram = sorted(nome for nome, texto in componentes.items() if SENTINELA in texto)
+    assert not vazaram, (
+        f"componente(s) que imprimem o ROTULO GRAVADO sob divergencia: {vazaram}. Sob rotulo gravado "
+        "diferente do codigo, a tela passa a afirmar um veredito diferente do documento -- e e o "
+        "auditor que assina a revisao olhando a tela. Leia `*_texto`, que sai da mesma funcao que o "
+        "documento usa."
+    )
+    do_codigo = para_documento({"situacao": SENTINELA,
+                                "codigo": dossie_divergente["parecer"]["codigo"]}, "situacao")
+    assert do_codigo in componentes["Summary"], (
+        f"a sintese nao imprime o texto do codigo ({do_codigo!r}). Oraculo que so proibe a sentinela "
+        "fica verde com a tela em branco."
+    )
+
+
+@sem_renderizador
+def test_o_bloco_da_divergencia_avisa_que_o_valor_gravado_nao_foi_reconhecido(cofre, tmp_path):
+    """O A5 DA AUDITORIA, medido e preso: o aviso volta ao bloco "Como resolver a divergencia".
+
+    O QUE ESTAVA ERRADO, medido antes de consertar: com codigo de reproducao nao reconhecido E
+    `diagnostico.causa` presente, o bloco imprimia `{g.causa || p.status_texto}` -- e `causa` ganha o
+    `||`, entao `status_texto`, que e quem carrega o aviso desde o passo 6, nao saia. Antes do passo 6
+    o bloco dizia (`desconhecido(...) ? ` · ${AVISO_NAO_RECONHECIDO}` : ""`); depois, parou de dizer.
+    Medido na cena: AVISO no bloco = False, CAUSA no bloco = True.
+
+    POR QUE ESTE CASO NAO E O QUE JA EXISTIA. `tests/test_contrato_auditoria.py` cobra que a string
+    `AVISO_NAO_RECONHECIDO` EXISTA no arquivo -- e ela existia, no `title` de um `<span>`. Tooltip nao
+    e aviso: ninguem imprime, e leitor de tela nem sempre anuncia. Aqui a pergunta e o que a tela
+    IMPRIME, e o oraculo so devolve TEXTO (atributo fica de fora por construcao), entao a distincao e
+    estrutural e nao depende de quem escreve o caso.
+    """
+    from safe_analytics.identidade import AVISO_NAO_RECONHECIDO
+
+    def plantar(gravado: dict) -> None:
+        paineis = gravado["reprodutibilidade"]["paineis"]
+        assert paineis, "o dossie sintetico nao tem painel de reproducao"
+        # O rotulo gravado que nenhuma tabela conhece E a condicao: o codigo e DERIVADO do rotulo na
+        # leitura, entao trocar so o codigo nao produz a cena -- a normalizacao o recalcularia.
+        campo_do_rotulo, campo_do_codigo = CAMPO_GRAVADO["reproducao"]
+        paineis[0][campo_do_rotulo] = "ROTULO_QUE_NENHUMA_TABELA_CONHECE"
+        paineis[0].pop(campo_do_codigo, None)
+        paineis[0]["diagnostico"] = {"codigo": "desatualizado",
+                                     "causa": "CAUSA_SINTETICA_DO_DIAGNOSTICO"}
+
+    cena = cofre.lido(plantar)
+    painel = cena["reprodutibilidade"]["paineis"][0]
+    assert AVISO_NAO_RECONHECIDO in (painel.get("status_texto") or ""), (
+        "a cena nao ficou com o valor gravado nao reconhecido; o caso abaixo mediria outra coisa"
+    )
+    componentes = _rodar_oraculo(FRONTEND / "AuditPage.jsx", cena, tmp_path)
+    bloco = componentes["Summary"]
+    assert "CAUSA_SINTETICA_DO_DIAGNOSTICO" in bloco, (
+        "a causa do diagnostico deixou de ser impressa; a cena nao esta medindo o bloco certo"
+    )
+    assert AVISO_NAO_RECONHECIDO in bloco, (
+        "o bloco da divergencia imprime a causa do diagnostico e NAO diz que o valor gravado nao foi "
+        "reconhecido. Quem le o bloco conclui que o painel divergiu por um motivo conhecido, quando "
+        "na verdade o valor gravado nem foi reconhecido. O aviso tem de vir do irmao `*_texto`, que e "
+        "a mesma fonte do documento -- nao escreva a frase de novo aqui."
+    )
+
+
+# As quatro cenas da auditoria, cada uma reintroduzindo a leitura do rotulo GRAVADO numa forma de
+# escrita diferente. O trecho trocado e o MESMO nas quatro: o `<strong>` que imprime a situacao.
+#
+# A primeira e o CONTROLE -- a unica que (e1) pega. As outras tres sao as que passavam verdes, e sao
+# as que justificam este oraculo existir.
+TRECHO_DA_SITUACAO = """        <strong data-testid="parecer-situacao" data-situacao={desconhecido("situacao", o.codigo) ? NAO_RECONHECIDO : o.codigo}>
+          {o.situacao_texto}
+        </strong>"""
+CENAS_DO_ORACULO = {
+    "acesso de membro": """        <strong data-testid="parecer-situacao" data-situacao={desconhecido("situacao", o.codigo) ? NAO_RECONHECIDO : o.codigo}>
+          {o.situacao}
+        </strong>""",
+    "desestruturacao": """        <strong data-testid="parecer-situacao" data-situacao={desconhecido("situacao", o.codigo) ? NAO_RECONHECIDO : o.codigo}>
+          {(({ situacao }) => situacao)(o)}
+        </strong>""",
+    "chave calculada": """        <strong data-testid="parecer-situacao" data-situacao={desconhecido("situacao", o.codigo) ? NAO_RECONHECIDO : o.codigo}>
+          {o["situa" + "cao"]}
+        </strong>""",
+    "espalhamento com desestruturacao na assinatura": """        <strong data-testid="parecer-situacao" data-situacao={desconhecido("situacao", o.codigo) ? NAO_RECONHECIDO : o.codigo}>
+          <Veredito {...o} />
+        </strong>""",
+}
+
+
+@sem_renderizador
+@pytest.mark.parametrize("cena", sorted(CENAS_DO_ORACULO))
+def test_bateria_do_oraculo_de_saida(dossie_divergente, tmp_path, cena):
+    """CADA UMA DAS QUATRO CENAS DA AUDITORIA FICA VERMELHA, e tres delas (e1) nao ve.
+
+    Guarda nova vem com a bateria que a derruba: um oraculo que nao reprovasse a regressao estaria
+    concordando com qualquer tela. As cenas sao sinteticas e ficam em arquivo temporario -- o JSX do
+    repositorio nao e tocado.
+    """
+    fonte = (FRONTEND / "AuditPage.jsx").read_text(encoding="utf-8")
+    assert TRECHO_DA_SITUACAO in fonte, (
+        "o trecho que imprime a situacao mudou de forma: a bateria perdeu o fio e as cenas abaixo nao "
+        "estariam medindo a regressao que elas existem para medir. Conserte as cenas no mesmo commit."
+    )
+    mutado = fonte.replace(TRECHO_DA_SITUACAO, CENAS_DO_ORACULO[cena], 1)
+    if cena.startswith("espalhamento"):
+        mutado += "\nfunction Veredito({ situacao }) {\n  return <>{situacao}</>;\n}\n"
+    alvo = tmp_path / "AuditPageMutado.jsx"
+    alvo.write_text(mutado, encoding="utf-8")
+    componentes = _rodar_oraculo(alvo, dossie_divergente, tmp_path)
+    assert SENTINELA in componentes.get("Summary", ""), (
+        f"a cena {cena!r} reintroduz a leitura do rotulo GRAVADO e o oraculo NAO a pegou. Reprovar "
+        "pela forma errada, ou nao reprovar, torna este instrumento uma guarda que concorda com "
+        "qualquer tela."
+    )
+
+
+# ------------------------------------------------------------------------------------------------
 # (e2) A FIXTURE COM O PAR DIVERGENTE: tela e documento tem de dizer a MESMA coisa.
 # ------------------------------------------------------------------------------------------------
 TEXTO_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
@@ -705,6 +979,42 @@ def _item_do_sitio(dossie: dict, enum: str) -> dict:
     raise AssertionError(f"o dossie sintetico nao tem sitio de {enum}")
 
 
+# O criterio do selo: NOME DE CAMPO terminado em `_texto` dentro do JSON gravado. O `":` no fim e o
+# que faz dele nome de campo e nao valor.
+#
+# ERA MAIS LARGO E A AUDITORIA MEDIU O CUSTO (achado A6): o criterio antigo partia o JSON por aspas e
+# reprovava QUALQUER pedaco terminado em `_texto`, valor incluido. Numa base com uma coluna chamada
+# `comentario_texto` -- nome plausivel de coluna de comentario --, o dossie grava o nome da coluna como
+# VALOR, e o criterio acusava quatro vazamentos onde nao houve nenhum. Falso positivo de guarda custa
+# confianca: a guarda reprova nomeando um "campo" que nao existe, e quem ve isso uma vez desliga a
+# guarda na segunda.
+CAMPO_DE_TEXTO = re.compile(r'"([^"]*_texto)"\s*:')
+
+
+def _campos_de_texto_gravados(gravado: dict) -> list[str]:
+    """Os NOMES DE CAMPO terminados em `_texto` dentro do JSON gravado. Vazio quando nada vazou."""
+    return sorted(set(CAMPO_DE_TEXTO.findall(json.dumps(gravado, ensure_ascii=False))))
+
+
+def test_o_selo_pega_vazamento_de_verdade_e_poupa_nome_de_coluna_do_cliente():
+    """A PROPRIEDADE DO CRITERIO, pela MESMA funcao que o selo usa.
+
+    Estreitar guarda sem bateria e como afrouxa-la: o que sustenta o criterio novo nao e a prosa acima,
+    e o fato de que o vazamento de verdade continua vermelho. As duas cenas sao sinteticas.
+    """
+    vazou = {"parecer": {"situacao": "Apta", "codigo": "apta", "situacao_texto": "Apta"}}
+    assert _campos_de_texto_gravados(vazou) == ["situacao_texto"], (
+        "o criterio estreito deixou de pegar o vazamento de verdade: `*_texto` COMO CAMPO dentro do "
+        "dossie gravado e exatamente o que o selo existe para proibir."
+    )
+    # E o nome de coluna do cliente, que viaja como VALOR, nao e vazamento nenhum.
+    nao_vazou = {"tratamento": {"colunas": [{"coluna": "comentario_texto", "final": "comentario_texto"}]},
+                 "escopo": {"colunas": ["comentario_texto"]}}
+    assert _campos_de_texto_gravados(nao_vazou) == [], (
+        "o criterio voltou a acusar nome de coluna do cliente como campo vazado"
+    )
+
+
 def test_o_texto_nao_e_gravado_no_cofre(analise_em_pseudo):
     """O irmao `*_texto` existe SO EM MEMORIA, e o selo do dossie vigia isso.
 
@@ -714,8 +1024,7 @@ def test_o_texto_nao_e_gravado_no_cofre(analise_em_pseudo):
     """
     service, analise_id, _destino = analise_em_pseudo
     gravado = service.require_vault().read_json(f"auditorias/{analise_id}")
-    achados = [chave for chave in json.dumps(gravado, ensure_ascii=False).split('"')
-               if chave.endswith("_texto")]
+    achados = _campos_de_texto_gravados(gravado)
     assert not achados, (
         f"campo(s) `*_texto` DENTRO do dossie gravado: {sorted(set(achados))}. Eles sao de memoria: "
         "gravados, entram no payload do selo e mudam o `sha256` que a revisao do auditor assinou."

@@ -667,12 +667,19 @@ def _chosen_focus(doc: dict) -> list[dict]:
 
 
 def _credit_lines(theme: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[str]:
-    analyst = " · ".join(item for item in (theme.get("autor"), theme.get("cargo"), theme.get("contato")) if item)
+    # ACHADO DA VARREDURA DE JUNCAO, e nao do despacho: este sitio era a MESMA classe de
+    # `negocio._categories` -- dado digitado pelo analista colado com pontuacao escrita no sitio e
+    # entregue como argumento de mensagem. O separador ` · ` agora e chave
+    # (`resumo.credito.separador`), porque ponto-medio entre nome, cargo e contato e convencao de
+    # redacao: um idioma pode querer virgula, trago ou quebra de linha.
+    analyst = [mensagens.especificacao("resumo.credito.parte", dado_parte=item)
+               for item in (theme.get("autor"), theme.get("cargo"), theme.get("contato")) if item]
     lines = []
     if theme.get("empresa"):
         lines.append(t("resumo.credito.empresa", idioma, dado_empresa=theme["empresa"]))
     if analyst:
-        lines.append(t("resumo.credito.analista", idioma, dado_analista=analyst))
+        lines.append(t("resumo.credito.analista", idioma, msg_analista=mensagens.render(
+            mensagens.juncao(analyst, separador="resumo.credito.separador"), idioma)))
     lines.append(t("resumo.credito.emitido", idioma,
                    num_momento=formato.data_hora(datetime.now(), idioma=idioma)))
     return lines

@@ -88,6 +88,12 @@ PASTA_GOLDEN = Path(__file__).resolve().parent / "golden"
 # mudanca ou o de depois dela.
 COMMIT_DE_ORIGEM = "27d43df"
 
+# E a origem do golden do RESUMO EXECUTIVO, que entrou depois. Ele nao pode dizer `27d43df`: o resumo
+# nunca esteve no golden ate esta rodada, entao o arquivo dele descreve o comportamento de HOJE, e nao
+# o de antes da serie. Que esta PR nao mudou o texto do resumo esta provado por outro instrumento --
+# geracao antes/depois dos vinte entregaveis, zero divergencias --, e nao por este arquivo.
+COMMIT_DE_ORIGEM_DO_RESUMO = "6ff47ea+"
+
 FRASE = "frase-de-teste-123"
 NOME = "PESSOA_SINTETICA_Z"
 
@@ -235,6 +241,49 @@ def base_negocio(caminho: Path, linhas: int = 1400) -> Path:
     return _congelar_arquivo(caminho)
 
 
+# OS NOMES NAO TEM ESPACO de proposito, e isso e medida e nao estilo: com `"Tipo A"`, o extrator de
+# PDF devolvia `'Tipo'` e `'B'` em nos separados (o texto quebrou de linha no meio do valor), e (P1)
+# classifica PEDACO -- `'B'` tem um caractere e fica abaixo do piso de quatro da classe de dado do
+# cliente, entao o pedaco aparecia como texto sem classe. Afrouxar o piso de (P1) para caber seria
+# baixar uma guarda existente para acomodar uma base nova; trocar o nome da categoria resolve sem
+# tocar em pino nenhum.
+# E NAO TEM DIGITO, pelo mesmo tipo de motivo: com `"CAT01"`, (P1) tirava `01` do pedaco como NUMERO
+# (a substituicao de numero roda antes da de valor do cliente, de proposito -- veja o comentario de
+# `classificar`) e sobrava `CAT`, que nao casa com valor nenhum da base. De novo: a saida e escolher um
+# valor sintetico que nao cai na armadilha, e nao mexer na ordem de uma particao que ja esta medida.
+CATEGORIAS_DA_QUINTA = ("CATALFA", "CATBETA", "CATGAMA", "CATDELTA", "CATEPSILON", "CATZETA",
+                        "CATETA", "CATTETA", "CATIOTA")
+
+
+def base_categorias(caminho: Path, linhas: int = 1300) -> Path:
+    """Nove categorias e identificacao preenchida: a base que ALCANCA os dois sitios de juncao.
+
+    POR QUE ELA EXISTE, medido antes de ela existir: as quatro bases acima nao imprimem NENHUM dos dois
+    sitios que montam prosa a partir de lista -- zero ocorrencias de "As 5 maiores de" (negocio
+    `_categories`, que exige cinco grupos com valor e aqui elas tem duas categorias) e zero de
+    "Analista:" (report `_credit_lines`, que so sai com `identificacao` preenchida, e o golden nunca
+    preenchia). Os dois chegam ao relatorio E ao resumo; sem esta base, a juncao por chave de catalogo
+    entrava sem nenhum entregavel comparado que a imprimisse.
+
+    Totais ESTRITAMENTE decrescentes por categoria, de proposito: com empate o DuckDB devolve ora uma
+    ora outra ordem, e caso que muda sozinho acaba desligado em vez de consertado -- foi o que
+    aconteceu com tres bases desta serie.
+    """
+    rng = random.Random(97)
+    saida = ["pedido_id;cliente_id;categoria;valor_venda;data_venda"]
+    hoje = MOMENTO.date()
+    for i in range(1, linhas + 1):
+        indice = i % len(CATEGORIAS_DA_QUINTA)
+        valor = (len(CATEGORIAS_DA_QUINTA) - indice) * 3.0 + indice * 0.17
+        meses_atras = i % 18
+        mes = (hoje.month - 1 - meses_atras) % 12 + 1
+        ano = hoje.year + ((hoje.month - 1 - meses_atras) // 12)
+        saida.append(f"{20000 + i};C-{rng.randint(1, 90):04d};{CATEGORIAS_DA_QUINTA[indice]};"
+                     f"{valor:.2f};{date(ano, mes, rng.randint(1, 28))}")
+    caminho.write_text("\n".join(saida), encoding="utf-8")
+    return _congelar_arquivo(caminho)
+
+
 class Base(NamedTuple):
     """Uma base do golden: como construir, o que mascarar, o que perguntar e o que entra na comparacao.
 
@@ -248,8 +297,12 @@ class Base(NamedTuple):
     construir: object
     mascaras: dict
     perguntas: tuple = ()
-    documentos: tuple = ("relatorio", "dossie")
+    documentos: tuple = ("relatorio", "dossie", "resumo")
     motivo_do_recorte: str = ""
+    # A identificacao e gravada ANTES da criacao da analise: `service.build_report` monta o tema a
+    # partir de `doc["identificacao"]`, que `create` copia da identificacao do cofre. Sem ela, a linha
+    # de credito do analista nao e impressa em entregavel nenhum.
+    identificacao: tuple = ()
 
 
 # As bases do golden. As tres primeiras vieram com o golden; a quarta entrou na rodada 2, depois de a
@@ -271,10 +324,25 @@ BASES = (
     Base("negocio", base_negocio, {},
          perguntas=({"tipo": "variacao", "medida": {"funcao": "soma", "coluna": "valor_venda"},
                      "grupo": "categoria", "data": "data_venda"},),
-         documentos=("relatorio",),
+         documentos=("relatorio", "resumo"),
          motivo_do_recorte="o dossie tem empate de ordenacao no painel 'Ticket medio por pedido' e "
                            "recebe diagnostico de reprodutibilidade diferente a cada execucao, por "
                            "motivo alheio a formatacao"),
+    # A quinta base fecha os dois sitios de JUNCAO -- `negocio._categories` e `report._credit_lines` --
+    # que nenhuma das quatro acima imprime. Veja `base_categorias` para a medida que a justifica.
+    #
+    # SO O RELATORIO E O RESUMO entram: medido nos dossies das quatro bases acima, o dossie nao imprime
+    # nem a linha de credito do analista nem a frase das categorias lideres -- ele nao acrescenta
+    # alcance nenhum para o que esta base existe para alcancar, e cada dossie custa ~1.100 itens de
+    # golden gravado.
+    Base("categorias", base_categorias, {},
+         documentos=("relatorio", "resumo"),
+         identificacao=(("analista", NOME), ("empresa", "EMPRESA_SINTETICA_Y"),
+                        ("cargo", "CARGO_SINTETICO_X"), ("contato", "CONTATO_SINTETICO_W")),
+         motivo_do_recorte="o dossie nao imprime nenhum dos dois sitios de juncao que esta base existe "
+                           "para alcancar (medido: zero ocorrencias de 'Analista:' e de 'As 5 maiores "
+                           "de' nos seis dossies do golden), entao ele custaria ~1.100 itens gravados "
+                           "sem acrescentar alcance"),
 )
 
 
@@ -292,6 +360,8 @@ def montar_documentos(raiz: Path) -> dict[str, Path]:
         pasta.mkdir(parents=True, exist_ok=True)
         service = Service(pasta / "drive" / "workspace")
         service.vault = Vault.create(service.workspace, FRASE)
+        if base.identificacao:
+            service.save_identity(dict(base.identificacao))
         fonte = base.construir(pasta / "base.csv")
         doc = service.create(base.nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)}, base.mascaras)
         if doc.get("focos"):
@@ -310,6 +380,15 @@ def montar_documentos(raiz: Path) -> dict[str, Path]:
             if "dossie" in base.documentos:
                 service.export_dossier(doc["id"], formato, str(destino), "dossie")
                 arquivos[f"{base.nome}-dossie.{formato}"] = destino / f"dossie.{formato}"
+            if "resumo" in base.documentos:
+                # O RESUMO EXECUTIVO, que ate esta rodada nao estava no golden: `montar_documentos`
+                # chamava `build_report(..., "relatorio")` sem `resumo=True`, entao a superficie que o
+                # passo 6 migrou -- justamente ela -- nao tinha nenhum entregavel comparado byte a
+                # byte. Medido na epoca: trocar o paragrafo de `resumo.nota` por outro, com outro
+                # sentido, passava em 157 casos, porque o unico instrumento que o segurava era uma
+                # asercao de SUBSTRING ("relatório completo") em test_jornada.
+                service.build_report(doc["id"], formato, str(destino), "resumo", resumo=True)
+                arquivos[f"{base.nome}-resumo.{formato}"] = destino / f"resumo.{formato}"
     return arquivos
 
 

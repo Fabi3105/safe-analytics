@@ -240,7 +240,7 @@ RECORTE_MEDIDO = {
 # Os numeros do PLANO eram teto e orientacao: ele cita "119 + 246 literais" por um criterio de
 # contagem diferente (constante `str` fora de docstring com duas palavras ou acento). Este e o
 # criterio de (P2) -- TODO literal com ao menos uma letra, f-string incluida -- e o numero e o medido.
-LITERAIS_MEDIDOS = 994
+LITERAIS_MEDIDOS = 997
 
 
 def _por_classe() -> dict[str, int]:
@@ -251,7 +251,9 @@ def _por_classe() -> dict[str, int]:
 
 
 CLASSES_MEDIDAS = {
-    CHAVE: 180,
+    # 180 antes desta rodada; os tres a mais sao as chaves novas da juncao por catalogo
+    # (negocio.categorias.lider, resumo.credito.parte e resumo.credito.separador).
+    CHAVE: 183,
     VALOR: 43,
     TECNICO: 608,
     SQL: 75,
@@ -1068,3 +1070,252 @@ def test_o_percentual_sem_milhar_concorda_nos_dois_runtimes(tmp_path):
     assert js == py, f"node {js} != python {py}"
     # E o modo desligado realmente MUDA o texto no regime em que o agrupamento aparece.
     assert formato.percentual(1234.5, 1) != formato.percentual(1234.5, 1, milhar=False)
+
+
+# ================================================================================================
+# A JUNCAO TAMBEM E CHAVE: nenhum sitio do recorte cola dado do cliente com pontuacao literal
+#
+# O proprio `mensagens.py` declara a regra em voz alta ("a juncao tambem e chave de catalogo...
+# `", ".join(...)` reabriria exatamente o buraco que o passo 6 existe para fechar"), e a auditoria da
+# PR #13 mediu que ela nao valia em `negocio._categories`: ele juntava as tres categorias lideres com
+# `", "` escrito no sitio e entregava como `dado_lideres`. O custo nao e em portugues -- `lista.separador`
+# E `", "` --, e no passo 7: a mesma superficie passa a ter duas regras, e um idioma com outro separador
+# de lista traduziria `regiao_atraso` e nao traduziria `categorias`.
+#
+# A VARREDURA E DERIVADA e o universo vai DECLARADO EM NUMERO. Lista escrita a mao apresentada como
+# enumeracao completa ja custou quatro rodadas nesta serie -- e aqui ela teria custado uma quinta: o
+# despacho nomeava UM sitio, e a varredura achou DOIS do mesmo mecanismo (`report._credit_lines`, com
+# ` · ` entre nome, cargo e contato, consertado junto, e `report._summary_items`, que e a superficie de
+# analise POR NIVEL e esta declarada abaixo).
+# ================================================================================================
+
+# As chamadas que recebem argumento de mensagem. Juncao que chega numa delas vira TEXTO ENTREGUE.
+CHAMADAS_DE_MENSAGEM = {"t", "_m", "especificacao", "renderizar", "juncao"}
+
+
+class Juncao(NamedTuple):
+    """Um sitio de `.join(...)` dentro do recorte, com o que a varredura mediu dele."""
+
+    modulo: str
+    nome: str
+    linha: int
+    separador: str
+    normaliza: bool          # o argumento e um `.split()`: normalizacao de UM valor, nao juncao
+    chega_a_mensagem: bool   # o resultado vira argumento de mensagem, direto ou por variavel local
+
+
+def _juncoes_do_recorte(arvores: dict[str, ast.AST] | None = None) -> tuple[Juncao, ...]:
+    """Todo `.join(...)` das funcoes do recorte, classificado por MEDIDA e nao por lista.
+
+    `arvores` existe para o controle positivo: a mesma funcao classifica a cena sintetica, e nao uma
+    regra parecida escrita ao lado dela. Bateria com regra propria prova o comportamento de uma guarda
+    que nao existe em producao -- foi assim que a oitava violacao do passo 4 passou por 33 testes
+    verdes.
+    """
+    achadas: list[Juncao] = []
+    fontes = arvores if arvores is not None else {
+        f"{modulo}:{nome}": no
+        for modulo, nomes in rec.RECORTE.items()
+        for nome, no in ((nome, rec.nos_de_topo(modulo).get(nome)) for nome in nomes)
+        if no is not None
+    }
+    for endereco, raiz in fontes.items():
+        modulo, _, nome = endereco.partition(":")
+        # Quem recebe cada variavel local: `nomes_de_mensagem` tem os nomes que terminam como
+        # argumento de mensagem na MESMA funcao. E por isso que `_categories` era pego: ele atribuia
+        # a `names` e so depois passava `dado_lideres=names`.
+        nomes_de_mensagem: set[str] = set()
+        for no in ast.walk(raiz):
+            if not isinstance(no, ast.Call):
+                continue
+            chamada = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
+            if chamada not in CHAMADAS_DE_MENSAGEM:
+                continue
+            for palavra in no.keywords:
+                if isinstance(palavra.value, ast.Name):
+                    nomes_de_mensagem.add(palavra.value.id)
+        dentro_de_mensagem = {
+            id(valor) for no in ast.walk(raiz) if isinstance(no, ast.Call)
+            and (no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")) in CHAMADAS_DE_MENSAGEM
+            for valor in [palavra.value for palavra in no.keywords] + list(no.args)
+        }
+        atribuidos_a: dict[int, str] = {}
+        for no in ast.walk(raiz):
+            if isinstance(no, ast.Assign) and len(no.targets) == 1 and isinstance(no.targets[0], ast.Name):
+                atribuidos_a[id(no.value)] = no.targets[0].id
+        for no in ast.walk(raiz):
+            if not (isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute)
+                    and no.func.attr == "join"):
+                continue
+            alvo = no.func.value
+            separador = alvo.value if isinstance(alvo, ast.Constant) else f"<{type(alvo).__name__}>"
+            argumento = no.args[0] if no.args else None
+            normaliza = (isinstance(argumento, ast.Call) and isinstance(argumento.func, ast.Attribute)
+                         and argumento.func.attr == "split")
+            chega = id(no) in dentro_de_mensagem or atribuidos_a.get(id(no), "") in nomes_de_mensagem
+            achadas.append(Juncao(modulo, nome, no.lineno, separador, normaliza, chega))
+    return tuple(sorted(achadas, key=lambda j: (j.modulo, j.linha)))
+
+
+# O UNIVERSO, MEDIDO E PINADO POR IGUALDADE. Piso deixaria a varredura ficar verde por ter parado de
+# achar sitio: zero juncao no recorte "passa" tanto quanto nenhuma juncao errada.
+JUNCOES_MEDIDAS = {
+    "sitios_no_recorte": 3,
+    "normalizacao_de_um_valor": 1,
+    "chegam_a_argumento_de_mensagem": 1,
+}
+# MEDIDO, e o detalhe importa para ninguem ler o numero como cobertura: `identidade._com_aviso` conta
+# como normalizacao e NAO como "chega a argumento de mensagem", porque o valor e atribuido dentro de um
+# ternario (`limpo = "" if texto is None else " ".join(...)`) e a varredura so segue atribuicao direta.
+# Ele chega a `dado_texto` de fato -- a cena sintetica equivalente, com atribuicao direta, e classificada
+# com `chega_a_mensagem=True` pela MESMA funcao. Isso nao abre furo: o criterio de normalizacao (juncao
+# sobre `.split()`) ja o poe fora da classe, e e por isso que a declaracao dele e pelo criterio e nao
+# pelo nome. Seguir ternario tornaria a varredura um analisador de fluxo, que e o que ela nao quer ser.
+#
+# Antes desta rodada os sitios eram CINCO: `negocio._categories` (`", "` nas tres lideres) e
+# `report._credit_lines` (` · ` entre nome, cargo e contato) sairam ao virar `mensagens.juncao`.
+
+# O sitio que CHEGA a argumento de mensagem e continua com separador literal, declarado com motivo e
+# condicao de saida. Chave: (modulo, funcao).
+JUNCOES_DECLARADAS = {
+    ("report.py", "_summary_items"): (
+        "os apelidos das fontes cruzadas (`dado_apelidos`) sao juntados com `\", \"` no sitio. Este e o "
+        "MESMO mecanismo de `_categories`, e nao esta consertado aqui de proposito: a linha inteira so "
+        "existe para analise POR NIVEL (`doc[\"aviso_nivel\"]`), que e o achado A1 da auditoria -- a "
+        "analise por nivel entrega conclusao e limites em portugues FORA do catalogo, e isso e decisao "
+        "de recorte do dono, levada ao lote do passo 7. Consertar a juncao e deixar o resto da "
+        "superficie fora daria a impressao de que ela foi migrada.",
+        "sai no passo 7, junto com a decisao do dono sobre a analise por nivel; a condicao e "
+        "`nivel.py` passar a construir especificacao"),
+}
+
+# O sitio de NORMALIZACAO, declarado pelo mesmo criterio derivado (`.join` sobre `.split()`).
+NORMALIZACOES_DECLARADAS = {
+    ("identidade.py", "_com_aviso"): (
+        "`\" \".join(str(texto).split())` nao junta lista nenhuma: ele colapsa o espaco em branco de UM "
+        "valor so, que e o rotulo gravado que chega para receber o aviso. Nao ha pontuacao escolhida "
+        "pelo produto, e nao ha item de lista -- entao nao e a classe deste achado."),
+}
+
+
+def test_nenhum_sitio_do_recorte_cola_dado_do_cliente_com_pontuacao_literal():
+    """A REGRA QUE O PROPRIO MODULO DECLARA, conferida em todo sitio de juncao do recorte.
+
+    Motivo esperado, se falhar: alguem voltou a escrever o separador no sitio em vez de usar
+    `mensagens.juncao` com chave de catalogo. O portugues continuaria identico -- `lista.separador` e
+    `", "` --, e o defeito so apareceria no idioma seguinte, numa frase que nao traduz enquanto a
+    vizinha traduz.
+    """
+    juncoes = _juncoes_do_recorte()
+    medido = {
+        "sitios_no_recorte": len(juncoes),
+        "normalizacao_de_um_valor": len([j for j in juncoes if j.normaliza]),
+        "chegam_a_argumento_de_mensagem": len([j for j in juncoes if j.chega_a_mensagem]),
+    }
+    assert medido == JUNCOES_MEDIDAS, (
+        f"o universo de juncao do recorte mudou: medido {medido}, declarado {JUNCOES_MEDIDAS}. "
+        "Atualize no mesmo commit: numero que cai para zero e varredura cega, e varredura cega "
+        "concorda com qualquer produto."
+    )
+    nao_declarados = sorted(
+        f"  {j.modulo}:{j.linha} em {j.nome} junta com {j.separador!r} e entrega como argumento de mensagem"
+        for j in juncoes
+        if j.chega_a_mensagem and not j.normaliza and (j.modulo, j.nome) not in JUNCOES_DECLARADAS
+    )
+    assert not nao_declarados, (
+        "sitio(s) do recorte colando valor com pontuacao escrita no sitio e entregando como texto:\n"
+        + "\n".join(nao_declarados)
+        + "\n\nUse `mensagens.juncao` com chave de catalogo, como `_delay`, `_correlation` e "
+          "`_categories` fazem. Se a superficie nao for migrada neste passo, declare o sitio em "
+          "JUNCOES_DECLARADAS com motivo e condicao de saida."
+    )
+    # E o que esta declarado tem de existir de verdade: declaracao de sitio que sumiu e carta branca
+    # guardada para o proximo sitio que aparecer com o mesmo nome.
+    enderecos = {(j.modulo, j.nome) for j in juncoes}
+    orfas = sorted(chave for chave in {**JUNCOES_DECLARADAS, **NORMALIZACOES_DECLARADAS}
+                   if chave not in enderecos)
+    assert not orfas, f"declaracao(oes) de juncao para sitio que nao existe mais: {orfas}"
+    for chave, declaracao in JUNCOES_DECLARADAS.items():
+        motivo, saida = declaracao
+        assert len(motivo) > 150, f"{chave}: motivo curto demais"
+        assert len(saida) > 40, f"{chave}: sem condicao de saida escrita"
+    for chave, motivo in NORMALIZACOES_DECLARADAS.items():
+        assert len(motivo) > 150, f"{chave}: motivo curto demais"
+
+
+def test_a_varredura_de_juncao_pega_a_cena_sintetica_e_poupa_a_legitima():
+    """A PROPRIEDADE DO INSTRUMENTO: a classificacao e medida pela MESMA funcao da guarda.
+
+    Sem esta bateria, a guarda acima poderia estar verde por a varredura nao achar nada -- e varredura
+    que nao acha nada concorda com qualquer produto. As cenas sao sinteticas.
+    """
+    cenas = {
+        # 1. O defeito, na forma EXATA que `_categories` tinha: junta e so depois entrega.
+        "cola e entrega por variavel": (
+            "def f(rows):\n"
+            "    names = ', '.join(row[0] for row in rows[:3])\n"
+            "    return _m('negocio.categorias.o_que', dado_lideres=names)\n", True, False),
+        # 2. O mesmo defeito sem variavel no meio.
+        "cola e entrega direto": (
+            "def f(rows):\n"
+            "    return _m('x', dado_lideres=', '.join(r[0] for r in rows))\n", True, False),
+        # 3. SQL: o separador e sintaxe de consulta e nao vira texto entregue.
+        "junta fragmento de SQL": (
+            "def f(itens):\n"
+            "    lista = ', '.join(_lit(i) for i in itens)\n"
+            "    return con.execute(f'SELECT 1 WHERE c IN ({lista})')\n", False, False),
+        # 4. Normalizacao de UM valor, que e a forma de `_com_aviso`.
+        "normaliza o espaco de um valor": (
+            "def f(texto):\n"
+            "    limpo = ' '.join(str(texto).split())\n"
+            "    return _m('enum.nao_reconhecido.com_texto', dado_texto=limpo)\n", True, True),
+        # 5. O conserto: nada de `.join`, entao nem entra no universo.
+        "junta por chave de catalogo": (
+            "def f(rows):\n"
+            "    lideres = mensagens.juncao([_m('negocio.categorias.lider', dado_categoria=r[0]) for r in rows])\n"
+            "    return _m('negocio.categorias.o_que', msg_lideres=lideres)\n", None, None),
+    }
+    erros = []
+    for nome, (fonte, chega, normaliza) in cenas.items():
+        (juncao,) = _juncoes_do_recorte({f"cena.py:{nome}": ast.parse(fonte)}) or (None,)
+        if chega is None:
+            if juncao is not None:
+                erros.append(f"{nome}: a cena sem `.join` entrou no universo")
+            continue
+        if juncao is None:
+            erros.append(f"{nome}: a cena tem `.join` e a varredura nao a achou")
+            continue
+        if juncao.chega_a_mensagem != chega:
+            erros.append(f"{nome}: chega_a_mensagem medido {juncao.chega_a_mensagem}, esperado {chega}")
+        if juncao.normaliza != normaliza:
+            erros.append(f"{nome}: normaliza medido {juncao.normaliza}, esperado {normaliza}")
+    assert not erros, "a varredura de juncao classificou errado:\n" + "\n".join(f"  {e}" for e in erros)
+
+
+def test_o_dado_par_da_correlacao_nao_e_a_mesma_classe_e_a_medida_diz_por_que():
+    """`dado_par` cola dois nomes com ` × `, e a auditoria perguntou se e a mesma classe. NAO E.
+
+    A MEDIDA, e nao o argumento: o literal ` × ` NAO EXISTE em `negocio.py`. Ele e escrito em
+    `correlacao.py:65`, que monta o ROTULO DO PAR dentro do SQL do painel -- e `negocio._correlation`
+    recebe esse rotulo como VALOR DE LINHA do resultado, do mesmo jeito que recebe o nome de uma
+    categoria. O sitio de conclusao nao cola nada; ele le.
+
+    Isso poe o caso na superficie de PAINEL, que o plano do passo 6 declara fora do recorte e que
+    `tests/test_resumo_em_pseudo_idioma.py` ja prende como furo com contagem exata. Consertar aqui
+    seria consertar no lugar errado: o rotulo tem de nascer de chave em `correlacao.py`, junto com o
+    resto do texto de painel, no passo 8 ou 9.
+    """
+    fonte = (PACOTE / "negocio.py").read_text(encoding="utf-8")
+    assert " × " not in fonte, (
+        "`negocio.py` passou a escrever ` × ` no sitio. Se o rotulo do par passou a ser montado aqui, "
+        "ele virou a mesma classe de `_categories` e tem de sair de chave de catalogo."
+    )
+    correlacao = (PACOTE / "correlacao.py").read_text(encoding="utf-8")
+    assert " × " in correlacao, (
+        "o rotulo do par deixou de ser montado em `correlacao.py`; a declaracao acima perdeu o alvo e "
+        "precisa ser remedida."
+    )
+    assert "correlacao.py" not in rec.RECORTE, (
+        "`correlacao.py` entrou no recorte: entao o rotulo do par passou a ser desta PR, e o motivo "
+        "declarado acima nao vale mais."
+    )

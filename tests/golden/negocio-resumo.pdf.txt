@@ -1,0 +1,98 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Relatório de Análise de Dados
+pdf	Negocio
+pdf	Emitido em: 31/12/2026 23:45
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	Resumo executivo
+pdf	Período analisado: jan/2025 a dez/2026 (24 meses completos).
+pdf	Indicador
+pdf	Valor
+pdf	Meses recentes
+pdf	Meta
+pdf	O que mede
+pdf	Pedidos efetivos
+pdf	1.400,00 pedidos
+pdf	+1,1%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Quantidade de pedidos
+pdf	distintos no período.
+pdf	Faturamento no período
+pdf	R$ 35.303,30
+pdf	+14774,7%, melhorou (out
+pdf	a dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Soma de valor venda. É valor
+pdf	em dinheiro, não quantidade.
+pdf	Ticket médio por pedido
+pdf	R$ 25,22 ± 3,35
+pdf	+14632,3%, melhorou (out
+pdf	a dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Faturamento dividido pelo
+pdf	número de pedidos. A
+pdf	margem de erro (95%) mostra
+pdf	quanto o número pode variar
+pdf	só pelo acaso.
+pdf	Clientes
+pdf	120,00 clientes
+pdf	+3,3%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Clientes distintos que
+pdf	compraram no período.
+pdf	Clientes que compraram
+pdf	mais de uma vez
+pdf	100,00% ± 0,00%
+pdf	-10,6 p.p., piorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Percentual dos clientes com
+pdf	dois pedidos ou mais. A
+pdf	margem de erro (95%) mostra
+pdf	quanto o número pode variar
+pdf	só pelo acaso.
+pdf	Principais conclusões
+pdf	1. As vendas estão estáveis
+pdf	De mai/2026 a dez/2026, não há tendência estatística de alta ou queda (inclinação estimada de 2.214,4% ao
+pdf	mês, sem confirmação).
+pdf	Por que importa:
+pdf	 Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+pdf	Próximo passo sugerido:
+pdf	 Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar
+pdf	o valor por compra.
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	2. Projeção para os próximos meses
+pdf	Se o padrão dos últimos meses continuar, o faturamento de jan/2027 a mar/2027 deve ficar perto de R$ 10,8
+pdf	mil por mês, numa faixa provável de R$ 553,37 a R$ 21,6 mil.
+pdf	Por que importa:
+pdf	 Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+pdf	Próximo passo sugerido:
+pdf	 Comparar a projeção com a meta do período e revisar o plano se a faixa ficar
+pdf	abaixo dela.
+pdf	Cuidado:
+pdf	 Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra
+pdf	sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	Limites desta leitura
+pdf	As ações são sugestões para validação e não provam relação de causa.
+pdf	Base analisada
+pdf	Registros analisados: 1.400
+pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
+pdf	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas
+pdf	para conferência, está com o analista responsável.
+pdf	Hash da fonte: 07c9de344f9c45e210ae21ac0b1e4aeefc73f1df94b79be4bd4341fc295644c8 · versão 2 dos dados

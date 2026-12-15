@@ -790,7 +790,14 @@ def _categories(con, roles: dict, context: dict) -> dict | None:
         return None
     total = sum(row[1] for row in rows)
     share = 100 * sum(row[1] for row in rows[:5]) / total
-    names = ", ".join(row[0] for row in rows[:3])
+    # A JUNCAO TAMBEM E CHAVE DE CATALOGO, e nao `", ".join(...)` no sitio -- a mesma forma de
+    # `_delay` e `_correlation`. Com o literal aqui, um idioma com outro separador de lista traduzia
+    # `regiao_atraso` e NAO traduzia `categorias`: duas regras na mesma superficie. E a lider entra
+    # embrulhada em `negocio.categorias.lider` (`{dado_categoria}`) em vez de ir como folha de uma
+    # lista, porque folha dentro de `itens` sai do universo de (P4) -- `folhas_da_especificacao` so
+    # desce por `args`, entao nome cru de categoria ali dentro nao seria conferido por regra nenhuma.
+    lideres = mensagens.juncao([_m("negocio.categorias.lider", dado_categoria=row[0])
+                                for row in rows[:3]])
     # Sem coluna de valor, a contagem e de registros, e nao de vendas.
     medida = "vendas" if roles.get("valor") else "registros"
     return _finding("categorias", {
@@ -798,7 +805,7 @@ def _categories(con, roles: dict, context: dict) -> dict | None:
         # `num_total` e `str(len(rows))` e nao `_num(...)`: a forma de 5754e46 era `{len(rows)}`,
         # sem agrupamento de milhar. Declarado em tests/test_catalogo_do_resumo.py.
         "o_que": _m("negocio.categorias.o_que", num_total=str(len(rows)),
-                    num_participacao=_pct(share), cod_medida=medida, dado_lideres=names),
+                    num_participacao=_pct(share), cod_medida=medida, msg_lideres=lideres),
         "por_que": _m("negocio.categorias.por_que"),
         "acao": _m("negocio.categorias.acao"),
         "limite": _m("negocio.categorias.limite"),

@@ -126,7 +126,13 @@ function Divergences({ d, onRefresh, busy, onOpenTab }) {
         const g = p.diagnostico || {};
         return (
           <div key={p.id} className="notice critical divergence">
-            <p><b>{p.titulo}</b> · {g.causa || p.status_texto}</p>
+            {/* O AVISO DE VALOR NAO RECONHECIDO VOLTA PARA ESTE BLOCO, e ele some sem isto. Medido:
+                com codigo de reproducao nao reconhecido E `diagnostico.causa` presente, `status_texto`
+                -- que e quem carrega o aviso desde o passo 6 -- nao era impresso, porque `causa` ganha
+                o `||`. Antes do passo 6 o bloco dizia; depois, parou de dizer. O texto continua vindo
+                de UMA fonte so (o irmao `*_texto`, que sai da mesma funcao do documento): aqui ele e
+                acrescentado, nunca reescrito. */}
+            <p><b>{p.titulo}</b> · {g.causa || p.status_texto}{g.causa && desconhecido("reproducao", p.codigo) ? ` · ${p.status_texto}` : ""}</p>
             {g.explicacao && <p>{g.explicacao}</p>}
             {g.linhas_guardadas !== undefined && <p className="muted small">Linhas guardadas: {fmt(g.linhas_guardadas)} · linhas agora: {fmt(g.linhas_agora)} · linhas diferentes: {fmt(g.linhas_diferentes)}</p>}
             {g.correcao && <p><b>Como corrigir:</b> {g.correcao}</p>}

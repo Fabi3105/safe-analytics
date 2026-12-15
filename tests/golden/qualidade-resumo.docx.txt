@@ -1,0 +1,41 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Relatório de Análise de Dados
+word/document.xml	Qualidade
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	Resumo executivo
+word/document.xml	Período analisado: jan/2024 a jun/2025 (18 meses completos).
+word/document.xml	Principais conclusões
+word/document.xml	1. As medidas que mais andam juntas
+word/document.xml	A relação mais forte é Receita × Desconto: correlação forte de 0,96, em 772 registros. As duas andam no mesmo sentido. Com 95% de confiança, a correlação fica entre 0,95 e 0,97, ainda na mesma faixa de força.
+word/document.xml	Por que importa: 
+word/document.xml	Mostra onde vale investigar primeiro. Uma correlação moderada ou forte merece um teste de causa antes de virar decisão.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Usar Perguntar aos dados, em Peso de cada fator, para separar o efeito de cada medida descontando as demais.
+word/document.xml	Cuidado: 
+word/document.xml	Spearman mede se as medidas sobem e descem juntas, mesmo sem uma reta. Correlação não prova causa.
+word/document.xml	Correlação entre medidas: Spearman (-1 a 1)
+word/document.xml	2. As vendas estão estáveis
+word/document.xml	De nov/2024 a jun/2025, não há tendência estatística de alta ou queda (inclinação estimada de -0,1% ao mês, sem confirmação).
+word/document.xml	Por que importa: 
+word/document.xml	Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar o valor por compra.
+word/document.xml	Faturamento (R$) por mês (meses completos)
+word/document.xml	3. Projeção para os próximos meses
+word/document.xml	Se o padrão dos últimos meses continuar, o faturamento de jul/2025 a set/2025 deve ficar perto de R$ 25,0 mil por mês, numa faixa provável de R$ 23,4 mil a R$ 26,6 mil.
+word/document.xml	Por que importa: 
+word/document.xml	Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.
+word/document.xml	Cuidado: 
+word/document.xml	Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+word/document.xml	Faturamento (R$): realizado e projeção dos próximos 3 meses
+word/document.xml	Limites desta leitura
+word/document.xml	Não foi possível calcular tudo porque faltam colunas de: Cliente.
+word/document.xml	As ações são sugestões para validação e não provam relação de causa.
+word/document.xml	Base analisada
+word/document.xml	Registros analisados: 900
+word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
+word/document.xml	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas para conferência, está com o analista responsável.
+word/document.xml	Hash da fonte: 1c26b814f3ba680ee6e579f4af553465d11de34039f6ff5d7de8f76d26e7dedc · versão 2 dos dados
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial

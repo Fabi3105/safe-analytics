@@ -703,9 +703,12 @@ def test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora():
 # A PARTICAO TOTAL. Os numeros sao exatos, nao piso, e a soma fecha.
 # ------------------------------------------------------------------------------------------------
 PARTICAO_MEDIDA = {
-    "universo": 197,   # git ls-files, tudo que esta versionado (188 + os 9 arquivos do passo 6)
+    # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais sao os doze arquivos novos de
+    # golden (os dez resumos executivos e os dois entregaveis da quinta base) e o roteiro do oraculo
+    # de saida da tela.
+    "universo": 210,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 115,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 128,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -752,10 +755,17 @@ FORA_DA_VARREDURA = (
      "carrega convencao de locale nenhuma, e nao poderia -- o parser rejeita formatacao embutida, e e "
      "esse o aceite (i) do passo 6.",
      "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato"),
-    ("tests/golden/*.txt", 14, "sim",
-     "o golden dos catorze entregaveis, gravado a partir de 27d43df. E TEXTO DE DOCUMENTO, e ele CONTEM "
-     "numero formatado em portugues -- que e exatamente o ponto dele.",
+    ("tests/golden/*.txt", 26, "sim",
+     "o golden dos vinte e seis entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
+     "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
+     "quando os dez resumos executivos e os dois entregaveis da quinta base entraram.",
      "nao sai: o golden e feito do texto que se quer prender"),
+    ("frontend/prova/*.mjs", 1, "nao",
+     "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "
+     "com react-dom/server para medir o que a tela IMPRIME sob divergencia. Nao e entregue ao cliente "
+     "(o pacote da interface sai de `frontend/src`) e, medido, ele nao monta numero nem data em lugar "
+     "nenhum -- ele compara texto que o produto ja montou.",
+     "sai se o oraculo passar a formatar numero por conta propria, o que seria defeito dele"),
     ("launcher/*.cs", 2, "nao",
      "VAI PARA O CLIENTE (vira o SafeAnalytics.exe) e esta fora porque e C#, e a varredura le Python e "
      "JavaScript. Medido: os dois nao formatam numero nem data -- o launcher abre o navegador e confere "
@@ -815,7 +825,7 @@ FORA_DA_VARREDURA = (
      "a licenca MIT, em ingles: texto juridico, que nao formata numero nem data.",
      "nao sai: licenca nao formata numero"),
 )
-ENTRADAS_FORA = 26
+ENTRADAS_FORA = 27
 
 
 def _arquivos_fora() -> dict[str, str]:

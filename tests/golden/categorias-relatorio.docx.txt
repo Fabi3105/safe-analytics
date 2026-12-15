@@ -1,0 +1,151 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Relatório de Análise de Dados
+word/document.xml	Categorias
+word/document.xml	Preparado para: EMPRESA_SINTETICA_Y
+word/document.xml	Analista: PESSOA_SINTETICA_Z · CARGO_SINTETICO_X · CONTATO_SINTETICO_W
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	Resumo executivo
+word/document.xml	Período analisado: jul/2025 a dez/2026 (18 meses completos).
+word/document.xml	Indicador
+word/document.xml	Valor
+word/document.xml	Meses recentes
+word/document.xml	Meta
+word/document.xml	O que mede
+word/document.xml	Pedidos efetivos
+word/document.xml	1.300,00 pedidos
+word/document.xml	+0,9%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Quantidade de pedidos distintos no período.
+word/document.xml	Faturamento no período
+word/document.xml	R$ 20.400,98
+word/document.xml	+55,5%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Soma de valor venda. É valor em dinheiro, não quantidade.
+word/document.xml	Ticket médio por pedido
+word/document.xml	R$ 15,69 ± 0,40
+word/document.xml	+54,1%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Faturamento dividido pelo número de pedidos. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+word/document.xml	Clientes
+word/document.xml	90,00 clientes
+word/document.xml	+5,0%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Clientes distintos que compraram no período.
+word/document.xml	Clientes que compraram mais de uma vez
+word/document.xml	100,00% ± 0,00%
+word/document.xml	+3,7 p.p., melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Percentual dos clientes com dois pedidos ou mais. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+word/document.xml	Principais conclusões
+word/document.xml	1. Onde está o volume de vendas
+word/document.xml	As 5 maiores de 9 categorias somam 75,7% das vendas. As líderes são CATALFA, CATBETA, CATGAMA.
+word/document.xml	Por que importa: 
+word/document.xml	Mostra onde uma melhoria de operação ou de oferta alcança mais vendas.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Priorizar as ações de estoque, preço e prazo nessas categorias.
+word/document.xml	Cuidado: 
+word/document.xml	Em pedidos com vários itens, vale a categoria do item de maior valor.
+word/document.xml	2. As vendas estão em alta
+word/document.xml	De mai/2026 a dez/2026, a variação típica foi de 16,6% ao mês.
+word/document.xml	Por que importa: 
+word/document.xml	A direção recente é o melhor sinal do resultado dos próximos meses.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Identificar os grupos que mais explicam o movimento antes de ajustar metas.
+word/document.xml	3. Projeção para os próximos meses
+word/document.xml	Se o padrão dos últimos meses continuar, o faturamento de jan/2027 a mar/2027 deve ficar perto de R$ 1,5 mil por mês, numa faixa provável de R$ 0,00 a R$ 3,2 mil.
+word/document.xml	Por que importa: 
+word/document.xml	Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.
+word/document.xml	Cuidado: 
+word/document.xml	Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+word/document.xml	Limites desta leitura
+word/document.xml	As ações são sugestões para validação e não provam relação de causa.
+word/document.xml	Base analisada
+word/document.xml	Registros analisados: 1.300
+word/document.xml	Higienização: 0 valores ajustados, 3 colunas convertidas, 0 duplicatas removidas
+word/document.xml	Colunas: 5
+word/document.xml	Linhas duplicadas: 0
+word/document.xml	Apontamentos de qualidade: 1
+word/document.xml	Proteção aplicada: nenhuma coluna alterada
+word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
+word/document.xml	Foco da análise
+word/document.xml	Período atípico: Mês atípico em valor venda: 2026-04
+word/document.xml	2026-04 ficou 64,9% abaixo do esperado para a vizinhança, por dia, em valor venda. 1 de 18 meses fogem do padrão. Pode ser um evento real ou erro de carga.
+word/document.xml	Resultados
+word/document.xml	Meses atípicos de valor venda
+word/document.xml	Faturamento (R$) por mês (meses completos)
+word/document.xml	Faturamento por categoria (12 maiores, % do total)
+word/document.xml	Curva ABC de categorias: % do faturamento por classe
+word/document.xml	Classe A: itens que somam os primeiros 80% do faturamento. B: os 15% seguintes. C: os 5% finais.
+word/document.xml	Concentração do faturamento: % acumulado por % dos categorias
+word/document.xml	Cada ponto mostra quanto do faturamento vem dos itens que mais vendem. Ex.: 20 no eixo e 80 na linha = 20% dos itens fazem 80% do faturamento.
+word/document.xml	Clientes por segmento de recência, frequência e valor (% dos clientes)
+word/document.xml	Recente: o terço dos clientes que comprou por último. Alto valor: o terço que mais gastou. Fiel: duas compras ou mais. Recência em dias até o fim do período.
+word/document.xml	Faturamento (R$): realizado e projeção dos próximos 3 meses
+word/document.xml	Tendência linear dos últimos meses completos. A faixa mostra onde o valor deve ficar em 95% dos casos, se o ritmo continuar. Não considera sazonalidade nem eventos futuros.
+word/document.xml	Qualidade dos dados
+word/document.xml	Coluna
+word/document.xml	Classe
+word/document.xml	Nulos
+word/document.xml	Problemas
+word/document.xml	Pedido ID
+word/document.xml	identificador
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Cliente ID
+word/document.xml	identificador
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Categoria
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Valor venda
+word/document.xml	metrica
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Data venda
+word/document.xml	temporal
+word/document.xml	0,0%
+word/document.xml	datas futuras
+word/document.xml	Anexo de verificação
+word/document.xml	Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.
+word/document.xml	Hash da fonte: cf53058bbbf97e7e9bca00dc954ee44de24750f1700862395269e8caf69d97ec
+word/document.xml	Meses atípicos de valor venda
+word/document.xml	SELECT strftime(date_trunc('month', "data_venda"), '%Y-%m') AS periodo, sum("valor_venda") AS total FROM dados WHERE "data_venda" IS NOT NULL GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: 5f24e34966ea979b0e1d81b141b47edc4d3ab5e2e1be0948a3e5b9b938b316b9
+word/document.xml	Pedidos efetivos
+word/document.xml	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT count(DISTINCT "pedido_id") AS valor FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) a, (SELECT count(DISTINCT "pedido_id") AS valor FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) r, (SELECT count(DISTINCT "pedido_id") AS valor FROM dados WHERE "data_venda" >= DATE '2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL) p
+word/document.xml	SHA-256: 88ee746fe702b67aef2186413186dc24623dd57c4b3c8fc960574ce3ac505400
+word/document.xml	Faturamento no período
+word/document.xml	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT sum("valor_venda") AS valor FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) a, (SELECT sum("valor_venda") AS valor FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) r, (SELECT sum("valor_venda") AS valor FROM dados WHERE "data_venda" >= DATE '2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL) p
+word/document.xml	SHA-256: 55ace535eb709b8d63c17db501bcb27450c6d5c5ac451f5f5245c7a9c8a5c521
+word/document.xml	Ticket médio por pedido
+word/document.xml	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT round(avg(v), 2) AS valor, round(1.96 * stddev_samp(v) / sqrt(count(v)), 2) AS margem FROM (SELECT "pedido_id" AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "pedido_id" IS NOT NULL GROUP BY 1) o) a, (SELECT round(avg(v), 2) AS valor, round(1.96 * stddev_samp(v) / sqrt(count(v)), 2) AS margem FROM (SELECT "pedido_id" AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "pedido_id" IS NOT NULL GROUP BY 1) o) r, (SELECT round(avg(v), 2) AS valor, round(1.96 * stddev_samp(v) / sqrt(count(v)), 2) AS margem FROM (SELECT "pedido_id" AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL AND "pedido_id" IS NOT NULL GROUP BY 1) o) p
+word/document.xml	SHA-256: 63d86ca1344c08dee59de123db62c469805b0052ebd70679cc18ec02ca60e6dc
+word/document.xml	Clientes
+word/document.xml	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT count(DISTINCT "cliente_id") AS valor FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) a, (SELECT count(DISTINCT "cliente_id") AS valor FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL) r, (SELECT count(DISTINCT "cliente_id") AS valor FROM dados WHERE "data_venda" >= DATE '2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL) p
+word/document.xml	SHA-256: d4012fdff9d836cb04e99d52fc38603f5f631b93345ad8d3864593fffa41736e
+word/document.xml	Clientes que compraram mais de uma vez
+word/document.xml	SELECT a.*, r.valor AS recente, p.valor AS anterior FROM (SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor, round(100 * 1.96 * sqrt((count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0) * (1 - (count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0)) / nullif(count(*), 0)), 2) AS margem FROM (SELECT "cliente_id" AS k, count(DISTINCT "pedido_id") AS n FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL GROUP BY 1) c) a, (SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor, round(100 * 1.96 * sqrt((count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0) * (1 - (count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0)) / nullif(count(*), 0)), 2) AS margem FROM (SELECT "cliente_id" AS k, count(DISTINCT "pedido_id") AS n FROM dados WHERE "data_venda" >= DATE '2026-10-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL GROUP BY 1) c) r, (SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor, round(100 * 1.96 * sqrt((count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0) * (1 - (count(*) FILTER (n >= 2))::DOUBLE / nullif(count(*), 0)) / nullif(count(*), 0)), 2) AS margem FROM (SELECT "cliente_id" AS k, count(DISTINCT "pedido_id") AS n FROM dados WHERE "data_venda" >= DATE '2025-10-01' AND "data_venda" < DATE '2026-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL GROUP BY 1) c) p
+word/document.xml	SHA-256: da834654c20127745034e34aa31a0c013e3800678d2a2a8b47a356563877da1d
+word/document.xml	Faturamento (R$) por mês (meses completos)
+word/document.xml	SELECT strftime(date_trunc('month', "data_venda"), '%Y-%m') AS periodo, sum("valor_venda") AS total FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: 5f24e34966ea979b0e1d81b141b47edc4d3ab5e2e1be0948a3e5b9b938b316b9
+word/document.xml	Faturamento por categoria (12 maiores, % do total)
+word/document.xml	WITH g AS (SELECT "categoria"::VARCHAR AS categoria, sum("valor_venda") AS valor FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "categoria" IS NOT NULL GROUP BY 1) SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY valor DESC LIMIT 12
+word/document.xml	SHA-256: 97a98e90bf17e5e316a31631424a9e868f70e8a9d094d736bb0dbc778e57edef
+word/document.xml	Curva ABC de categorias: % do faturamento por classe
+word/document.xml	WITH g AS (SELECT "categoria"::VARCHAR AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "categoria" IS NOT NULL GROUP BY 1 HAVING sum("valor_venda") > 0), r AS (SELECT k, v, row_number() OVER (ORDER BY v DESC, k) AS pos, count(*) OVER () AS n, sum(v) OVER (ORDER BY v DESC, k ROWS UNBOUNDED PRECEDING) / sum(v) OVER () AS acum, v / sum(v) OVER () AS parte FROM g), c AS (SELECT CASE WHEN acum - parte < 0.8 THEN 'A' WHEN acum - parte < 0.95 THEN 'B' ELSE 'C' END AS classe, v FROM r) SELECT 'Classe ' || classe AS categoria, count(*) AS itens, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS itens_pct, round(sum(v), 2) AS faturamento, round(100.0 * sum(v) / sum(sum(v)) OVER (), 1) AS percentual FROM c GROUP BY classe ORDER BY classe
+word/document.xml	SHA-256: 632ab71989a80f9bdcab8cff7bd063d9fa5c18012a71d96206fa996d5b6521b5
+word/document.xml	Concentração do faturamento: % acumulado por % dos categorias
+word/document.xml	WITH g AS (SELECT "categoria"::VARCHAR AS k, sum("valor_venda")::DOUBLE AS v FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "categoria" IS NOT NULL GROUP BY 1 HAVING sum("valor_venda") > 0), r AS (SELECT k, v, row_number() OVER (ORDER BY v DESC, k) AS pos, count(*) OVER () AS n, sum(v) OVER (ORDER BY v DESC, k ROWS UNBOUNDED PRECEDING) / sum(v) OVER () AS acum, v / sum(v) OVER () AS parte FROM g) SELECT CAST(ceil(100.0 * pos / n) AS INTEGER) AS itens_pct, round(100 * max(acum), 1) AS faturamento_pct FROM r GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: 9f1c60ae6511e9163ae11568723344170b404c57ffc7b7e95eab820d2860f6e5
+word/document.xml	Clientes por segmento de recência, frequência e valor (% dos clientes)
+word/document.xml	WITH c AS (SELECT "cliente_id"::VARCHAR AS k, date_diff('day', max("data_venda")::DATE, (SELECT max("data_venda")::DATE FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL)) AS rec, count(DISTINCT "pedido_id") AS freq, sum("valor_venda")::DOUBLE AS val FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL AND "cliente_id" IS NOT NULL AND "data_venda" IS NOT NULL GROUP BY 1), s AS (SELECT *, ntile(3) OVER (ORDER BY rec, k) AS r3, ntile(3) OVER (ORDER BY val DESC, k) AS m3 FROM c), g AS (SELECT CASE WHEN freq >= 2 AND r3 <= 2 THEN '1. Fiéis ativos' WHEN freq >= 2 THEN '2. Fiéis sumidos' WHEN r3 = 1 AND m3 = 1 THEN '3. Novos de alto valor' WHEN r3 = 1 THEN '4. Novos' WHEN m3 = 1 THEN '5. Alto valor sem retorno' ELSE '6. Ocasionais sem retorno' END AS segmento, rec, val FROM s) SELECT segmento AS categoria, count(*) AS clientes, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percentual, round(sum(val), 2) AS faturamento, round(100.0 * sum(val) / sum(sum(val)) OVER (), 1) AS faturamento_pct, CAST(median(rec) AS INTEGER) AS recencia_dias FROM g GROUP BY 1 ORDER BY 1
+word/document.xml	SHA-256: d0c92065a7e5946ea760e0490eeb250a98b2cc12d5f888e79d7e8751a9b2e436
+word/document.xml	Faturamento (R$): realizado e projeção dos próximos 3 meses
+word/document.xml	WITH m AS (SELECT date_trunc('month', "data_venda")::DATE AS mes, (sum("valor_venda"))::DOUBLE AS total FROM dados WHERE "data_venda" >= DATE '2025-07-01' AND "data_venda" < DATE '2027-01-01' AND "valor_venda" IS NOT NULL GROUP BY 1), x AS (SELECT mes, total, row_number() OVER (ORDER BY mes) AS t FROM (SELECT * FROM m ORDER BY mes DESC LIMIT 12)), f AS (SELECT regr_slope(total, t) AS b, regr_intercept(total, t) AS a, count(*) AS n, avg(t) AS tm, regr_sxx(total, t) AS sxx, sqrt(greatest(regr_syy(total, t) - pow(regr_sxy(total, t), 2) / regr_sxx(total, t), 0) / (count(*) - 2)) AS s, max(t) AS tn, max(mes) AS ultimo FROM x), p AS (SELECT strftime(ultimo + to_months(k), '%Y-%m') AS periodo, a + b * (tn + k) AS y, 2.2281 * s * sqrt(1 + 1.0 / n + pow(tn + k - tm, 2) / sxx) AS e FROM f, (VALUES (1), (2), (3)) h(k)) SELECT strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS realizado, CASE WHEN t = (SELECT tn FROM f) THEN round(total, 2) END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL AS DOUBLE) AS maximo FROM x UNION ALL SELECT periodo, NULL, round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), round(greatest(y + e, 0), 2) FROM p ORDER BY 1
+word/document.xml	SHA-256: 41bb8946dfc3b08fd20d65434ea39a4b48a393d69263a1f815f1b27108d3664c
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial

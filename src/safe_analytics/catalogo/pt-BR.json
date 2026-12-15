@@ -25,7 +25,9 @@
     "periodo.janela": "{msg_inicio} a {msg_fim}",
 
     "resumo.credito.empresa": "Preparado para: {dado_empresa}",
-    "resumo.credito.analista": "Analista: {dado_analista}",
+    "resumo.credito.analista": "Analista: {msg_analista}",
+    "resumo.credito.parte": "{dado_parte}",
+    "resumo.credito.separador": " · ",
     "resumo.credito.emitido": "Emitido em: {num_momento}",
 
     "resumo.base.registros": "Registros analisados: {num_quantidade}",
@@ -150,7 +152,8 @@
     "negocio.perdas.limite": "{num_taxa} dos registros perdidos não têm valor informado, então a perda em valor não foi estimada.",
 
     "negocio.categorias.titulo": "{cod_medida, select, vendas{Onde está o volume de vendas} other{Onde está o volume de registros}}",
-    "negocio.categorias.o_que": "As 5 maiores de {num_total} categorias somam {num_participacao} {cod_medida, select, vendas{das vendas} other{dos registros}}. As líderes são {dado_lideres}.",
+    "negocio.categorias.o_que": "As 5 maiores de {num_total} categorias somam {num_participacao} {cod_medida, select, vendas{das vendas} other{dos registros}}. As líderes são {msg_lideres}.",
+    "negocio.categorias.lider": "{dado_categoria}",
     "negocio.categorias.por_que": "Mostra onde uma melhoria de operação ou de oferta alcança mais vendas.",
     "negocio.categorias.acao": "Priorizar as ações de estoque, preço e prazo nessas categorias.",
     "negocio.categorias.limite": "Em pedidos com vários itens, vale a categoria do item de maior valor.",

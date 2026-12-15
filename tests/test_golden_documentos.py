@@ -34,12 +34,26 @@ from safe_analytics import formato
 RAIZ = Path(__file__).resolve().parents[1]
 
 # Os entregaveis do golden, DERIVADOS das bases: cada base diz quais documentos entram, e por que,
-# em `golden.BASES`. Sao catorze -- as tres primeiras bases dao relatorio e dossie, e a quarta da so o
-# relatorio (o dossie dela tem empate de ordenacao, declarado la com o motivo).
+# em `golden.BASES`. Sao vinte e seis -- as tres primeiras bases dao relatorio, dossie e resumo, a
+# quarta e a quinta dao relatorio e resumo (o dossie da quarta tem empate de ordenacao e o da quinta
+# nao acrescenta alcance, os dois declarados la com o motivo).
+#
+# O RESUMO EXECUTIVO entrou aqui nesta rodada, e e a correcao do furo que a auditoria da PR #13 mediu:
+# `montar_documentos` gerava so `"relatorio"`, entao os catorze entregaveis do golden nao incluiam um
+# unico resumo -- justamente a superficie que o passo 6 migrou. O que so o resumo imprime
+# (`resumo.nota`, `resumo.hash_da_fonte`, o cabecalho do ramo `resumo=True`) estava preso por nada ou
+# por substring: medido, trocar `resumo.nota` por outro paragrafo com outro sentido, MANTENDO a
+# substring "relatório completo", passava em 157 casos.
 ENTREGAVEIS = tuple(f"{base.nome}-{documento}.{formato_}"
                     for base in golden.BASES
                     for documento in base.documentos
                     for formato_ in ("docx", "pdf"))
+
+# Quantos resumos o golden prende, pinado por IGUALDADE e nao por piso. Entregavel de resumo some do
+# golden sem nada ficar vermelho se este numero nao existir: `documentos` e dado da base, e tirar
+# `"resumo"` de uma delas encolheria `ENTREGAVEIS` em silencio -- que foi exatamente como o resumo
+# ficou de fora por dois passos.
+RESUMOS_NO_GOLDEN = 10
 
 # ------------------------------------------------------------------------------------------------
 # PISO 1: contagem minima de nos, por entregavel.
@@ -56,6 +70,15 @@ PISOS = {
     "pequena-relatorio.docx": 60, "pequena-relatorio.pdf": 80,
     "pequena-dossie.docx": 400, "pequena-dossie.pdf": 450,
     "negocio-relatorio.docx": 100, "negocio-relatorio.pdf": 140,
+    "categorias-relatorio.docx": 100, "categorias-relatorio.pdf": 180,
+    # O resumo e curto de proposito (e uma pagina para o gestor), entao os pisos dele sao menores --
+    # medidos nesta rodada: 40/59 (vendas), 41/63 (qualidade), 23/32 (pequena), 61/98 (negocio) e
+    # 72/110 (categorias) itens.
+    "vendas-resumo.docx": 25, "vendas-resumo.pdf": 35,
+    "qualidade-resumo.docx": 25, "qualidade-resumo.pdf": 38,
+    "pequena-resumo.docx": 14, "pequena-resumo.pdf": 20,
+    "negocio-resumo.docx": 38, "negocio-resumo.pdf": 60,
+    "categorias-resumo.docx": 45, "categorias-resumo.pdf": 66,
 }
 
 # ------------------------------------------------------------------------------------------------
@@ -74,9 +97,25 @@ PISOS = {
 #     leia so `word/document.xml` passaria verde com a assinatura e o tema do rodape
 #     (`report._save_docx`) inteiramente trocados. No PDF ele e desenhado por `on_page`.
 # ------------------------------------------------------------------------------------------------
-CELULA_DE_TABELA = {"relatorio": "Meses recentes", "dossie": "Aptidão dos dados"}
-CABECALHO = {"relatorio": "Relatório de Análise de Dados", "dossie": "Dossiê de Auditoria"}
+CELULA_DE_TABELA = {"relatorio": "Meses recentes", "dossie": "Aptidão dos dados",
+                    "resumo": "Meses recentes"}
+# O cabecalho do resumo e o MESMO bloco de capa do relatorio ("Relatório de Análise de Dados",
+# desenhado por `on_cover` fora do fluxo da historia) -- e nao a secao "Resumo executivo", que e titulo
+# dentro do fluxo e nao mediria a regiao que esta ancora existe para medir.
+CABECALHO = {"relatorio": "Relatório de Análise de Dados", "dossie": "Dossiê de Auditoria",
+             "resumo": "Relatório de Análise de Dados"}
 RODAPE = "Gerado com Safe Analytics"
+
+# O RESUMO NAO TEM ANCORA DE TABELA UNIFORME, e isso e medida e nao concessao: so o resumo de uma
+# analise COM indicador imprime a tabela de indicadores. Medido nos cinco resumos `.docx` desta
+# rodada: `negocio` tem 31 nos de tabela e `categorias` 32; `vendas`, `qualidade` e `pequena` tem 1 --
+# o bloco do logo --, e nenhum deles tem a celula "Meses recentes". Nos PDFs desses tres nao ha tabela
+# nenhuma a ancorar.
+#
+# Entao a ancora de tabela do resumo e cobrada SO onde a tabela existe, e o conjunto onde ela existe e
+# pinado por IGUALDADE: se ele encolher -- a tabela de indicadores sumindo do resumo de `negocio`, por
+# exemplo --, reprova. Piso ("ao menos um resumo tem tabela") deixaria passar o caso de um sumir.
+RESUMOS_COM_TABELA = ("categorias", "negocio")
 
 
 @pytest.fixture(scope="module")
@@ -132,12 +171,18 @@ def _rastrear(monkeypatch) -> set[tuple[str, str, object, object, object]]:
 # ------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("nome", ENTREGAVEIS)
-def test_o_texto_do_entregavel_e_o_mesmo_de_27d43df(entregues, nome):
-    """O texto do documento, item por item, contra o gravado antes de mexer em formatacao.
+def test_o_texto_do_entregavel_e_o_mesmo_do_golden_gravado(entregues, nome):
+    """O texto do documento, item por item, contra o arquivo gravado.
 
-    Motivo esperado, se falhar: a unificacao do formato mudou alguma coisa em portugues -- e a
-    promessa desta PR e que nao muda nada. A mensagem mostra o primeiro item que diverge, com os
-    vizinhos, porque a diferenca costuma ser de um caractere (virgula no lugar de ponto).
+    Motivo esperado, se falhar: alguma coisa mudou em portugues -- e a promessa desta serie e que nao
+    muda nada. A mensagem mostra o primeiro item que diverge, com os vizinhos, porque a diferenca
+    costuma ser de um caractere (virgula no lugar de ponto).
+
+    O NOME DIZ "do golden gravado" e nao mais "de 27d43df", porque as duas coisas deixaram de ser a
+    mesma: o golden do relatorio e do dossie descreve o comportamento de `27d43df` (antes de mexer em
+    formatacao), e o do RESUMO foi gravado nesta rodada -- o resumo nunca esteve no golden. Afirmar
+    `27d43df` para os dois seria afirmar mais do que foi medido. A origem de cada um esta em
+    `golden.COMMIT_DE_ORIGEM` e `golden.COMMIT_DE_ORIGEM_DO_RESUMO`, e a mensagem de falha diz qual.
     """
     arquivos, _ = entregues
     atual = golden.sequencia(nome, arquivos[nome])
@@ -147,7 +192,8 @@ def test_o_texto_do_entregavel_e_o_mesmo_de_27d43df(entregues, nome):
     primeira = next((i for i, (a, g) in enumerate(zip(atual, gravado)) if a != g), min(len(atual), len(gravado)))
     janela = slice(max(0, primeira - 2), primeira + 3)
     pytest.fail(
-        f"{nome}: o texto entregue mudou (gravado a partir de {golden.COMMIT_DE_ORIGEM}).\n"
+        f"{nome}: o texto entregue mudou (golden gravado a partir de "
+        f"{golden.COMMIT_DE_ORIGEM_DO_RESUMO if '-resumo.' in nome else golden.COMMIT_DE_ORIGEM}).\n"
         f"  itens: {len(gravado)} gravado(s), {len(atual)} agora; primeira diferenca no item {primeira}\n"
         f"  gravado: {gravado[janela]}\n"
         f"  agora:   {atual[janela]}\n"
@@ -171,11 +217,14 @@ def test_piso_de_nos(entregues, nome):
 def test_pisos_da_celula_de_tabela_do_cabecalho_e_do_rodape(entregues, nome):
     """PISOS 2, 3 e 4: as tres regioes que somem inteiras quando o extrator perde uma delas."""
     arquivos, _ = entregues
-    documento = "dossie" if "dossie" in nome else "relatorio"
+    documento = next(tipo for tipo in ("dossie", "resumo", "relatorio") if tipo in nome)
     itens = golden.sequencia(nome, arquivos[nome])
     inteiro = "\n".join(itens)
 
-    assert CELULA_DE_TABELA[documento] in inteiro, (
+    # O resumo de uma analise sem indicador nao tem tabela nenhuma: a ancora e cobrada so onde a
+    # tabela existe, e o conjunto onde ela existe e conferido por igualdade logo abaixo.
+    tem_tabela = documento != "resumo" or nome.split("-")[0] in RESUMOS_COM_TABELA
+    assert not tem_tabela or CELULA_DE_TABELA[documento] in inteiro, (
         f"{nome}: a ancora de celula de tabela {CELULA_DE_TABELA[documento]!r} sumiu. O extrator "
         "parou de ler tabela, e o documento e quase todo tabela."
     )
@@ -187,7 +236,7 @@ def test_pisos_da_celula_de_tabela_do_cabecalho_e_do_rodape(entregues, nome):
         f"{nome}: a ancora de rodape {RODAPE!r} sumiu. No Word o rodape vive numa PARTE separada do "
         "pacote (word/footer1.xml); extrator que leia so o corpo passa verde com o rodape trocado."
     )
-    if nome.endswith(".docx"):
+    if nome.endswith(".docx") and tem_tabela:
         # E no Word a ancora de tabela tem de estar DENTRO de uma tabela, nao so no documento.
         assert CELULA_DE_TABELA[documento] in golden.nos_de_tabela_do_docx(arquivos[nome])
         # E a de rodape tem de vir da PARTE do rodape, nao do corpo.
@@ -222,6 +271,55 @@ def test_toda_parte_que_rende_texto_tem_ancora_declarada(entregues, nome):
     assert not sem_ancora, (
         f"{nome}: parte(s) que rendem texto e nao tem ancora declarada: {sem_ancora}. Parte sem ancora "
         "e parte que pode sumir do extrator com o golden verde. Escreva uma ancora para ela aqui."
+    )
+
+
+def test_o_golden_prende_o_resumo_executivo_e_o_numero_e_exato(entregues):
+    """O RESUMO ESTA NO GOLDEN, e quantos sao e pinado por igualdade.
+
+    Motivo esperado, se falhar: alguem tirou `"resumo"` de `documentos` numa base, ou `montar_documentos`
+    deixou de gerar o entregavel. Nos dois casos `ENTREGAVEIS` encolhe em SILENCIO -- e foi exatamente
+    assim que o resumo executivo ficou de fora do golden por dois passos, enquanto era a superficie que
+    o passo 6 migrava.
+
+    Vem junto a afirmacao de que o texto que SO o resumo imprime chegou ao arquivo comparado: sem isso,
+    o golden poderia prender dez resumos que nao contivessem nenhuma das duas frases descobertas.
+    """
+    arquivos, _ = entregues
+    resumos = [nome for nome in ENTREGAVEIS if "-resumo." in nome]
+    assert len(resumos) == RESUMOS_NO_GOLDEN, (
+        f"o golden prende {len(resumos)} resumo(s) e o numero declarado e {RESUMOS_NO_GOLDEN}. "
+        "Atualize o numero no mesmo commit, e diga no corpo da PR o que entrou ou saiu."
+    )
+    for nome in resumos:
+        inteiro = "\n".join(golden.sequencia(nome, arquivos[nome]))
+        assert "Hash da fonte: " in inteiro, (
+            f"{nome}: o paragrafo `resumo.hash_da_fonte` nao esta no entregavel comparado. Ele era o "
+            "unico texto do produto preso por NADA, e e por ele que este caso existe."
+        )
+        assert "O relatório completo" in inteiro, (
+            f"{nome}: o paragrafo `resumo.nota` nao esta no entregavel comparado. Era o texto preso so "
+            "pela substring 'relatório completo' em test_jornada -- reescreve-lo mantendo a substring "
+            "passava em 157 casos."
+        )
+
+
+def test_o_conjunto_de_resumos_com_tabela_e_exato(entregues):
+    """Qual resumo imprime a tabela de indicadores, por igualdade.
+
+    Motivo esperado, se falhar: a tabela de indicadores sumiu do resumo de uma analise que tem
+    indicador (e ai o conjunto encolhe), ou passou a aparecer onde nao aparecia (e ai cresce). O
+    primeiro caso e o perigoso: a ancora de tabela do resumo so e cobrada onde esta tabela existe,
+    entao sem esta igualdade ela poderia sumir de todos com as outras guardas verdes.
+    """
+    arquivos, _ = entregues
+    com_tabela = tuple(sorted({
+        nome.split("-")[0] for nome in ENTREGAVEIS
+        if "-resumo." in nome and CELULA_DE_TABELA["resumo"] in "\n".join(golden.sequencia(nome, arquivos[nome]))
+    }))
+    assert com_tabela == tuple(sorted(RESUMOS_COM_TABELA)), (
+        f"os resumos com tabela de indicador sao {com_tabela} e o declarado e "
+        f"{tuple(sorted(RESUMOS_COM_TABELA))}."
     )
 
 
@@ -295,7 +393,44 @@ HASH_IMPRESSO_EM_8A9A209 = {
 }
 
 
-@pytest.mark.parametrize("nome", ENTREGAVEIS)
+# Os entregaveis que NAO tem contraparte em `8a9a209`, com o motivo. O pino de era compara com um
+# commit especifico, entao entregavel que nao existia la nao tem digesto para comparar -- e isso tem de
+# estar DITO, e nao resolvido por um `.get()` que deixaria qualquer entregavel novo fora do pino sem
+# ninguem perceber.
+FORA_DO_PINO_DE_ERA = {
+    "resumo": "o resumo executivo nunca esteve no golden ate esta rodada: `montar_documentos` gerava "
+              "so `\"relatorio\"`. Nao ha digesto de 8a9a209 para comparar, e inventar um a partir "
+              "deste head mediria este head contra ele mesmo. Que esta PR nao mudou o texto do resumo "
+              "esta provado por geracao antes/depois dos vinte entregaveis (zero divergencias), e o "
+              "golden gravado agora prende o resumo daqui para a frente.",
+    "categorias": "a quinta base entrou nesta rodada, para alcancar os dois sitios de juncao que "
+                  "nenhuma das quatro imprime. Ela nao existia em 8a9a209, entao nao ha o que "
+                  "comparar; o antes/depois dela foi medido fora do golden, com o mesmo extrator.",
+}
+
+
+def test_todo_entregavel_esta_no_pino_de_era_ou_declarado_fora():
+    """A particao do pino de era e TOTAL: ou tem digesto de 8a9a209, ou tem motivo escrito.
+
+    Sem este caso, acrescentar entregavel ao golden o deixaria fora do pino de era em silencio -- e o
+    pino de era e o que responde "o que mudou no texto entregue desde a PR passada", que o golden de
+    hoje nao pode responder porque ele ja foi gravado depois da mudanca.
+    """
+    for nome in ENTREGAVEIS:
+        if nome in TEXTO_SEM_HASH_EM_8A9A209:
+            continue
+        motivo = next((texto for marca, texto in FORA_DO_PINO_DE_ERA.items() if marca in nome), "")
+        assert motivo, (
+            f"{nome}: nao tem digesto de 8a9a209 e nao esta declarado fora do pino de era. Ou meca o "
+            "digesto naquele commit, ou escreva aqui por que ele nao existe."
+        )
+        assert len(motivo) > 120, f"{nome}: motivo de ficar fora do pino de era curto demais"
+    nos_dois = sorted(nome for nome in TEXTO_SEM_HASH_EM_8A9A209
+                      if any(marca in nome for marca in FORA_DO_PINO_DE_ERA))
+    assert not nos_dois, f"entregavel com digesto E declarado fora ao mesmo tempo: {nos_dois}"
+
+
+@pytest.mark.parametrize("nome", [n for n in ENTREGAVEIS if n in TEXTO_SEM_HASH_EM_8A9A209])
 def test_so_as_linhas_de_hash_mudaram_em_relacao_a_8a9a209(entregues, nome):
     """O ACEITE desta PR, afirmado: nada alem da linha do hash mudou no texto entregue.
 
@@ -354,7 +489,7 @@ def test_toda_base_que_recorta_documento_diz_o_motivo():
     documento que incomoda. Com motivo escrito e conferido, quem tirar tem de explicar; e o teste de
     alcance, logo abaixo, mostra o que o recorte custou em cobertura.
     """
-    todos = ("relatorio", "dossie")
+    todos = ("relatorio", "dossie", "resumo")
     for base in golden.BASES:
         if set(base.documentos) == set(todos):
             assert not base.motivo_do_recorte, (
@@ -485,12 +620,16 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
     "formas_no_inventario": 41,   # tests/formato_sitios.py, derivado por `ast`
-    "formas_alcancadas": 25,      # medido pelo rastreio desta fixture, com as quatro bases
+    "formas_alcancadas": 26,      # medido pelo rastreio desta fixture, com as cinco bases
 }
 # Historico do numero, para a proxima pessoa ver que ele se move com as bases e nao sozinho:
 #   com as tres bases originais:  21 de 40  (a auditoria mediu 20 pela chave dela, mais fina)
 #   com a quarta base (negocio):  25 de 40
 #   com o passo 6 (catalogo):     25 de 41
+#   com a quinta base e o resumo: 26 de 41
+# A forma que ENTROU com esta rodada esta medida, e nao suposta -- a diferenca entre os dois conjuntos
+# de formas alcancadas, rodado nos dois heads, e exatamente uma:
+#   ('src/safe_analytics/negocio.py', '_pct', 'percentual', 'digits=1', 'sim', '-')
 # O inventario subiu de 40 para 41 com UM sitio novo, medido: `mensagens._render` chama
 # `formato.inteiro` para escrever o `#` de um ramo de plural. O ALCANCE nao subiu, e isso tambem e
 # medido: nenhuma mensagem do `pt-BR.json` usa `#` hoje, porque o plural de
