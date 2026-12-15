@@ -10,7 +10,7 @@ arquivo de configuracao nao roda por pytest, e um defeito de leitura de numero n
 parte custou tres auditorias completas. Aqui ela tem tests/test_trava_ci.py.
 
 O piso e a contagem exata da suite, declarada num marcador em comentario HTML do
-README.md, que o GitHub nao renderiza. A frase em prosa do README ("mais de 400 testes
+README.md, que o GitHub nao renderiza. A frase em prosa do README ("mais de 1000 testes
 automatizados") nao e lida em nenhuma circunstancia: pedir que um numero sobreviva a
 renderizacao de Markdown e competir com ela para sempre.
 
