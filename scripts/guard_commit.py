@@ -245,9 +245,11 @@ CAMINHO_DE_MAQUINA_PERMITIDO = {
 # 35 linhas em 10 arquivos, todas adjudicadas uma a uma, nenhuma delas estrutura local de quem
 # desenvolve. O numero e a SOMA DA COLUNA do dicionario da suite, recontada depois de as cenas
 # novas entrarem -- a primeira versao desta linha dizia 22, que era a medida de antes das cenas
-# mais o arquivo novo, isto e, um numero derivado de cabeca com a coluna certa do lado. A mesma lista, com a CONTAGEM EXATA de linhas de cada arquivo e o motivo de cada uma,
-# vive em `tests/test_identidade_auditoria.py::CAMINHO_ABSOLUTO_LEGITIMO`, e as duas sao conferidas
-# uma contra a outra -- aqui o portao diz QUAIS arquivos, la a suite diz QUANTAS linhas. Linha nova
+# mais o arquivo novo, isto e, um numero derivado de cabeca com a coluna certa do lado.
+#
+# A mesma lista, com a CONTAGEM EXATA de linhas de cada arquivo e o motivo de cada uma, vive em
+# `tests/test_identidade_auditoria.py::CAMINHO_ABSOLUTO_LEGITIMO`, e as duas sao conferidas uma
+# contra a outra -- aqui o portao diz QUAIS arquivos, la a suite diz QUANTAS linhas. Linha nova
 # em qualquer um deles muda uma contagem e reprova nomeando o arquivo, que e o pino que torna um
 # permitido por arquivo aceitavel.
 CAMINHO_ABSOLUTO_PERMITIDO = {

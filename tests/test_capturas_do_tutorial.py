@@ -55,8 +55,18 @@ TAMANHO_MINIMO_DO_VEREDITO = 60
 LIMITE_DA_CONFERENCIA = (
     "conferencia FEITA A OLHO, abrindo uma imagem de cada vez, SEM OCR. Texto pequeno em regiao "
     "densa pode ter escapado, e escapou antes: a mesma classe de caminho de maquina ficou tres "
-    "rodadas de captura dentro de imagens publicas sem ninguem notar. Condicao de saida: uma "
-    "varredura por OCR mediria isso melhor; ela nao existe aqui e nao e prometida."
+    "rodadas de captura dentro de imagens publicas sem ninguem notar. "
+    "Condicao de saida: NAO SAI, e isso deixou de ser suposicao. O mecanismo permanente "
+    "continua sendo a PESSOA que abre a imagem e assina, e OCR nenhum entra nesta suite nem no "
+    "CI. Uma passada de OCR foi feita a mao numa rodada, local e offline, sobre estas mesmas "
+    "imagens, e ela mediu as duas pontas: LE texto em tamanho de interface -- corroborou, por "
+    "mecanismo independente, que o texto das tres capturas corrigidas e o neutro --, e ficou "
+    "CEGA em texto pequeno dentro de bloco denso, que e exatamente a regiao onde a conferencia "
+    "a olho ja declarava o limite. Os tres mecanismos sao cegos no mesmo lugar, entao OCR nao e "
+    "a saida deste limite. E quem tentar de novo precisa saber do modo de falhar que foi "
+    "medido: padrao aplicado VERBATIM ao texto que o OCR devolve da limpo FALSO, porque o motor "
+    "insere espaco em volta dos dois caracteres em que o padrao se ancora, o dois-pontos e a "
+    "barra. Sem uma cena plantada para acender o instrumento, o resultado e verde em tudo."
 )
 
 # O que foi feito nas tres imagens que carregavam topologia, dito aqui porque o veredito de cada uma
