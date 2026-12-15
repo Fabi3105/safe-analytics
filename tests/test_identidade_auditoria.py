@@ -803,21 +803,43 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
 #
 # E o permitido e de ROTULO SEPARADO pelo motivo medido em
 # `test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada`: arquivo permitido aqui continua
-# varrido pelo padrao congelado, entao nenhuma destas dez permissoes reabre a forma que vazou.
+# varrido pelo padrao congelado em SETE das dez entradas, e e so dessas sete que se pode dizer que a
+# permissao daqui nao reabre a forma que vazou.
+#
+# AS OUTRAS TRES -- `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e este proprio arquivo --
+# estao TAMBEM em `CAMINHO_DE_MAQUINA_PERMITIDO`, logo sao cegas aos DOIS rotulos congelados do
+# portao: caminho de perfil de usuario plantado dentro delas passa calado ali. Medido com 30 cenas,
+# 3 formas do rotulo antigo em cada um dos 10 arquivos permitidos.
+#
+# O QUE DE FATO PRENDE ESSAS TRES, e por isso a afirmacao e de escopo e nao buraco aberto:
+#   (a) os rotulos DERIVADOS -- nome de maquina e pasta de trabalho -- nao tem permitido nenhum, em
+#       arquivo nenhum, e reprovam nas tres;
+#   (b) a contagem EXATA por arquivo, em DOIS inventarios independentes e sem permitido nenhum: esta
+#       tabela (2, 4 e 22 linhas) e `CAMINHO_DE_MAQUINA_DECLARADO` (2, 3 e 13), as duas varridas
+#       sobre a arvore inteira e as duas fechando no head. Linha nova em qualquer uma das tres muda
+#       uma contagem e reprova NOMEANDO o arquivo.
+# A forma `/home/<usuario>/` nao casa a sonda deste rotulo e escaparia do pino (b) desta tabela --
+# e e o inventario do rotulo ANTIGO que a prende, que e por que os dois precisam existir.
 #
 # Antes do item 6 desta rodada havia SETE linhas que eram estrutura local de verdade, em tres
 # arquivos: `scripts/preparar_malhas.py` (docstring e os dois defaults de `sys.argv`),
 # `scripts/validar_estudos.py` (duas constantes de modulo) e `VALIDACAO.md` (a raiz, em prosa). As
 # tres saíram: a pasta passa a vir de argumento ou de `SAFE_ANALYTICS_DADOS`, e a ausencia dela e
 # erro nomeado. Hoje sao ZERO reais contra as legitimas abaixo.
-# A expressao, igual byte a byte a do portao. Duas alternativas: caminho absoluto de UNIDADE e
-# caminho de REDE (UNC). As duas escolhas estreitas estao medidas no comentario do portao -- o
-# `{2,}` impede que o padrao case `class C:` seguido de barra num fonte sintetico e que case o
-# proprio padrao de URL do portao; a negativa antes do UNC impede que ele case barra de escape
-# (`.venv` com duas barras, `..` com duas barras, classe de regex), que era 17 das 19 ocorrencias
-# da arvore quando o padrao de rede foi medido sem ela.
+# A expressao, igual byte a byte a do portao. TRES alternativas: caminho absoluto de unidade com
+# barra INVERTIDA, o mesmo com barra NORMAL, e caminho de REDE (UNC). As escolhas estreitas estao
+# medidas no comentario do portao -- o `{2,}` impede que o padrao case `class C:` seguido de barra num
+# fonte sintetico e que case o proprio padrao de URL do portao; a negativa antes do UNC impede que ele
+# case barra de escape (`.venv` com duas barras, `..` com duas barras, classe de regex), que era 17
+# das 19 ocorrencias da arvore quando o padrao de rede foi medido sem ela.
+#
+# POR QUE A BARRA INVERTIDA NAO TEM ANCORA DE PALAVRA E A NORMAL TEM: caminho de unidade colado a um
+# alfanumerico escapava das duas portas, e tirar a ancora das duas alternativas custaria 152 linhas
+# novas na arvore do head, 150 delas esquema de URL. Tirar so da barra invertida custa ZERO. A medida
+# inteira, com o furo que sobra, esta no comentario do padrao em `scripts/guard_commit.py`.
 SONDA_DE_CAMINHO_ABSOLUTO = (
-    r"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}|"
+    r"[A-Za-z]:\\+[A-Za-z0-9_.-]{2,}|"
+    r"\b[A-Za-z]:/+[A-Za-z0-9_.-]{2,}|"
     r"(?<![\\A-Za-z0-9_.:-])\\{2,4}[A-Za-z0-9][A-Za-z0-9._-]{1,62}\\{1,2}[A-Za-z0-9]"
 )
 
@@ -869,18 +891,21 @@ CAMINHO_ABSOLUTO_LEGITIMO = {
         "`exportacao.py` gera, e tirar a citacao deixaria a asercao sem o que afirmar.",
     ),
     "tests/test_identidade_auditoria.py": (
-        19,
-        "este arquivo DEFINE a sonda, que desde esta rodada e tambem o padrao do portao, e MEDE as "
-        "duas pontas dela: a expressao, o motivo desta tabela e o de `teste_pacote_limpo` (que citam "
-        "`C:\\Windows`), os casos positivos do padrao congelado, as doze cenas da bateria do padrao "
-        "novo -- unidade nua em docstring, em default de argumento e em constante, caminho de rede "
-        "nu e escapado, servidor com hifen e ponto, barra para a frente, letra minuscula --, as duas "
-        "cenas do furo declarado e a cena do controle positivo do permitido. Varrer o definidor "
-        "procurando o que ele define reprovaria por definicao, e tirar as cenas deixaria a guarda "
-        "verde sem nunca ter provado que pega o que promete. Subiu de 6 para 19 nesta rodada, e "
-        "TODO valor novo e inventado e neutro: nenhuma pasta, nenhum servidor e nenhuma rodada de "
-        "captura real entra aqui, porque copiar o valor historico cometeria, dentro da bateria, o "
-        "vazamento que ela mede.",
+        22,
+        "este arquivo DEFINE a sonda, que desde a rodada passada e tambem o padrao do portao, e MEDE "
+        "as duas pontas dela: a expressao, o motivo desta tabela e o de `teste_pacote_limpo` (que "
+        "citam `C:\\Windows`), os casos positivos do padrao congelado, as TREZE linhas de cena da "
+        "bateria do padrao novo -- unidade nua em docstring, em default de argumento e em constante, "
+        "caminho de rede nu e escapado, servidor com hifen e ponto, barra para a frente, letra "
+        "minuscula, e as TRES cenas COLADAS desta rodada --, e a cena do controle "
+        "positivo do permitido. Varrer o definidor procurando o que ele define reprovaria por "
+        "definicao, e tirar as cenas deixaria a guarda verde sem nunca ter provado que pega o que "
+        "promete. Subiu de 19 para 22 nesta rodada, e as tres linhas novas sao exatamente as cenas "
+        "coladas que o aperto da ancora passou a pegar: elas sao INVISIVEIS ao padrao anterior -- "
+        "medido, a arvore de hoje da 35 linhas sob o padrao antigo e 38 sob o novo --, e e por isso "
+        "que a propria tabela mostra o antes e o depois. TODO valor novo e inventado e neutro: "
+        "nenhuma pasta, nenhum servidor e nenhuma rodada de captura real entra aqui, porque copiar o "
+        "valor historico cometeria, dentro da bateria, o vazamento que ela mede.",
     ),
     "tests/test_plataforma.py": (
         2,
@@ -1005,6 +1030,16 @@ CENAS_DE_CAMINHO_ABSOLUTO = (
     (r'"class C:\n    PADRAO = x\n"', None,
      "fonte Python sintetico dentro de uma string: `C:` seguido de `\\n` nao e caminho de unidade, e "
      "e por isso que o padrao exige dois caracteres de nome depois da barra"),
+    # AS CENAS COLADAS, que esta rodada passou a pegar. Ate o aperto da ancora as tres PASSAVAM: `\b`
+    # exigia fronteira de palavra antes da letra de unidade, e alfanumerico grudado nela apagava o
+    # padrao com o caminho inteiro legivel. E a forma que a auditoria dirigida de 2026-12-15 mediu na
+    # saida de OCR, e ela vale igual dentro de arquivo versionado.
+    (r"livre9D:\Pasta-exemplo\sub", "caminho absoluto de unidade",
+     "DIGITO colado na letra de unidade: a forma exata da corrupcao medida, e a que motivou o aperto"),
+    (r"abcD:\Pasta-exemplo\sub", "caminho absoluto de unidade",
+     "LETRA colada na letra de unidade: mesma classe, sem depender de o vizinho ser digito"),
+    (r"nome_7E:\Pasta-exemplo\Contabil", "caminho absoluto de unidade",
+     "colado depois de sublinhado e digito: `\\b` tambem nao via esta, porque sublinhado e de palavra"),
 )
 
 # O QUE O PADRAO NOVO NAO VE, medido e com condicao de saida -- lacuna declarada, nao frase de
@@ -1025,6 +1060,17 @@ FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE = {
         "casa barra de escape dobrada seguida de qualquer letra, que e a forma de 17 das 19 "
         "ocorrencias da arvore. Servidor de rede de um caractere so escapa. Condicao de saida: nao "
         "sai -- baixar o minimo reabre os 17 falsos positivos e a guarda acaba desligada."
+    ),
+    "colado com barra PARA A FRENTE": (
+        r"BASE = 'total9D:/Pasta-exemplo/sub'",
+        "o aperto da ancora desta rodada tirou `\\b` so da alternativa de barra INVERTIDA, entao "
+        "caminho colado a um alfanumerico com barra para a frente continua escapando. A ancora teve "
+        "de ficar nessa alternativa porque sem ela o padrao casa esquema de URL -- `https://` e `s` "
+        "mais dois-pontos mais duas barras mais dominio --, o que medido sobre a arvore do head dava "
+        "152 linhas novas, 150 delas URL e 128 so no manifesto do npm. Das 4 formas coladas medidas, "
+        "3 passaram a reprovar e esta e a que sobra. Condicao de saida: nao sai enquanto a unica "
+        "forma de pega-la for acender em toda URL do repositorio -- furo declarado com numero vale "
+        "mais que guarda que grita no legitimo e acaba desligada."
     ),
 }
 
@@ -1061,7 +1107,9 @@ def test_a_bateria_do_caminho_absoluto_mede_as_duas_pontas():
     )
     # A BATERIA TEM DE TER OLHADO dos dois lados: so reprovacoes mede um padrao largo demais, e so
     # aprovacoes mede um padrao morto.
-    assert sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is not None) >= 11
+    # O piso das que reprovam subiu de 11 para 14 nesta rodada, com as tres cenas COLADAS que o
+    # aperto da ancora passou a pegar: piso que nao sobe junto deixa apagar a cena nova sem ninguem ver.
+    assert sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is not None) >= 14
     assert sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is None) >= 5
 
 
@@ -1126,9 +1174,16 @@ def test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada():
     Permitido largo demais e falha aberta, e falha aberta e pior que guarda ausente -- a pessoa que
     ve o arquivo na lista acredita que ele foi pensado.
 
-    Dez arquivos ganharam permissao para carregar caminho absoluto de unidade nesta rodada. Nenhum
-    deles tem motivo para ficar cego a caminho de usuario, a caminho de Linux ou a pasta de
-    workspace, e este caso afirma isso ARQUIVO POR ARQUIVO em vez de confiar no desenho.
+    Dez arquivos ganharam permissao para carregar caminho absoluto de unidade. SETE deles sao
+    medidos aqui, arquivo por arquivo, em vez de confiar no desenho -- e os outros TRES nao, porque
+    nao podem ser: `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e este proprio arquivo estao
+    TAMBEM em `CAMINHO_DE_MAQUINA_PERMITIDO`, entao o portao e cego aos dois rotulos dentro deles e o
+    laco abaixo os PULA de proposito. A docstring anterior dizia "dez" enquanto o laco media sete: o
+    numero agora descreve o que o laco faz.
+
+    O que prende os tres pulados nao e este caso, e esta dito inteiro no comentario de
+    `CAMINHO_ABSOLUTO_LEGITIMO`: os rotulos derivados, que nao tem permitido nenhum, e a contagem
+    exata por arquivo em dois inventarios independentes, os dois fechando no head.
     """
     from pathlib import Path as _Path
 

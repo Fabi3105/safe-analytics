@@ -55,9 +55,24 @@ SECRET_PATTERNS = {
     # as tres formas que o padrao de cima pega. Juntar os dois rotulos num so faria cada
     # permitido desta lista REABRIR as formas vazadas naquele arquivo -- e permitido largo demais e
     # falha aberta, que e pior que guarda ausente. Separados, um arquivo permitido aqui continua
-    # sendo varrido pelo padrao de cima, e
+    # sendo varrido pelo padrao de cima -- em SETE DAS DEZ entradas, e nao nas dez, e
     # `tests/test_identidade_auditoria.py::test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada`
     # mede isso entrada por entrada.
+    #
+    # AS TRES QUE NAO SAO: `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e
+    # `tests/test_identidade_auditoria.py` estao NAS DUAS listas, entao sao cegas aos DOIS rotulos
+    # congelados aqui -- caminho de perfil de usuario plantado dentro delas passa calado no portao.
+    # Medido (30 cenas: 3 formas do rotulo antigo x 10 arquivos permitidos deste rotulo).
+    # Isto e ESCOPO DE AFIRMACAO, e nao buraco aberto, porque o que segura essas tres nao e o portao:
+    #   - os rotulos DERIVADOS (nome de maquina, pasta de trabalho) nao tem permitido NENHUM, em
+    #     arquivo nenhum, e reprovam nas tres;
+    #   - a contagem EXATA por arquivo morde em DOIS inventarios independentes -- o deste rotulo
+    #     (`CAMINHO_ABSOLUTO_LEGITIMO`) e o do rotulo de cima (`CAMINHO_DE_MAQUINA_DECLARADO`) --,
+    #     os dois varridos sobre a arvore inteira sem permitido nenhum e os dois fechando no head.
+    #     Linha nova em qualquer uma das tres muda uma contagem e reprova NOMEANDO o arquivo.
+    # A frase anterior generalizava para as dez; ela valia para sete, e a diferenca estava escrita
+    # como cobertura. Promessa escrita apresentada como cobertura e a classe que esta serie ja pagou
+    # varias vezes -- por isso o numero fica aqui, e nao a generalizacao.
     #
     # DUAS CHAVES DE DESENHO, as duas medidas sobre a arvore inteira antes de serem escritas:
     #
@@ -77,8 +92,42 @@ SECRET_PATTERNS = {
     # na suite, e a assimetria era declarada como inofensiva "porque `main` so e alcancada por PR" --
     # com `main` sem protecao de branch, essa condicao nunca esteve garantida. Agora as duas portas
     # cobram a mesma coisa.
+    #
+    # A ANCORA DE PALAVRA SAIU DA ALTERNATIVA DE BARRA INVERTIDA, e a medida e que decidiu.
+    #
+    # ACHADO: `\b` antes da letra de unidade exige fronteira de palavra, entao caminho de unidade
+    # COLADO -- alfanumerico grudado na letra de unidade, sem nada entre os dois -- escapava das duas
+    # portas em arquivo versionado. Nao e forma teorica: e a corrupcao que a auditoria dirigida de
+    # 2026-12-15 mediu na saida de OCR, e a mesma forma passa calada num arquivo de texto comum.
+    # A forma vai descrita e nao escrita: escreve-la aqui faria o portao reprovar o proprio portao,
+    # que e o defeito que a rodada passada tirou daqui. As cenas executaveis ficam na bateria, no
+    # arquivo que tem permitido e contagem exata para carrega-las.
+    #
+    # POR QUE SO A BARRA INVERTIDA PERDE A ANCORA, medido sobre a arvore inteira do head (188
+    # arquivos rastreados), e esta e a razao de o aperto ser gratuito em vez de caro:
+    #   - tirar `\b` das DUAS alternativas faz o padrao pegar 152 LINHAS NOVAS, e 150 delas sao
+    #     esquema de URL -- `https://` casa como `s` + `:` + `//` + dominio --, 128 so no
+    #     `package-lock.json`. Guarda que grita no legitimo acaba desligada, e e o principio que ja
+    #     mantem `.venv` fora do padrao de cima.
+    #   - tirar `\b` SO da barra invertida custa ZERO linhas novas: URL nao usa barra invertida, e
+    #     nenhum dos 188 arquivos ganha uma ocorrencia. As 35 linhas legitimas continuam as mesmas 35
+    #     nos mesmos 10 arquivos, com a mesma contagem por arquivo.
+    # Entao: barra invertida sem ancora (pega o colado), barra normal COM ancora (protege a URL).
+    #
+    # O `{2,}` e a negativa antes do UNC continuam intactos, e as formas que eles existem para deixar
+    # passar continuam passando -- `class C:`, `\d{1,3}`, `.venv` e `..` com barra dobrada, e as 12
+    # formas legitimas que a auditoria dirigida cobrou. Das 19 cenas da bateria, as 16 que ja
+    # existiam mantiveram o veredito byte a byte; as 3 que mudaram sao as cenas COLADAS que esta
+    # rodada acrescentou, e mudaram de "passa" para "reprova", que e o ponto.
+    #
+    # O FURO QUE SOBRA, declarado com numero em vez de calado: o mesmo colado, mas com barra PARA A
+    # FRENTE, continua escapando -- e nessa alternativa que a ancora teve de ficar para a URL nao
+    # acender. Das 4 formas coladas medidas, 3 passam a reprovar e 1 escapa. Cena e
+    # condicao de saida em
+    # `tests/test_identidade_auditoria.py::FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE`.
     "caminho absoluto de unidade": re.compile(
-        rb"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}|"
+        rb"[A-Za-z]:\\+[A-Za-z0-9_.-]{2,}|"
+        rb"\b[A-Za-z]:/+[A-Za-z0-9_.-]{2,}|"
         rb"(?<![\\A-Za-z0-9_.:-])\\{2,4}[A-Za-z0-9][A-Za-z0-9._-]{1,62}\\{1,2}[A-Za-z0-9]",
         re.I),
 }
@@ -238,8 +287,12 @@ CAMINHO_DE_MAQUINA_PERMITIDO = {
 # Os arquivos que podem carregar CAMINHO ABSOLUTO DE UNIDADE ou CAMINHO DE REDE, e por que.
 #
 # Lista SEPARADA de proposito, e a separacao e o que impede que um permitido daqui reabra a forma
-# vazada: um arquivo desta lista continua sendo varrido pelo padrao `caminho de maquina`, entao
-# as tres formas do padrao de cima continuam reprovando dentro dele.
+# vazada: um arquivo desta lista continua sendo varrido pelo padrao `caminho de maquina` -- em SETE
+# das dez entradas abaixo --, entao nessas sete as tres formas do padrao de cima continuam reprovando
+# dentro dele. Nas outras TRES nao: `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e
+# `tests/test_identidade_auditoria.py` tambem estao em `CAMINHO_DE_MAQUINA_PERMITIDO`, e portanto sao
+# cegas aos dois rotulos congelados. O que as prende esta no comentario do padrao, la em cima: os
+# rotulos derivados, que nao tem permitido nenhum, e a contagem exata em dois inventarios.
 #
 # CADA ENTRADA FOI MEDIDA ANTES DE SER ESCRITA, rodando o padrao sobre a arvore inteira do head:
 # 35 linhas em 10 arquivos, todas adjudicadas uma a uma, nenhuma delas estrutura local de quem

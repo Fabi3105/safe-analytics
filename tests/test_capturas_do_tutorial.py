@@ -52,21 +52,51 @@ TAMANHO_MINIMO_DO_VEREDITO = 60
 
 # O limite da leitura, dito em voz alta em vez de uma frase de cobertura. A auditoria de 2026-12-14
 # declarou o mesmo limite sobre as mesmas imagens.
+#
+# ESTE TEXTO DEIXOU DE SER RECEITA E VIROU DECLARACAO MEDIDA. Ate 2026-12-15 ele PRESCREVIA um
+# conserto de transporte -- "tire o espaco que o motor poe em volta do dois-pontos e da barra" -- e a
+# auditoria dirigida de 2026-12-15 mediu que a prescricao estava errada em cima do fato: o motor nao
+# inseriu espaco nenhum. Receita errada aqui nao e prosa infeliz, e verde falso na mao de quem a
+# seguir, e por isso ela saiu em vez de ser corrigida.
+#
+# E ela saiu SEM SUBSTITUTA, de proposito: o criterio e que nada neste repositorio prescreva
+# procedimento cujo acerto a propria suite nao consegue conferir, e conferir qualquer receita de OCR
+# exigiria OCR dentro da suite, que nao entra. Entao o que fica e o que foi MEDIDO, com os numeros
+# ATRIBUIDOS a quem os mediu -- nenhum deles foi remedido aqui, e nenhuma passada de OCR foi refeita
+# para "confirmar": OCR nao entra nesta suite nem no CI, nem como conferencia de uma vez so.
 LIMITE_DA_CONFERENCIA = (
     "conferencia FEITA A OLHO, abrindo uma imagem de cada vez, SEM OCR. Texto pequeno em regiao "
     "densa pode ter escapado, e escapou antes: a mesma classe de caminho de maquina ficou tres "
     "rodadas de captura dentro de imagens publicas sem ninguem notar. "
-    "Condicao de saida: NAO SAI, e isso deixou de ser suposicao. O mecanismo permanente "
-    "continua sendo a PESSOA que abre a imagem e assina, e OCR nenhum entra nesta suite nem no "
-    "CI. Uma passada de OCR foi feita a mao numa rodada, local e offline, sobre estas mesmas "
-    "imagens, e ela mediu as duas pontas: LE texto em tamanho de interface -- corroborou, por "
-    "mecanismo independente, que o texto das tres capturas corrigidas e o neutro --, e ficou "
-    "CEGA em texto pequeno dentro de bloco denso, que e exatamente a regiao onde a conferencia "
-    "a olho ja declarava o limite. Os tres mecanismos sao cegos no mesmo lugar, entao OCR nao e "
-    "a saida deste limite. E quem tentar de novo precisa saber do modo de falhar que foi "
-    "medido: padrao aplicado VERBATIM ao texto que o OCR devolve da limpo FALSO, porque o motor "
-    "insere espaco em volta dos dois caracteres em que o padrao se ancora, o dois-pontos e a "
-    "barra. Sem uma cena plantada para acender o instrumento, o resultado e verde em tudo."
+    "Condicao de saida: NAO SAI. O mecanismo permanente continua sendo a PESSOA que abre a "
+    "imagem e assina, OCR nenhum entra nesta suite nem no CI, e NENHUM MECANISMO E PROMETIDO no "
+    "lugar dele. "
+    "O QUE AS PASSADAS DE OCR FEITAS A MAO, locais e offline, de fato corroboraram: o texto das "
+    "tres capturas corrigidas e o neutro, e nao ha caminho de maquina nas regioes densas -- na "
+    "auditoria dirigida de 2026-12-15, 198 recortes lidos, 8315 caracteres reconhecidos e UM unico "
+    "casamento, que e o caminho neutro de exemplo que o proprio conserto desenhou (numeros dela). "
+    "Isso e corroboracao por mecanismo independente, e nao cobertura: as passadas foram a mao, uma "
+    "vez, e nao sao guarda nenhuma. "
+    "DUAS COISAS QUE ESTE TEXTO AFIRMAVA E QUE A MEDIDA DESFEZ, as duas medidas na auditoria "
+    "dirigida de 2026-12-15 (numeros dela, nao remedidos aqui), sobre cena plantada e calibrada "
+    "contra o bloco real e conferida por hash: "
+    "(1) a cegueira do OCR era de CONFIGURACAO, e nao propriedade da regiao densa -- na receita de "
+    "2x mais LANCZOS, binarizacao e margem branca, o motor LEU a cena plantada exatamente no mesmo "
+    "bloco de 4 px que esta declaracao dava como cego. E leitura FRAGIL, e o numero e o que a torna "
+    "honesta: 1 de 36 variantes recuperou a cena; a binarizacao e que ajudou, e mais ampliacao nao "
+    "ajudou. 'OCR nao le a regiao densa' estava errado; 'OCR le mal, numa receita so' e o que foi "
+    "medido. "
+    "(2) o modo de falhar NAO e espaco inserido, e sim GLIFO COLADO -- a saida medida nao tinha "
+    "espaco nenhum, zero, e o motor colou um glifo vizinho ALFANUMERICO na letra de unidade. Isso "
+    "apaga a ancora de palavra do padrao com o caminho inteiro legivel no texto, que e um modo de "
+    "falhar silencioso e nao ruidoso. "
+    "A CONSEQUENCIA, e e ela que custa caro: padrao aplicado VERBATIM ao texto que o OCR devolve da "
+    "limpo FALSO, e o conserto de transporte que estava escrito aqui dava VERDE FALSO para quem o "
+    "seguisse -- ele removia um espaco que nao existia e deixava o padrao apagado do mesmo jeito. "
+    "Foi preciso um passo que esta declaracao nunca teve, descolar a letra de unidade inserindo "
+    "separador, para o rotulo acender. "
+    "Nada substitui a receita que saiu, e cena plantada acendendo o instrumento antes de o verde "
+    "valer continua sendo a unica condicao que esta declaracao impoe a quem tentar de novo."
 )
 
 # O que foi feito nas tres imagens que carregavam topologia, dito aqui porque o veredito de cada uma
