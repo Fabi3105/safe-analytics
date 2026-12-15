@@ -103,16 +103,24 @@ SECRET_PATTERNS = {
     # que e o defeito que a rodada passada tirou daqui. As cenas executaveis ficam na bateria, no
     # arquivo que tem permitido e contagem exata para carrega-las.
     #
-    # POR QUE SO A BARRA INVERTIDA PERDE A ANCORA, medido sobre a arvore inteira da BASE desta
-    # branch -- 210 arquivos rastreados --, e esta e a razao de o aperto ser gratuito em vez de caro:
-    #   - tirar `\b` das DUAS alternativas faz o padrao pegar 153 LINHAS NOVAS, e TODAS AS 153 sao
-    #     esquema de URL -- `https://` casa como `s` + `:` + `//` + dominio --, sendo 152 escritas
-    #     direto e 1 com as barras escapadas dentro de um literal de regex. 128 delas estao so no
-    #     `package-lock.json`. Guarda que grita no legitimo acaba desligada, e e o principio que ja
-    #     mantem `.venv` fora do padrao de cima.
+    # POR QUE SO A BARRA INVERTIDA PERDE A ANCORA, e esta e a razao de o aperto ser gratuito.
+    #
+    # O UNIVERSO DA MEDIDA, dito e nao implicito, porque medida sem universo declarado nao da para
+    # conferir: a arvore da BASE desta branch tem 210 arquivos rastreados, e a varredura percorreu os
+    # 195 DE TEXTO. Os 15 de fora sao 14 `.png` e 1 `.gz`, e essa divisao nao e lista deste
+    # comentario: ela e a particao que o repositorio ja declara em
+    # `tests/test_sem_rotulo_literal.SUFIXOS_BINARIOS`, a mesma de que `_universo_de_texto()` sai.
+    # `.svg` ENTRA no universo, por essa particao -- a primeira versao desta medida o excluia, por
+    # uma lista de sufixos escrita a mao no script de medicao em vez de derivada, e por isso contava
+    # 193 arquivos e uma linha nova a menos.
+    #
+    #   - tirar `\b` das DUAS alternativas de unidade faz o padrao pegar 154 LINHAS NOVAS, em 23
+    #     arquivos, e TODAS AS 154 sao esquema de URL -- `https://` casa como `s` + `:` + `//` +
+    #     dominio --, com 128 delas so no `package-lock.json`. Guarda que grita no legitimo acaba
+    #     desligada, e e o principio que ja mantem `.venv` fora do padrao de cima.
     #   - tirar `\b` SO da barra invertida custa ZERO linhas novas: URL nao usa barra invertida, e
-    #     nenhum dos 210 arquivos ganha uma ocorrencia. As 35 linhas legitimas daquela arvore
-    #     continuam as mesmas 35, nos mesmos 10 arquivos e com a mesma contagem em cada um --
+    #     nenhum dos 195 arquivos de texto ganha uma ocorrencia. As 35 linhas legitimas daquela
+    #     arvore continuam as mesmas 35, nos mesmos 10 arquivos e com a mesma contagem em cada um --
     #     nenhum permitido novo precisou ser adjudicado. A arvore COM esta rodada conta mais, porque
     #     ela acrescentou as cenas coladas a bateria; esse numero sai da coluna de
     #     `CAMINHO_ABSOLUTO_LEGITIMO`, nao daqui.

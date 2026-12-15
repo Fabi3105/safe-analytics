@@ -813,10 +813,12 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
 # das 19 ocorrencias da arvore quando o padrao de rede foi medido sem ela.
 #
 # POR QUE A BARRA INVERTIDA NAO TEM ANCORA DE PALAVRA E A NORMAL TEM: caminho de unidade colado a um
-# alfanumerico escapava das duas portas, e tirar a ancora das duas alternativas custaria 153 linhas
-# novas na arvore da base desta branch, TODAS elas esquema de URL. Tirar so da barra invertida custa
-# ZERO. A medida
-# inteira, com o furo que sobra, esta no comentario do padrao em `scripts/guard_commit.py`.
+# alfanumerico escapava das duas portas, e tirar a ancora das duas alternativas custaria 154 linhas
+# novas, TODAS elas esquema de URL, medidas sobre os 195 arquivos DE TEXTO da arvore da base desta
+# branch -- universo derivado da particao declarada em `test_sem_rotulo_literal.SUFIXOS_BINARIOS`, a
+# mesma de `_universo_de_texto()`, e nao de lista de sufixos escrita a mao. Tirar so da barra
+# invertida custa ZERO. A medida inteira, com o universo e o furo que sobra, esta no comentario do
+# padrao em `scripts/guard_commit.py`.
 SONDA_DE_CAMINHO_ABSOLUTO = (
     r"[A-Za-z]:\\+[A-Za-z0-9_.-]{2,}|"
     r"\b[A-Za-z]:/+[A-Za-z0-9_.-]{2,}|"
@@ -1147,7 +1149,8 @@ FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE = {
         "caminho colado a um alfanumerico com barra para a frente continua escapando. A ancora teve "
         "de ficar nessa alternativa porque sem ela o padrao casa esquema de URL -- `https://` e `s` "
         "mais dois-pontos mais duas barras mais dominio --, o que medido sobre a arvore do head dava "
-        "153 linhas novas, TODAS elas URL, 128 so no manifesto do npm. Das 4 formas coladas medidas, "
+        "154 linhas novas em 23 arquivos, TODAS elas URL e 128 so no manifesto do npm, sobre os 195 "
+        "arquivos de texto daquela arvore. Das 4 formas coladas medidas, "
         "3 passaram a reprovar e esta e a que sobra. Condicao de saida: nao sai enquanto a unica "
         "forma de pega-la for acender em toda URL do repositorio -- furo declarado com numero vale "
         "mais que guarda que grita no legitimo e acaba desligada."
