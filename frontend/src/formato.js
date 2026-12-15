@@ -77,8 +77,14 @@ export const inteiro = (valor, { idioma = IDIOMA_PADRAO } = {}) => numero(valor,
  *
  * Recebe 42 e nao 0,42, igual ao gemeo em Python: funcao que multiplicasse por dentro erraria por
  * cem em metade das chamadas, calada, e numero cem vezes maior tem a mesma cara de numero certo.
+ *
+ * `milhar` entrou no passo 6 e FECHA UMA DIVERGENCIA QUE DUROU DOIS PASSOS: o gemeo em Python tem o
+ * parametro desde o passo 5 (os sitios em linha nunca agrupavam e as auxiliares sempre agrupavam) e
+ * este lado nao tinha. A comparacao de API era por NOME, e por nome os dois eram iguais -- o furo so
+ * apareceu quando a comparacao passou a ser por ASSINATURA. Nenhuma chamada da tela passa `milhar`
+ * hoje, entao o padrao `true` mantem o texto da tela identico.
  */
-export const percentual = (valor, casas = 1, { minimo = null, idioma = IDIOMA_PADRAO } = {}) => `${numero(valor, casas, { minimo, idioma })}%`;
+export const percentual = (valor, casas = 1, { milhar = true, minimo = null, idioma = IDIOMA_PADRAO } = {}) => `${numero(valor, casas, { milhar, minimo, idioma })}%`;
 
 /** So a data: 31/12/2026 em pt-BR, 12/31/2026 em en-US. */
 export const data = (momento, { idioma = IDIOMA_PADRAO } = {}) => _aplicar(convencao(idioma).data, momento);

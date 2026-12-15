@@ -905,13 +905,7 @@ ASSINATURAS = {
 # Nome do modulo de formato que NAO precisa existir nos dois runtimes, declarado por NOME e com
 # motivo. Nasce VAZIO de proposito: `carimbo_utc` nasceu nos dois lados justamente para nao precisar
 # entrar aqui, e a lista existe para que uma excecao futura tenha de se nomear em voz alta.
-EXCECOES_DE_ASSINATURA: dict[str, str] = {
-    "percentual": (
-        "o `milhar` de `percentual` existe em Python desde o passo 5 e AINDA NAO existe em "
-        "JavaScript. Esta excecao e a divergencia DITA EM VOZ ALTA, que e o mecanismo do aceite (j): "
-        "ela ficou dois passos invisivel porque a comparacao de API era por NOME. O commit seguinte "
-        "acrescenta o parametro no JavaScript e tira esta entrada."),
-}
+EXCECOES_DE_ASSINATURA: dict[str, str] = {}
 
 
 def _assinatura_em_python(nome: str) -> tuple[str, ...]:
@@ -1041,6 +1035,36 @@ def test_o_carimbo_nao_inventa_data_quando_o_campo_gravado_nao_e_iso():
         assert formato.carimbo_utc(estranho) == estranho
 
 
-# OS DOIS CASOS DO `milhar` DE `percentual` entram no COMMIT SEGUINTE, junto com o parametro no
-# JavaScript. Aqui eles nao poderiam existir: a divergencia ainda esta de pe, e esta DECLARADA em
-# `EXCECOES_DE_ASSINATURA` -- que e o estado que o aceite (j) exige enquanto o conserto nao vem.
+def test_o_percentual_em_javascript_passou_a_ter_milhar(tmp_path):
+    """O N4 da auditoria, fechado: `milhar` existe nos dois lados e desligado NAO agrupa.
+
+    Motivo esperado, se falhar: o parametro voltou a existir so em Python.
+    """
+    fonte = (RAIZ / "frontend" / "src" / "formato.js").read_text(encoding="utf-8")
+    assert "export const percentual = (valor, casas = 1, { milhar = true" in fonte, (
+        "`percentual` em JavaScript perdeu o parametro `milhar`"
+    )
+
+
+@sem_node
+def test_o_percentual_sem_milhar_concorda_nos_dois_runtimes(tmp_path):
+    """E ele CONCORDA com o Python nos dois modos, medido numa grade de valores.
+
+    Sem isto, "o parametro existe" seria a prova -- e existir nao e concordar.
+    """
+    casos = [[1234.5, 1], [999.94, 1], [999.95, 1], [14878.1, 1], [0.0, 1], [1000000.0, 2]]
+    entrada = tmp_path / "casos.json"
+    entrada.write_text(json.dumps(casos), encoding="utf-8")
+    script = tmp_path / "pct.mjs"
+    script.write_text(
+        f'import * as f from "file:///{FORMATO_JS}";\n'
+        'import { readFileSync } from "node:fs";\n'
+        'const casos = JSON.parse(readFileSync(process.argv[2], "utf-8"));\n'
+        "console.log(JSON.stringify(casos.map(([v, c]) => [f.percentual(v, c), f.percentual(v, c, { milhar: false })])));\n",
+        encoding="utf-8")
+    js = json.loads(subprocess.run(["node", str(script), str(entrada)], capture_output=True,
+                                   text=True, check=True, encoding="utf-8").stdout)
+    py = [[formato.percentual(v, c), formato.percentual(v, c, milhar=False)] for v, c in casos]
+    assert js == py, f"node {js} != python {py}"
+    # E o modo desligado realmente MUDA o texto no regime em que o agrupamento aparece.
+    assert formato.percentual(1234.5, 1) != formato.percentual(1234.5, 1, milhar=False)
