@@ -103,19 +103,19 @@ SECRET_PATTERNS = {
     # que e o defeito que a rodada passada tirou daqui. As cenas executaveis ficam na bateria, no
     # arquivo que tem permitido e contagem exata para carrega-las.
     #
-    # POR QUE SO A BARRA INVERTIDA PERDE A ANCORA, medido sobre a arvore inteira do head (188
-    # arquivos rastreados), e esta e a razao de o aperto ser gratuito em vez de caro:
-    #   - tirar `\b` das DUAS alternativas faz o padrao pegar 152 LINHAS NOVAS na arvore de cfa6268,
-    #     e TODAS AS 152 sao esquema de URL -- `https://` casa como `s` + `:` + `//` + dominio --,
-    #     sendo 151 escritas direto e 1 com as barras escapadas dentro de um literal de regex. 128
-    #     delas estao so no `package-lock.json`. Guarda que grita no legitimo acaba desligada, e e o
-    #     principio que ja mantem `.venv` fora do padrao de cima.
+    # POR QUE SO A BARRA INVERTIDA PERDE A ANCORA, medido sobre a arvore inteira da BASE desta
+    # branch -- 210 arquivos rastreados --, e esta e a razao de o aperto ser gratuito em vez de caro:
+    #   - tirar `\b` das DUAS alternativas faz o padrao pegar 153 LINHAS NOVAS, e TODAS AS 153 sao
+    #     esquema de URL -- `https://` casa como `s` + `:` + `//` + dominio --, sendo 152 escritas
+    #     direto e 1 com as barras escapadas dentro de um literal de regex. 128 delas estao so no
+    #     `package-lock.json`. Guarda que grita no legitimo acaba desligada, e e o principio que ja
+    #     mantem `.venv` fora do padrao de cima.
     #   - tirar `\b` SO da barra invertida custa ZERO linhas novas: URL nao usa barra invertida, e
-    #     nenhum arquivo da arvore de cfa6268 ganha uma ocorrencia. As linhas legitimas daquela
-    #     arvore (35, medidas nela e nao na de agora) continuam as mesmas 35, nos mesmos arquivos e
-    #     com a mesma contagem em cada um -- nenhum permitido novo precisou ser adjudicado. A arvore
-    #     de AGORA conta mais, porque esta rodada acrescentou as cenas coladas a bateria; o numero de
-    #     agora sai da coluna de `CAMINHO_ABSOLUTO_LEGITIMO`, nao daqui.
+    #     nenhum dos 210 arquivos ganha uma ocorrencia. As 35 linhas legitimas daquela arvore
+    #     continuam as mesmas 35, nos mesmos 10 arquivos e com a mesma contagem em cada um --
+    #     nenhum permitido novo precisou ser adjudicado. A arvore COM esta rodada conta mais, porque
+    #     ela acrescentou as cenas coladas a bateria; esse numero sai da coluna de
+    #     `CAMINHO_ABSOLUTO_LEGITIMO`, nao daqui.
     # Entao: barra invertida sem ancora (pega o colado), barra normal COM ancora (protege a URL).
     #
     # O `{2,}` e a negativa antes do UNC continuam intactos, e as formas que eles existem para deixar
