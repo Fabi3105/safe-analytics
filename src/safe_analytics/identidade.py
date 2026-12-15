@@ -33,6 +33,7 @@ mesmo se um dia chegar nele um dossie que nao passou pelo normalizador.
 
 from __future__ import annotations
 
+from . import mensagens
 from .rotulos_auditoria import ENUMS, GRAVADOS_0_22
 
 # A marca. Nao e codigo de nenhum enum, de proposito: assim ela nunca se confunde com um veredito
@@ -177,7 +178,22 @@ def derivar(item, enum: str) -> None:
     item[destino] = codigo_de_rotulo(enum, item.get(rotulo)) or CODIGO_NAO_RECONHECIDO
 
 
-def para_documento(item, enum: str) -> str:
+def rotulo(enum: str, codigo: str, idioma: str = mensagens.IDIOMA_PADRAO) -> str:
+    """O rotulo de exibicao de um codigo, NO IDIOMA PEDIDO. A unica porta para o texto de um enum.
+
+    O PASSO 6 TROCOU A FONTE DO TEXTO, e nao a identidade: `rotulos_auditoria.ENUMS` continua sendo a
+    tabela congelada de identidade do passo 4 (as guardas de premissa dependem dela, e `GRAVADOS_0_22`
+    resolve rotulo de dossie antigo por ela), e o TEXTO que o documento imprime passa a vir do
+    catalogo, por `enum.<enum>.<codigo>`.
+
+    Duas fontes para o mesmo rotulo e risco, e por isso ele e medido: `tests/test_catalogo_do_resumo.py`
+    afirma, NOS DOIS SENTIDOS, que `enum.*` do `pt-BR.json` e exatamente `ENUMS`. Se divergirem, o
+    passo 4 reprova pela premissa e o 6 pela igualdade.
+    """
+    return mensagens.t(f"enum.{enum}.{codigo}", idioma)
+
+
+def para_documento(item, enum: str, idioma: str = mensagens.IDIOMA_PADRAO) -> str:
     """O texto de um campo de enum para IMPRIMIR. A APRESENTACAO VEM DO CODIGO, nunca do rotulo.
 
     O documento entregue ao cliente nao pode saber menos que a tela. A tela marca o valor gravado
@@ -201,20 +217,22 @@ def para_documento(item, enum: str) -> str:
     So quando o codigo nao e reconhecido o texto gravado e impresso -- com o aviso ao lado, porque
     ali ele e a unica coisa que existe e o auditor precisa ve-lo.
     """
-    rotulo, campo_do_codigo = CAMPO_GRAVADO[enum]
+    campo_do_rotulo, campo_do_codigo = CAMPO_GRAVADO[enum]
     codigo = codigo_de(item, enum, campo_do_codigo)
     if codigo != CODIGO_NAO_RECONHECIDO:
-        return ENUMS[enum][codigo]
-    return _com_aviso("" if not isinstance(item, dict) else item.get(rotulo))
+        return rotulo(enum, codigo, idioma)
+    return _com_aviso("" if not isinstance(item, dict) else item.get(campo_do_rotulo), idioma)
 
 
-def _com_aviso(texto) -> str:
+def _com_aviso(texto, idioma: str = mensagens.IDIOMA_PADRAO) -> str:
     """O texto gravado seguido do aviso -- e so o aviso, quando nem texto existe."""
     limpo = "" if texto is None else " ".join(str(texto).split())
-    return f"{limpo} ({AVISO_NAO_RECONHECIDO})" if limpo else f"({AVISO_NAO_RECONHECIDO})"
+    if limpo:
+        return mensagens.t("enum.nao_reconhecido.com_texto", idioma, dado_texto=limpo)
+    return mensagens.t("enum.nao_reconhecido.sem_texto", idioma)
 
 
-def rotulo_do_codigo(codigo, enum: str) -> str:
+def rotulo_do_codigo(codigo, enum: str, idioma: str = mensagens.IDIOMA_PADRAO) -> str:
     """O rotulo do mapa DE HOJE para um codigo, para quem tem o codigo e nao o item inteiro.
 
     A trilha de auditoria e o caso: ela guarda identidade solta no detalhe do evento, nao um item de
@@ -222,8 +240,8 @@ def rotulo_do_codigo(codigo, enum: str) -> str:
     mesma regra de `para_documento`: calar sobre valor estranho e o que o passo 4 existe para matar.
     """
     if isinstance(codigo, str) and codigo in ENUMS[enum]:
-        return ENUMS[enum][codigo]
-    return _com_aviso(codigo)
+        return rotulo(enum, codigo, idioma)
+    return _com_aviso(codigo, idioma)
 
 
 # Os enums de identidade que a TRILHA registra, por nome do campo de codigo no detalhe do evento.
@@ -243,7 +261,7 @@ def rotulo_do_codigo(codigo, enum: str) -> str:
 ENUM_DA_TRILHA = {"situacao_codigo": "situacao", "decisao_codigo": "decisao"}
 
 
-def texto_da_trilha(detalhes: dict) -> str | None:
+def texto_da_trilha(detalhes: dict, idioma: str = mensagens.IDIOMA_PADRAO) -> str | None:
     """O texto de identidade de um evento da trilha, ou `None` se o evento nao carrega nenhum.
 
     Entrada gravada ANTES desta rodada tem so o rotulo, sob a chave `situacao`, e sem dizer de qual
@@ -254,15 +272,15 @@ def texto_da_trilha(detalhes: dict) -> str | None:
     """
     for campo, enum in ENUM_DA_TRILHA.items():
         if campo in detalhes:
-            return rotulo_do_codigo(detalhes.get(campo), enum)
+            return rotulo_do_codigo(detalhes.get(campo), enum, idioma)
     if "situacao" not in detalhes:
         return None
     gravado = detalhes.get("situacao")
     for enum in ENUM_DA_TRILHA.values():
         codigo = codigo_de_rotulo(enum, gravado)
         if codigo:
-            return ENUMS[enum][codigo]
-    return _com_aviso(gravado)
+            return rotulo(enum, codigo, idioma)
+    return _com_aviso(gravado, idioma)
 
 
 def divergencia_do_par(caminho: str, item, enum: str) -> list[dict]:

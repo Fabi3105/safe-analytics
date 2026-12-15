@@ -41,6 +41,7 @@ from pathlib import Path
 
 from safe_analytics.identidade import AVISO_NAO_RECONHECIDO, CODIGO_NAO_RECONHECIDO, PIOR_CASO
 from safe_analytics.rotulos_auditoria import CODIGOS, ENUMS, ROTULOS
+from safe_analytics.service import SUFIXO_DO_TEXTO
 
 RAIZ = Path(__file__).resolve().parents[1]
 JSX = RAIZ / "frontend" / "src" / "AuditPage.jsx"
@@ -146,8 +147,17 @@ def conferir_status(texto: str) -> list[str]:
         if not re.fullmatch(r"[\w.?]*\bcodigo\b", codigo) and not re.fullmatch(r'"[\w]+"', codigo):
             erros.append(f"<Status {trecho.strip()}> recebe codigo derivado de outra coisa: {codigo!r}")
         # A asercao que faltava: o `enun` tem de ser o enum DAQUELE campo.
+        #
+        # DESDE O PASSO 6 O CAMPO E O IRMAO `*_texto`, e a amarracao continua a mesma: `situacao_texto`
+        # e o texto DE `situacao`, entao o sufixo cai antes da comparacao. A regra nao afrouxa -- ela
+        # continua exigindo que o `enun` seja o enum daquele campo --, e o que mudou e que a tela
+        # deixou de ler o rotulo GRAVADO e passou a ler o mesmo texto que o documento imprime. Aceitar
+        # qualquer campo que TERMINE em `_texto` seria afrouxar; o que se aceita e exatamente
+        # `<campo daquele enum>_texto`.
         rotulo = _expressao(trecho, "rotulo") or ""
         campo = rotulo.rsplit(".", 1)[-1] if "." in rotulo else rotulo
+        if campo.endswith(SUFIXO_DO_TEXTO):
+            campo = campo[:-len(SUFIXO_DO_TEXTO)]
         if not campo:
             erros.append(f"<Status {trecho.strip()}> nao diz de que campo vem o rotulo")
         elif campo not in CAMPO_DO_ENUM[enum]:

@@ -384,8 +384,13 @@ try {
     const { dossie } = await apiGet(`/api/auditoria/${analiseId}`);
     if (!dossie) throw new Error("a API nao devolveu o dossie");
     const parecer = page.getByTestId("parecer-situacao");
+    // IGUALDADE DIRETA com `situacao_texto`, e nao com `situacao`. `situacao_texto` e o MESMO texto
+    // que o documento imprime (`identidade.para_documento`), e e esse o aceite do passo 6: a tela
+    // imprime o que o documento imprime, pela mesma funcao. Comparar com o rotulo GRAVADO prenderia
+    // o e2e ao campo cru -- o campo que a tela nao le mais --, e a divergencia entre tela e documento
+    // voltaria a passar por aqui calada.
     const naTela = (await parecer.innerText()).trim();
-    if (naTela !== dossie.parecer.situacao) throw new Error(`parecer na tela "${naTela}" e na API "${dossie.parecer.situacao}"`);
+    if (naTela !== dossie.parecer.situacao_texto) throw new Error(`parecer na tela "${naTela}" e na API "${dossie.parecer.situacao_texto}"`);
     // Identidade, e nao redacao: o atributo tem de ser o codigo que a API devolveu. Esta asercao
     // sobrevive a traducao da tela, e e ela que quebra se alguem derivar o atributo do rotulo.
     const codigoNaTela = await parecer.getAttribute("data-situacao");

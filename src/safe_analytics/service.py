@@ -36,6 +36,7 @@ from .joins import describe_table, open_join, preview_join, suggest_model
 from .nivel import suggest_level
 from . import backup, correcoes, dicionario, preparo
 from . import ficha
+from . import mensagens
 from . import sigilo
 from .nivel import LEVEL_CAVEAT, is_level, level_labels, level_panels, level_reading, open_level, preview_level, size_note
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
@@ -45,10 +46,12 @@ from .repeticoes import find_repeats, group_sections
 from .rotulos import labels_for, relabel
 from .identidade import (
     CAMPO_DE_DIVERGENCIA,
+    CAMPO_GRAVADO,
     CODIGO_NAO_RECONHECIDO,
     codigo_de,
     codigo_de_rotulo as _codigo_de_rotulo,
     contar_por_codigo,
+    para_documento,
     derivar as _derivar,
     divergencia_do_par,
 )
@@ -211,7 +214,7 @@ def _sitios_de_identidade(dossie: dict):
         yield chave, dossie.get(chave), "decisao"
 
 
-def _normalizar_dossie(dossie: dict | None) -> dict | None:
+def _normalizar_dossie(dossie: dict | None, idioma: str = mensagens.IDIOMA_PADRAO) -> dict | None:
     """Acrescenta os campos de identidade derivados EM MEMORIA, sem tocar no que esta gravado.
 
     Dossie novo ja chega completo e nada aqui o altera. Dossie antigo ganha `codigo` em cada item de
@@ -257,7 +260,41 @@ def _normalizar_dossie(dossie: dict | None) -> dict | None:
     for caminho, item, enum in _sitios_de_identidade(dossie):
         divergencias += divergencia_do_par(caminho, item, enum)
     dossie[CAMPO_DE_DIVERGENCIA] = divergencias
+    # O IDIOMA VEM DA ANALISE, e nao do dossie: o dossie nao tem o campo -- ele e conteudo da
+    # analise, nao a analise. Ler o campo DELE daria sempre o padrao, e a tela de uma analise em
+    # outra lingua mostraria o veredito em portugues enquanto o documento o mostraria traduzido. Os
+    # dois voltariam a poder divergir, que e exatamente o que esta mudanca fecha.
+    _acrescentar_texto(dossie, idioma)
     return dossie
+
+
+# O sufixo do irmao de TEXTO de um campo de enum. `situacao` -> `situacao_texto`.
+SUFIXO_DO_TEXTO = "_texto"
+
+
+def _acrescentar_texto(dossie: dict, idioma: str) -> None:
+    """A DIVIDA DO PASSO 4, paga: a tela passa a imprimir o que o documento imprime.
+
+    O DEFEITO, medido: `AuditPage.jsx` imprimia `{o.situacao}` -- o ROTULO GRAVADO -- e `audit_report`
+    imprimia `para_documento(...)`, que resolve o rotulo pelo CODIGO. Com rotulo gravado diferente do
+    codigo (o caso que a bateria do passo 4 planta), os dois afirmavam vereditos DIFERENTES: tela
+    "Apta", PDF "Nao apta". E e o auditor que assina a revisao olhando a tela.
+
+    O CONSERTO E UMA FUNCAO SO, e por isso ela mora aqui: cada sitio de identidade ganha um irmao
+    `*_texto` igual ao que `para_documento` escreve no documento, pela MESMA lista
+    (`_sitios_de_identidade`) que deriva o codigo e confere o par. Tres listas diferentes -- uma para
+    derivar, uma para conferir, uma para o texto -- deixariam um sitio fora de uma delas sem nada
+    ficar vermelho.
+
+    EM MEMORIA, NUNCA GRAVADO, e o selo do dossie vigia isso: o `sha256` e calculado sobre os bytes
+    gravados ANTES da normalizacao (`generate_dossier`), e `get_dossier` so normaliza na leitura. Se
+    alguem puser `*_texto` dentro de `build_dossier`, o campo entra no payload do selo, o hash muda e
+    o golden dos seis dossies fica vermelho sozinho.
+    """
+    for _caminho, item, enum in _sitios_de_identidade(dossie):
+        if isinstance(item, dict):
+            campo_do_rotulo, _campo_do_codigo = CAMPO_GRAVADO[enum]
+            item[campo_do_rotulo + SUFIXO_DO_TEXTO] = para_documento(item, enum, idioma)
 
 
 class Service:
@@ -679,11 +716,39 @@ class Service:
         if doc.get("negocio"):
             # Conclusoes retiradas pelo analista somem do painel, do relatorio e do painel exportado.
             hidden = set(doc.get("conclusoes_ocultas") or [])
-            items = [cls._own_conclusion_text({**item, **{key: relabel(item.get(key), labels) for key in ("titulo", "o_que", "por_que", "acao", "limite")}}, (texts.get("conclusao") or {}).get(item["id"]), version)
+            idioma = mensagens.idioma_da_analise(doc)
+            items = [cls._own_conclusion_text({**item, **{key: relabel(cls._texto_da_conclusao(item, key, idioma), labels) for key in ("titulo", "o_que", "por_que", "acao", "limite")}}, (texts.get("conclusao") or {}).get(item["id"]), version)
                      for item in doc["negocio"].get("conclusoes") or []]
-            view["negocio"] = {**doc["negocio"], "conclusoes": [item for item in items if item["id"] not in hidden]}
+            view["negocio"] = {**doc["negocio"], "conclusoes": [item for item in items if item["id"] not in hidden],
+                               "limites": cls._limites_da_analise(doc["negocio"], idioma)}
             view["conclusoes_retiradas"] = [{"id": item["id"], "titulo": item["titulo"], "painel": item.get("painel")} for item in items if item["id"] in hidden]
         return view
+
+    @staticmethod
+    def _texto_da_conclusao(item: dict, campo: str, idioma: str):
+        """O texto de um campo da conclusao: do irmao `mensagens` quando ele existe, do cofre quando nao.
+
+        ESTA E A PORTA DE TRAS DO PASSO 6, e ela e obrigatoria. As conclusoes sao texto GRAVADO no
+        cofre, e analise criada antes desta versao nao tem o par (chave, args) ao lado. Renderizar
+        so do irmao deixaria essas analises com conclusao vazia -- o relatorio abriria sem o que o
+        gestor le primeiro. Entao: com irmao, o texto vem do catalogo, no idioma da analise; sem
+        irmao, vale o portugues que esta gravado.
+
+        `BUSINESS_VERSION` subiu nesta PR, entao a proxima atualizacao de uma analise antiga
+        regenera `negocio` e ela ganha o irmao sozinha, pelo fluxo que ja existe.
+        """
+        spec = (item.get("mensagens") or {}).get(campo)
+        if spec is None:
+            return item.get(campo)
+        return mensagens.render(spec, idioma)
+
+    @staticmethod
+    def _limites_da_analise(business: dict, idioma: str) -> list[str]:
+        """Os limites da leitura, pela mesma regra das conclusoes: irmao quando existe, cofre quando nao."""
+        especificacoes = business.get("limites_mensagens")
+        if not especificacoes:
+            return business.get("limites") or []
+        return [mensagens.render(spec, idioma) for spec in especificacoes]
 
     @staticmethod
     def _keep_rule_caption(panel: dict, stored: dict) -> dict:
@@ -944,8 +1009,8 @@ class Service:
         self.audit.append("script_exportado", analise=analysis_id, tipo=item["spec"]["tipo"], formato=formato)
         base = f"{ficha.clean_name(self._suggested_name(doc, 'script'))}_{question_id}"
         if formato == "sql":
-            return {"nome": base + ".sql", "texto": ficha.sql_script(item, doc["nome"])}
-        return {"nome": base + ".py", "texto": ficha.script(item, doc["nome"])}
+            return {"nome": base + ".sql", "texto": ficha.sql_script(item, doc["nome"], mensagens.idioma_da_analise(doc))}
+        return {"nome": base + ".py", "texto": ficha.script(item, doc["nome"], mensagens.idioma_da_analise(doc))}
 
     def update_question(self, analysis_id: str, question_id: str, no_relatorio: bool) -> dict:
         with self.lock:
@@ -1026,18 +1091,24 @@ class Service:
         items = []
         for name in vault.list("analises"):
             doc = vault.read_json(name)
-            saved = _normalizar_dossie(vault.read_json(f"auditorias/{doc['id']}"))
+            saved = _normalizar_dossie(vault.read_json(f"auditorias/{doc['id']}"), mensagens.idioma_da_analise(doc))
             current = (doc.get("resultado") or {}).get("versao")
             items.append({
                 "id": doc["id"], "nome": doc["nome"], "empresa": (doc.get("identificacao") or {}).get("empresa", ""), "versao_dados": current,
-                "situacao": saved["parecer"]["situacao"] if saved else None, "situacao_codigo": saved["parecer"].get("codigo") if saved else None,
+                # `situacao` e o rotulo GRAVADO e continua no payload (apagar campo sem contar leitores
+                # e a classe de defeito desta serie); `situacao_texto` e o que a tela imprime, e ele
+                # sai do CODIGO pela mesma funcao que o documento usa -- `_normalizar_dossie` ja o
+                # acrescentou ao `parecer` acima.
+                "situacao": saved["parecer"]["situacao"] if saved else None,
+                "situacao_texto": saved["parecer"].get("situacao_texto") if saved else None,
+                "situacao_codigo": saved["parecer"].get("codigo") if saved else None,
                 "gerado_em": saved["gerado_em"] if saved else None,
                 "desatualizado": bool(saved) and saved["versao_dados"] != current, "precisa_senha": self._needs_secret(doc),
             })
         return {"integra": ok, "eventos": total, "primeiro_invalido": bad, "analises": items}
 
     def get_dossier(self, analysis_id: str) -> dict | None:
-        self._load(analysis_id)
+        doc = self._load(analysis_id)
         dossier = self.require_vault().read_json(f"auditorias/{analysis_id}")
         if dossier:
             review = self.require_vault().read_json(f"revisoes/{analysis_id}")
@@ -1048,7 +1119,7 @@ class Service:
             # As opcoes de decisao sao vocabulario de tela, nao dado do dossie: entram na leitura,
             # em memoria, para o JSX nunca precisar escrever rotulo nenhum.
             dossier["revisao_opcoes"] = [{"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in DECISAO.items()]
-        return _normalizar_dossie(dossier)
+        return _normalizar_dossie(dossier, mensagens.idioma_da_analise(doc))
 
     def save_review(self, analysis_id: str, revisor: str, decisao: str, comentario: str = "") -> dict:
         dossier = self.get_dossier(analysis_id)
@@ -1111,7 +1182,7 @@ class Service:
             self.audit.append("dossie_gerado", analise=analysis_id, sha256=digest, situacao_codigo=codigo_de(dossier["parecer"], "situacao"), versao_dados=dossier["versao_dados"], versao=__version__)
             # Normaliza DEPOIS de gravar e de calcular o hash: o byte gravado nao muda, e quem
             # recebe o dossie recebe a mesma garantia de presenca que `get_dossier` da.
-            return _normalizar_dossie(dossier)
+            return _normalizar_dossie(dossier, mensagens.idioma_da_analise(doc))
 
     def export_dossier(self, analysis_id: str, formato: str, destino: str | None = None, nome: str | None = None,
                        confirmado: bool = False, sobrescrever: bool = False) -> dict:
@@ -1126,7 +1197,7 @@ class Service:
         try:
             draft = work / f"dossie.{formato}"
             logo = (doc.get("identificacao") or {}).get("logo")
-            (build_audit_pdf if formato == "pdf" else build_audit_docx)(dossier, draft, logo, self.theme().get("rodape") or "")
+            (build_audit_pdf if formato == "pdf" else build_audit_docx)(dossier, draft, logo, self.theme().get("rodape") or "", mensagens.idioma_da_analise(doc))
             digest = deliver(draft, target, sobrescrever)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -1210,7 +1281,7 @@ class Service:
             target, kind = self._export_target(analysis_id, doc, "base", formato, destino, nome, confirmado, sobrescrever)
             with self._base(doc, self._db_passwords.get(analysis_id)) as ready:
                 progresso.step(40, "Gravando a base higienizada")
-                result = export_clean(ready["fonte"], target.parent, target.stem, formato, ready["registro"], doc["decisoes"], sobrescrever)
+                result = export_clean(ready["fonte"], target.parent, target.stem, formato, ready["registro"], doc["decisoes"], sobrescrever, mensagens.idioma_da_analise(doc))
             if destino is not None:
                 self.last_destination = str(target.parent)
             # A auditoria registra o tipo de destino, e nao o caminho, que pode revelar o cliente.
@@ -1231,20 +1302,21 @@ class Service:
             kind_name = "painel" if formato == "html" else "powerbi"
             extension = "html" if formato == "html" else "zip"
             target, kind = self._export_target(analysis_id, doc, kind_name, extension, destino, nome, confirmado, sobrescrever)
+            idioma = mensagens.idioma_da_analise(doc)
             view = sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0))
             work = Path(tempfile.mkdtemp(prefix="safe-analytics-saida-"))
             try:
                 progresso.step(20, "Montando o painel")
-                html = exportacao.dashboard_html(view)
+                html = exportacao.dashboard_html(view, idioma)
                 draft = work / f"saida.{extension}"
                 if formato == "html":
                     draft.write_text(html, encoding="utf-8")
                 else:
                     with self._base(doc, self._db_passwords.get(analysis_id)) as ready:
                         progresso.step(45, "Gravando a base para o Power BI")
-                        exported = export_clean(ready["fonte"], work / "base", "base", "parquet", ready["registro"], doc["decisoes"], True)
+                        exported = export_clean(ready["fonte"], work / "base", "base", "parquet", ready["registro"], doc["decisoes"], True, idioma)
                     progresso.step(85, "Montando o pacote")
-                    draft.write_bytes(exportacao.powerbi_package(view, Path(exported["caminho"]), Path(exported["dicionario"]), html))
+                    draft.write_bytes(exportacao.powerbi_package(view, Path(exported["caminho"]), Path(exported["dicionario"]), html, idioma))
                 digest = deliver(draft, target, sobrescrever)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
@@ -1254,10 +1326,14 @@ class Service:
             return {"caminho": str(target), "sha256": digest}
 
     def create(self, nome: str, fonte: dict, decisoes: dict[str, str], higienizacao: dict | None = None, paineis: list[dict] | None = None,
-               objetivo: str | None = None, modelo: str | None = None) -> dict:
+               objetivo: str | None = None, modelo: str | None = None, idioma: str | None = None) -> dict:
         self.require_vault()
         if not nome.strip():
             raise ValueError("Informe um nome para a análise.")
+        # O idioma do CONTEUDO da analise, gravado na criacao. Desconhecido estoura em vez de cair no
+        # padrao; ausente e `pt-BR`. NAO e editavel depois da criacao neste passo (decisao do dono):
+        # o `PUT` entra no passo 7, junto com `en-US`.
+        idioma_da_analise = mensagens.idioma_aceito(idioma)
         if set(decisoes.values()) - ACTIONS:
             raise ValueError("Ação de privacidade inválida.")
         clean, secret = self.split_secret(fonte)
@@ -1277,7 +1353,7 @@ class Service:
             "identificacao": self.identity(),
             "chave_pseudonimo": secrets.token_hex(32), "paineis": self._validated_panels(paineis) if paineis else [], "resultado": None,
             "atualizacao": {"ativa": True, "minutos": REFRESH_MINUTES}, "criado_em": _now().isoformat(),
-            "objetivo": str(objetivo or "").strip()[:500],
+            "objetivo": str(objetivo or "").strip()[:500], mensagens.CAMPO_DO_IDIOMA: idioma_da_analise,
         }
         if modelo:
             self._apply_model(doc, self._load(modelo))
@@ -1733,7 +1809,7 @@ class Service:
     def sql_bundle(self, analysis_id: str) -> dict:
         doc = self._load(analysis_id)
         self.audit.append("sql_exportado", analise=analysis_id, paineis=len(doc["paineis"]))
-        return {"nome": f"{self._suggested_name(doc, 'sql')}.sql", "texto": jornada.sql_bundle(self._readable(doc))}
+        return {"nome": f"{self._suggested_name(doc, 'sql')}.sql", "texto": jornada.sql_bundle(self._readable(doc), mensagens.idioma_da_analise(doc))}
 
     def differences(self, analysis_id: str, versao: int | None = None) -> dict:
         return jornada.differences(self._readable(self._load(analysis_id)), versao)
@@ -2161,7 +2237,7 @@ class Service:
         try:
             draft = work / f"relatorio.{formato}"
             progresso.step(15, "Montando gráficos e textos")
-            (build_pdf if formato == "pdf" else build_docx)(sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0)), theme, draft, resumo=resumo)
+            (build_pdf if formato == "pdf" else build_docx)(sigilo.protect_view(self._readable(doc), doc.get("minimo_celula", 0)), theme, draft, resumo=resumo, idioma=mensagens.idioma_da_analise(doc))
             progresso.step(92, "Salvando o arquivo")
             digest = deliver(draft, target, sobrescrever)
         finally:

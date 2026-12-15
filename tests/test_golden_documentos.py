@@ -20,8 +20,11 @@ O mecanismo esta descrito em `tests/golden_documentos.py`. Aqui ficam as asercoe
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import subprocess
 import sys
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -34,12 +37,26 @@ from safe_analytics import formato
 RAIZ = Path(__file__).resolve().parents[1]
 
 # Os entregaveis do golden, DERIVADOS das bases: cada base diz quais documentos entram, e por que,
-# em `golden.BASES`. Sao catorze -- as tres primeiras bases dao relatorio e dossie, e a quarta da so o
-# relatorio (o dossie dela tem empate de ordenacao, declarado la com o motivo).
+# em `golden.BASES`. Sao vinte e seis -- as tres primeiras bases dao relatorio, dossie e resumo, a
+# quarta e a quinta dao relatorio e resumo (o dossie da quarta tem empate de ordenacao e o da quinta
+# nao acrescenta alcance, os dois declarados la com o motivo).
+#
+# O RESUMO EXECUTIVO entrou aqui nesta rodada, e e a correcao do furo que a auditoria da PR #13 mediu:
+# `montar_documentos` gerava so `"relatorio"`, entao os catorze entregaveis do golden nao incluiam um
+# unico resumo -- justamente a superficie que o passo 6 migrou. O que so o resumo imprime
+# (`resumo.nota`, `resumo.hash_da_fonte`, o cabecalho do ramo `resumo=True`) estava preso por nada ou
+# por substring: medido, trocar `resumo.nota` por outro paragrafo com outro sentido, MANTENDO a
+# substring "relatório completo", passava em 157 casos.
 ENTREGAVEIS = tuple(f"{base.nome}-{documento}.{formato_}"
                     for base in golden.BASES
                     for documento in base.documentos
                     for formato_ in ("docx", "pdf"))
+
+# Quantos resumos o golden prende, pinado por IGUALDADE e nao por piso. Entregavel de resumo some do
+# golden sem nada ficar vermelho se este numero nao existir: `documentos` e dado da base, e tirar
+# `"resumo"` de uma delas encolheria `ENTREGAVEIS` em silencio -- que foi exatamente como o resumo
+# ficou de fora por dois passos.
+RESUMOS_NO_GOLDEN = 10
 
 # ------------------------------------------------------------------------------------------------
 # PISO 1: contagem minima de nos, por entregavel.
@@ -56,6 +73,15 @@ PISOS = {
     "pequena-relatorio.docx": 60, "pequena-relatorio.pdf": 80,
     "pequena-dossie.docx": 400, "pequena-dossie.pdf": 450,
     "negocio-relatorio.docx": 100, "negocio-relatorio.pdf": 140,
+    "categorias-relatorio.docx": 100, "categorias-relatorio.pdf": 180,
+    # O resumo e curto de proposito (e uma pagina para o gestor), entao os pisos dele sao menores --
+    # medidos nesta rodada: 40/59 (vendas), 41/63 (qualidade), 23/32 (pequena), 61/98 (negocio) e
+    # 72/110 (categorias) itens.
+    "vendas-resumo.docx": 25, "vendas-resumo.pdf": 35,
+    "qualidade-resumo.docx": 25, "qualidade-resumo.pdf": 38,
+    "pequena-resumo.docx": 14, "pequena-resumo.pdf": 20,
+    "negocio-resumo.docx": 38, "negocio-resumo.pdf": 60,
+    "categorias-resumo.docx": 45, "categorias-resumo.pdf": 66,
 }
 
 # ------------------------------------------------------------------------------------------------
@@ -74,9 +100,25 @@ PISOS = {
 #     leia so `word/document.xml` passaria verde com a assinatura e o tema do rodape
 #     (`report._save_docx`) inteiramente trocados. No PDF ele e desenhado por `on_page`.
 # ------------------------------------------------------------------------------------------------
-CELULA_DE_TABELA = {"relatorio": "Meses recentes", "dossie": "Aptidão dos dados"}
-CABECALHO = {"relatorio": "Relatório de Análise de Dados", "dossie": "Dossiê de Auditoria"}
+CELULA_DE_TABELA = {"relatorio": "Meses recentes", "dossie": "Aptidão dos dados",
+                    "resumo": "Meses recentes"}
+# O cabecalho do resumo e o MESMO bloco de capa do relatorio ("Relatório de Análise de Dados",
+# desenhado por `on_cover` fora do fluxo da historia) -- e nao a secao "Resumo executivo", que e titulo
+# dentro do fluxo e nao mediria a regiao que esta ancora existe para medir.
+CABECALHO = {"relatorio": "Relatório de Análise de Dados", "dossie": "Dossiê de Auditoria",
+             "resumo": "Relatório de Análise de Dados"}
 RODAPE = "Gerado com Safe Analytics"
+
+# O RESUMO NAO TEM ANCORA DE TABELA UNIFORME, e isso e medida e nao concessao: so o resumo de uma
+# analise COM indicador imprime a tabela de indicadores. Medido nos cinco resumos `.docx` desta
+# rodada: `negocio` tem 31 nos de tabela e `categorias` 32; `vendas`, `qualidade` e `pequena` tem 1 --
+# o bloco do logo --, e nenhum deles tem a celula "Meses recentes". Nos PDFs desses tres nao ha tabela
+# nenhuma a ancorar.
+#
+# Entao a ancora de tabela do resumo e cobrada SO onde a tabela existe, e o conjunto onde ela existe e
+# pinado por IGUALDADE: se ele encolher -- a tabela de indicadores sumindo do resumo de `negocio`, por
+# exemplo --, reprova. Piso ("ao menos um resumo tem tabela") deixaria passar o caso de um sumir.
+RESUMOS_COM_TABELA = ("categorias", "negocio")
 
 
 @pytest.fixture(scope="module")
@@ -132,12 +174,18 @@ def _rastrear(monkeypatch) -> set[tuple[str, str, object, object, object]]:
 # ------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("nome", ENTREGAVEIS)
-def test_o_texto_do_entregavel_e_o_mesmo_de_27d43df(entregues, nome):
-    """O texto do documento, item por item, contra o gravado antes de mexer em formatacao.
+def test_o_texto_do_entregavel_e_o_mesmo_do_golden_gravado(entregues, nome):
+    """O texto do documento, item por item, contra o arquivo gravado.
 
-    Motivo esperado, se falhar: a unificacao do formato mudou alguma coisa em portugues -- e a
-    promessa desta PR e que nao muda nada. A mensagem mostra o primeiro item que diverge, com os
-    vizinhos, porque a diferenca costuma ser de um caractere (virgula no lugar de ponto).
+    Motivo esperado, se falhar: alguma coisa mudou em portugues -- e a promessa desta serie e que nao
+    muda nada. A mensagem mostra o primeiro item que diverge, com os vizinhos, porque a diferenca
+    costuma ser de um caractere (virgula no lugar de ponto).
+
+    O NOME DIZ "do golden gravado" e nao mais "de 27d43df", porque as duas coisas deixaram de ser a
+    mesma: o golden do relatorio e do dossie descreve o comportamento de `27d43df` (antes de mexer em
+    formatacao), e o do RESUMO foi gravado nesta rodada -- o resumo nunca esteve no golden. Afirmar
+    `27d43df` para os dois seria afirmar mais do que foi medido. A origem de cada um esta em
+    `golden.COMMIT_DE_ORIGEM` e `golden.COMMIT_DE_ORIGEM_DO_RESUMO`, e a mensagem de falha diz qual.
     """
     arquivos, _ = entregues
     atual = golden.sequencia(nome, arquivos[nome])
@@ -147,7 +195,8 @@ def test_o_texto_do_entregavel_e_o_mesmo_de_27d43df(entregues, nome):
     primeira = next((i for i, (a, g) in enumerate(zip(atual, gravado)) if a != g), min(len(atual), len(gravado)))
     janela = slice(max(0, primeira - 2), primeira + 3)
     pytest.fail(
-        f"{nome}: o texto entregue mudou (gravado a partir de {golden.COMMIT_DE_ORIGEM}).\n"
+        f"{nome}: o texto entregue mudou (golden gravado a partir de "
+        f"{golden.COMMIT_DE_ORIGEM_DO_RESUMO if '-resumo.' in nome else golden.COMMIT_DE_ORIGEM}).\n"
         f"  itens: {len(gravado)} gravado(s), {len(atual)} agora; primeira diferenca no item {primeira}\n"
         f"  gravado: {gravado[janela]}\n"
         f"  agora:   {atual[janela]}\n"
@@ -171,11 +220,14 @@ def test_piso_de_nos(entregues, nome):
 def test_pisos_da_celula_de_tabela_do_cabecalho_e_do_rodape(entregues, nome):
     """PISOS 2, 3 e 4: as tres regioes que somem inteiras quando o extrator perde uma delas."""
     arquivos, _ = entregues
-    documento = "dossie" if "dossie" in nome else "relatorio"
+    documento = next(tipo for tipo in ("dossie", "resumo", "relatorio") if tipo in nome)
     itens = golden.sequencia(nome, arquivos[nome])
     inteiro = "\n".join(itens)
 
-    assert CELULA_DE_TABELA[documento] in inteiro, (
+    # O resumo de uma analise sem indicador nao tem tabela nenhuma: a ancora e cobrada so onde a
+    # tabela existe, e o conjunto onde ela existe e conferido por igualdade logo abaixo.
+    tem_tabela = documento != "resumo" or nome.split("-")[0] in RESUMOS_COM_TABELA
+    assert not tem_tabela or CELULA_DE_TABELA[documento] in inteiro, (
         f"{nome}: a ancora de celula de tabela {CELULA_DE_TABELA[documento]!r} sumiu. O extrator "
         "parou de ler tabela, e o documento e quase todo tabela."
     )
@@ -187,7 +239,7 @@ def test_pisos_da_celula_de_tabela_do_cabecalho_e_do_rodape(entregues, nome):
         f"{nome}: a ancora de rodape {RODAPE!r} sumiu. No Word o rodape vive numa PARTE separada do "
         "pacote (word/footer1.xml); extrator que leia so o corpo passa verde com o rodape trocado."
     )
-    if nome.endswith(".docx"):
+    if nome.endswith(".docx") and tem_tabela:
         # E no Word a ancora de tabela tem de estar DENTRO de uma tabela, nao so no documento.
         assert CELULA_DE_TABELA[documento] in golden.nos_de_tabela_do_docx(arquivos[nome])
         # E a de rodape tem de vir da PARTE do rodape, nao do corpo.
@@ -225,6 +277,55 @@ def test_toda_parte_que_rende_texto_tem_ancora_declarada(entregues, nome):
     )
 
 
+def test_o_golden_prende_o_resumo_executivo_e_o_numero_e_exato(entregues):
+    """O RESUMO ESTA NO GOLDEN, e quantos sao e pinado por igualdade.
+
+    Motivo esperado, se falhar: alguem tirou `"resumo"` de `documentos` numa base, ou `montar_documentos`
+    deixou de gerar o entregavel. Nos dois casos `ENTREGAVEIS` encolhe em SILENCIO -- e foi exatamente
+    assim que o resumo executivo ficou de fora do golden por dois passos, enquanto era a superficie que
+    o passo 6 migrava.
+
+    Vem junto a afirmacao de que o texto que SO o resumo imprime chegou ao arquivo comparado: sem isso,
+    o golden poderia prender dez resumos que nao contivessem nenhuma das duas frases descobertas.
+    """
+    arquivos, _ = entregues
+    resumos = [nome for nome in ENTREGAVEIS if "-resumo." in nome]
+    assert len(resumos) == RESUMOS_NO_GOLDEN, (
+        f"o golden prende {len(resumos)} resumo(s) e o numero declarado e {RESUMOS_NO_GOLDEN}. "
+        "Atualize o numero no mesmo commit, e diga no corpo da PR o que entrou ou saiu."
+    )
+    for nome in resumos:
+        inteiro = "\n".join(golden.sequencia(nome, arquivos[nome]))
+        assert "Hash da fonte: " in inteiro, (
+            f"{nome}: o paragrafo `resumo.hash_da_fonte` nao esta no entregavel comparado. Ele era o "
+            "unico texto do produto preso por NADA, e e por ele que este caso existe."
+        )
+        assert "O relatório completo" in inteiro, (
+            f"{nome}: o paragrafo `resumo.nota` nao esta no entregavel comparado. Era o texto preso so "
+            "pela substring 'relatório completo' em test_jornada -- reescreve-lo mantendo a substring "
+            "passava em 157 casos."
+        )
+
+
+def test_o_conjunto_de_resumos_com_tabela_e_exato(entregues):
+    """Qual resumo imprime a tabela de indicadores, por igualdade.
+
+    Motivo esperado, se falhar: a tabela de indicadores sumiu do resumo de uma analise que tem
+    indicador (e ai o conjunto encolhe), ou passou a aparecer onde nao aparecia (e ai cresce). O
+    primeiro caso e o perigoso: a ancora de tabela do resumo so e cobrada onde esta tabela existe,
+    entao sem esta igualdade ela poderia sumir de todos com as outras guardas verdes.
+    """
+    arquivos, _ = entregues
+    com_tabela = tuple(sorted({
+        nome.split("-")[0] for nome in ENTREGAVEIS
+        if "-resumo." in nome and CELULA_DE_TABELA["resumo"] in "\n".join(golden.sequencia(nome, arquivos[nome]))
+    }))
+    assert com_tabela == tuple(sorted(RESUMOS_COM_TABELA)), (
+        f"os resumos com tabela de indicador sao {com_tabela} e o declarado e "
+        f"{tuple(sorted(RESUMOS_COM_TABELA))}."
+    )
+
+
 @pytest.mark.parametrize("nome", ENTREGAVEIS)
 def test_o_hash_do_dossie_e_comparado_e_e_exatamente_um_item(entregues, nome):
     """O quinto piso: o selo do dossie ESTA na comparacao, inteiro, e e exatamente um por dossie.
@@ -253,6 +354,155 @@ def test_o_hash_do_dossie_e_comparado_e_e_exatamente_um_item(entregues, nome):
             f"{nome}: o hash gerado agora nao e o gravado no golden. O selo do dossie deixou de "
             "reproduzir -- veja tests/test_hash_do_dossie.py, que nomeia o campo."
         )
+
+
+# ------------------------------------------------------------------------------------------------
+# O QUE PROTEGE OS CATORZE GOLDENS ANTIGOS: nao haver chamador do gravador.
+#
+# A PR #13 afirmou, na mensagem do commit `f1282f2`, que "o gravador recusa sobrescrever golden
+# existente". MEDIDO pela auditoria: nao recusa -- `golden.gravar` escreve incondicionalmente. A recusa
+# estava num roteiro de scratchpad, que e quem gravou os doze arquivos novos. O FATO era verdadeiro (os
+# catorze nao foram regravados) e o MOTIVO era falso, que e a pior combinacao: quem le confia na
+# protecao errada.
+#
+# O motivo de verdade e que a arvore nao tem nenhum chamador de `gravar`. Isso e um ACIDENTE enquanto
+# nao for pino: basta alguem escrever a primeira chamada, dentro de um teste, para a suite passar a
+# regravar o golden que ela deveria comparar -- e golden regravado pela propria suite concorda com
+# qualquer documento. Entao a varredura abaixo deriva os chamadores por `ast`, em todo arquivo
+# versionado, e reprova nomeando arquivo e linha.
+# ------------------------------------------------------------------------------------------------
+
+# Onde a funcao e DEFINIDA; a definicao nao e chamada.
+MODULO_DO_GRAVADOR = "tests/golden_documentos.py"
+NOME_DO_GRAVADOR = "gravar"
+
+
+def _chamadores_do_gravador(fontes: dict[str, str]) -> list[str]:
+    """Os `arquivo:linha` que CHAMAM o gravador de golden. Vazio quando nenhum chama.
+
+    A chamada e resolvida pelo IMPORT, e nao pelo nome solto. Pega as duas formas de alcancar a funcao
+    -- `golden.gravar(...)` com o modulo importado sob qualquer apelido, e `gravar(...)` depois de um
+    `from golden_documentos import gravar` -- porque casar so a primeira deixaria a segunda entrar
+    calada, que e a classe de furo que esta rodada esta fechando no pino de era.
+
+    E NAO casa `gravar` por nome: MEDIDO, `tests/test_correcoes.py`, `tests/test_rigor.py` e
+    `tests/test_uso_real.py` definem um `gravar` PROPRIO (escreve CSV sintetico) e o chamam dezesseis
+    vezes. Uma varredura por nome os acusaria, e guarda que grita em dezesseis usos legitimos acaba
+    desligada -- que e como esta protecao deixaria de existir pelo caminho oposto.
+
+    `fontes` existe para a bateria: a mesma funcao classifica a cena sintetica, e nao uma regra
+    parecida escrita ao lado dela.
+    """
+    modulo = Path(MODULO_DO_GRAVADOR).stem
+    achados: list[str] = []
+    for nome, texto in sorted(fontes.items()):
+        try:
+            # O silenciador nao e preguica: `scripts/build_portable.py` guarda um trecho de PowerShell
+            # com `\S` dentro de uma string, e analisa-lo emite SyntaxWarning. O aviso e do arquivo
+            # lido, nao desta varredura, e deixa-lo passar sujaria a contagem de avisos da suite, que o
+            # CI narra.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                arvore = ast.parse(texto, filename=nome)
+        except SyntaxError:  # pragma: no cover - a arvore nao tem arquivo assim
+            continue
+        apelidos_do_modulo, nomes_da_funcao = set(), set()
+        for no in ast.walk(arvore):
+            if isinstance(no, ast.Import):
+                for item in no.names:
+                    if item.name == modulo:
+                        apelidos_do_modulo.add(item.asname or item.name)
+            elif isinstance(no, ast.ImportFrom) and no.module == modulo:
+                for item in no.names:
+                    if item.name == NOME_DO_GRAVADOR:
+                        nomes_da_funcao.add(item.asname or item.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call):
+                continue
+            alvo = no.func
+            pega = (isinstance(alvo, ast.Attribute) and alvo.attr == NOME_DO_GRAVADOR
+                    and isinstance(alvo.value, ast.Name) and alvo.value.id in apelidos_do_modulo)
+            pega = pega or (isinstance(alvo, ast.Name) and alvo.id in nomes_da_funcao)
+            if pega:
+                achados.append(f"{nome}:{no.lineno}")
+    return achados
+
+
+def _fontes_versionadas() -> dict[str, str]:
+    """Todo `.py` versionado, lido do disco. O universo vem do git, nao de um glob escrito aqui."""
+    saida = subprocess.run(["git", "ls-files", "-z", "*.py"], cwd=RAIZ, check=True,
+                           capture_output=True)
+    nomes = [n for n in saida.stdout.decode("utf-8").split("\0") if n]
+    return {nome: (RAIZ / nome).read_text(encoding="utf-8") for nome in nomes
+            if (RAIZ / nome).is_file()}
+
+
+# Piso de cegueira do universo: varredura que leia zero arquivo concorda com qualquer arvore. Folgado
+# de proposito -- medido 124 arquivos `.py` versionados nesta arvore, e o piso mede COLAPSO da leitura
+# (git indisponivel, padrao errado), nao variacao normal do repositorio.
+PISO_DE_FONTES = 100
+
+
+def test_o_gravador_de_golden_nao_tem_chamador_na_arvore():
+    """O QUE PROTEGE OS CATORZE GOLDENS, agora como pino e nao como acidente.
+
+    Motivo esperado, se falhar: alguem escreveu uma chamada a `golden.gravar` dentro da arvore. A
+    partir dai, rodar a suite passa a REGRAVAR o golden que ela deveria comparar, e a comparacao
+    concorda com qualquer documento -- em silencio, porque golden regravado nunca diverge.
+
+    Regravar golden continua possivel e continua certo quando e decisao: o roteiro vive FORA da arvore.
+    """
+    fontes = _fontes_versionadas()
+    assert len(fontes) >= PISO_DE_FONTES, (
+        f"a varredura leu so {len(fontes)} arquivo(s) `.py` versionado(s); ela parou de enxergar, e "
+        "varredura cega concorda com qualquer arvore."
+    )
+    assert MODULO_DO_GRAVADOR in fontes, f"{MODULO_DO_GRAVADOR} nao esta entre os arquivos lidos"
+    assert f"def {NOME_DO_GRAVADOR}(" in fontes[MODULO_DO_GRAVADOR], (
+        f"`{NOME_DO_GRAVADOR}` nao esta mais definido em {MODULO_DO_GRAVADOR}: a varredura perdeu o "
+        "alvo e ficaria verde por nao achar o que nem existe."
+    )
+    chamadores = _chamadores_do_gravador(fontes)
+    assert not chamadores, (
+        f"chamador(es) de `{NOME_DO_GRAVADOR}` dentro da arvore: {chamadores}. O golden existe para "
+        "COMPARAR; suite que o regrava passa verde com o documento trocado. Se a regravacao for "
+        "intencional, o roteiro fica fora da arvore e a decisao vai dita no corpo da PR."
+    )
+
+
+def test_a_varredura_do_gravador_pega_chamador_sintetico():
+    """A PROPRIEDADE DO INSTRUMENTO, pela MESMA funcao: as duas formas de chamar sao pegas.
+
+    Sem esta bateria, o caso acima poderia estar verde por a varredura nao achar nada -- e varredura
+    que nao acha nada e identica a nenhuma varredura. As cenas sao sinteticas.
+    """
+    por_atributo = "import golden_documentos as golden\n\n\ndef f(nos):\n    golden.gravar('x', nos)\n"
+    por_nome = "from golden_documentos import gravar\n\n\ndef f(nos):\n    gravar('x', nos)\n"
+    assert _chamadores_do_gravador({"cena_a.py": por_atributo}) == ["cena_a.py:5"], (
+        "a varredura nao pegou a chamada por atributo (`golden.gravar(...)`)"
+    )
+    assert _chamadores_do_gravador({"cena_b.py": por_nome}) == ["cena_b.py:5"], (
+        "a varredura nao pegou a chamada por nome importado (`gravar(...)`)"
+    )
+    # E o que NAO e chamada continua passando: a definicao e a referencia sem chamar.
+    legitimo = "def gravar(nome, linhas):\n    return nome\n\n\nALVO = gravar\n"
+    assert _chamadores_do_gravador({"cena_c.py": legitimo}) == [], (
+        "a varredura acusou a definicao ou a referencia sem chamada; guarda que grita no legitimo "
+        "acaba desligada"
+    )
+    # E o `gravar` PROPRIO de outro modulo tambem passa -- este e o caso de verdade da arvore, nao
+    # hipotese: tres arquivos de teste definem e chamam um `gravar` que escreve CSV sintetico.
+    homonimo = ("def gravar(caminho, linhas):\n    caminho.write_text('x')\n    return caminho\n\n\n"
+                "def base(caminho):\n    return gravar(caminho, [])\n")
+    assert _chamadores_do_gravador({"cena_d.py": homonimo}) == [], (
+        "a varredura acusou um `gravar` homonimo de outro modulo. Ela resolve pelo IMPORT; se voltar a "
+        "casar por nome, ela reprova dezesseis usos legitimos e acaba desligada."
+    )
+    # E o apelido do modulo e seguido: importar sob outro nome nao esconde a chamada.
+    apelidado = "import golden_documentos as zzz\n\n\ndef f(nos):\n    zzz.gravar('x', nos)\n"
+    assert _chamadores_do_gravador({"cena_e.py": apelidado}) == ["cena_e.py:5"], (
+        "a varredura perdeu a chamada feita pelo modulo importado sob outro apelido"
+    )
 
 
 # ------------------------------------------------------------------------------------------------
@@ -295,7 +545,109 @@ HASH_IMPRESSO_EM_8A9A209 = {
 }
 
 
-@pytest.mark.parametrize("nome", ENTREGAVEIS)
+# Os entregaveis que NAO tem contraparte em `8a9a209`, com o motivo. O pino de era compara com um
+# commit especifico, entao entregavel que nao existia la nao tem digesto para comparar -- e isso tem de
+# estar DITO, e nao resolvido por um `.get()` que deixaria qualquer entregavel novo fora do pino sem
+# ninguem perceber.
+#
+# A CHAVE E O NOME INTEIRO DO ENTREGAVEL, e nao uma marca dentro dele. A primeira versao desta tabela
+# tinha as chaves `"resumo"` e `"categorias"` e casava por `marca in nome` -- e a auditoria mediu o
+# tamanho disso: `vendas-resumo-anexo.docx` e `categorias-ficha.docx` passavam CALADOS, herdando uma
+# declaracao que nao fala deles, enquanto `vendas-ficha.docx` reprovava. Particao que casa por
+# substring nao e particao: ela cobre, sem dizer, tudo o que contiver uma palavra ja declarada. Nada
+# caia nisso no repositorio, e esse e justamente o motivo de consertar agora, antes de cair.
+FORA_DO_PINO_DE_ERA = {
+    **{f"{base}-resumo.{formato_}": (
+        "o resumo executivo nunca esteve no golden ate a PR #13: `montar_documentos` gerava so "
+        "`\"relatorio\"`. Nao ha digesto de 8a9a209 para comparar, e inventar um a partir deste head "
+        "mediria este head contra ele mesmo. Que a PR #13 nao mudou o texto do resumo esta provado "
+        "por geracao antes/depois dos vinte entregaveis (zero divergencias), e o golden gravado "
+        "agora prende o resumo daqui para a frente.")
+       for base in ("vendas", "qualidade", "pequena", "negocio", "categorias")
+       for formato_ in ("docx", "pdf")},
+    **{f"categorias-relatorio.{formato_}": (
+        "a quinta base entrou na PR #13, para alcancar os dois sitios de juncao que nenhuma das "
+        "quatro imprime. Ela nao existia em 8a9a209, entao nao ha o que comparar; o antes/depois "
+        "dela foi medido fora do golden, com o mesmo extrator e as mesmas bases nos dois heads.")
+       for formato_ in ("docx", "pdf")},
+}
+
+
+def _sem_pino_de_era(nomes) -> list[str]:
+    """Os entregaveis que nao tem digesto de 8a9a209 nem declaracao PROPRIA. Vazio quando fecha.
+
+    E a MESMA funcao que o teste dos entregaveis de verdade e a bateria de falsificacao chamam: se a
+    bateria conferisse com regra propria, ela estaria provando o comportamento de uma particao que nao
+    existe aqui -- e foi exatamente assim que o casamento por substring sobreviveu a um teste verde.
+    """
+    return sorted(nome for nome in nomes
+                  if nome not in TEXTO_SEM_HASH_EM_8A9A209 and nome not in FORA_DO_PINO_DE_ERA)
+
+
+# Quantos entregaveis cada metade da particao cobre, por IGUALDADE. Sem os numeros, a particao fecharia
+# igual com uma das metades vazia.
+PARTICAO_DO_PINO_DE_ERA = {"com_digesto": 14, "declarados_fora": 12}
+
+
+def test_todo_entregavel_esta_no_pino_de_era_ou_declarado_fora():
+    """A particao do pino de era e TOTAL e por IDENTIDADE: digesto de 8a9a209, ou motivo escrito.
+
+    Sem este caso, acrescentar entregavel ao golden o deixaria fora do pino de era em silencio -- e o
+    pino de era e o que responde "o que mudou no texto entregue desde a PR passada", que o golden de
+    hoje nao pode responder porque ele ja foi gravado depois da mudanca.
+    """
+    faltando = _sem_pino_de_era(ENTREGAVEIS)
+    assert not faltando, (
+        f"entregavel(eis) sem digesto de 8a9a209 e sem declaracao propria: {faltando}. Ou meca o "
+        "digesto naquele commit, ou escreva a declaracao PELO NOME INTEIRO do entregavel."
+    )
+    medido = {
+        "com_digesto": len([n for n in ENTREGAVEIS if n in TEXTO_SEM_HASH_EM_8A9A209]),
+        "declarados_fora": len([n for n in ENTREGAVEIS if n in FORA_DO_PINO_DE_ERA]),
+    }
+    assert medido == PARTICAO_DO_PINO_DE_ERA, (
+        f"a particao do pino de era mudou: medido {medido}, declarado {PARTICAO_DO_PINO_DE_ERA}"
+    )
+    assert sum(medido.values()) == len(ENTREGAVEIS), (
+        f"as duas metades somam {sum(medido.values())} e os entregaveis sao {len(ENTREGAVEIS)}"
+    )
+    for nome in sorted(FORA_DO_PINO_DE_ERA):
+        assert len(FORA_DO_PINO_DE_ERA[nome]) > 120, f"{nome}: motivo de ficar fora curto demais"
+    nos_dois = sorted(set(TEXTO_SEM_HASH_EM_8A9A209) & set(FORA_DO_PINO_DE_ERA))
+    assert not nos_dois, f"entregavel com digesto E declarado fora ao mesmo tempo: {nos_dois}"
+    # E nenhuma declaracao e MORTA: nome declarado que nao e entregavel de ninguem e permissao
+    # guardada para o dia em que alguem criar um entregavel com aquele nome.
+    orfas = sorted(set(FORA_DO_PINO_DE_ERA) - set(ENTREGAVEIS))
+    assert not orfas, f"declaracao(oes) para entregavel que nao existe: {orfas}"
+
+
+# As tres cenas que a auditoria mediu sobre a versao por substring: as duas primeiras passavam CALADAS
+# (cada uma contem um nome declarado) e a terceira reprovava. Pela regra por identidade, as tres tem de
+# reprovar -- e a diferenca entre "passa" e "reprova" aqui e a diferenca entre particao e aparencia.
+CENAS_DO_PINO_DE_ERA = (
+    "vendas-resumo-anexo.docx",   # contem "vendas-resumo" -- passava por substring
+    "categorias-ficha.docx",      # contem "categorias" -- passava por substring
+    "vendas-ficha.docx",          # nao contem nome declarado nenhum -- ja reprovava
+)
+
+
+def test_a_particao_do_pino_de_era_casa_por_identidade_e_nao_por_conter():
+    """A PROPRIEDADE DA PARTICAO, pela MESMA funcao: nome que CONTEM um declarado nao herda a declaracao.
+
+    Motivo esperado, se falhar: alguem voltou a casar por `in`. A cena ruim nao e teorica -- um
+    entregavel novo cujo nome contenha "resumo" ou "categorias" entraria no golden sem pino de era e
+    sem ninguem escrever uma linha sobre ele, com este teste VERDE.
+    """
+    achados = _sem_pino_de_era(CENAS_DO_PINO_DE_ERA)
+    assert achados == sorted(CENAS_DO_PINO_DE_ERA), (
+        f"a particao aceitou cena(s) que nao estao declaradas: as tres deviam reprovar e reprovaram "
+        f"{achados}. Casamento por substring faz um nome novo herdar declaracao que nao fala dele."
+    )
+    # E o controle do outro lado, para a regra nao ser "reprova tudo": os declarados de verdade passam.
+    assert _sem_pino_de_era(ENTREGAVEIS) == []
+
+
+@pytest.mark.parametrize("nome", [n for n in ENTREGAVEIS if n in TEXTO_SEM_HASH_EM_8A9A209])
 def test_so_as_linhas_de_hash_mudaram_em_relacao_a_8a9a209(entregues, nome):
     """O ACEITE desta PR, afirmado: nada alem da linha do hash mudou no texto entregue.
 
@@ -354,7 +706,7 @@ def test_toda_base_que_recorta_documento_diz_o_motivo():
     documento que incomoda. Com motivo escrito e conferido, quem tirar tem de explicar; e o teste de
     alcance, logo abaixo, mostra o que o recorte custou em cobertura.
     """
-    todos = ("relatorio", "dossie")
+    todos = ("relatorio", "dossie", "resumo")
     for base in golden.BASES:
         if set(base.documentos) == set(todos):
             assert not base.motivo_do_recorte, (
@@ -484,13 +836,25 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
-    "formas_no_inventario": 40,   # tests/formato_sitios.py, derivado por `ast`
-    "formas_alcancadas": 25,      # medido pelo rastreio desta fixture, com as quatro bases
+    "formas_no_inventario": 41,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_alcancadas": 26,      # medido pelo rastreio desta fixture, com as cinco bases
 }
 # Historico do numero, para a proxima pessoa ver que ele se move com as bases e nao sozinho:
 #   com as tres bases originais:  21 de 40  (a auditoria mediu 20 pela chave dela, mais fina)
 #   com a quarta base (negocio):  25 de 40
-# Quinze formas continuam fora do alcance do documento, e a rede delas e o caso POR SITIO de
+#   com o passo 6 (catalogo):     25 de 41
+#   com a quinta base e o resumo: 26 de 41
+# A forma que ENTROU com esta rodada esta medida, e nao suposta -- a diferenca entre os dois conjuntos
+# de formas alcancadas, rodado nos dois heads, e exatamente uma:
+#   ('src/safe_analytics/negocio.py', '_pct', 'percentual', 'digits=1', 'sim', '-')
+# O inventario subiu de 40 para 41 com UM sitio novo, medido: `mensagens._render` chama
+# `formato.inteiro` para escrever o `#` de um ramo de plural. O ALCANCE nao subiu, e isso tambem e
+# medido: nenhuma mensagem do `pt-BR.json` usa `#` hoje, porque o plural de
+# `resumo.grupos_pequenos.aviso` passa a contagem como `{num_quantidade}` para preservar o
+# `str(count)` da forma de 5754e46. O sitio tem caso proprio em
+# `tests/test_equivalencia_por_sitio.py`, declarado como `PARA_ANTES` por esse motivo.
+#
+# Dezesseis formas continuam fora do alcance do documento, e a rede delas e o caso POR SITIO de
 # `tests/test_equivalencia_por_sitio.py`, cuja particao sobre o inventario derivado e total.
 
 # O PISO DE CEGUEIRA do rastreio continua existindo, separado da medida: se ele parar de observar

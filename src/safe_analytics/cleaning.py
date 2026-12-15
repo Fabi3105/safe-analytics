@@ -545,13 +545,13 @@ def _to_excel(con, target: Path) -> None:
     workbook.save(target)
 
 
-def _csv_query(con) -> str:
+def _csv_query(con, idioma: str = formato.IDIOMA_PADRAO) -> str:
     """A consulta que o CSV exporta, com o numero decimal ja virado texto com virgula.
 
     O COPY do DuckDB nao tem opcao de decimal virgula, so de delimitador, entao a troca e feita aqui.
     Vale apenas para o CSV: em parquet, xlsx, sqlite e duckdb o numero continua numero.
     """
-    decimal = formato.dialeto_csv().decimal
+    decimal = formato.dialeto_csv(idioma).decimal
     columns = []
     for row in con.execute(f"DESCRIBE {VIEW_NAME}").fetchall():
         col = _q(row[0])
@@ -559,14 +559,14 @@ def _csv_query(con) -> str:
     return f"SELECT {', '.join(columns)} FROM {VIEW_NAME}"
 
 
-def _to_csv(con, work: Path) -> None:
+def _to_csv(con, work: Path, idioma: str = formato.IDIOMA_PADRAO) -> None:
     """Uma convencao unica para todo CSV entregue: ';' como separador, decimal com virgula e BOM.
 
     Assim o arquivo abre igual no Excel em portugues e em ingles, sem o assistente de importacao.
     """
-    dialeto = formato.dialeto_csv()
+    dialeto = formato.dialeto_csv(idioma)
     raw = work.with_name("saida_sem_bom.csv")
-    con.execute(f"COPY ({_csv_query(con)}) TO '{raw.as_posix()}' (FORMAT csv, HEADER, DELIMITER '{dialeto.separador}')")
+    con.execute(f"COPY ({_csv_query(con, idioma)}) TO '{raw.as_posix()}' (FORMAT csv, HEADER, DELIMITER '{dialeto.separador}')")
     with raw.open("rb") as origin, work.open("wb") as handle:
         if dialeto.bom:
             handle.write(CSV_BOM)
@@ -574,7 +574,8 @@ def _to_csv(con, work: Path) -> None:
     raw.unlink(missing_ok=True)
 
 
-def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, decisions: dict[str, str], overwrite: bool = False) -> dict:
+def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, decisions: dict[str, str], overwrite: bool = False,
+                 idioma: str = formato.IDIOMA_PADRAO) -> dict:
     if fmt not in FORMATS:
         raise ValueError("Formato inválido.")
     folder.mkdir(parents=True, exist_ok=True)
@@ -584,7 +585,7 @@ def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, d
     if fmt == "parquet":
         con.execute(f"COPY {VIEW_NAME} TO '{work.as_posix()}' (FORMAT parquet, COMPRESSION zstd)")
     elif fmt == "csv":
-        _to_csv(con, work)
+        _to_csv(con, work, idioma)
     elif fmt == "xlsx":
         _to_excel(con, work)
     elif fmt == "sqlite":
@@ -604,7 +605,7 @@ def export_clean(source: Source, folder: Path, stem: str, fmt: str, log: dict, d
 
     draft = source.temp_dir / "dicionario.csv"
     profile = {row[0]: row[1] for row in con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()}
-    dialeto = formato.dialeto_csv()
+    dialeto = formato.dialeto_csv(idioma)
     with draft.open("w", encoding="utf-8-sig" if dialeto.bom else "utf-8", newline="") as handle:
         writer = csv.writer(handle, delimiter=dialeto.separador)
         writer.writerow(["coluna_original", "coluna_final", "tipo_original", "tipo_final", "protecao", "valores_ajustados", "valores_anulados", "observacao"])

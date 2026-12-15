@@ -23,11 +23,14 @@
 
 export const IDIOMA_PADRAO = "pt-BR";
 
+// `carimbo` e o carimbo TECNICO, que nao e `data_hora`: o documento imprime `2026-12-31 23:45:07 UTC`,
+// e `data_hora` em pt-BR daria `31/12/2026 23:45`. Igual nos dois idiomas, e isso e PROVISORIO E
+// DECLARADO -- "o carimbo UTC se localiza em en-US?" esta no lote de decisoes do passo 7.
 export const CONVENCOES = {
-  "pt-BR": { milhar: ".", decimal: ",", data: "%d/%m/%Y", data_hora: "%d/%m/%Y %H:%M", csv_separador: ";", csv_decimal: ",", csv_bom: true },
+  "pt-BR": { milhar: ".", decimal: ",", data: "%d/%m/%Y", data_hora: "%d/%m/%Y %H:%M", carimbo: "%Y-%m-%d %H:%M:%S", csv_separador: ";", csv_decimal: ",", csv_bom: true },
   // Relogio de 24 horas tambem em en-US: `%I:%M %p` imprimiria "PM", que e texto de interface em
   // ingles. So a ordem da data muda aqui.
-  "en-US": { milhar: ",", decimal: ".", data: "%m/%d/%Y", data_hora: "%m/%d/%Y %H:%M", csv_separador: ",", csv_decimal: ".", csv_bom: true },
+  "en-US": { milhar: ",", decimal: ".", data: "%m/%d/%Y", data_hora: "%m/%d/%Y %H:%M", carimbo: "%Y-%m-%d %H:%M:%S", csv_separador: ",", csv_decimal: ".", csv_bom: true },
 };
 
 // Idioma desconhecido estoura em vez de cair no padrao: cair no padrao mostraria numero em portugues
@@ -41,8 +44,8 @@ export const convencao = (idioma = IDIOMA_PADRAO) => {
 const dois = (valor) => String(valor).padStart(2, "0");
 
 const _aplicar = (padrao, momento) => {
-  const partes = { "%d": dois(momento.getDate()), "%m": dois(momento.getMonth() + 1), "%Y": String(momento.getFullYear()), "%H": dois(momento.getHours()), "%M": dois(momento.getMinutes()) };
-  return padrao.replace(/%[dmYHM]/g, (chave) => partes[chave]);
+  const partes = { "%d": dois(momento.getDate()), "%m": dois(momento.getMonth() + 1), "%Y": String(momento.getFullYear()), "%H": dois(momento.getHours()), "%M": dois(momento.getMinutes()), "%S": dois(momento.getSeconds()) };
+  return padrao.replace(/%[dmYHMS]/g, (chave) => partes[chave]);
 };
 
 // `Intl.NumberFormat` e caro de construir, e a tela chama `numero` por celula de tabela.
@@ -74,14 +77,39 @@ export const inteiro = (valor, { idioma = IDIOMA_PADRAO } = {}) => numero(valor,
  *
  * Recebe 42 e nao 0,42, igual ao gemeo em Python: funcao que multiplicasse por dentro erraria por
  * cem em metade das chamadas, calada, e numero cem vezes maior tem a mesma cara de numero certo.
+ *
+ * `milhar` entrou no passo 6 e FECHA UMA DIVERGENCIA QUE DUROU DOIS PASSOS: o gemeo em Python tem o
+ * parametro desde o passo 5 (os sitios em linha nunca agrupavam e as auxiliares sempre agrupavam) e
+ * este lado nao tinha. A comparacao de API era por NOME, e por nome os dois eram iguais -- o furo so
+ * apareceu quando a comparacao passou a ser por ASSINATURA. Nenhuma chamada da tela passa `milhar`
+ * hoje, entao o padrao `true` mantem o texto da tela identico.
  */
-export const percentual = (valor, casas = 1, { minimo = null, idioma = IDIOMA_PADRAO } = {}) => `${numero(valor, casas, { minimo, idioma })}%`;
+export const percentual = (valor, casas = 1, { milhar = true, minimo = null, idioma = IDIOMA_PADRAO } = {}) => `${numero(valor, casas, { milhar, minimo, idioma })}%`;
 
 /** So a data: 31/12/2026 em pt-BR, 12/31/2026 em en-US. */
 export const data = (momento, { idioma = IDIOMA_PADRAO } = {}) => _aplicar(convencao(idioma).data, momento);
 
 /** Data e hora: 31/12/2026 23:45 em pt-BR, 12/31/2026 23:45 em en-US. */
 export const data_hora = (momento, { idioma = IDIOMA_PADRAO } = {}) => _aplicar(convencao(idioma).data_hora, momento);
+
+/**
+ * O carimbo tecnico de um instante UTC: 2026-12-31 23:45:07 em pt-BR.
+ *
+ * Gemeo de `formato.carimbo_utc`. Nasce nos DOIS runtimes de proposito, com a mesma assinatura: o
+ * `milhar` de `percentual` nasceu de um lado so e ficou dois passos invisivel, porque a comparacao
+ * de API era por nome. Nenhum consumidor na tela ainda -- o carimbo aparece no documento, e o painel
+ * HTML e o passo 8 ou 9 --, e a dívida esta declarada no teste de assinatura.
+ *
+ * Aceita o texto ISO (como a API o entrega) ou um `Date`. Texto que nao e ISO sai como chegou.
+ */
+export const carimbo_utc = (momento, { idioma = IDIOMA_PADRAO } = {}) => {
+  const padrao = convencao(idioma).carimbo;
+  if (momento instanceof Date) return _aplicar(padrao, momento);
+  const texto = String(momento);
+  const lido = new Date(texto.slice(0, 19));
+  if (Number.isNaN(lido.getTime())) return texto;
+  return _aplicar(padrao, lido);
+};
 
 /**
  * As tres escolhas do CSV entregue ao cliente.

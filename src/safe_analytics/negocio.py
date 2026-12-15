@@ -14,7 +14,7 @@ from datetime import date
 from scipy import stats as scipy_stats
 
 from . import estatistica as est
-from . import formato
+from . import formato, mensagens
 from . import carteira, projecao, termos
 from .analysis import is_additive
 from .cleaning import DERIVED_VALUE
@@ -34,7 +34,13 @@ RECENT_MONTHS = 8
 STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
 # Sobe quando as regras mudam, para analises antigas ganharem os indicadores novos na proxima execucao.
-BUSINESS_VERSION = 7
+#
+# 8 = passo 6 do i18n: cada conclusao passou a gravar o irmao `mensagens` (chave de catalogo mais
+# argumentos) ao lado do texto, e `negocio` ganhou `limites_mensagens`. Analise gravada na versao 7
+# nao tem os irmaos e continua abrindo pelo texto gravado (`service._texto_da_conclusao`); na proxima
+# atualizacao ela regenera `negocio` e ganha os irmaos sozinha. O TEXTO EM PORTUGUES E O MESMO, e e
+# `tests/test_frases_do_resumo.py` que afirma isso frase por frase.
+BUSINESS_VERSION = 8
 SELLER_CAPTION = ("Vendedores ordenados do que mais vende para o que menos vende. Cada barra mostra quanto do total vem daquela faixa: "
                   "se os 10% maiores fazem a maior parte, o resultado depende de poucos.")
 # O simbolo aparece antes dos valores no painel e no relatorio. A ordem e a da lista na tela.
@@ -114,16 +120,71 @@ def _pct(value: float, digits: int = 1) -> str:
     return formato.percentual(value, digits)
 
 
-def _large(value: float) -> str:
+# As tres unidades da notacao larga, por CODIGO. O texto delas mora no catalogo
+# (`negocio.grande.*`); aqui fica so a potencia de cada uma, que e aritmetica e nao texto.
+UNIDADES_GRANDES = ((1e9, "bilhoes"), (1e6, "milhoes"), (1e3, "mil"))
+
+
+def _large(value: float) -> dict:  # noqa: D401
+    """A especificacao do valor em notacao larga: `1,2 milhões` ou o numero com duas casas.
+
+    Devolve ESPECIFICACAO, nao texto: a palavra da unidade e texto para o leitor e por isso mora no
+    catalogo. O numero ja vem formatado por `formato`, como sempre.
+    """
     size = abs(value)
-    for limit, word in ((1e9, "bilhões"), (1e6, "milhões"), (1e3, "mil")):
+    for limit, codigo in UNIDADES_GRANDES:
         if size >= limit:
-            return f"{_num(value / limit, 1)} {word}"
-    return _num(value, 2)
+            return mensagens.especificacao(
+                "negocio.grande.valor", num_valor=_num(value / limit, 1),
+                msg_unidade=mensagens.especificacao(f"negocio.grande.{codigo}"))
+    # Abaixo de mil nao ha palavra de unidade, e mesmo assim o numero sai por chave: argumento de
+    # mensagem que as vezes e especificacao e as vezes e texto cru seria uma particao com duas formas,
+    # e particao com duas formas e onde esta serie ja perdeu literal de vista.
+    return mensagens.especificacao("negocio.grande.simples", num_valor=_num(value, 2))
 
 
-def _month(text: str) -> str:
-    return f"{MONTHS[int(text[5:7]) - 1]}/{text[:4]}"
+def _month(text: str) -> dict:
+    """O rotulo de um mes `AAAA-MM`, como ESPECIFICACAO: `jan/2024`.
+
+    O nome do mes vem de `periodo.mes.NN`, e nao de `MONTHS`. `MONTHS` continua existindo porque
+    `complete_period` grava o `rotulo` do periodo NO COFRE, e campo gravado nao muda de valor nesta
+    rodada -- `_month_texto` e quem o escreve.
+    """
+    return mensagens.especificacao(
+        "periodo.rotulo_do_mes",
+        msg_mes=mensagens.especificacao(f"periodo.mes.{text[5:7]}"),
+        num_ano=text[:4])
+
+
+def _month_texto(text: str) -> str:
+    """O rotulo do mes JA EM TEXTO, em portugues, para o campo GRAVADO no cofre."""
+    return mensagens.render(_month(text), formato.IDIOMA_PADRAO)
+
+
+def _janela(inicio: str, fim: str) -> dict:
+    """A janela `jan/2024 a dez/2024` como especificacao. SEMPRE a forma com "a".
+
+    A forma condicional ("so o mes quando inicio e fim coincidem") e exclusiva de
+    `complete_period`, e por isso ela esta la e nao aqui: generaliza-la mudaria o texto dos sitios
+    que sempre escrevem os dois lados.
+    """
+    return mensagens.especificacao("periodo.janela", msg_inicio=_month(inicio), msg_fim=_month(fim))
+
+
+# Atalho local. `_m("chave", arg=...)` e a especificacao de uma mensagem do catalogo.
+_m = mensagens.especificacao
+
+# A forca da correlacao, de TEXTO para CODIGO. `correlacao.strength` devolve a palavra em portugues
+# (ela tambem e o rotulo do painel, gravado, e o `CASE` do SQL), e quem escreve a frase precisa de um
+# codigo. A tabela e escrita aqui e CONFERIDA contra `strength` em
+# `tests/test_catalogo_do_resumo.py`, nos dois sentidos: palavra nova que `strength` passe a devolver
+# e que nao esteja aqui reprova nomeando a palavra, em vez de virar chave inexistente no catalogo.
+CODIGO_DA_FORCA = {"muito fraca": "muito_fraca", "fraca": "fraca", "moderada": "moderada", "forte": "forte"}
+
+
+def _forca(palavra: str) -> dict:
+    """A forca da correlacao como especificacao de mensagem, a partir da palavra de `strength`."""
+    return _m(f"negocio.forca.{CODIGO_DA_FORCA[palavra]}")
 
 
 def _usable(column: dict, role: str, rows: int = 0) -> bool:
@@ -221,7 +282,12 @@ def complete_period(con, date_column: str) -> dict | None:
     stop = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
     months = (year - int(first[:4])) * 12 + month - int(first[5:7]) + 1
     return {
-        "inicio": f"{first}-01", "fim": stop.isoformat(), "rotulo": _month(first) if first == last else f"{_month(first)} a {_month(last)}", "meses": months,
+        # `rotulo` e CAMPO GRAVADO: ele sai em texto, em portugues, pela mesma janela do catalogo que
+        # a conclusao usa. Campo gravado nao muda de valor nesta rodada, e por isso ele nao vira par
+        # (chave, args): quem le a janela traduzida le a da CONCLUSAO, que carrega inicio e fim.
+        "inicio": f"{first}-01", "fim": stop.isoformat(),
+        "rotulo": mensagens.render(_month(first) if first == last else _janela(first, last),
+                                   formato.IDIOMA_PADRAO), "meses": months,
         "primeiro_dado": rows[0][2].isoformat(), "ultimo_dado": rows[-1][3].isoformat(),
         "meses_excluidos": [row[0] for index, row in enumerate(rows) if index < start or index > end],
         "linhas_excluidas": sum(row[1] for index, row in enumerate(rows) if index < start or index > end),
@@ -255,7 +321,10 @@ def chosen_period(con, date_column: str, chosen: dict) -> dict:
     months = (year - int(start[:4])) * 12 + month - int(start[5:7]) + 1
     outside = [row for row in rows if not start <= row[0] <= end]
     return {
-        "inicio": f"{start}-01", "fim": stop.isoformat(), "rotulo": f"{_month(start)} a {_month(end)}", "meses": months,
+        # `rotulo` gravado, em portugues, pela janela do catalogo (veja `complete_period`). Aqui ele
+        # e sempre a forma com "a", mesmo com inicio igual ao fim: e a forma de 5754e46.
+        "inicio": f"{start}-01", "fim": stop.isoformat(),
+        "rotulo": mensagens.render(_janela(start, end), formato.IDIOMA_PADRAO), "meses": months,
         "primeiro_dado": rows[0][2].isoformat(), "ultimo_dado": rows[-1][3].isoformat(), "manual": True,
         "meses_excluidos": [row[0] for row in outside], "linhas_excluidas": sum(row[1] for row in outside),
         # Mes escolhido com volume muito abaixo dos demais costuma estar incompleto.
@@ -499,15 +568,47 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
     return panels
 
 
-def _finding(key: str, title: str, what: str, why: str, action: str, impact: float, panel: str | None, caveat: str = "") -> dict:
-    return {"id": key, "titulo": title, "o_que": what, "por_que": why, "acao": action, "impacto": round(min(100, max(0, impact))), "painel": f"n_{panel}" if panel else None, "limite": caveat}
+# Os cinco campos de texto de uma conclusao, na ordem em que o documento os imprime. `limite` e o
+# unico opcional, e a ausencia dele e string vazia (nunca `None`): e assim que 5754e46 gravava.
+CAMPOS_DA_CONCLUSAO = ("titulo", "o_que", "por_que", "acao", "limite")
+
+
+def _finding(key: str, textos: dict, impact: float, panel: str | None) -> dict:
+    """Uma conclusao: o PAR (chave, args) de cada campo, e o texto em portugues ao lado.
+
+    O QUE MUDOU NO PASSO 6, e por que nesta ordem. Antes, os cinco campos chegavam aqui como texto
+    pronto, montado por f-string no corpo de cada regra -- doze funcoes, quinze chamadas, e nenhuma
+    delas com como falar outra lingua. Agora cada campo chega como ESPECIFICACAO (chave de catalogo
+    mais argumentos) e o texto gravado e RENDERIZADO dela, em `pt-BR`, aqui.
+
+    E O TEXTO CONTINUA GRAVADO, de proposito. As conclusoes sao campo do cofre
+    (`doc["negocio"]["conclusoes"][]`) e analise gravada antes deste passo nao tem o irmao
+    `mensagens`: `service._readable` renderiza do irmao quando ele existe e usa o texto gravado
+    quando nao existe. Trocar o texto gravado por chave fecharia a porta de tras -- analise antiga
+    abriria sem conclusao nenhuma.
+
+    A regra da rodada vale aqui: o texto renderizado em `pt-BR` tem de ser byte a byte o de 5754e46,
+    e e `tests/test_frases_do_resumo.py` que o afirma, frase por frase, sobre base sintetica.
+    """
+    item = {"id": key, "impacto": round(min(100, max(0, impact))),
+            "painel": f"n_{panel}" if panel else None, "mensagens": textos}
+    for campo in CAMPOS_DA_CONCLUSAO:
+        spec = textos.get(campo)
+        item[campo] = mensagens.render(spec, formato.IDIOMA_PADRAO) if spec else ""
+    # A ordem das chaves do dicionario e a de 5754e46 (`id`, os cinco campos, `impacto`, `painel`),
+    # porque ela entra no JSON gravado e no `sha256` do dossie, que o golden compara.
+    return {"id": item["id"], "titulo": item["titulo"], "o_que": item["o_que"],
+            "por_que": item["por_que"], "acao": item["acao"], "impacto": item["impacto"],
+            "painel": item["painel"], "limite": item["limite"], "mensagens": textos}
 
 
 def _trend(con, roles: dict, context: dict) -> dict | None:
     if not roles.get("data_evento"):
         return None
     d = _q(roles["data_evento"])
-    measure, label = (f"sum({_q(roles['valor'])})::DOUBLE", "As vendas") if roles.get("valor") else ("count(*)::DOUBLE", "Os registros")
+    # O sujeito vira CODIGO: "As vendas" e "Os registros" eram texto em portugues escolhido aqui, e
+    # texto escolhido no sitio nao tem como falar outra lingua. O `select` do catalogo o escreve.
+    measure, sujeito = (f"sum({_q(roles['valor'])})::DOUBLE", "vendas") if roles.get("valor") else ("count(*)::DOUBLE", "registros")
     rows = con.execute(f"SELECT strftime(date_trunc('month', {d}), '%Y-%m'), {measure} FROM {VIEW_NAME} WHERE {context['efetivos']} GROUP BY 1 ORDER BY 1").fetchall()
     if len(rows) < MIN_MONTHS_TREND:
         return None
@@ -521,22 +622,30 @@ def _trend(con, roles: dict, context: dict) -> dict | None:
         return None
     slope = scipy_stats.theilslopes(values, range(len(values)))[0] / middle * 100
     p_value = scipy_stats.kendalltau(range(len(values)), values).pvalue
-    window = f"{_month(recent[0][0])} a {_month(recent[-1][0])}"
+    janela = _janela(recent[0][0], recent[-1][0])
+    sazonalidade = "sim" if factors else "nao"
     earlier = rows[:-len(recent)]
     grew = len(earlier) >= 3 and statistics.fmean(row[1] for row in earlier[:3]) > 0 and middle / statistics.fmean(row[1] for row in earlier[:3]) - 1
     if p_value < 0.1 and abs(slope) >= STABLE_SLOPE:
-        word = "alta" if slope > 0 else "queda"
-        return _finding("tendencia", f"{label} estão em {word}", f"De {window}, a variação típica foi de {_num(slope, 1)}% ao mês"
-                        + (", descontada a sazonalidade." if factors else "."),
-                        "A direção recente é o melhor sinal do resultado dos próximos meses.",
-                        "Identificar os grupos que mais explicam o movimento antes de ajustar metas." if slope > 0 else "Abrir a queda por categoria, região e vendedor para localizar a origem.",
-                        75 if slope < 0 else 55, "mensal")
-    context_text = f" Antes disso, o patamar havia subido {_pct(grew * 100, 0)}." if grew and grew >= 0.3 else ""
-    return _finding("tendencia", f"{label} pararam de crescer" if grew and grew >= 0.3 else f"{label} estão estáveis",
-                    f"De {window}, não há tendência estatística de alta ou queda (inclinação estimada de {_num(slope, 1)}% ao mês, sem confirmação"
-                    f"{', descontada a sazonalidade' if factors else ''}).{context_text}",
-                    "Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.",
-                    "Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar o valor por compra.", 80 if grew and grew >= 0.3 else 45, "mensal")
+        return _finding("tendencia", {
+            "titulo": _m("negocio.tendencia.titulo", cod_sujeito=sujeito,
+                         cod_estado="alta" if slope > 0 else "queda"),
+            "o_que": _m("negocio.tendencia.o_que_confirmado", msg_janela=janela,
+                        num_variacao=_num(slope, 1), cod_sazonalidade=sazonalidade),
+            "por_que": _m("negocio.tendencia.por_que_confirmado"),
+            "acao": _m("negocio.tendencia.acao_alta" if slope > 0 else "negocio.tendencia.acao_queda"),
+        }, 75 if slope < 0 else 55, "mensal")
+    parou = bool(grew and grew >= 0.3)
+    return _finding("tendencia", {
+        "titulo": _m("negocio.tendencia.titulo", cod_sujeito=sujeito,
+                     cod_estado="parou" if parou else "estavel"),
+        "o_que": _m("negocio.tendencia.o_que_sem_confirmacao", msg_janela=janela,
+                    num_variacao=_num(slope, 1), cod_sazonalidade=sazonalidade,
+                    cod_patamar="sim" if parou else "nao",
+                    **({"num_crescimento": _pct(grew * 100, 0)} if parou else {})),
+        "por_que": _m("negocio.tendencia.por_que_estavel"),
+        "acao": _m("negocio.tendencia.acao_estavel"),
+    }, 80 if parou else 45, "mensal")
 
 
 def _delay(con, roles: dict, context: dict) -> list[dict]:
@@ -554,20 +663,31 @@ def _delay(con, roles: dict, context: dict) -> list[dict]:
         n = _q(roles["nota"])
         row = con.execute(f"SELECT avg({n}) FILTER (NOT ({late}))::DOUBLE, avg({n}) FILTER ({late})::DOUBLE, avg({n})::DOUBLE, count({n}) FILTER ({late}), count({n}) FILTER (NOT ({late})) FROM {VIEW_NAME} WHERE {w}").fetchone()
         if row[0] is not None and row[1] is not None and min(row[3], row[4]) >= MIN_GROUP and row[0] - row[1] >= 0.2:
-            found.append(_finding("atraso_nota", "Pedidos atrasados têm notas muito menores" if row[0] - row[1] >= 1 else "Pedidos atrasados têm notas menores",
-                                  f"{_pct(rate)} das entregas atrasam. A nota média é {_num(row[0], 2)} no prazo e {_num(row[1], 2)} com atraso.",
-                                  f"Se os pedidos atrasados tivessem a nota dos pedidos no prazo, a nota geral iria de {_num(row[2], 2)} para {_num(row[0], 2)}. Este é um cenário de referência, não uma previsão.",
-                                  "Monitorar pedidos perto do prazo e atuar nas rotas com mais atraso.", 60 + min(35, (row[0] - row[1]) * 15), "atraso_nota",
-                                  "Associação observada. Outros fatores podem influenciar a nota."))
+            found.append(_finding("atraso_nota", {
+                "titulo": _m("negocio.atraso_nota.titulo",
+                             cod_intensidade="muito" if row[0] - row[1] >= 1 else "pouco"),
+                "o_que": _m("negocio.atraso_nota.o_que", num_taxa=_pct(rate),
+                            num_no_prazo=_num(row[0], 2), num_com_atraso=_num(row[1], 2)),
+                "por_que": _m("negocio.atraso_nota.por_que", num_geral=_num(row[2], 2),
+                              num_no_prazo=_num(row[0], 2)),
+                "acao": _m("negocio.atraso_nota.acao"),
+                "limite": _m("negocio.atraso_nota.limite"),
+            }, 60 + min(35, (row[0] - row[1]) * 15), "atraso_nota"))
     if roles.get("regiao"):
         r = _q(roles["regiao"])
         groups = con.execute(f"SELECT {r}::VARCHAR, count(*), 100.0 * count(*) FILTER ({late}) / count(*) FROM {VIEW_NAME} WHERE {w} AND {r} IS NOT NULL GROUP BY 1 HAVING count(*) >= greatest({MIN_GROUP}, {total} * {MIN_REGION_SHARE}) ORDER BY 3 DESC").fetchall()
         if len(groups) >= 3 and groups[0][2] >= rate * 1.5:
             top = groups[:3]
-            names = ", ".join(f"{item[0]} ({_pct(item[2])})" for item in top)
-            found.append(_finding("regiao_atraso", "O atraso se concentra em poucas regiões", f"As maiores taxas de atraso estão em {names}, contra {_pct(rate)} no total.",
-                                  "Concentrar a ação nessas rotas custa menos do que mudar toda a operação.", "Revisar transportadora e prazo prometido nessas regiões, começando por um piloto.",
-                                  50 + min(30, (groups[0][2] / rate - 1) * 20), "regiao_atraso", "Considera grupos com ao menos 0,5% das entregas."))
+            found.append(_finding("regiao_atraso", {
+                "titulo": _m("negocio.regiao_atraso.titulo"),
+                "o_que": _m("negocio.regiao_atraso.o_que", num_taxa=_pct(rate),
+                            msg_regioes=mensagens.juncao(
+                                [_m("negocio.regiao_atraso.item", dado_regiao=item[0],
+                                    num_taxa=_pct(item[2])) for item in top])),
+                "por_que": _m("negocio.regiao_atraso.por_que"),
+                "acao": _m("negocio.regiao_atraso.acao"),
+                "limite": _m("negocio.regiao_atraso.limite"),
+            }, 50 + min(30, (groups[0][2] / rate - 1) * 20), "regiao_atraso"))
     return found
 
 
@@ -583,9 +703,14 @@ def _concentration(con, roles: dict, context: dict) -> dict | None:
     share = 100 * sum(values[:top]) / sum(values)
     if share < 40:
         return None
-    return _finding("concentracao", "O resultado depende de poucos vendedores", f"Os {_num(top)} maiores ({_pct(10, 0)} de {_num(len(values))}) respondem por {_pct(share)} das vendas.",
-                    "A perda de um grupo pequeno teria efeito direto no resultado total.", "Criar acompanhamento dos maiores vendedores e um plano para desenvolver a faixa intermediária.",
-                    35 + share / 2, "vendedores", "Quando um pedido tem mais de um vendedor, vale o do item de maior valor.")
+    return _finding("concentracao", {
+        "titulo": _m("negocio.concentracao.titulo"),
+        "o_que": _m("negocio.concentracao.o_que", num_maiores=_num(top), num_fatia=_pct(10, 0),
+                    num_total=_num(len(values)), num_participacao=_pct(share)),
+        "por_que": _m("negocio.concentracao.por_que"),
+        "acao": _m("negocio.concentracao.acao"),
+        "limite": _m("negocio.concentracao.limite"),
+    }, 35 + share / 2, "vendedores")
 
 
 def _repeat(con, roles: dict, context: dict) -> dict | None:
@@ -598,9 +723,13 @@ def _repeat(con, roles: dict, context: dict) -> dict | None:
     rate = 100 * repeat / total
     if rate >= 20:
         return None
-    return _finding("recompra", "Poucos clientes voltam a comprar", f"Só {_pct(rate)} dos {_num(total)} clientes compraram mais de uma vez no período.",
-                    "Com recompra baixa, crescer exige conquistar clientes novos o tempo todo.", "Confirmar se a compra é naturalmente pouco frequente e testar uma ação de segunda compra.",
-                    72 if rate < 5 else 55, "recompra", "Depende de o identificador representar a mesma pessoa ao longo do tempo.")
+    return _finding("recompra", {
+        "titulo": _m("negocio.recompra.titulo"),
+        "o_que": _m("negocio.recompra.o_que", num_taxa=_pct(rate), num_total=_num(total)),
+        "por_que": _m("negocio.recompra.por_que"),
+        "acao": _m("negocio.recompra.acao"),
+        "limite": _m("negocio.recompra.limite"),
+    }, 72 if rate < 5 else 55, "recompra")
 
 
 def _freight(con, roles: dict, context: dict) -> dict | None:
@@ -612,9 +741,14 @@ def _freight(con, roles: dict, context: dict) -> dict | None:
         SELECT sum(f) / sum(v), sum(f) FILTER (v <= c) / sum(v) FILTER (v <= c), any_value(c) FROM b, q""").fetchone()
     if row[0] is None or row[1] is None or row[1] < 0.2 or row[1] < row[0] * 1.3:
         return None
-    return _finding("frete", "O frete pesa mais nas compras pequenas", f"O frete equivale a {_pct(row[0] * 100)} das vendas, mas chega a {_pct(row[1] * 100)} no quarto de menor valor (até {_num(row[2], 2)}).",
-                    "Um custo alto em compras pequenas pode afastar o cliente antes de fechar o pedido.", "Avaliar frete mínimo, compra combinada ou incentivo para aumentar o valor por pedido.",
-                    35 + min(35, row[1] * 60), "frete_pct", "A base não indica quem define o frete nem as compras que deixaram de acontecer.")
+    return _finding("frete", {
+        "titulo": _m("negocio.frete.titulo"),
+        "o_que": _m("negocio.frete.o_que", num_geral=_pct(row[0] * 100),
+                    num_quarto=_pct(row[1] * 100), num_corte=_num(row[2], 2)),
+        "por_que": _m("negocio.frete.por_que"),
+        "acao": _m("negocio.frete.acao"),
+        "limite": _m("negocio.frete.limite"),
+    }, 35 + min(35, row[1] * 60), "frete_pct")
 
 
 def _losses(con, roles: dict, context: dict) -> dict | None:
@@ -630,11 +764,20 @@ def _losses(con, roles: dict, context: dict) -> dict | None:
     rate = 100 * lost / total
     # Registro perdido sem valor subestimaria a perda em dinheiro, entao o percentual nao e mostrado.
     complete = valued >= lost * 0.8
-    detail = f" e {_pct(100 * lost_value / all_value)} do valor" if complete and lost_value and all_value else ""
-    caveat = "" if complete or not roles.get("valor") else f"{_pct(100 * (lost - valued) / lost, 0)} dos registros perdidos não têm valor informado, então a perda em valor não foi estimada."
-    return _finding("perdas", "Cancelamentos têm peso pequeno" if rate < 3 else "Cancelamentos consomem parte relevante das vendas", f"{_pct(rate)} dos registros foram perdidos{detail}.",
-                    "Medir a perda evita priorizar um problema pequeno ou ignorar um grande.", "Manter o indicador em acompanhamento." if rate < 3 else "Abrir os motivos de cancelamento e atacar os mais frequentes.",
-                    20 if rate < 3 else 55 + min(30, rate * 2), "status", caveat)
+    detalhe = bool(complete and lost_value and all_value)
+    peso = "pequeno" if rate < 3 else "relevante"
+    textos = {
+        "titulo": _m("negocio.perdas.titulo", cod_peso=peso),
+        "o_que": _m("negocio.perdas.o_que", num_taxa=_pct(rate),
+                    cod_detalhe="sim" if detalhe else "nao",
+                    **({"num_valor": _pct(100 * lost_value / all_value)} if detalhe else {})),
+        "por_que": _m("negocio.perdas.por_que"),
+        "acao": _m("negocio.perdas.acao", cod_peso=peso),
+    }
+    if not complete and roles.get("valor"):
+        textos["limite"] = _m("negocio.perdas.limite",
+                              num_taxa=_pct(100 * (lost - valued) / lost, 0))
+    return _finding("perdas", textos, 20 if rate < 3 else 55 + min(30, rate * 2), "status")
 
 
 def _categories(con, roles: dict, context: dict) -> dict | None:
@@ -647,13 +790,26 @@ def _categories(con, roles: dict, context: dict) -> dict | None:
         return None
     total = sum(row[1] for row in rows)
     share = 100 * sum(row[1] for row in rows[:5]) / total
-    names = ", ".join(row[0] for row in rows[:3])
+    # A JUNCAO TAMBEM E CHAVE DE CATALOGO, e nao `", ".join(...)` no sitio -- a mesma forma de
+    # `_delay` e `_correlation`. Com o literal aqui, um idioma com outro separador de lista traduzia
+    # `regiao_atraso` e NAO traduzia `categorias`: duas regras na mesma superficie. E a lider entra
+    # embrulhada em `negocio.categorias.lider` (`{dado_categoria}`) em vez de ir como folha de uma
+    # lista, porque folha dentro de `itens` sai do universo de (P4) -- `folhas_da_especificacao` so
+    # desce por `args`, entao nome cru de categoria ali dentro nao seria conferido por regra nenhuma.
+    lideres = mensagens.juncao([_m("negocio.categorias.lider", dado_categoria=row[0])
+                                for row in rows[:3]])
     # Sem coluna de valor, a contagem e de registros, e nao de vendas.
-    what = "das vendas" if roles.get("valor") else "dos registros"
-    return _finding("categorias", "Onde está o volume de vendas" if roles.get("valor") else "Onde está o volume de registros",
-                    f"As 5 maiores de {len(rows)} categorias somam {_pct(share)} {what}. As líderes são {names}.",
-                    "Mostra onde uma melhoria de operação ou de oferta alcança mais vendas.", "Priorizar as ações de estoque, preço e prazo nessas categorias.", 30 + share / 3, "categoria",
-                    "Em pedidos com vários itens, vale a categoria do item de maior valor.")
+    medida = "vendas" if roles.get("valor") else "registros"
+    return _finding("categorias", {
+        "titulo": _m("negocio.categorias.titulo", cod_medida=medida),
+        # `num_total` e `str(len(rows))` e nao `_num(...)`: a forma de 5754e46 era `{len(rows)}`,
+        # sem agrupamento de milhar. Declarado em tests/test_catalogo_do_resumo.py.
+        "o_que": _m("negocio.categorias.o_que", num_total=str(len(rows)),
+                    num_participacao=_pct(share), cod_medida=medida, msg_lideres=lideres),
+        "por_que": _m("negocio.categorias.por_que"),
+        "acao": _m("negocio.categorias.acao"),
+        "limite": _m("negocio.categorias.limite"),
+    }, 30 + share / 3, "categoria")
 
 
 def _correlation(con, roles: dict, panels: list[dict]) -> dict | None:
@@ -666,26 +822,37 @@ def _correlation(con, roles: dict, panels: list[dict]) -> dict | None:
         return None
     pair, rho, _word, n = rows[0]
     word = strength(rho)
-    sense = "andam no mesmo sentido" if rho > 0 else "andam em sentidos opostos"
+    sentido = "mesmo" if rho > 0 else "opostos"
     band = est.spearman_ci(rho, n)
-    margin = (f" Com 95% de confiança, a correlação fica entre {_num(band[0], 2)} e {_num(band[1], 2)}"
-              + (", ainda na mesma faixa de força." if strength(band[0]) == strength(band[1]) == word else ".")) if band else ""
+    # O PEDACO AUSENTE TAMBEM E CHAVE, e nao string vazia: `msg_margem=""` poria TEXTO CRU num
+    # argumento de mensagem, e a regra de (P4) -- todo `msg_` carrega outra especificacao -- deixaria
+    # de ser total. `lista.vazio` e a mensagem que nao escreve nada, e ela e do catalogo como as outras.
+    margem = _m("negocio.correlacao.margem", num_minimo=_num(band[0], 2), num_maximo=_num(band[1], 2),
+                cod_faixa="mesma" if strength(band[0]) == strength(band[1]) == word else "outra") \
+        if band else _m("lista.vazio")
     if roles.get("nota"):
-        what = (f"Entre as medidas, a que mais acompanha a nota é {_lower(_plain(pair))}: correlação {word} de {_num(rho, 2)}, "
-                f"em {_num(n)} registros. As duas {sense}.{margin}")
-        others = [f"{_lower(_plain(row[0]))} ({_num(row[1], 2)})" for row in rows[1:3] if abs(row[1]) >= 0.1]
-        if others:
-            what += " Em seguida vêm " + " e ".join(others) + "."
-        title = f"{_plain(pair)} é o que mais acompanha a nota"
+        outras = [_m("negocio.correlacao.seguinte_item", dado_medida=_lower(_plain(row[0])),
+                     num_valor=_num(row[1], 2)) for row in rows[1:3] if abs(row[1]) >= 0.1]
+        seguintes = _m("negocio.correlacao.seguintes",
+                       msg_medidas=mensagens.juncao(outras, ultima="lista.e")) if outras \
+            else _m("lista.vazio")
+        o_que = _m("negocio.correlacao.o_que_com_nota", dado_medida=_lower(_plain(pair)),
+                   msg_forca=_forca(word), num_valor=_num(rho, 2), num_registros=_num(n),
+                   cod_sentido=sentido, msg_margem=margem, msg_seguintes=seguintes)
+        titulo = _m("negocio.correlacao.titulo_com_nota", dado_medida=_plain(pair))
     else:
-        what = f"A relação mais forte é {pair}: correlação {word} de {_num(rho, 2)}, em {_num(n)} registros. As duas {sense}.{margin}"
-        title = "As medidas que mais andam juntas"
-    why = ("Mostra onde vale investigar primeiro. Uma correlação moderada ou forte merece um teste de causa antes de virar decisão."
-           if abs(rho) >= 0.3 else
-           "As relações são fracas quando medidas ponto a ponto. O efeito pode estar concentrado em faixas, como atrasos longos, e aparece melhor nos gráficos por faixa.")
-    item = _finding("correlacao", title, what, why, "Usar Perguntar aos dados, em Peso de cada fator, para separar o efeito de cada medida descontando as demais.",
-                    40 + min(40, abs(rho) * 60), "correlacao",
-                    "Spearman mede se as medidas sobem e descem juntas, mesmo sem uma reta. Correlação não prova causa.")
+        o_que = _m("negocio.correlacao.o_que", dado_par=pair, msg_forca=_forca(word),
+                   num_valor=_num(rho, 2), num_registros=_num(n), cod_sentido=sentido,
+                   msg_margem=margem)
+        titulo = _m("negocio.correlacao.titulo")
+    item = _finding("correlacao", {
+        "titulo": titulo,
+        "o_que": o_que,
+        "por_que": _m("negocio.correlacao.por_que_relevante" if abs(rho) >= 0.3
+                      else "negocio.correlacao.por_que_fraca"),
+        "acao": _m("negocio.correlacao.acao"),
+        "limite": _m("negocio.correlacao.limite"),
+    }, 40 + min(40, abs(rho) * 60), "correlacao")
     item["medida"], item["rho"], item["forca"] = pair, rho, word
     return item
 
@@ -695,8 +862,16 @@ def _rows(con, panels: list[dict], panel_id: str) -> list[tuple]:
     return con.execute(panel["sql"]).fetchall() if panel else []
 
 
-def _money(value: float, currency: str) -> str:
-    return f"{currency} {_large(value)}".strip()
+def _money(value: float, currency: str) -> dict:
+    """O valor com o simbolo da moeda, como especificacao. Sem moeda, so o numero.
+
+    O simbolo e CODIGO escolhido pelo analista (`CURRENCIES`), nao texto traduzivel: `R$` e `R$` em
+    qualquer idioma. O que muda de lingua e a palavra da notacao larga, e ela vem do catalogo.
+    """
+    grande = _large(value)
+    if not currency:
+        return grande
+    return mensagens.especificacao("negocio.dinheiro", dado_moeda=currency, msg_valor=grande)
 
 
 def _abc(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
@@ -705,14 +880,18 @@ def _abc(con, roles: dict, panels: list[dict], currency: str, context: dict) -> 
     total = sum(row[1] for row in rows.values())
     if not a or total < 20:
         return None
-    name = ENTITY_WORDS["produto" if roles.get("produto") else "categoria"]
-    what = f"{_pct(a[2])} dos {name} ({_num(a[1])} de {_num(total)}) fazem {_pct(a[4])} do faturamento."
-    if c:
-        what += f" A classe C reúne {_pct(c[2])} dos {name} e só {_pct(c[4])} do faturamento."
-    return _finding("abc", f"Poucos {name} concentram o faturamento" if a[2] <= 30 else f"O faturamento está espalhado entre muitos {name}", what,
-                    "Mostra onde falta de estoque, atraso ou preço errado custam mais caro.",
-                    f"Garantir estoque e prazo dos {name} da classe A e revisar a utilidade dos itens da classe C.",
-                    35 + max(0, 30 - a[2]), "abc", "Considera o faturamento do período, sem margem de lucro nem custo de estoque.")
+    entidade = _m(f"negocio.entidade.{ENTITY_WORDS['produto' if roles.get('produto') else 'categoria']}")
+    return _finding("abc", {
+        "titulo": _m("negocio.abc.titulo", cod_forma="concentrado" if a[2] <= 30 else "espalhado",
+                     msg_entidade=entidade),
+        "o_que": _m("negocio.abc.o_que", num_fatia=_pct(a[2]), msg_entidade=entidade,
+                    num_itens=_num(a[1]), num_total=_num(total), num_faturamento=_pct(a[4]),
+                    cod_classe_c="sim" if c else "nao",
+                    **({"num_fatia_c": _pct(c[2]), "num_faturamento_c": _pct(c[4])} if c else {})),
+        "por_que": _m("negocio.abc.por_que"),
+        "acao": _m("negocio.abc.acao", msg_entidade=entidade),
+        "limite": _m("negocio.abc.limite"),
+    }, 35 + max(0, 30 - a[2]), "abc")
 
 
 def _repurchase_gap(con, roles: dict, context: dict, horizon: int) -> tuple[float, float] | None:
@@ -739,18 +918,22 @@ def _rfm(con, roles: dict, panels: list[dict], currency: str, context: dict) -> 
     if total < 100 or not lost or (lost[2] < 5 and lost[4] < 5):
         return None
     loyal = sum(rows[key][1] for key in carteira.SEGMENTS[:2] if key in rows)
-    what = (f"{_num(lost[1])} clientes ({_pct(lost[2])}) gastaram muito, compraram uma vez e não voltam há cerca de {_num(lost[5])} dias. "
-            f"Eles somam {_pct(lost[4])} do faturamento. Só {_pct(100 * loyal / total)} dos clientes compraram duas vezes ou mais.")
     gap = _repurchase_gap(con, roles, context, lost[5]) if lost[5] is not None else None
+    ritmo: dict = {"cod_ritmo": "nao"}
     if gap:
         typical, share = gap
-        relation = "bem acima do" if lost[5] >= 2 * typical else "acima do" if lost[5] > typical else "ainda dentro do"
-        what += (f" Quem volta costuma voltar em {_num(typical)} dias (mediana entre duas compras seguidas), e {_pct(share)} das recompras "
-                 f"acontecem em até {_num(lost[5])} dias: a ausência desse grupo está {relation} ritmo normal de recompra.")
-    return _finding("rfm", "Clientes de alto valor não voltaram", what,
-                    "Trazer de volta quem já gastou muito costuma custar menos do que conquistar um cliente novo.",
-                    "Testar uma ação de reativação com esse grupo e medir o retorno contra um grupo sem contato.",
-                    40 + min(30, lost[4]), "rfm", "Depende de o identificador do cliente representar a mesma pessoa ao longo do tempo.")
+        ritmo = {"cod_ritmo": "sim", "num_tipico": _num(typical), "num_recompras": _pct(share),
+                 "cod_relacao": ("bem_acima" if lost[5] >= 2 * typical
+                                 else "acima" if lost[5] > typical else "dentro")}
+    return _finding("rfm", {
+        "titulo": _m("negocio.rfm.titulo"),
+        "o_que": _m("negocio.rfm.o_que", num_clientes=_num(lost[1]), num_fatia=_pct(lost[2]),
+                    num_dias=_num(lost[5]), num_faturamento=_pct(lost[4]),
+                    num_fieis=_pct(100 * loyal / total), **ritmo),
+        "por_que": _m("negocio.rfm.por_que"),
+        "acao": _m("negocio.rfm.acao"),
+        "limite": _m("negocio.rfm.limite"),
+    }, 40 + min(30, lost[4]), "rfm")
 
 
 def _seasonal_projection(con, roles: dict, context: dict, panels: list[dict]) -> None:
@@ -777,15 +960,17 @@ def _projection(con, roles: dict, panels: list[dict], currency: str, context: di
     low, high = min(row[3] for row in future), max(row[4] for row in future)
     panel = next((item for item in panels if item["id"] == "n_projecao"), {})
     seasonal = (panel.get("visual") or {}).get("legenda") == projecao.SEASONAL_CAPTION
-    window = f"{_month(future[0][0] + '-01')} a {_month(future[-1][0] + '-01')}"
-    return _finding("projecao", "Projeção para os próximos meses",
-                    f"Se o padrão dos últimos meses continuar, o faturamento de {window} deve ficar perto de {_money(middle, currency)} por mês, "
-                    f"numa faixa provável de {_money(low, currency)} a {_money(high, currency)}.",
-                    "Dá uma referência objetiva para metas, compras e caixa dos próximos meses.",
-                    "Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.", 42, "projecao",
-                    "Mesmo mês do ano anterior corrigido pelo crescimento, escolhido por errar menos que a reta em testes. Não considera promoções nem mudanças de mercado."
-                    if seasonal else "Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra sazonal, a sazonalidade não entra; "
-                    "promoções e mudanças de mercado também não.")
+    return _finding("projecao", {
+        "titulo": _m("negocio.projecao.titulo"),
+        "o_que": _m("negocio.projecao.o_que",
+                    msg_janela=_janela(future[0][0] + "-01", future[-1][0] + "-01"),
+                    msg_medio=_money(middle, currency), msg_minimo=_money(low, currency),
+                    msg_maximo=_money(high, currency)),
+        "por_que": _m("negocio.projecao.por_que"),
+        "acao": _m("negocio.projecao.acao"),
+        "limite": _m("negocio.projecao.limite_sazonal" if seasonal
+                     else "negocio.projecao.limite_linear"),
+    }, 42, "projecao")
 
 
 def _themes(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:
@@ -805,17 +990,29 @@ def _themes(con, roles: dict, panels: list[dict], currency: str, context: dict) 
             rest = (overall * total - worst[3] * worst[1]) / (total - worst[1])
             test = est.welch(worst[1], worst[3], variance, total - worst[1], rest, variance)
         if overall is not None and worst and overall - worst[3] >= 0.2 and (test is None or test[0] < 0.05):
-            proof = f" A diferença para quem não cita o tema passa no teste de Welch (valor-p {'menor que 0,001' if test[0] < 0.001 else _num(test[0], 3)})." if test else ""
-            return _finding("termos", f"Quem cita “{worst[0]}” dá notas mais baixas",
-                            f"“{worst[0]}” aparece em {_pct(worst[2])} dos comentários ({_num(worst[1])}). Esses comentários têm nota média {_num(worst[3], 2)}, "
-                            f"contra {_num(overall, 2)} no conjunto dos comentários.{proof}",
-                            "Mostra, nas palavras do cliente, o assunto que mais pesa na avaliação.",
-                            "Ler uma amostra desses comentários e atacar a causa mais citada.", 45 + min(35, max(0, (overall - worst[3]) * 20)), "termos",
-                            "A busca tolera pequenos erros de digitação. Confira as palavras encontradas antes de concluir.")
+            prova: dict = {"cod_prova": "nao"}
+            if test:
+                prova = {"cod_prova": "sim",
+                         "msg_valor_p": (_m("negocio.termos.valor_p_minimo") if test[0] < 0.001
+                                         else _m("negocio.termos.valor_p", num_valor=_num(test[0], 3)))}
+            return _finding("termos", {
+                "titulo": _m("negocio.termos.titulo_nota", dado_tema=worst[0]),
+                "o_que": _m("negocio.termos.o_que_nota", dado_tema=worst[0],
+                            num_fatia=_pct(worst[2]), num_quantidade=_num(worst[1]),
+                            num_media=_num(worst[3], 2), num_geral=_num(overall, 2), **prova),
+                "por_que": _m("negocio.termos.por_que_nota"),
+                "acao": _m("negocio.termos.acao_nota"),
+                "limite": _m("negocio.termos.limite"),
+            }, 45 + min(35, max(0, (overall - worst[3]) * 20)), "termos")
     top = max(rows, key=lambda row: row[1])
-    return _finding("termos", f"“{top[0]}” é o tema mais citado", f"“{top[0]}” aparece em {_pct(top[2])} dos comentários ({_num(top[1])}).",
-                    "Mostra o assunto que mais aparece nas palavras do cliente.", "Ler uma amostra desses comentários para entender o contexto.", 40, "termos",
-                    "A busca tolera pequenos erros de digitação. Confira as palavras encontradas antes de concluir.")
+    return _finding("termos", {
+        "titulo": _m("negocio.termos.titulo", dado_tema=top[0]),
+        "o_que": _m("negocio.termos.o_que", dado_tema=top[0], num_fatia=_pct(top[2]),
+                    num_quantidade=_num(top[1])),
+        "por_que": _m("negocio.termos.por_que"),
+        "acao": _m("negocio.termos.acao"),
+        "limite": _m("negocio.termos.limite"),
+    }, 40, "termos")
 
 
 def role_warnings(con, profile: dict, roles: dict, context: dict | None = None) -> list[dict]:
@@ -856,16 +1053,16 @@ def role_warnings(con, profile: dict, roles: dict, context: dict | None = None) 
     period = (context or {}).get("periodo")
     if period and period.get("meses_excluidos"):
         excluded = period["meses_excluidos"]
-        shown = ", ".join(_month(item) for item in excluded[:4]) + (f" e mais {len(excluded) - 4}" if len(excluded) > 4 else "")
+        shown = ", ".join(_month_texto(item) for item in excluded[:4]) + (f" e mais {len(excluded) - 4}" if len(excluded) > 4 else "")
         reason = "fora do período escolhido" if period.get("manual") else "incompletos ou com volume residual"
         add("data_evento", "atencao", f"{_num(period['linhas_excluidas'])} registros de {len(excluded)} meses ficaram fora das conclusões, por estarem {reason}: {shown}.")
     if period and period.get("meses_sem_dados"):
         empty = period["meses_sem_dados"]
-        add("data_evento", "critico", f"O período escolhido tem {len(empty)} meses sem nenhum dado ({_month(empty[0])} a {_month(empty[-1])}). "
-            f"A base só tem dados de {_month(period['primeiro_dado'][:7])} a {_month(period['ultimo_dado'][:7])}. "
+        add("data_evento", "critico", f"O período escolhido tem {len(empty)} meses sem nenhum dado ({_month_texto(empty[0])} a {_month_texto(empty[-1])}). "
+            f"A base só tem dados de {_month_texto(period['primeiro_dado'][:7])} a {_month_texto(period['ultimo_dado'][:7])}. "
             "Se os dados estão em outro arquivo ou em outra aba do Excel, crie a análise com Todas as abas ou com a pasta inteira.")
     if period and period.get("meses_fracos"):
-        add("data_evento", "atencao", "Meses com volume muito abaixo dos demais no período escolhido: " + ", ".join(_month(item) for item in period["meses_fracos"][:4]) + ". Podem estar incompletos.")
+        add("data_evento", "atencao", "Meses com volume muito abaixo dos demais no período escolhido: " + ", ".join(_month_texto(item) for item in period["meses_fracos"][:4]) + ". Podem estar incompletos.")
     if (context or {}).get("perdidos"):
         add("status", "info", "Considerados perdidos e fora dos indicadores: " + ", ".join(context["perdidos"][:6]) + ".")
     return warnings
@@ -904,8 +1101,16 @@ def build_business(con, profile: dict, roles: dict, labels: dict | None = None, 
     delay = next((entry for entry in found if entry["id"] == "atraso_nota"), None)
     if item and delay and item.pop("medida") in DELAY_MEASURES:
         # Mesma historia: a correlacao entra na conclusao do atraso, que o gestor le primeiro.
-        note = ": poucos pedidos atrasam, mas os que atrasam perdem muita nota" if abs(item["rho"]) < 0.5 else ""
-        delay["o_que"] += f" A correlação de Spearman entre atraso e nota é {item['forca']} ({_num(item['rho'], 2)}){note}."
+        #
+        # A FRASE EMENDADA VIRA JUNCAO DE MENSAGENS, e nao concatenacao de texto: emendar o texto
+        # gravado deixaria metade da conclusao fora do catalogo, e ela chegaria ao resumo em
+        # portugues com a outra metade traduzida.
+        emenda = _m("negocio.atraso_nota.correlacao", msg_forca=_forca(item["forca"]),
+                    num_valor=_num(item["rho"], 2),
+                    cod_nota="poucos" if abs(item["rho"]) < 0.5 else "muitos")
+        delay["mensagens"]["o_que"] = mensagens.juncao(
+            [delay["mensagens"]["o_que"], emenda], separador="lista.vazio")
+        delay["o_que"] = mensagens.render(delay["mensagens"]["o_que"], formato.IDIOMA_PADRAO)
         delay["painel_correlacao"] = "n_correlacao"
     elif item:
         item.pop("medida", None)
@@ -915,20 +1120,32 @@ def build_business(con, profile: dict, roles: dict, labels: dict | None = None, 
     for item in found:
         if item["painel"] not in ids:
             item["painel"] = None
-    limits = []
+    # OS LIMITES TAMBEM SAO CAMPO GRAVADO (`negocio.limites`), e por isso eles seguem a mesma regra
+    # das conclusoes: a especificacao e a fonte, o texto em portugues sai dela. O irmao vai para
+    # `negocio["limites_mensagens"]`, ao lado da lista de texto -- analise gravada antes deste passo
+    # nao tem o irmao, e `service._readable` usa o texto gravado nesse caso.
+    #
+    # `num_registros` e `num_meses` saem com `str()` e nao com `formato.inteiro`: a forma de 5754e46
+    # era `{period['linhas_excluidas']}` e `{len(...)}`, sem agrupamento. Passar por `formato`
+    # mudaria `1000` para `1.000` num limite entregue, e esta PR nao muda portugues.
+    especificacoes: list[dict] = []
     period = context["periodo"]
     if period and period["meses_excluidos"]:
-        limits.append(f"{period['linhas_excluidas']} registros de {len(period['meses_excluidos'])} meses incompletos ficaram fora das conclusões.")
+        especificacoes.append(_m("negocio.limite.meses_incompletos",
+                                 num_registros=str(period["linhas_excluidas"]),
+                                 num_meses=str(len(period["meses_excluidos"]))))
     if context["perdidos"]:
-        limits.append("Faturamento, ticket e prazos desconsideram registros cancelados ou indisponíveis.")
+        especificacoes.append(_m("negocio.limite.perdidos"))
     if any(name.endswith("_principal") for name in roles.values()):
-        limits.append("Em registros com vários itens, categoria, produto e vendedor são os do item de maior valor.")
-    missing = [ROLES[role] for role in ("valor", "data_evento", "cliente") if role not in roles]
+        especificacoes.append(_m("negocio.limite.item_principal"))
+    missing = [role for role in ("valor", "data_evento", "cliente") if role not in roles]
     if missing:
-        limits.append("Não foi possível calcular tudo porque faltam colunas de: " + ", ".join(missing) + ".")
-    limits.append("As ações são sugestões para validação e não provam relação de causa.")
+        especificacoes.append(_m("negocio.limite.colunas_faltando", msg_colunas=mensagens.juncao(
+            [_m(f"negocio.papel.{role}") for role in missing])))
+    especificacoes.append(_m("negocio.limite.sugestao"))
+    limits = [mensagens.render(spec, formato.IDIOMA_PADRAO) for spec in especificacoes]
     try:
         warnings = role_warnings(con, profile, roles, context)
     except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
         warnings = []
-    return {"versao": BUSINESS_VERSION, "avisos_papeis": warnings, "perdidos": context["perdidos"], "moeda": currency, "moedas": CURRENCIES, "papeis": roles, "rotulos_papeis": ROLES, "periodo": period, "conclusoes": found, "limites": limits, "indicadores": [panel["id"] for panel in panels if panel["tipo"] == "indicador"]}, panels
+    return {"versao": BUSINESS_VERSION, "avisos_papeis": warnings, "perdidos": context["perdidos"], "moeda": currency, "moedas": CURRENCIES, "papeis": roles, "rotulos_papeis": ROLES, "periodo": period, "conclusoes": found, "limites": limits, "limites_mensagens": especificacoes, "indicadores": [panel["id"] for panel in panels if panel["tipo"] == "indicador"]}, panels

@@ -65,7 +65,7 @@ import pytest
 
 from safe_analytics import (acompanhamento, audit_checks, audit_report, capacidade, evidence,
                             exportacao, ficha,
-                            formato, insights, jornada, negocio, nivel, perguntas, report)
+                            formato, insights, jornada, mensagens, negocio, nivel, perguntas, report)
 from safe_analytics.analysis import MAX_ROWS
 
 # ------------------------------------------------------------------------------------------------
@@ -415,6 +415,22 @@ SITIOS.update({
         atual=lambda v: nivel._comma(v), grade=tuple(float(v) for v in GRADE), destino=ARTEFATO,
         nota="coeficiente de correlacao do cruzamento por nivel; `str(round(...))` nunca deixa a "
              "casa decimal cair, e por isso o sitio usa `minimo=1`"),
+
+    # ---- mensagens.py (sitio NOVO do passo 6)
+    ("src/safe_analytics/mensagens.py", "_render"): Sitio(
+        # Nao ha forma de 27d43df aqui: o sitio nasceu no passo 6. A forma ANTIGA contra a qual ele e
+        # medido e a do INTEIRO do repositorio (`f"{v:,}".replace(",", ".")`), porque e isso que o `#`
+        # de um ramo de plural tem de escrever -- um `#` que escrevesse `str(n)` poria numero sem
+        # agrupamento no meio de uma frase traduzida, e nenhuma varredura de formato olha para dentro
+        # do catalogo.
+        antigo=_milhar,
+        atual=lambda v: mensagens.renderizar("{n_itens, plural, one{#} other{#}}", n_itens=v),
+        grade=GRADE_INTEIRA, destino=PARA_ANTES,
+        nota="o `#` de um ramo de plural. PARA ANTES DO ARTEFATO porque nenhuma mensagem do "
+             "`pt-BR.json` usa `#` hoje (medido): o plural do catalogo aparece em "
+             "`resumo.grupos_pequenos.aviso`, que passa a contagem como `{num_quantidade}` para "
+             "preservar o `str(count)` da forma de 5754e46. O caminho existe, esta provado pelos "
+             "vetores nos dois runtimes, e nao chega a entregavel nenhum neste passo"),
 })
 
 # ------------------------------------------------------------------------------------------------
@@ -530,8 +546,11 @@ def test_a_particao_do_inventario_derivado_e_total():
     )
     assert not (set(SITIOS) & set(SEM_CASO)), "sitio ao mesmo tempo com caso e declarado sem caso"
     # Os numeros que o corpo da PR e o relatorio citam.
-    assert len(derivados) == 35, f"{len(derivados)} sitios derivados; o relatorio cita este numero"
-    assert len(SITIOS) == 25, f"{len(SITIOS)} sitios com caso; o relatorio cita este numero"
+    # 35 -> 36 no passo 6, com UM sitio novo medido: `mensagens._render` escreve o `#` de um ramo de
+    # plural por `formato.inteiro`. Ele tem caso proprio acima.
+    assert len(derivados) == 36, f"{len(derivados)} sitios derivados; o relatorio cita este numero"
+    # 25 -> 26: o sitio novo entrou COM CASO, e nao como declaracao. A particao continua total.
+    assert len(SITIOS) == 26, f"{len(SITIOS)} sitios com caso; o relatorio cita este numero"
     assert len(SEM_CASO) == 10, f"{len(SEM_CASO)} sitios sem caso; o relatorio cita este numero"
 
 

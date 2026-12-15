@@ -1,0 +1,110 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Relatório de Análise de Dados
+pdf	Categorias
+pdf	Preparado para: EMPRESA_SINTETICA_Y
+pdf	Analista: PESSOA_SINTETICA_Z · CARGO_SINTETICO_X · CONTATO_SINTETICO_W
+pdf	Emitido em: 31/12/2026 23:45
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	Resumo executivo
+pdf	Período analisado: jul/2025 a dez/2026 (18 meses completos).
+pdf	Indicador
+pdf	Valor
+pdf	Meses recentes
+pdf	Meta
+pdf	O que mede
+pdf	Pedidos efetivos
+pdf	1.300,00 pedidos
+pdf	+0,9%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Quantidade de pedidos
+pdf	distintos no período.
+pdf	Faturamento no período
+pdf	R$ 20.400,98
+pdf	+55,5%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Soma de valor venda. É valor
+pdf	em dinheiro, não quantidade.
+pdf	Ticket médio por pedido
+pdf	R$ 15,69 ± 0,40
+pdf	+54,1%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Faturamento dividido pelo
+pdf	número de pedidos. A
+pdf	margem de erro (95%) mostra
+pdf	quanto o número pode variar
+pdf	só pelo acaso.
+pdf	Clientes
+pdf	90,00 clientes
+pdf	+5,0%, melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Clientes distintos que
+pdf	compraram no período.
+pdf	Clientes que compraram
+pdf	mais de uma vez
+pdf	100,00% ± 0,00%
+pdf	+3,7 p.p., melhorou (out a
+pdf	dez/2026 contra out a
+pdf	dez/2025)
+pdf	-
+pdf	Percentual dos clientes com
+pdf	dois pedidos ou mais. A
+pdf	margem de erro (95%) mostra
+pdf	quanto o número pode variar
+pdf	só pelo acaso.
+pdf	Principais conclusões
+pdf	1. Onde está o volume de vendas
+pdf	As 5 maiores de 9 categorias somam 75,7% das vendas. As líderes são CATALFA, CATBETA, CATGAMA.
+pdf	Por que importa:
+pdf	 Mostra onde uma melhoria de operação ou de oferta alcança mais vendas.
+pdf	Próximo passo sugerido:
+pdf	 Priorizar as ações de estoque, preço e prazo nessas categorias.
+pdf	Cuidado:
+pdf	 Em pedidos com vários itens, vale a categoria do item de maior valor.
+pdf	Faturamento por categoria (12 maiores, % do total)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	2. As vendas estão em alta
+pdf	De mai/2026 a dez/2026, a variação típica foi de 16,6% ao mês.
+pdf	Por que importa:
+pdf	 A direção recente é o melhor sinal do resultado dos próximos meses.
+pdf	Próximo passo sugerido:
+pdf	 Identificar os grupos que mais explicam o movimento antes de ajustar metas.
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	3. Projeção para os próximos meses
+pdf	Se o padrão dos últimos meses continuar, o faturamento de jan/2027 a mar/2027 deve ficar perto de R$ 1,5 mil
+pdf	por mês, numa faixa provável de R$ 0,00 a R$ 3,2 mil.
+pdf	Por que importa:
+pdf	 Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+pdf	Próximo passo sugerido:
+pdf	 Comparar a projeção com a meta do período e revisar o plano se a faixa ficar
+pdf	abaixo dela.
+pdf	Cuidado:
+pdf	 Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra
+pdf	sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	Limites desta leitura
+pdf	As ações são sugestões para validação e não provam relação de causa.
+pdf	Base analisada
+pdf	Registros analisados: 1.300
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 4
+pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
+pdf	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas
+pdf	para conferência, está com o analista responsável.
+pdf	Hash da fonte: cf53058bbbf97e7e9bca00dc954ee44de24750f1700862395269e8caf69d97ec · versão 2 dos dados

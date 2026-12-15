@@ -157,8 +157,14 @@ def _py(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def script(item: dict, analysis_name: str) -> str:
-    """Script Python que reproduz a resposta com DuckDB e scipy sobre a base exportada em Parquet."""
+def script(item: dict, analysis_name: str, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """Script Python que reproduz a resposta com DuckDB e scipy sobre a base exportada em Parquet.
+
+    `idioma` chega por parametro e ainda nao muda nada: a ficha e o script sao TEXTO PARA O ANALISTA,
+    declarados fora do recorte do passo 6. O parametro chega agora para a trilha do idioma alcancar os
+    onze pontos de entrada -- senao, no dia em que alguem migrar a ficha, ela inventa um segundo
+    caminho. `tests/test_idioma_por_analise.py` mede que ele chega.
+    """
     spec, evidence, sheet = item["spec"], item.get("evidencia") or {}, item.get("ficha") or {}
     kind = spec["tipo"]
     where = sheet.get("filtro_sql") or "TRUE"
@@ -316,8 +322,11 @@ def _test_lines(kind: str, spec: dict, measure: dict, where: str) -> list[str]:
     return []
 
 
-def sql_script(item: dict, analysis_name: str) -> str:
-    """Script SQL (DuckDB) que refaz a contagem, o grafico e os numeros por grupo. O teste estatistico fica no script Python."""
+def sql_script(item: dict, analysis_name: str, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """Script SQL (DuckDB) que refaz a contagem, o grafico e os numeros por grupo. O teste estatistico fica no script Python.
+
+    `idioma` chega por parametro pelo mesmo motivo de `script`.
+    """
     spec, evidence, sheet = item["spec"], item.get("evidencia") or {}, item.get("ficha") or {}
     kind = spec["tipo"]
     where = sheet.get("filtro_sql") or "TRUE"

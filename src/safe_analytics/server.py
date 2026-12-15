@@ -11,7 +11,7 @@ from typing import Any, Callable
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
-from . import mapas, progresso, seletor
+from . import mapas, mensagens, progresso, seletor
 from .connectors import SUPPORTED
 from .correcoes import RuleError
 from .service import Service
@@ -369,12 +369,23 @@ def create_app(
     def analyses():
         return _guard(service.list_analyses)
 
+    @app.get("/api/idiomas")
+    def languages():
+        """Os idiomas que a criacao de analise aceita. DERIVADO dos catalogos em disco, nunca escrito.
+
+        Lista escrita a mao aqui envelheceria calada: o dia em que `en-US` ficasse completo, a API
+        continuaria recusando. `mensagens.IDIOMAS_DISPONIVEIS` sai dos arquivos de `catalogo/`, cuja
+        lista de pendentes da superficie do resumo esta vazia. Sem rede: arquivo local.
+        """
+        return {"idiomas": list(mensagens.IDIOMAS_DISPONIVEIS), "padrao": mensagens.IDIOMA_PADRAO}
+
     @app.post("/api/analises")
     def create(nome: str = Body(), fonte: dict = Body(), decisoes: dict[str, str] = Body(), higienizacao: dict | None = Body(default=None),
-               objetivo: str | None = Body(default=None), modelo: str | None = Body(default=None)):
+               objetivo: str | None = Body(default=None), modelo: str | None = Body(default=None),
+               idioma: str | None = Body(default=None)):
         if not service.identified:
             raise HTTPException(400, "Preencha a identificação antes de criar a análise.")
-        return _guard(service.create, nome, fonte, decisoes, higienizacao, None, objetivo, modelo)
+        return _guard(service.create, nome, fonte, decisoes, higienizacao, None, objetivo, modelo, idioma)
 
     @app.post("/api/analises/{analysis_id}/foco")
     def choose_focus(analysis_id: str, ids: list[str] = Body(embed=True)):

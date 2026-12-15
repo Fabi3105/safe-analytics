@@ -221,6 +221,12 @@ FORMAS_DECLARADAS = {
      'preview_join', 'percentual', '1', 'nao', '-'): 1,
     ('src/safe_analytics/jornada.py',
      'sql_bundle', 'data_hora', '-', '-', '-'): 1,
+    # O SITIO NOVO DO PASSO 6, e o unico: o `#` de um ramo de plural do catalogo de mensagens sai por
+    # `formato.inteiro`. Ele e a resposta a pergunta "o catalogo formata numero?" -- nao formata: o
+    # unico numero que ele escreve por conta propria e a contagem de um plural, e ela sai pelo modulo
+    # de formato, como qualquer outra. `{x, number}` e `{x, date}` sao REJEITADOS pelo parser.
+    ('src/safe_analytics/mensagens.py',
+     '_render', 'inteiro', '-', '-', '-'): 1,
     ('src/safe_analytics/negocio.py',
      '_num', 'numero', 'digits=0', 'sim', '-'): 1,
     ('src/safe_analytics/negocio.py',

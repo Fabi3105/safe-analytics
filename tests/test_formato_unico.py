@@ -665,9 +665,19 @@ def test_a_separacao_entre_saida_e_leitura_esta_declarada_por_sitio():
     assert '"dd/mm/aaaa": "%d/%m/%Y"' in preparo, "preparo.py perdeu o nome de formato que o usuario escolhe"
     # E nenhum deles passou a chamar o modulo de formato: leitura que se localiza muda o que o
     # programa entende de um CSV.
-    assert "formato." not in limpeza.replace("formato.dialeto_csv", ""), (
-        "cleaning.py passou a usar o modulo de formato fora do dialeto de CSV. Formato de LEITURA nao se "
-        "localiza: trocar a deteccao de data muda o que o programa entende de um arquivo do cliente."
+    # As DUAS unicas referencias permitidas, nomeadas uma a uma. `IDIOMA_PADRAO` entrou no passo 6
+    # como PADRAO do parametro `idioma` que `export_clean` passou a receber -- ele escolhe o DIALETO
+    # do CSV entregue, que ja era a unica coisa que `cleaning.py` pega do modulo de formato. Nenhuma
+    # das duas toca a LEITURA: a deteccao de data continua na tupla `("%d/%m/%Y", "DATE")`, conferida
+    # acima. Trocar a lista por "qualquer `formato.`" reabriria a porta que esta guarda fecha.
+    USO_PERMITIDO = ("formato.dialeto_csv", "formato.IDIOMA_PADRAO")
+    sem_permitidos = limpeza
+    for uso in USO_PERMITIDO:
+        sem_permitidos = sem_permitidos.replace(uso, "")
+    assert "formato." not in sem_permitidos, (
+        "cleaning.py passou a usar o modulo de formato fora do dialeto de CSV e do idioma padrao dele. "
+        "Formato de LEITURA nao se localiza: trocar a deteccao de data muda o que o programa entende "
+        "de um arquivo do cliente."
     )
     assert "from . import formato" not in preparo and "formato." not in preparo
 
@@ -693,9 +703,12 @@ def test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora():
 # A PARTICAO TOTAL. Os numeros sao exatos, nao piso, e a soma fecha.
 # ------------------------------------------------------------------------------------------------
 PARTICAO_MEDIDA = {
-    "universo": 188,   # git ls-files, tudo que esta versionado
-    "varridos": 65,    # o codigo do produto que esta varredura abre e le
-    "fora": 108,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais sao os doze arquivos novos de
+    # golden (os dez resumos executivos e os dois entregaveis da quinta base) e o roteiro do oraculo
+    # de saida da tela.
+    "universo": 210,   # git ls-files, tudo que esta versionado
+    "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
+    "fora": 128,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -722,20 +735,37 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 54, "sim",
+    ("tests/*.py", 59, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 54o entrou nesta rodada: "
      "`tests/test_capturas_do_tutorial.py`, o inventario declarado das capturas do tutorial.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
-    ("tests/fixtures/*.json", 2, "sim",
-     "o dossie e a revisao congelados da 0.22: DADO gravado, que tests/test_cofre_dossie.py prende byte a "
-     "byte. Eles contem `strftime` dentro do SQL gravado, e e assim que tem de ser.",
-     "nao sai: a fixture vale por ser byte a byte o que a 0.22 gravou"),
-    ("tests/golden/*.txt", 14, "sim",
-     "o golden dos catorze entregaveis, gravado a partir de 27d43df. E TEXTO DE DOCUMENTO, e ele CONTEM "
-     "numero formatado em portugues -- que e exatamente o ponto dele.",
+    ("tests/fixtures/*.json", 3, "sim",
+     "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
+     "a byte; eles contem `strftime` dentro do SQL gravado, e e assim que tem de ser) mais os vetores "
+     "da gramatica do catalogo de mensagens, que sao cena sintetica e nao formatam numero nem data.",
+     "nao sai: a fixture vale por ser byte a byte o que a 0.22 gravou, e o vetor por ser a cena"),
+    # O CATALOGO DE MENSAGENS: dado, e por isso nao varrido. Ele nao formata nada -- o parser REJEITA
+    # `{x, number}` e `{x, date}`, com canario nos dois runtimes em tests/test_catalogo_do_resumo.py --,
+    # e o unico numero que o catalogo escreve por conta propria e a contagem de um plural, que sai por
+    # `formato.inteiro` em `mensagens._render` e esta no INVENTARIO acima, com contagem.
+    ("src/safe_analytics/catalogo/*.json", 1, "sim",
+     "o catalogo de mensagens: DADO, e o `.json` nao e sufixo lido por esta varredura. Medido: ele nao "
+     "carrega convencao de locale nenhuma, e nao poderia -- o parser rejeita formatacao embutida, e e "
+     "esse o aceite (i) do passo 6.",
+     "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato"),
+    ("tests/golden/*.txt", 26, "sim",
+     "o golden dos vinte e seis entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
+     "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
+     "quando os dez resumos executivos e os dois entregaveis da quinta base entraram.",
      "nao sai: o golden e feito do texto que se quer prender"),
+    ("frontend/prova/*.mjs", 1, "nao",
+     "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "
+     "com react-dom/server para medir o que a tela IMPRIME sob divergencia. Nao e entregue ao cliente "
+     "(o pacote da interface sai de `frontend/src`) e, medido, ele nao monta numero nem data em lugar "
+     "nenhum -- ele compara texto que o produto ja montou.",
+     "sai se o oraculo passar a formatar numero por conta propria, o que seria defeito dele"),
     ("launcher/*.cs", 2, "nao",
      "VAI PARA O CLIENTE (vira o SafeAnalytics.exe) e esta fora porque e C#, e a varredura le Python e "
      "JavaScript. Medido: os dois nao formatam numero nem data -- o launcher abre o navegador e confere "
@@ -795,7 +825,7 @@ FORA_DA_VARREDURA = (
      "a licenca MIT, em ingles: texto juridico, que nao formata numero nem data.",
      "nao sai: licenca nao formata numero"),
 )
-ENTRADAS_FORA = 25
+ENTRADAS_FORA = 27
 
 
 def _arquivos_fora() -> dict[str, str]:

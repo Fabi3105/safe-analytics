@@ -158,11 +158,15 @@ def compare_cuts(doc: dict, results_a: dict, results_b: dict) -> list[dict]:
     return rows
 
 
-def sql_bundle(doc: dict) -> str:
-    """Todas as consultas num script DuckDB, com o periodo como parametro editavel."""
+def sql_bundle(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """Todas as consultas num script DuckDB, com o periodo como parametro editavel.
+
+    `idioma` chega por parametro e so alcanca a data do cabecalho neste passo: o resto e TEXTO PARA O
+    ANALISTA, declarado fora do recorte do passo 6.
+    """
     period = (doc.get("negocio") or {}).get("periodo") or {}
     lines = [f"-- Safe Analytics: consultas da análise \"{doc['nome']}\"",
-             f"-- Gerado em {formato.data_hora(datetime.now())}. Cada consulta lê a tabela ou visão \"{VIEW_NAME}\", já protegida e higienizada.",
+             f"-- Gerado em {formato.data_hora(datetime.now(), idioma=idioma)}. Cada consulta lê a tabela ou visão \"{VIEW_NAME}\", já protegida e higienizada.",
              "-- Para repetir em outro período, mude as duas variáveis abaixo e execute no DuckDB.", ""]
     start, end = period.get("inicio"), period.get("fim")
     if start and end:

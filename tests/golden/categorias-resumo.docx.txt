@@ -1,0 +1,72 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Relatório de Análise de Dados
+word/document.xml	Categorias
+word/document.xml	Preparado para: EMPRESA_SINTETICA_Y
+word/document.xml	Analista: PESSOA_SINTETICA_Z · CARGO_SINTETICO_X · CONTATO_SINTETICO_W
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	Resumo executivo
+word/document.xml	Período analisado: jul/2025 a dez/2026 (18 meses completos).
+word/document.xml	Indicador
+word/document.xml	Valor
+word/document.xml	Meses recentes
+word/document.xml	Meta
+word/document.xml	O que mede
+word/document.xml	Pedidos efetivos
+word/document.xml	1.300,00 pedidos
+word/document.xml	+0,9%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Quantidade de pedidos distintos no período.
+word/document.xml	Faturamento no período
+word/document.xml	R$ 20.400,98
+word/document.xml	+55,5%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Soma de valor venda. É valor em dinheiro, não quantidade.
+word/document.xml	Ticket médio por pedido
+word/document.xml	R$ 15,69 ± 0,40
+word/document.xml	+54,1%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Faturamento dividido pelo número de pedidos. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+word/document.xml	Clientes
+word/document.xml	90,00 clientes
+word/document.xml	+5,0%, melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Clientes distintos que compraram no período.
+word/document.xml	Clientes que compraram mais de uma vez
+word/document.xml	100,00% ± 0,00%
+word/document.xml	+3,7 p.p., melhorou (out a dez/2026 contra out a dez/2025)
+word/document.xml	-
+word/document.xml	Percentual dos clientes com dois pedidos ou mais. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+word/document.xml	Principais conclusões
+word/document.xml	1. Onde está o volume de vendas
+word/document.xml	As 5 maiores de 9 categorias somam 75,7% das vendas. As líderes são CATALFA, CATBETA, CATGAMA.
+word/document.xml	Por que importa: 
+word/document.xml	Mostra onde uma melhoria de operação ou de oferta alcança mais vendas.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Priorizar as ações de estoque, preço e prazo nessas categorias.
+word/document.xml	Cuidado: 
+word/document.xml	Em pedidos com vários itens, vale a categoria do item de maior valor.
+word/document.xml	Faturamento por categoria (12 maiores, % do total)
+word/document.xml	2. As vendas estão em alta
+word/document.xml	De mai/2026 a dez/2026, a variação típica foi de 16,6% ao mês.
+word/document.xml	Por que importa: 
+word/document.xml	A direção recente é o melhor sinal do resultado dos próximos meses.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Identificar os grupos que mais explicam o movimento antes de ajustar metas.
+word/document.xml	Faturamento (R$) por mês (meses completos)
+word/document.xml	3. Projeção para os próximos meses
+word/document.xml	Se o padrão dos últimos meses continuar, o faturamento de jan/2027 a mar/2027 deve ficar perto de R$ 1,5 mil por mês, numa faixa provável de R$ 0,00 a R$ 3,2 mil.
+word/document.xml	Por que importa: 
+word/document.xml	Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.
+word/document.xml	Cuidado: 
+word/document.xml	Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+word/document.xml	Faturamento (R$): realizado e projeção dos próximos 3 meses
+word/document.xml	Limites desta leitura
+word/document.xml	As ações são sugestões para validação e não provam relação de causa.
+word/document.xml	Base analisada
+word/document.xml	Registros analisados: 1.300
+word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
+word/document.xml	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas para conferência, está com o analista responsável.
+word/document.xml	Hash da fonte: cf53058bbbf97e7e9bca00dc954ee44de24750f1700862395269e8caf69d97ec · versão 2 dos dados
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial

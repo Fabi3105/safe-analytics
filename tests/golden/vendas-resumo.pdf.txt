@@ -1,0 +1,59 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Relatório de Análise de Dados
+pdf	Vendas
+pdf	Emitido em: 31/12/2026 23:45
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	Resumo executivo
+pdf	Período analisado: jan/2023 a dez/2024 (24 meses completos).
+pdf	Principais conclusões
+pdf	1. As medidas que mais andam juntas
+pdf	A relação mais forte é Receita × Custo: correlação forte de 0,99, em 1.200 registros. As duas andam no mesmo
+pdf	sentido. Com 95% de confiança, a correlação fica entre 0,99 e 0,99, ainda na mesma faixa de força.
+pdf	Por que importa:
+pdf	 Mostra onde vale investigar primeiro. Uma correlação moderada ou forte merece um teste de
+pdf	causa antes de virar decisão.
+pdf	Próximo passo sugerido:
+pdf	 Usar Perguntar aos dados, em Peso de cada fator, para separar o efeito de cada
+pdf	medida descontando as demais.
+pdf	Cuidado:
+pdf	 Spearman mede se as medidas sobem e descem juntas, mesmo sem uma reta. Correlação não
+pdf	prova causa.
+pdf	2. As vendas estão estáveis
+pdf	De mai/2024 a dez/2024, não há tendência estatística de alta ou queda (inclinação estimada de 0,1% ao mês,
+pdf	sem confirmação).
+pdf	Por que importa:
+pdf	 Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+pdf	Próximo passo sugerido:
+pdf	 Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar
+pdf	o valor por compra.
+pdf	Faturamento (R$) por mês (meses completos)
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	3. Projeção para os próximos meses
+pdf	Se o padrão dos últimos meses continuar, o faturamento de jan/2025 a mar/2025 deve ficar perto de R$ 11,6
+pdf	mil por mês, numa faixa provável de R$ 0,00 a R$ 27,1 mil.
+pdf	Por que importa:
+pdf	 Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+pdf	Próximo passo sugerido:
+pdf	 Comparar a projeção com a meta do período e revisar o plano se a faixa ficar
+pdf	abaixo dela.
+pdf	Cuidado:
+pdf	 Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra
+pdf	sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+pdf	Faturamento (R$): realizado e projeção dos próximos 3 meses
+pdf	Limites desta leitura
+pdf	Não foi possível calcular tudo porque faltam colunas de: Cliente.
+pdf	As ações são sugestões para validação e não provam relação de causa.
+pdf	Base analisada
+pdf	Registros analisados: 1.200
+pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
+pdf	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas
+pdf	para conferência, está com o analista responsável.
+pdf	Hash da fonte: b46acf9f87eafb711d8385e2b8db251f7e0201cec774ab90bb6e236c561c2833 · versão 2 dos dados

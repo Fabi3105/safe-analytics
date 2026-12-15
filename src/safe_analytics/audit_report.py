@@ -75,17 +75,17 @@ def _cleaning_extras(cleaning: dict) -> str:
     return (" Também: " + "; ".join(parts) + ".") if parts else ""
 
 
-def blocks(dossier: dict) -> list[tuple]:
+def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
     """Conteudo em ordem de leitura do auditor: conclusao, base, resultados e como reproduzir."""
     opinion, scope, fit = dossier["parecer"], dossier["escopo"], dossier["aptidao"]
     out: list[tuple] = [("h1", "1. Síntese para o auditor")]
     # Todo campo de enum deste modulo sai por `para_documento`: o documento nao pode saber menos
     # que a tela. Valor gravado que nenhuma tabela reconhece e impresso COM o aviso, e nao limpo,
     # como se tivesse sido entendido.
-    out.append(("verdict", para_documento(opinion, "situacao")))
+    out.append(("verdict", para_documento(opinion, "situacao", idioma)))
     out.append(("bullets", opinion["motivos"]))
     out.append(("table", [["Indicador", "Resultado"],
-                          ["Aptidão dos dados", f"{num(opinion['aptidao'], 1)} de 100 ({para_documento(fit, 'faixa')})"],
+                          ["Aptidão dos dados", f"{num(opinion['aptidao'], 1)} de 100 ({para_documento(fit, 'faixa', idioma)})"],
                           ["Achados com relevância alta ou moderada", f"{opinion['achados_relevantes']} de {opinion['achados_total']}"],
                           ["Painéis reproduzidos a partir da fonte", f"{opinion['reproduzidos']} de {opinion['paineis']}"],
                           ["Trilha de auditoria", "Íntegra" if opinion["trilha_integra"] else "Alterada"]], [9, 8]))
@@ -113,18 +113,18 @@ def blocks(dossier: dict) -> list[tuple]:
     points = dossier.get("pontos", [])
     out.append(("h2", "Pontos de auditoria"))
     if points:
-        out.append(("table", [["Sev.", "Ponto", "Evidência", "Risco", "Recomendação"]] + [[para_documento(p, "severidade"), p["ponto"], p["evidencia"], p["risco"], p["recomendacao"]] for p in points], [1.2, 3.8, 4.4, 3.8, 3.8]))
+        out.append(("table", [["Sev.", "Ponto", "Evidência", "Risco", "Recomendação"]] + [[para_documento(p, "severidade", idioma), p["ponto"], p["evidencia"], p["risco"], p["recomendacao"]] for p in points], [1.2, 3.8, 4.4, 3.8, 3.8]))
     else:
         out.append(("p", "Nenhum ponto em aberto."))
 
     out.append(("h1", "2. Checklist do auditor"))
-    out.append(("table", [["Área", "Pergunta", "Situação", "Evidência", "Seção"]] + [[c["area"], c["pergunta"], para_documento(c, "checklist"), c["evidencia"], c["secao"]] for c in dossier.get("checklist", [])], [2, 5.2, 2, 6.6, 1.2]))
+    out.append(("table", [["Área", "Pergunta", "Situação", "Evidência", "Seção"]] + [[c["area"], c["pergunta"], para_documento(c, "checklist", idioma), c["evidencia"], c["secao"]] for c in dossier.get("checklist", [])], [2, 5.2, 2, 6.6, 1.2]))
 
     out.append(("h1", "3. Escopo e relevância da análise"))
     period = scope.get("periodo")
     out.append(("p", f"A análise cobre {num(scope['linhas'])} registros e {scope['colunas']} colunas" +
                 (f", de {period['inicio']} a {period['fim']} ({period['meses']} meses, pela coluna {period['coluna']})." if period else ", sem coluna de data para definir o período.")))
-    out.append(("table", [["Critério", "Resultado", "Avaliação", "Por que importa"]] + [[c["criterio"], c["resultado"], para_documento(c, "avaliacao"), c["porque"]] for c in dossier["criterios_analise"]], [3.6, 4.2, 2.2, 7]))
+    out.append(("table", [["Critério", "Resultado", "Avaliação", "Por que importa"]] + [[c["criterio"], c["resultado"], para_documento(c, "avaliacao", idioma), c["porque"]] for c in dossier["criterios_analise"]], [3.6, 4.2, 2.2, 7]))
 
     out.append(("h1", "4. Linhagem e conciliação"))
     out.append(("h2", "Inventário das fontes"))
@@ -217,10 +217,10 @@ def blocks(dossier: dict) -> list[tuple]:
 
     out.append(("h1", "7. Relevância dos resultados"))
     findings = dossier["resultados"]
-    out.append(("table", [["Achado", "Foco", "Valor-p aj.", "Efeito", "Relevância"]] + [[f["titulo"], "Sim" if f["escolhido"] else "Não", p_value(f["p_ajustado"]), f"{f['efeito']['banda']} ({num(f['efeito']['valor'], 3)})", para_documento(f, "relevancia")] for f in findings], [7.4, 1.2, 2.2, 3.6, 2.6]))
+    out.append(("table", [["Achado", "Foco", "Valor-p aj.", "Efeito", "Relevância"]] + [[f["titulo"], "Sim" if f["escolhido"] else "Não", p_value(f["p_ajustado"]), f"{f['efeito']['banda']} ({num(f['efeito']['valor'], 3)})", para_documento(f, "relevancia", idioma)] for f in findings], [7.4, 1.2, 2.2, 3.6, 2.6]))
     for index, item in enumerate(findings, start=1):
         out.append(("finding", f"7.{index} {item['titulo']}", [
-            ["Achado", item["achado"]], ["Relevância", f"{para_documento(item, 'relevancia')} · {item['sustentacao']}"], ["Hipótese", item["hipotese"]], ["Método", item["metodo"]],
+            ["Achado", item["achado"]], ["Relevância", f"{para_documento(item, 'relevancia', idioma)} · {item['sustentacao']}"], ["Hipótese", item["hipotese"]], ["Método", item["metodo"]],
             ["Observações", f"{num(item['n'])}" + (f" de {num(item['n_total'])}" if item["n_total"] > item["n"] else "")], ["Estatística", _statistic(item)],
             ["Valor-p", f"{p_value(item['p'])} (ajustado: {p_value(item['p_ajustado'])})"], ["Tamanho de efeito", f"{item['efeito']['nome']}: {num(item['efeito']['valor'], 3)} ({item['efeito']['banda']})"],
             ["Intervalo de 95%", _interval(item)], ["Leitura", item["leitura"]], ["Ressalvas", " ".join(item["ressalvas"])],
@@ -248,7 +248,7 @@ def blocks(dossier: dict) -> list[tuple]:
     # Na coluna de situacao, painel com valor gravado nao reconhecido diz isso ao auditor em vez de
     # mostrar so o texto que veio do cofre como se tivesse sido entendido.
     out.append(("table", [["Painel", "Situação", "Linhas", "SHA-256"]]
-                       + [[r["titulo"], para_documento(r, "reproducao"),
+                       + [[r["titulo"], para_documento(r, "reproducao", idioma),
                            num(r["linhas"]), (r["sha256"] or "–")[:16] + "…"] for r in reproduction["paineis"]], [8, 3, 1.6, 4.4]))
     # Cada divergencia explicada: causa provavel, tamanho da diferenca e como corrigir.
     #
@@ -284,7 +284,7 @@ def blocks(dossier: dict) -> list[tuple]:
     out.append(("h1", "12. Revisão do auditor"))
     review = dossier.get("revisao")
     if review:
-        out.append(("table", [["Campo", "Registro"], ["Revisor", review["revisor"]], ["Decisão", para_documento(review, "decisao")], ["Data (UTC)", review["registrado_em"][:19].replace("T", " ")], ["Comentário", review["comentario"] or "–"], ["Hash do dossiê revisado", review["dossie_sha256"]]], [5, 12]))
+        out.append(("table", [["Campo", "Registro"], ["Revisor", review["revisor"]], ["Decisão", para_documento(review, "decisao", idioma)], ["Data (UTC)", review["registrado_em"][:19].replace("T", " ")], ["Comentário", review["comentario"] or "–"], ["Hash do dossiê revisado", review["dossie_sha256"]]], [5, 12]))
     else:
         # Ficha para assinar a mao: so exibicao, e as tres decisoes saem do mapa, para o documento
         # nao discordar do resto do programa se um rotulo for renomeado.
@@ -298,7 +298,8 @@ def blocks(dossier: dict) -> list[tuple]:
     return out
 
 
-def build_audit_pdf(dossier: dict, output: Path, logo: str | None, footer: str) -> Path:
+def build_audit_pdf(dossier: dict, output: Path, logo: str | None, footer: str,
+                    idioma: str = formato.IDIOMA_PADRAO) -> Path:
     base = getSampleStyleSheet()
     navy = colors.HexColor(NAVY)
     title = ParagraphStyle("AT", parent=base["Title"], alignment=0, fontName="Helvetica-Bold", fontSize=24, leading=29, textColor=navy)
@@ -323,10 +324,10 @@ def build_audit_pdf(dossier: dict, output: Path, logo: str | None, footer: str) 
     identity = dossier["identificacao"]
     story: list = [Spacer(1, 4.2 * cm), Paragraph("Dossiê de Auditoria", title), Paragraph(escape(identity["analise"]), h1)]
     credit = [f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", "Analista: " + " · ".join(x for x in (identity["analista"], identity["cargo"], identity["contato"]) if x) if identity["analista"] else "",
-              f"Dados de: {dossier['escopo']['dados_de'][:19].replace('T', ' ')} UTC · versão {dossier['versao_dados']}", f"Emitido em: {formato.data_hora(datetime.now())}"]
+              f"Dados de: {dossier['escopo']['dados_de'][:19].replace('T', ' ')} UTC · versão {dossier['versao_dados']}", f"Emitido em: {formato.data_hora(datetime.now(), idioma=idioma)}"]
     story += [Paragraph(escape(line), body) for line in credit if line] + [Spacer(1, 0.6 * cm)]
     first = True
-    for block in blocks(dossier):
+    for block in blocks(dossier, idioma):
         kind = block[0]
         if kind == "h1":
             if not first and block[1].split(".")[0] in {"2", "7", "9", "13"}:
@@ -390,7 +391,8 @@ def build_audit_pdf(dossier: dict, output: Path, logo: str | None, footer: str) 
     return output
 
 
-def build_audit_docx(dossier: dict, output: Path, logo: str | None, footer: str) -> Path:
+def build_audit_docx(dossier: dict, output: Path, logo: str | None, footer: str,
+                     idioma: str = formato.IDIOMA_PADRAO) -> Path:
     document = Document()
     section = document.sections[0]
     section.page_width, section.page_height = Cm(21), Cm(29.7)
@@ -426,10 +428,10 @@ def build_audit_docx(dossier: dict, output: Path, logo: str | None, footer: str)
     identity = dossier["identificacao"]
     document.add_heading("Dossiê de Auditoria", 0)
     document.add_heading(identity["analise"], 1)
-    for line in (f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", f"Analista: {identity['analista']}" if identity["analista"] else "", f"Emitido em: {formato.data_hora(datetime.now())}"):
+    for line in (f"Preparado para: {identity['empresa']}" if identity["empresa"] else "", f"Analista: {identity['analista']}" if identity["analista"] else "", f"Emitido em: {formato.data_hora(datetime.now(), idioma=idioma)}"):
         if line:
             document.add_paragraph(line)
-    for block in blocks(dossier):
+    for block in blocks(dossier, idioma):
         kind = block[0]
         if kind == "h1":
             document.add_heading(block[1], 1)

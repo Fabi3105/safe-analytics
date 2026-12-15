@@ -206,7 +206,8 @@ def test_a_tabela_de_casas_por_sitio_e_exata_nos_dois_sentidos():
         + "\nSe a mudanca for intencional, atualize FORMAS_DECLARADAS em tests/formato_sitios.py "
           "no mesmo commit e diga no corpo da PR qual numero do relatorio muda."
     )
-    assert len(FORMAS_DECLARADAS) == 40, (
+    # 40 -> 41 no passo 6: `mensagens._render` escreve o `#` de um ramo de plural por `formato.inteiro`.
+    assert len(FORMAS_DECLARADAS) == 41, (
         f"{len(FORMAS_DECLARADAS)} formas; o corpo da PR e o relatorio citam este numero"
     )
 
@@ -246,7 +247,11 @@ def test_os_sitios_que_nenhuma_lista_nomeou_continuam_no_inventario():
 # errado. Medido, os dois lados NAO sao simetricos: o de `negocio` esta vivo e o de `perguntas` esta
 # morto. Entao a mutacao de um reprova e a do outro e mutante equivalente -- nao e falta de guarda.
 PADRAO_VIVO = {
-    ("negocio.py", "_num"): 15,
+    # 15 -> 14 no passo 6, e a conta esta medida: `negocio._rfm` formatava `lost[5]` DUAS vezes
+    # (`_num(lost[5])` em dois pedacos da mesma frase, concatenados). Com a frase vindo do catalogo, o
+    # valor e formatado uma vez e a mensagem interpola `{num_dias}` nos dois lugares. Uma chamada a
+    # menos, o mesmo texto -- e o golden afirma que o texto e o mesmo.
+    ("negocio.py", "_num"): 14,
     ("evidence.py", "_br"): 9,
     ("audit_report.py", "num"): 75,
 }
