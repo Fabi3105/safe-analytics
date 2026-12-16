@@ -683,11 +683,14 @@ def test_todo_painel_das_superficies_migradas_tem_irmao_mensagens(analises):
                     divergentes.append(f"  {nome}/{painel['id']}.{campo}:\n"
                                        f"    gravado : {gravado!r}\n"
                                        f"    do irmao: {lido!r}")
-    assert sem_irmao == [], f"painel(eis) sem irmao `mensagens`: {sem_irmao}"
-    assert conferidos == FOLHAS_COM_IRMAO, (
-        f"o irmao foi conferido em {conferidos} folha(s) e esta declarado {FOLHAS_COM_IRMAO}; sem esta "
-        "igualdade as duas listas acima poderiam estar vazias por nao haver o que conferir"
+    # A NAO-VACUIDADE VEM PRIMEIRO, por igualdade: com zero folha conferida as duas listas abaixo
+    # estariam vazias e as duas assertivas passariam sem ter comparado nada.
+    assert conferidos + len(sem_irmao) == FOLHAS_COM_IRMAO, (
+        f"o irmao foi procurado em {conferidos + len(sem_irmao)} folha(s) e esta declarado "
+        f"{FOLHAS_COM_IRMAO}; sem esta igualdade as duas listas abaixo poderiam estar vazias por nao "
+        "haver o que conferir"
     )
+    assert sem_irmao == [], f"painel(eis) sem irmao `mensagens`: {sem_irmao}"
     assert divergentes == [], (
         "o irmao `mensagens` nao reproduz o texto GRAVADO:\n" + "\n".join(divergentes[:10])
     )
