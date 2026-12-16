@@ -817,9 +817,11 @@ def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = Non
 
     O `idioma` ENTROU NA PR D DO PASSO 7, e ele e desta PR e nao de uma anterior: a PR A2 deu idioma a
     `level_labels`, nao a esta. O CONSUMIDOR DELE E UM SO, e esta dito para ninguem procurar outro:
-    as tres chamadas a `level_labels` daqui, que montam o nome legivel das colunas que viram ALIAS do
-    SQL de cruzamento e de controle por UF. Ate `62c7703` essas chamadas nao passavam idioma e caiam
-    no portugues CALADO -- a mesma classe de defeito que o pino de `rotulos.IDIOMAS_COM_GRAMATICA`
+    as DUAS chamadas a `level_labels` daqui -- a do SQL de cruzamento e a do de controle por UF --, que
+    montam o nome legivel das colunas que viram ALIAS da consulta. A contagem e re-medida por
+    `tests/test_texto_de_painel_por_idioma.py::test_level_panels_recebe_idioma`, que deriva as chamadas
+    por `ast` e afirma que TODAS passam o idioma. Ate `62c7703` essas chamadas nao passavam idioma e
+    caiam no portugues CALADO -- a mesma classe de defeito que o pino de `rotulos.IDIOMAS_COM_GRAMATICA`
     existe para fechar.
 
     O TEXTO GRAVADO DO PAINEL NAO DEPENDE DELE, e isso e a receita e nao um esquecimento: gravado e
