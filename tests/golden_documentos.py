@@ -284,6 +284,92 @@ def base_categorias(caminho: Path, linhas: int = 1300) -> Path:
     return _congelar_arquivo(caminho)
 
 
+# ---------------------------------------------------------------------------------------------
+# A SEXTA BASE: analise por CAMPO COMUM (`tipo: cruzamento`), a superficie do passo 7 que o golden
+# nunca cobriu.
+#
+# POR QUE ELA EXISTE, medido antes de ela existir: as cinco bases acima sao todas `tipo: arquivo`, e
+# com isso NENHUM dos vinte e seis entregaveis do golden passava por `nivel.level_reading`,
+# `nivel.size_note`, `nivel.within_reading` nem `nivel.level_labels` -- a analise por nivel entregava
+# conclusao, limites e rotulo de coluna sem um unico byte comparado. Medido nesta base: tres
+# conclusoes (uma de sentido positivo e duas de sentido oposto), o intervalo de 95%, o ramo "a relacao
+# continua" de `within_reading` e o ramo "a relacao se mantem" da robustez.
+#
+# ELA E `tipo: cruzamento`, e por isso `construir` devolve o DESCRITOR DA FONTE e nao um caminho: a
+# analise por nivel tem quatro arquivos e uma configuracao de chave, e nao ha "um CSV" para apontar.
+# Veja `construir_analise`.
+#
+# AS QUATRO FONTES: `cadastro` da o nome e a UF do lugar (e por isso existe -- sem ela nao ha
+# `municipio_nome` nem `municipio_uf`, e os ramos de UF de `within_reading` nem rodam), e `escola`,
+# `saude` e `transporte` dao UMA medida cada, de origens diferentes, que e o que `choose_measures`
+# precisa para formar par entre fontes.
+#
+# OS NOMES DE LUGAR NAO TEM ESPACO NEM DIGITO, pela mesma licao medida de `CATEGORIAS_DA_QUINTA`: com
+# espaco o extrator de PDF devolve o valor partido em dois nos, e com digito a classificacao de (P1)
+# tira o digito como NUMERO antes de reconhecer o valor da base.
+#
+# A CONTAGEM DE REGISTROS POR LUGAR E DESCASADA ENTRE AS FONTES de proposito (`escola` por `n % 2`,
+# `saude` por `n % 3`): com a mesma contagem nas duas, as colunas de registro ficam identicas e a
+# correlacao entre elas sai 1,0 -- um par degenerado tomaria o lugar do par de MEDIDA na leitura. E os
+# dois patamares (32 e 4; 31 e 5) existem para o ramo de ROBUSTEZ: ele so roda quando o numero de
+# lugares com 30 registros ou mais em cada fonte e pelo menos 30 e MENOR que o total (medido: 30 de 90).
+LUGARES_DA_SEXTA = 90
+# Dez radicais sem acento, combinados dois a dois: noventa nomes distintos sem espaco e sem digito.
+RADICAIS_DO_LUGAR = ("ALFA", "BETA", "GAMA", "DELTA", "EPSILON", "ZETA", "ETA", "TETA", "IOTA", "KAPA")
+UFS_DA_SEXTA = ("SP", "MG", "BA")
+
+
+def base_nivel(caminho: Path) -> dict:
+    """Quatro fontes cruzadas por municipio. Devolve o DESCRITOR da fonte, nao um caminho.
+
+    Os arquivos sao escritos ao lado de `caminho` (que serve so de pasta de destino, como nas outras
+    bases), e cada um e congelado em data de modificacao pelo mesmo motivo das demais.
+    """
+    pasta = caminho.parent
+    rng = random.Random(71)
+    cadastro, escola, saude, transporte = [], [], [], []
+    for n in range(LUGARES_DA_SEXTA):
+        codigo = f"35{n:04d}0"
+        nome = "MUN" + RADICAIS_DO_LUGAR[n % 10] + RADICAIS_DO_LUGAR[(n // 10) % 10]
+        cadastro.append([codigo, nome, UFS_DA_SEXTA[n % 3]])
+        nota = 400 + n * 2.0 + rng.gauss(0, 30)
+        gasto = 100 + n * 1.3 + rng.gauss(0, 22)
+        espera = 60 - n * 0.4 + rng.gauss(0, 9)
+        for _ in range(32 if n % 2 == 0 else 4):
+            escola.append([codigo[:6], f"{nota + rng.gauss(0, 10):.1f}"])
+        for _ in range(31 if n % 3 != 2 else 5):
+            saude.append([codigo, f"{gasto + rng.gauss(0, 7):.1f}"])
+        for _ in range(6 + n % 5):
+            transporte.append([codigo, f"{espera + rng.gauss(0, 4):.1f}"])
+
+    def gravar_fonte(arquivo: str, cabecalho: list[str], linhas: list[list]) -> str:
+        alvo = pasta / arquivo
+        corpo = [";".join(cabecalho)] + [";".join(str(valor) for valor in linha) for linha in linhas]
+        alvo.write_text("\n".join(corpo), encoding="utf-8")
+        return str(_congelar_arquivo(alvo))
+
+    tabelas = [
+        {"apelido": "cadastro", "caminho": gravar_fonte(
+            "nivel-cadastro.csv", ["codigo_ibge", "nome_municipio", "sigla_uf"], cadastro)},
+        {"apelido": "escola", "caminho": gravar_fonte(
+            "nivel-escola.csv", ["municipio", "nota"], escola)},
+        {"apelido": "saude", "caminho": gravar_fonte(
+            "nivel-saude.csv", ["codigo_ibge", "gasto"], saude)},
+        {"apelido": "transporte", "caminho": gravar_fonte(
+            "nivel-transporte.csv", ["codigo_ibge", "espera"], transporte)},
+    ]
+    # `escola` liga pelo codigo de SEIS digitos e as outras por SETE: o normalizador `ibge6` existe
+    # para isso, e a base o exercita de verdade em vez de so declara-lo.
+    nivel = {"nome": "municipio", "fontes": [
+        {"apelido": "cadastro", "colunas": ["codigo_ibge"], "normalizacao": "ibge6",
+         "rotulos": {"nome": "nome_municipio", "uf": "sigla_uf"}},
+        {"apelido": "escola", "colunas": ["municipio"], "normalizacao": "ibge6"},
+        {"apelido": "saude", "colunas": ["codigo_ibge"], "normalizacao": "ibge6"},
+        {"apelido": "transporte", "colunas": ["codigo_ibge"], "normalizacao": "ibge6"},
+    ]}
+    return {"tipo": "cruzamento", "tabelas": tabelas, "nivel": nivel}
+
+
 class Base(NamedTuple):
     """Uma base do golden: como construir, o que mascarar, o que perguntar e o que entra na comparacao.
 
@@ -294,6 +380,9 @@ class Base(NamedTuple):
     """
 
     nome: str
+    # `construir(caminho)` devolve UM de dois: o `Path` do CSV (base `tipo: arquivo`) ou o DESCRITOR
+    # da fonte ja montado (base `tipo: cruzamento`, que tem varios arquivos e uma configuracao de
+    # chave, e por isso nao tem "um CSV" para apontar). Quem traduz os dois e `construir_analise`.
     construir: object
     mascaras: dict
     perguntas: tuple = ()
@@ -306,7 +395,9 @@ class Base(NamedTuple):
 
 
 # As bases do golden. As tres primeiras vieram com o golden; a quarta entrou na rodada 2, depois de a
-# auditoria mostrar que as tres nao alcancavam dois sitios que mudam o portugues entregue.
+# auditoria mostrar que as tres nao alcancavam dois sitios que mudam o portugues entregue; a sexta
+# entrou no passo 7 porque as cinco anteriores sao todas `tipo: arquivo` e nenhuma delas passa por
+# `nivel.py`.
 BASES = (
     Base("vendas", base_vendas, {"nome_cliente": "mascarar"}),
     Base("qualidade", base_qualidade, {}),
@@ -343,6 +434,21 @@ BASES = (
                            "para alcancar (medido: zero ocorrencias de 'Analista:' e de 'As 5 maiores "
                            "de' nos seis dossies do golden), entao ele custaria ~1.100 itens gravados "
                            "sem acrescentar alcance"),
+    # A SEXTA BASE e a unica `tipo: cruzamento` do golden, e e ela que poe a ANALISE POR NIVEL dentro
+    # da comparacao byte a byte. Veja `base_nivel` para a medida que a justifica e para o porque de
+    # cada escolha dos dados sinteticos.
+    #
+    # SO O RELATORIO E O RESUMO entram, e o motivo e de CUSTO e nao de instabilidade: medido, o dossie
+    # desta base rende 791 itens no .docx e 948 no PDF (1.739 no total) e o texto de nivel que ele
+    # imprime -- as tres conclusoes e o limite de pessoas -- ja esta preso pelo relatorio E pelo resumo
+    # desta mesma base. O aviso de tamanho (`nivel.size_note`) nem aparece nele (medido). Entao o
+    # dossie custaria 1.739 itens gravados para repetir texto ja comparado.
+    Base("nivel", base_nivel, {},
+         documentos=("relatorio", "resumo"),
+         motivo_do_recorte="o dossie desta base rende 1.739 itens de golden nos dois formatos (medido: "
+                           "791 no .docx e 948 no PDF) e o texto de nivel que ele imprime -- as tres "
+                           "conclusoes e o limite de pessoas -- ja esta preso pelo relatorio e pelo "
+                           "resumo desta mesma base; o aviso de tamanho nao aparece nele"),
 )
 
 
@@ -368,8 +474,12 @@ def construir_analise(raiz: Path, base: "Base"):
     service.vault = Vault.create(service.workspace, FRASE)
     if base.identificacao:
         service.save_identity(dict(base.identificacao))
-    fonte = base.construir(pasta / "base.csv")
-    doc = service.create(base.nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)}, base.mascaras)
+    origem = base.construir(pasta / "base.csv")
+    # DUAS FORMAS, e a distincao e do CONSTRUTOR e nao um campo a mais na tabela: base de arquivo
+    # devolve o caminho do CSV, base de cruzamento devolve o descritor inteiro (tabelas mais chave).
+    # Um campo "tipo" na `Base` seria uma segunda fonte para a mesma escolha, e o construtor ja a diz.
+    fonte = origem if isinstance(origem, dict) else {"tipo": "arquivo", "caminho": str(origem)}
+    doc = service.create(base.nome.capitalize(), fonte, base.mascaras)
     if doc.get("focos"):
         service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
     for pergunta in base.perguntas:

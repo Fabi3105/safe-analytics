@@ -1,0 +1,40 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Relatório de Análise de Dados
+word/document.xml	Nivel
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	Resumo executivo
+word/document.xml	Principais conclusões
+word/document.xml	1. Média de nota (escola) e média de gasto (saude) sobem juntas
+word/document.xml	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (0,75). Intervalo de 95%: de 0,63 a 0,84. Dentro da mesma UF a relação continua (0,75): não é só diferença entre estados. Só com os 30 lugares com 30 registros ou mais em cada fonte, a correlação é 0,71: a relação se mantém.
+word/document.xml	Por que importa: 
+word/document.xml	As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+word/document.xml	Cuidado: 
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	2. Média de nota (escola) e média de espera (transporte) andam em sentidos opostos
+word/document.xml	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,66). Intervalo de 95%: de -0,77 a -0,51. Dentro da mesma UF a relação continua (-0,67): não é só diferença entre estados.
+word/document.xml	Por que importa: 
+word/document.xml	As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+word/document.xml	Cuidado: 
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	3. Média de gasto (saude) e média de espera (transporte) andam em sentidos opostos
+word/document.xml	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,63). Intervalo de 95%: de -0,75 a -0,47. Dentro da mesma UF a relação continua (-0,65): não é só diferença entre estados.
+word/document.xml	Por que importa: 
+word/document.xml	As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+word/document.xml	Cuidado: 
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	Limites desta leitura
+word/document.xml	Totais por municipio crescem com o tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais casos ao mesmo tempo. Para comparar lugares, use as médias, os percentuais ou as colunas divididas pelo denominador escolhido.
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	Base analisada
+word/document.xml	Registros analisados: 90
+word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
+word/document.xml	Fontes cruzadas por municipio: cadastro, escola, saude, transporte. Totais por municipio crescem com o tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais casos ao mesmo tempo. Para comparar lugares, use as médias, os percentuais ou as colunas divididas pelo denominador escolhido.
+word/document.xml	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas para conferência, está com o analista responsável.
+word/document.xml	Hash da fonte: 19fc15a4c760d34fb810c1ecab5c990123300f0f744d3b4e8e09c75c6b53e1d2 · versão 2 dos dados
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial

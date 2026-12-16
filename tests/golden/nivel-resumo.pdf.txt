@@ -1,0 +1,72 @@
+pdf	Safe
+pdf	Analytics
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 1
+pdf	Relatório de Análise de Dados
+pdf	Nivel
+pdf	Emitido em: 31/12/2026 23:45
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 2
+pdf	Resumo executivo
+pdf	Principais conclusões
+pdf	1. Média de nota (escola) e média de gasto (saude) sobem juntas
+pdf	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (0,75). Intervalo de 95%: de 0,63
+pdf	a 0,84. Dentro da mesma UF a relação continua (0,75): não é só diferença entre estados. Só com os 30 lugares
+pdf	com 30 registros ou mais em cada fonte, a correlação é 0,71: a relação se mantém.
+pdf	Por que importa:
+pdf	 As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por
+pdf	municipio. Mostra onde vale investigar primeiro.
+pdf	Próximo passo sugerido:
+pdf	 Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região
+pdf	explicam a relação antes de concluir.
+pdf	Cuidado:
+pdf	 Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não
+pdf	significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho,
+pdf	podem explicar as duas medidas.
+pdf	2. Média de nota (escola) e média de espera (transporte) andam em sentidos opostos
+pdf	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,66). Intervalo de 95%: de
+pdf	-0,77 a -0,51. Dentro da mesma UF a relação continua (-0,67): não é só diferença entre estados.
+pdf	Por que importa:
+pdf	 As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por
+pdf	municipio. Mostra onde vale investigar primeiro.
+pdf	Próximo passo sugerido:
+pdf	 Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região
+pdf	explicam a relação antes de concluir.
+pdf	Cuidado:
+pdf	 Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não
+pdf	significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho,
+pdf	podem explicar as duas medidas.
+pdf	3. Média de gasto (saude) e média de espera (transporte) andam em sentidos opostos
+pdf	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,63). Intervalo de 95%: de
+pdf	-0,75 a -0,47. Dentro da mesma UF a relação continua (-0,65): não é só diferença entre estados.
+pdf	Por que importa:
+pdf	 As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por
+pdf	municipio. Mostra onde vale investigar primeiro.
+pdf	Próximo passo sugerido:
+pdf	 Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região
+pdf	explicam a relação antes de concluir.
+pdf	Cuidado:
+pdf	 Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não
+pdf	significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho,
+pdf	podem explicar as duas medidas.
+pdf	Limites desta leitura
+pdf	Totais por municipio crescem com o tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais
+pdf	casos ao mesmo tempo. Para comparar lugares, use as médias, os percentuais ou as colunas divididas pelo
+pdf	denominador escolhido.
+pdf	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as
+pdf	mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as
+pdf	duas medidas.
+pdf	Gerado com Safe Analytics
+pdf	Documento confidencial
+pdf	Página 3
+pdf	Base analisada
+pdf	Registros analisados: 90
+pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
+pdf	Fontes cruzadas por municipio: cadastro, escola, saude, transporte. Totais por municipio crescem com o
+pdf	tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais casos ao mesmo tempo. Para
+pdf	comparar lugares, use as médias, os percentuais ou as colunas divididas pelo denominador escolhido.
+pdf	Este é o resumo executivo. O relatório completo, com todos os resultados, a qualidade dos dados, as decisões do analista e as consultas
+pdf	para conferência, está com o analista responsável.
+pdf	Hash da fonte: 19fc15a4c760d34fb810c1ecab5c990123300f0f744d3b4e8e09c75c6b53e1d2 · versão 2 dos dados

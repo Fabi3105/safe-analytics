@@ -206,21 +206,64 @@ def _registrar_pseudo(monkeypatch) -> None:
     monkeypatch.setitem(mensagens.CATALOGOS, PSEUDO, catalogo_pseudo())
 
 
+# ------------------------------------------------------------------------------------------------
+# AS BASES QUE (P1) MEDE, e a DECLARACAO de cada base do golden que ela NAO mede.
+#
+# O conjunto e DERIVADO de `golden.BASES` menos o que esta declarado aqui -- nunca uma lista propria.
+# Lista propria se separaria do golden em silencio no dia em que uma base nova entrasse: ela ficaria
+# no golden (comparada byte a byte em portugues) e FORA desta particao (sem nada dizendo se o texto
+# dela vem do catalogo), que e exatamente o furo que (P1) existe para fechar.
+FORA_DO_PSEUDO_IDIOMA: dict[str, tuple[str, str]] = {
+    "nivel": (
+        "a sexta base e `tipo: cruzamento` e entrou no golden NESTE commit, que e o commit so de "
+        "testes: `nivel.py` ainda monta a conclusao, os limites e o rotulo de coluna por f-string em "
+        "portugues, fora do catalogo. Pos-la na particao agora reprovaria por um defeito que este "
+        "commit existe para CARACTERIZAR, e nao por defeito novo -- e a forma de caracteriza-lo e o "
+        "golden desta base, gravado antes da migracao, mais a grade verbatim de "
+        "tests/test_frases_do_nivel.py.",
+        "o commit desta mesma PR que faz `nivel.py` construir especificacao: a declaracao sai e a "
+        "base entra na particao, com os pinos de classe remedidos com ela dentro"),
+}
+
+
+def bases_do_pseudo_idioma() -> tuple:
+    """As bases do golden que (P1) gera, DERIVADAS -- as do golden menos as declaradas fora."""
+    return tuple(base for base in golden.BASES if base.nome not in FORA_DO_PSEUDO_IDIOMA)
+
+
+def test_toda_base_do_golden_esta_na_particao_ou_declarada_fora():
+    """PARTICAO TOTAL sobre `golden.BASES`: base nova entra em (P1) ou diz por que nao entra.
+
+    Motivo esperado, se falhar: uma base entrou no golden e ninguem disse se (P1) a mede. Sem isto,
+    ela ficaria comparada byte a byte em portugues e sem nenhuma prova de que o texto dela vem do
+    catalogo -- que e a diferenca entre "o portugues nao mudou" e "o portugues sai do catalogo".
+    """
+    nomes = {base.nome for base in golden.BASES}
+    orfas = sorted(set(FORA_DO_PSEUDO_IDIOMA) - nomes)
+    assert not orfas, f"declaracao(oes) para base que nao esta no golden: {orfas}"
+    assert {base.nome for base in bases_do_pseudo_idioma()} | set(FORA_DO_PSEUDO_IDIOMA) == nomes
+    for nome, (motivo, saida) in sorted(FORA_DO_PSEUDO_IDIOMA.items()):
+        assert len(motivo) > 150, f"{nome}: motivo curto demais"
+        assert len(saida) > 40, f"{nome}: sem condicao de saida escrita"
+
+
 def _gerar(monkeypatch, raiz: Path, idioma: str) -> dict[str, Geracao]:
-    """Gera o resumo em PDF e em DOCX das quatro bases do golden, no idioma pedido."""
+    """Gera o resumo em PDF e em DOCX das bases de (P1), no idioma pedido."""
     from safe_analytics.service import Service
     from safe_analytics.vault import Vault
 
     golden.congelar(monkeypatch)
     saida: dict[str, Geracao] = {}
-    for base in golden.BASES:
+    for base in bases_do_pseudo_idioma():
         pasta = raiz / base.nome
         pasta.mkdir(parents=True, exist_ok=True)
         service = Service(pasta / "drive" / "workspace")
         service.vault = Vault.create(service.workspace, golden.FRASE)
-        fonte = base.construir(pasta / "base.csv")
-        doc = service.create(base.nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)},
-                             base.mascaras)
+        origem = base.construir(pasta / "base.csv")
+        # Base de cruzamento devolve o DESCRITOR da fonte; base de arquivo devolve o caminho do CSV.
+        # A traducao e a mesma de `golden.construir_analise`, e por isso ela e feita do mesmo jeito.
+        fonte = origem if isinstance(origem, dict) else {"tipo": "arquivo", "caminho": str(origem)}
+        doc = service.create(base.nome.capitalize(), fonte, base.mascaras)
         if doc.get("focos"):
             service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
         for pergunta in base.perguntas:
@@ -238,8 +281,14 @@ def _gerar(monkeypatch, raiz: Path, idioma: str) -> dict[str, Geracao]:
             nos[formato_] = golden.sequencia(f"x.{formato_}", destino / f"resumo.{formato_}")
         perfil = interno["resultado"]["perfil"]
         valores = set()
-        for linha in (fonte.read_text(encoding="utf-8").splitlines())[1:]:
-            valores.update(parte for parte in linha.split(";") if parte)
+        # OS VALORES DA BASE saem de TODO arquivo da fonte, e nao de um: a base de cruzamento tem
+        # quatro CSVs, e ler so o primeiro deixaria o nome do lugar e a UF -- dado do cliente -- fora
+        # da classe (iii-a), onde eles reprovariam como texto sem classe.
+        caminhos = ([Path(tabela["caminho"]) for tabela in fonte.get("tabelas") or []]
+                    if fonte["tipo"] == "cruzamento" else [Path(fonte["caminho"])])
+        for caminho in caminhos:
+            for linha in (caminho.read_text(encoding="utf-8").splitlines())[1:]:
+                valores.update(parte for parte in linha.split(";") if parte)
         saida[base.nome] = Geracao(nos, interno, [c["nome"] for c in perfil["detalhe_colunas"]],
                                    valores)
     return saida
@@ -574,7 +623,7 @@ SAIDA_DO_PAINEL = ("passo 8 ou 9, junto com o painel HTML e o pacote do Power BI
 # ------------------------------------------------------------------------------------------------
 # OS PINOS. Por IGUALDADE, nunca piso.
 # ------------------------------------------------------------------------------------------------
-ENTREGAVEIS = tuple(f"{base.nome}" for base in golden.BASES)
+ENTREGAVEIS = tuple(f"{base.nome}" for base in bases_do_pseudo_idioma())
 
 # Contagem de nos por entregavel e por classe, medida. O piso de cegueira vem antes: no total abaixo
 # do piso significa que a geracao ou o extrator colapsou, e ai a particao concordaria com tudo.

@@ -705,11 +705,12 @@ def test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora():
 PARTICAO_MEDIDA = {
     # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais eram os doze arquivos novos de
     # golden (os dez resumos executivos e os dois entregaveis da quinta base) e o roteiro do oraculo
-    # de saida da tela. O 211o entrou nesta PR: `tests/test_regeneracao_do_resumo.py`, o eixo da
-    # regeneracao sob a versao nova das regras de negocio.
-    "universo": 211,   # git ls-files, tudo que esta versionado
+    # de saida da tela. 211 na PR #18 (`tests/test_regeneracao_do_resumo.py`). Os CINCO desta PR sao
+    # os quatro goldens da sexta base (a analise por campo comum) mais `tests/test_frases_do_nivel.py`,
+    # a grade verbatim dela -- os cinco entram em FORA_DA_VARREDURA, nas familias que ja existiam.
+    "universo": 216,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 129,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 134,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -736,12 +737,13 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 60, "sim",
+    ("tests/*.py", 61, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
-     "de falsificacao escritas dentro. Nao vai para o cliente. O 60o entrou nesta PR: "
-     "`tests/test_regeneracao_do_resumo.py`, que REGERA uma analise na forma anterior e compara o "
-     "resumo byte a byte -- ele chama `formato` de proposito, pela conversao de volta a forma antiga.",
+     "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou nesta PR: "
+     "`tests/test_frases_do_nivel.py`, a grade verbatim da analise por nivel -- ela carrega o numero "
+     "formatado em portugues DENTRO das frases congeladas, que e exatamente o que ela existe para "
+     "prender.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
@@ -757,10 +759,11 @@ FORA_DA_VARREDURA = (
      "carrega convencao de locale nenhuma, e nao poderia -- o parser rejeita formatacao embutida, e e "
      "esse o aceite (i) do passo 6.",
      "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato"),
-    ("tests/golden/*.txt", 26, "sim",
-     "o golden dos vinte e seis entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
+    ("tests/golden/*.txt", 30, "sim",
+     "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
-     "quando os dez resumos executivos e os dois entregaveis da quinta base entraram.",
+     "quando os dez resumos executivos e os dois entregaveis da quinta base entraram; os quatro "
+     "ultimos sao os da sexta base, a analise por campo comum, nesta PR.",
      "nao sai: o golden e feito do texto que se quer prender"),
     ("frontend/prova/*.mjs", 1, "nao",
      "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "
