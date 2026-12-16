@@ -549,30 +549,9 @@ PADRAO_DE_CAMINHO_DE_MAQUINA = (
     r"orca[\\/]+workspaces"
 )
 
-# Nome nu de pasta que a varredura NAO ve, com motivo e condicao de saida. Qualquer palavra pode ser
-# nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
-# nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
-FURO_DO_NOME_NU_DE_PASTA = (
-    "nome NU de pasta, SEM letra de unidade, nao e detectado por nada: nem pelo padrao congelado nem "
-    "pela sonda do inventario. Qualquer palavra pode ser nome de pasta, e `split('umapasta/')` ou "
-    "`Path('umapasta') / 'dados'` sao indistinguiveis de codigo legitimo. MEDIDO no head final, com "
-    "a arvore conferida limpa: a sonda de caminho absoluto casa em 10 arquivos versionados, 35 "
-    "linhas, TODAS legitimas e todas declaradas em `CAMINHO_ABSOLUTO_LEGITIMO` -- e 35 e a SOMA "
-    "DA COLUNA daquele dicionario, doze linhas abaixo, e nao um numero derivado a parte: a "
-    "primeira versao desta frase dizia 22, que era a medida de ANTES das cenas novas, e o "
-    "arquivo se contradizia sozinho -- o texto de "
-    "exemplo de caminho de rede no tutorial, "
-    "`C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do campo de pasta na tela, os "
-    "caminhos sinteticos do classificador de destino e da rota de pasta, e o caminho de exemplo do "
-    "pacote do Power Query. Padrao generico sobre isso gritaria no legitimo e acabaria desligado, que "
-    "e o mesmo motivo de `.venv` estar fora do congelado. "
-    "O FURO ENCOLHEU DE NOVO, e o texto diz o tamanho de agora: caminho com letra de unidade e "
-    "caminho de rede passaram a ter pino NAS DUAS PORTAS -- o portao de commit os reprova antes de "
-    "o commit existir, com permitido declarado por arquivo, e o inventario acima reprova linha nova "
-    "dentro dos dez arquivos permitidos. O que sobra sem testemunha nenhuma e so a forma sem letra "
-    "de unidade. "
-    "Condicao de saida: nao sai -- a deteccao generica de nome nu nao existe sem reprovar o legitimo."
-)
+# O furo do nome nu de pasta MUDOU DE LUGAR nesta rodada: ele agora vive logo DEPOIS de
+# `CAMINHO_ABSOLUTO_LEGITIMO`, porque a contagem que ele cita passou a ser COMPOSTA da coluna daquele
+# dicionario em vez de digitada. Ver o comentario de la.
 
 # As ocorrencias LEGITIMAS, com CONTAGEM EXATA e motivo. Mesma forma do furo declarado: linha nova
 # que case o padrao em qualquer um dos dois arquivos reprova nomeando o arquivo e a contagem.
@@ -798,30 +777,96 @@ def test_o_portao_de_commit_e_esta_guarda_usam_o_mesmo_padrao():
 # (`guard_commit.SECRET_PATTERNS["caminho absoluto de unidade"]` e `CAMINHO_ABSOLUTO_PERMITIDO`), e
 # o que esta tabela faz continua sendo a outra metade: ela prende o INVENTARIO -- quantas linhas em
 # cada arquivo --, para caminho absoluto novo em arquivo JA PERMITIDO mudar uma contagem e reprovar
-# nomeando o arquivo. Sem esta tabela o permitido por arquivo seria cego dentro daqueles dez
-# arquivos; com ela, cada linha nova ali e decisao para tomar na hora.
+# nomeando o arquivo. Sem esta tabela o permitido por arquivo seria cego dentro dos arquivos
+# permitidos; com ela, cada linha nova ali e decisao para tomar na hora.
+#
+# PERMITIDO E POR ARQUIVO E NAO POR LINHA, e isto vai escrito e nao subentendido. Com a entrada,
+# aquele arquivo INTEIRO deixa de ser varrido por esse rotulo -- nao so a linha que motivou a
+# entrada. O que segura a cobertura dentro dele e o PINO DE CONTAGEM desta tabela, e so ele: uma
+# segunda ocorrencia naquele arquivo fica VERMELHA NOMEANDO O ARQUIVO, e e so isso que sobra de
+# guarda nele. Vale para todas as entradas, e vale em particular para `frontend/e2e/jornada.mjs`, que
+# entrou nesta rodada com a contagem presa em 1.
 #
 # E o permitido e de ROTULO SEPARADO pelo motivo medido em
 # `test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada`: arquivo permitido aqui continua
-# varrido pelo padrao congelado, entao nenhuma destas dez permissoes reabre a forma que vazou.
+# varrido pelo padrao congelado nas entradas que NAO estao tambem em `CAMINHO_DE_MAQUINA_PERMITIDO`,
+# e e so dessas que se pode dizer que a permissao daqui nao reabre a forma que vazou. O numero delas
+# NAO fica escrito aqui: ele e composto das duas listas no corpo daquele caso, que afirma a particao
+# inteira -- as medidas, as puladas, e a soma fechando o total das entradas. Esta e a QUARTA vez que
+# um numero desta familia envelhece nesta historia, e comentario nao compoe: aqui fica a estrutura e
+# o nome do caso, e o digito fica onde ha quem o reprove.
 #
-# Antes do item 6 desta rodada havia SETE linhas que eram estrutura local de verdade, em tres
-# arquivos: `scripts/preparar_malhas.py` (docstring e os dois defaults de `sys.argv`),
+# AS DA INTERSECAO -- `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e este proprio arquivo --
+# estao TAMBEM em `CAMINHO_DE_MAQUINA_PERMITIDO`, logo sao cegas aos DOIS rotulos congelados do
+# portao: caminho de perfil de usuario plantado dentro delas passa calado ali. Quantas cenas o
+# cruzamento da tambem e composto no corpo daquele caso (entradas medidas vezes formas vazadas), e
+# nao contado aqui.
+#
+# O QUE DE FATO PRENDE ESSAS TRES, e por isso a afirmacao e de escopo e nao buraco aberto:
+#   (a) os rotulos DERIVADOS -- nome de maquina e pasta de trabalho -- nao tem permitido nenhum, em
+#       arquivo nenhum, e reprovam nas tres;
+#   (b) a contagem EXATA por arquivo, em DOIS inventarios independentes e sem permitido nenhum: esta
+#       tabela e `CAMINHO_DE_MAQUINA_DECLARADO`, as duas varridas sobre a arvore inteira e as duas
+#       fechando no head. Linha nova em qualquer uma das tres muda uma contagem e reprova NOMEANDO o
+#       arquivo. As contagens de cada uma ficam nas colunas, e nao repetidas nesta prosa.
+# A forma `/home/<usuario>/` nao casa a sonda deste rotulo e escaparia do pino (b) desta tabela --
+# e e o inventario do rotulo ANTIGO que a prende, que e por que os dois precisam existir.
+#
+# Antes do item 6 de uma rodada anterior havia SETE linhas que eram estrutura local de verdade, em
+# tres arquivos: `scripts/preparar_malhas.py` (docstring e os dois defaults de `sys.argv`),
 # `scripts/validar_estudos.py` (duas constantes de modulo) e `VALIDACAO.md` (a raiz, em prosa). As
-# tres saíram: a pasta passa a vir de argumento ou de `SAFE_ANALYTICS_DADOS`, e a ausencia dela e
+# tres sairam: a pasta passa a vir de argumento ou de `SAFE_ANALYTICS_DADOS`, e a ausencia dela e
 # erro nomeado. Hoje sao ZERO reais contra as legitimas abaixo.
-# A expressao, igual byte a byte a do portao. Duas alternativas: caminho absoluto de UNIDADE e
-# caminho de REDE (UNC). As duas escolhas estreitas estao medidas no comentario do portao -- o
-# `{2,}` impede que o padrao case `class C:` seguido de barra num fonte sintetico e que case o
-# proprio padrao de URL do portao; a negativa antes do UNC impede que ele case barra de escape
-# (`.venv` com duas barras, `..` com duas barras, classe de regex), que era 17 das 19 ocorrencias
-# da arvore quando o padrao de rede foi medido sem ela.
+#
+# A expressao, igual byte a byte a do portao. TRES alternativas: corrida de separadores que CONTEM ao
+# menos uma barra invertida (pura ou MISTA), corrida PURA de barra normal, e caminho de REDE (UNC).
+# As escolhas estreitas estao medidas no comentario do portao -- o `{2,}` impede que o padrao case
+# `class C:` seguido de barra num fonte sintetico e que case o proprio padrao de URL do portao; a
+# negativa antes do UNC impede que ele case barra de escape, que era 17 das 19 ocorrencias da arvore
+# quando o padrao de rede foi medido sem ela.
+#
+# A PARTICAO DAS CORRIDAS DE SEPARADOR, que e o desenho que esta rodada devolveu, e ela e TOTAL e
+# DISJUNTA: toda corrida ou CONTEM pelo menos uma barra invertida, ou e PURA de barra normal, e cai
+# em exatamente um dos dois lados. A ancora de palavra so vale no lado que a exige -- barra invertida
+# nao aparece em URL nao escapada, entao a alternativa que a contem dispensa a ancora; a corrida pura
+# de barra normal a mantem, que e o que impede esquema de URL de acender.
+#
+# POR QUE A RODADA 1 PRECISOU SER CONSERTADA: ela trocou a corrida que aceitava as duas barras
+# MISTURADAS por duas alternativas de corrida PURA, e com isso a classe de corrida MISTA saiu da
+# cobertura do portao INTEIRO -- unidade nua seguida de uma corrida com as duas barras na mesma
+# corrida deixou de casar o rotulo. Nao era vazamento presente: nas duas arvores, o conjunto de
+# linhas do padrao velho menos o conjunto do novo dava ZERO linha. Era cobertura do instrumento,
+# medida por comparacao de CONJUNTOS -- de linhas e de formas -- e nunca de totais, porque total
+# maior convive com perder uma e ganhar duas.
+#
+# O CUSTO DESTE CONSERTO NAO E ZERO, e isto substitui a frase que apresentava o aperto como gratuito:
+# devolver a classe MISTA custa UMA linha nova, e essa linha precisou de UMA entrada nova no
+# permitido. O custo e de URL ESCAPADA, e nao de URL -- dentro de um literal de regex do JavaScript a
+# convencao manda escapar cada barra normal, e a corrida sai mista. A medida inteira, com o universo,
+# a contencao por conjunto e o furo que sobra, esta no comentario do padrao em
+# `scripts/guard_commit.py`; as cenas estao na bateria, montadas de `chr()`.
 SONDA_DE_CAMINHO_ABSOLUTO = (
-    r"\b[A-Za-z]:[\\/]+[A-Za-z0-9_.-]{2,}|"
+    r"[A-Za-z]:[\\/]*\\[\\/]*[A-Za-z0-9_.-]{2,}|"
+    r"\b[A-Za-z]:/+[A-Za-z0-9_.-]{2,}|"
     r"(?<![\\A-Za-z0-9_.:-])\\{2,4}[A-Za-z0-9][A-Za-z0-9._-]{1,62}\\{1,2}[A-Za-z0-9]"
 )
 
 CAMINHO_ABSOLUTO_LEGITIMO = {
+    "frontend/e2e/jornada.mjs": (
+        1,
+        "a URL de LOOPBACK que o roteiro de ponta a ponta espera ver na saida do servidor, "
+        "escrita dentro de um literal de expressao regular do JavaScript. A forma, dita por FORMA "
+        "e nunca por valor: byte de palavra imediatamente antes da letra que ocupa o lugar da "
+        "letra de unidade -- COLADA --, essa letra sendo a ultima de um esquema de URL, corrida de "
+        "separadores de comprimento 4 e MISTA logo depois dos dois-pontos, e cauda de loopback. A "
+        "corrida e mista porque a convencao do JavaScript manda escapar cada barra normal dentro "
+        "de um literal de regex, e a do JSON faz o mesmo -- isto e, a forma e PRODUZIDA por "
+        "convencao de escape, nao digitada por engano. Nao e caminho de maquina nenhuma: e "
+        "endereco de loopback, e o rotulo `caminho de maquina` nao a ve, porque ela nao passa por "
+        "`Users` nem por `home` -- e por isso `CAMINHO_DE_MAQUINA_PERMITIDO` NAO ganhou esta "
+        "entrada. Ela entrou nesta rodada e e o CUSTO MEDIDO de devolver a classe de corrida MISTA "
+        "a cobertura do portao: uma linha nova, a mesma nas duas arvores, e o unico custo.",
+    ),
     "frontend/public/tutorial.html": (
         1,
         "o texto do tutorial que ENSINA a digitar um endereco de servidor no campo de destino, para "
@@ -869,18 +914,21 @@ CAMINHO_ABSOLUTO_LEGITIMO = {
         "`exportacao.py` gera, e tirar a citacao deixaria a asercao sem o que afirmar.",
     ),
     "tests/test_identidade_auditoria.py": (
-        19,
-        "este arquivo DEFINE a sonda, que desde esta rodada e tambem o padrao do portao, e MEDE as "
-        "duas pontas dela: a expressao, o motivo desta tabela e o de `teste_pacote_limpo` (que citam "
-        "`C:\\Windows`), os casos positivos do padrao congelado, as doze cenas da bateria do padrao "
-        "novo -- unidade nua em docstring, em default de argumento e em constante, caminho de rede "
-        "nu e escapado, servidor com hifen e ponto, barra para a frente, letra minuscula --, as duas "
-        "cenas do furo declarado e a cena do controle positivo do permitido. Varrer o definidor "
-        "procurando o que ele define reprovaria por definicao, e tirar as cenas deixaria a guarda "
-        "verde sem nunca ter provado que pega o que promete. Subiu de 6 para 19 nesta rodada, e "
-        "TODO valor novo e inventado e neutro: nenhuma pasta, nenhum servidor e nenhuma rodada de "
-        "captura real entra aqui, porque copiar o valor historico cometeria, dentro da bateria, o "
-        "vazamento que ela mede.",
+        22,
+        "este arquivo DEFINE a sonda, que desde a rodada passada e tambem o padrao do portao, e MEDE "
+        "as duas pontas dela: a expressao, o motivo desta tabela e o de `teste_pacote_limpo` (que "
+        "citam `C:\\Windows`), os casos positivos do padrao congelado, as TREZE linhas de cena da "
+        "bateria do padrao novo -- unidade nua em docstring, em default de argumento e em constante, "
+        "caminho de rede nu e escapado, servidor com hifen e ponto, barra para a frente, letra "
+        "minuscula, e as TRES cenas COLADAS desta rodada --, e a cena do controle "
+        "positivo do permitido. Varrer o definidor procurando o que ele define reprovaria por "
+        "definicao, e tirar as cenas deixaria a guarda verde sem nunca ter provado que pega o que "
+        "promete. Subiu de 19 para 22 nesta rodada, e as tres linhas novas sao exatamente as cenas "
+        "coladas que o aperto da ancora passou a pegar: elas sao INVISIVEIS ao padrao anterior -- "
+        "medido, a arvore de hoje da 35 linhas sob o padrao antigo e 38 sob o novo --, e e por isso "
+        "que a propria tabela mostra o antes e o depois. TODO valor novo e inventado e neutro: "
+        "nenhuma pasta, nenhum servidor e nenhuma rodada de captura real entra aqui, porque copiar o "
+        "valor historico cometeria, dentro da bateria, o vazamento que ela mede.",
     ),
     "tests/test_plataforma.py": (
         2,
@@ -888,6 +936,114 @@ CAMINHO_ABSOLUTO_LEGITIMO = {
         "devolve o mesmo, sem tocar em disco. Nao e pasta de maquina nenhuma.",
     ),
 }
+
+# Nome nu de pasta que a varredura NAO ve, com motivo e condicao de saida. Qualquer palavra pode ser
+# nome de pasta, entao o eixo e genuinamente indetectavel em geral -- e o que a derivacao cobre e o
+# nome da pasta EM QUE A VERIFICACAO RODA, que e precisamente o nome que vaza.
+#
+# POR QUE ELE FICA AQUI, abaixo do dicionario, e nao mais acima do padrao congelado: a contagem que
+# este texto cita e COMPOSTA da coluna de `CAMINHO_ABSOLUTO_LEGITIMO`, logo acima, em vez de
+# digitada. Esta e a TERCEIRA vez que esse mesmo numero sai errado neste mesmo texto -- 22, depois
+# 35, e 35 de novo depois de a coluna passar a somar 38 --, e na segunda falha da mesma correcao o
+# que se revisa e o DESENHO, nao o numero. Entao nao sobra numero para envelhecer: quem mexe na
+# coluna mexe nesta frase junto, sem precisar lembrar. O unico numero digitado aqui e o do padrao
+# ANTERIOR, que nao tem coluna de onde sair, e ele vem nomeado como medida daquele padrao.
+# A composicao e FUNCAO, e nao uma f-string solta no corpo do modulo, por um motivo medido: constante
+# montada no import nao pode ser testada: mudar o dicionario depois nao mexeria nela, e o teste so
+# ficaria verde reimplementando a propria f-string, isto e, provando a si mesmo. Como funcao que
+# RECEBE o inventario, o caso de baixo chama exatamente este montador -- o mesmo que a constante
+# publica usa -- com uma copia alterada, e a frase tem de acompanhar.
+def _texto_do_furo_do_nome_nu(inventario: dict[str, tuple[int, str]] | None = None) -> str:
+    """O texto do furo, com a contagem COMPOSTA da coluna de `inventario`.
+
+    `inventario` existe para a testemunha poder passar uma copia alterada; em producao e sempre o
+    dicionario de verdade.
+    """
+    inventario = CAMINHO_ABSOLUTO_LEGITIMO if inventario is None else inventario
+    arquivos = len(inventario)
+    linhas = sum(quantas for quantas, _motivo in inventario.values())
+    return (
+        "nome NU de pasta, SEM letra de unidade, nao e detectado por nada: nem pelo padrao congelado "
+        "nem pela sonda do inventario. Qualquer palavra pode ser nome de pasta, e `split('umapasta/')` "
+        "ou `Path('umapasta') / 'dados'` sao indistinguiveis de codigo legitimo. MEDIDO no head "
+        f"final, com a arvore conferida limpa: a sonda de caminho absoluto casa em {arquivos} "
+        f"arquivos versionados, {linhas} linhas, TODAS legitimas e todas declaradas em "
+        "`CAMINHO_ABSOLUTO_LEGITIMO` -- e esses dois numeros sao COMPOSTOS do dicionario logo acima, "
+        "nao digitados aqui, que e o conserto de desenho desta rodada: a primeira versao desta frase "
+        "dizia 22, a segunda dizia 35, e as duas envelheceram caladas enquanto a coluna do lado dizia "
+        "outra coisa. AGORA HA TRES PADROES NESTA HISTORIA, e cada numero digitado tem de dizer QUAL "
+        "deles mede, senao ele envelhece sem ninguem notar de que medida era. Medidos no head final, "
+        "sobre a mesma arvore e o mesmo universo: sob o padrao da BASE desta branch -- uma alternativa "
+        "so de unidade, com fronteira de palavra obrigatoria e com a corrida de separadores aceitando "
+        "as duas barras MISTURADAS -- a arvore da 35 linhas; sob o padrao da RODADA 1 -- duas corridas "
+        "PURAS, fronteira so na de barra normal, que e o que deixou a classe MISTA de fora -- ela da "
+        "38; e sob o padrao DESTA rodada ela da o numero composto acima. Os dois primeiros continuam "
+        "digitados porque nao ha coluna de onde tira-los, e vem nomeados como medida de qual padrao "
+        "cada um e. As ocorrencias sao o texto de exemplo de caminho de rede no "
+        "tutorial, `C:\\Windows` em dois scripts de empacotamento, o texto de exemplo do campo de "
+        "pasta na tela, os caminhos sinteticos do classificador de destino e da rota de pasta, o "
+        "caminho de exemplo do pacote do Power Query, a URL de LOOPBACK que o roteiro de ponta a ponta "
+        "espera na saida do servidor -- dita por forma: esquema de URL dentro de um literal de regex do "
+        "JavaScript, onde a convencao manda escapar cada barra normal e a corrida sai MISTA --, e as "
+        "cenas que medem a propria sonda. Padrao "
+        "generico sobre isso gritaria no legitimo e acabaria desligado, que e o mesmo motivo de "
+        "`.venv` estar fora do congelado. "
+        "O FURO ENCOLHEU DE NOVO, e o texto diz o tamanho de agora: caminho com letra de unidade e "
+        "caminho de rede passaram a ter pino NAS DUAS PORTAS -- o portao de commit os reprova antes "
+        "de o commit existir, com permitido declarado por arquivo, e o inventario acima reprova linha "
+        f"nova dentro dos {arquivos} arquivos permitidos. O que sobra sem testemunha nenhuma e so a "
+        "forma sem letra de unidade. "
+        "Condicao de saida: nao sai -- a deteccao generica de nome nu nao existe sem reprovar o "
+        "legitimo."
+    )
+
+
+FURO_DO_NOME_NU_DE_PASTA = _texto_do_furo_do_nome_nu()
+
+
+def test_a_contagem_do_furo_sai_da_coluna_e_nao_de_numero_digitado():
+    """EIXO: mexer na coluna do inventario move a frase do furo junto, sem ninguem lembrar.
+
+    Motivo esperado, se falhar: ou a frase voltou a carregar numero DIGITADO, ou ela deixou de sair
+    do montador. `sum()` dentro de uma f-string prova que alguem escreveu uma soma, nao que ela soma
+    a coluna certa -- e o modo de falhar que sobraria sem este caso e o pior de todos: frase com
+    numero errado que PARECE derivada, e que por parecer derivada ninguem mais confere. Este numero
+    ja saiu errado tres vezes neste mesmo texto (22, 35, e 35 contra uma coluna de 38).
+
+    O caso chama `_texto_do_furo_do_nome_nu`, que e o MESMO montador de que a constante publica sai
+    -- reimplementar a f-string aqui provaria esta funcao a si mesma, e seria verde cego.
+    """
+    real = sum(quantas for quantas, _motivo in CAMINHO_ABSOLUTO_LEGITIMO.values())
+
+    # Copia com a coluna alterada. O acrescimo e escolhido para que os dois totais sejam
+    # DISTINGUIVEIS: nenhum e substring do outro, senao a segunda metade da asercao nao pegaria nada.
+    alvo = "tests/test_identidade_auditoria.py"
+    quantas, motivo = CAMINHO_ABSOLUTO_LEGITIMO[alvo]
+    copia = dict(CAMINHO_ABSOLUTO_LEGITIMO)
+    copia[alvo] = (quantas + 433, motivo)
+    novo = sum(q for q, _m in copia.values())
+    assert str(novo) not in str(real) and str(real) not in str(novo), (
+        f"os dois totais ({real} e {novo}) precisam ser distinguiveis para esta asercao valer"
+    )
+
+    frase = _texto_do_furo_do_nome_nu(copia)
+
+    # Metade 1: a frase traz o valor NOVO.
+    assert str(novo) in frase, (
+        f"a coluna somaria {novo} e a frase do furo nao diz esse numero. Ou a frase parou de sair da "
+        "coluna, ou ela voltou a carregar numero digitado."
+    )
+    # Metade 2, e e esta que pega o defeito: o valor REAL nao sobrou ao lado do derivado. So a
+    # metade 1 deixaria passar texto carregando os dois numeros -- frase antiga mantida ao lado da
+    # derivada, sufixo colado --, que e exatamente como este defeito sobreviveu as duas correcoes
+    # anteriores.
+    assert str(real) not in frase, (
+        f"a frase composta sobre a coluna alterada ainda carrega o total real ({real}). Numero "
+        "digitado sobrando ao lado do derivado e o modo de falhar que este caso existe para pegar."
+    )
+    # E a constante publica continua sendo a composicao do inventario DE VERDADE.
+    assert FURO_DO_NOME_NU_DE_PASTA == _texto_do_furo_do_nome_nu(CAMINHO_ABSOLUTO_LEGITIMO)
+    assert str(real) in FURO_DO_NOME_NU_DE_PASTA
 
 
 def test_o_inventario_de_caminho_absoluto_esta_medido_arquivo_por_arquivo():
@@ -964,6 +1120,40 @@ def test_o_inventario_de_caminho_absoluto_esta_medido_arquivo_por_arquivo():
 # Cada cena diz o VEREDITO ESPERADO E O MOTIVO, e nao um booleano: cena que reprova pelo rotulo
 # errado conta como cena que nao reprova. Foi assim que a forma de unidade nua ficou tres rodadas
 # "coberta" -- o portao reprovava alguma coisa em volta, e ninguem olhou qual rotulo era.
+# O ALFABETO DA MEDIDA NAO E ESCRITO: ele sai de `chr()`, e a premissa de cada cena e afirmada ANTES
+# de a cena servir. Alfabeto de medicao escrito como literal atravessa shell, arquivo e captura de
+# tela e chega adulterado -- a sonda da propria auditoria dirigida foi corrompida assim nesta rodada.
+# Entao as cenas de corrida MISTA montam o separador de `chr()` e conferem o byte, e a conferencia
+# REPROVA em vez de medir errado.
+BARRA_INVERTIDA = chr(92)
+BARRA_NORMAL = chr(47)
+assert ord(BARRA_INVERTIDA) == 92 and ord(BARRA_NORMAL) == 47, (
+    "o alfabeto da medida chegou adulterado: `chr()` nao devolveu os bytes 92 e 47"
+)
+
+
+def _corrida(*separadores: str) -> str:
+    """Uma corrida de separadores montada de `chr()`, com a premissa afirmada antes de servir.
+
+    Cena montada com byte que nao e separador mediria outra coisa calada, e e assim que uma bateria
+    fica verde sem exercitar o caminho que ela promete medir.
+    """
+    assert separadores, "corrida vazia: a cena nao teria separador nenhum"
+    assert all(c in (BARRA_INVERTIDA, BARRA_NORMAL) for c in separadores), (
+        "cena montada com byte que nao e separador de caminho"
+    )
+    return "".join(separadores)
+
+
+def _mista(*separadores: str) -> str:
+    """Uma corrida MISTA, que so serve se de fato tiver os DOIS bytes."""
+    corrida = _corrida(*separadores)
+    assert BARRA_INVERTIDA in corrida and BARRA_NORMAL in corrida, (
+        "a corrida que esta cena chama de MISTA nao tem os dois bytes; ela mediria uma corrida pura"
+    )
+    return corrida
+
+
 CENAS_DE_CAMINHO_ABSOLUTO = (
     # As quatro que o portao DEIXAVA PASSAR ate esta rodada, e que sao a forma dos dois incidentes.
     (r"guardada em D:\Pasta-de-dados\13_Conjunto_Qualquer.", "caminho absoluto de unidade",
@@ -1005,6 +1195,57 @@ CENAS_DE_CAMINHO_ABSOLUTO = (
     (r'"class C:\n    PADRAO = x\n"', None,
      "fonte Python sintetico dentro de uma string: `C:` seguido de `\\n` nao e caminho de unidade, e "
      "e por isso que o padrao exige dois caracteres de nome depois da barra"),
+    # AS CENAS COLADAS, que esta rodada passou a pegar. Ate o aperto da ancora as tres PASSAVAM: `\b`
+    # exigia fronteira de palavra antes da letra de unidade, e alfanumerico grudado nela apagava o
+    # padrao com o caminho inteiro legivel. E a forma que a auditoria dirigida de 2026-12-15 mediu na
+    # saida de OCR, e ela vale igual dentro de arquivo versionado.
+    (r"livre9D:\Pasta-exemplo\sub", "caminho absoluto de unidade",
+     "DIGITO colado na letra de unidade: a forma exata da corrupcao medida, e a que motivou o aperto"),
+    (r"abcD:\Pasta-exemplo\sub", "caminho absoluto de unidade",
+     "LETRA colada na letra de unidade: mesma classe, sem depender de o vizinho ser digito"),
+    (r"nome_7E:\Pasta-exemplo\Contabil", "caminho absoluto de unidade",
+     "colado depois de sublinhado e digito: `\\b` tambem nao via esta, porque sublinhado e de palavra"),
+    # AS CENAS DE CORRIDA MISTA, que esta rodada devolveu a cobertura.
+    #
+    # ACHADO DA AUDITORIA DIRIGIDA: entre a base desta branch e o head da rodada 1, a corrida de
+    # separadores que aceitava as duas barras MISTURADAS na mesma corrida virou duas alternativas de
+    # corrida PURA -- so barra invertida, ou so barra normal --, e com isso a classe de corrida MISTA
+    # saiu da cobertura do portao INTEIRO. Nao era vazamento presente: nas duas arvores, o conjunto de
+    # linhas do padrao velho menos o conjunto do novo dava ZERO linha. Era cobertura do instrumento, e
+    # e por isso que bloqueia antes de mesclar e nao depois.
+    #
+    # AS DUAS ORDENS, e nao uma: a corrida e mista nos dois sentidos, e cobrir so uma ordem deixaria a
+    # outra metade da classe de fora sem ninguem ver. A premissa de cada cena -- que o separador
+    # montado e mesmo o byte 92 ou o 47, e que a corrida dita MISTA tem os DOIS -- e afirmada em
+    # `_mista` antes de a cena servir.
+    ("BASE = " + chr(39) + "D:" + _mista(BARRA_INVERTIDA, BARRA_NORMAL) + "Pasta-exemplo" + chr(39),
+     "caminho absoluto de unidade",
+     "corrida MISTA na ordem invertida-normal, unidade NAO colada: o padrao da base reprovava esta "
+     "cena, o head da rodada 1 a deixava passar, e e essa a regressao que este conserto desfaz"),
+    ("BASE = " + chr(39) + "D:" + _mista(BARRA_NORMAL, BARRA_INVERTIDA) + "Pasta-exemplo" + chr(39),
+     "caminho absoluto de unidade",
+     "corrida MISTA na ordem normal-invertida, unidade NAO colada: a mesma classe no outro sentido, "
+     "que uma alternativa de uma ordem so deixaria de fora"),
+    ("total9D:" + _mista(BARRA_INVERTIDA, BARRA_NORMAL) + "Pasta-exemplo",
+     "caminho absoluto de unidade",
+     "corrida MISTA com a unidade COLADA: os dois eixos ao mesmo tempo, que e o cruzamento em que a "
+     "cobertura se perdeu. A alternativa que contem barra invertida nao tem retrovisor NENHUM, entao "
+     "no eixo da cola os 63 bytes de palavra sao UMA classe indistinguivel ao veredito, e esta cena "
+     "representa a classe toda e nao um caso"),
+    ("total9D:" + _mista(BARRA_NORMAL, BARRA_INVERTIDA) + "Pasta-exemplo",
+     "caminho absoluto de unidade",
+     "corrida MISTA colada na outra ordem: fecha o cruzamento dos dois eixos nos dois sentidos, e sem "
+     "ela a metade normal-invertida do cruzamento ficaria sem cena"),
+    ("const m = String(d).match(/http:" + _mista(BARRA_INVERTIDA, BARRA_NORMAL,
+                                                BARRA_INVERTIDA, BARRA_NORMAL) + "loopback/)",
+     "caminho absoluto de unidade",
+     "corrida MISTA de comprimento 4 PRODUZIDA POR CONVENCAO: dentro de um literal de expressao "
+     "regular do JavaScript cada barra normal se escreve escapada, e a convencao do JSON faz o mesmo, "
+     "entao o esquema de URL chega ao padrao como letra colada mais dois-pontos mais quatro "
+     "separadores misturados. Esta e a forma do CUSTO medido deste conserto -- a entrada de "
+     "`frontend/e2e/jornada.mjs` no permitido --, e e ela que mostra por que a corrida mista NAO "
+     "podia herdar a condicao de saida da barra normal pura: a mista tem custo de URL ESCAPADA, e "
+     "nao de URL"),
 )
 
 # O QUE O PADRAO NOVO NAO VE, medido e com condicao de saida -- lacuna declarada, nao frase de
@@ -1025,6 +1266,35 @@ FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE = {
         "casa barra de escape dobrada seguida de qualquer letra, que e a forma de 17 das 19 "
         "ocorrencias da arvore. Servidor de rede de um caractere so escapa. Condicao de saida: nao "
         "sai -- baixar o minimo reabre os 17 falsos positivos e a guarda acaba desligada."
+    ),
+    "colado com corrida PURA de barra normal": (
+        r"BASE = 'total9D:/Pasta-exemplo/sub'",
+        "A LACUNA, DITA POR CLASSE E COM OS DOIS EIXOS. "
+        "EIXO DA COLA: a alternativa que contem barra invertida nao tem retrovisor NENHUM, entao para "
+        "ela o byte anterior e irrelevante e os 256 se comportam igual. Quem parte esse eixo e a "
+        "ancora de palavra da alternativa de barra normal pura, e a particao TOTAL dos 256 bytes "
+        "mede onde: os 63 bytes de palavra -- letra, digito e sublinhado -- passam, e os outros 193 "
+        "reprovam. Os 63 sao UMA classe indistinguivel ao veredito, e nao 63 casos: as tres cenas "
+        "coladas da bateria sao tres REPRESENTANTES do mesmo caso, e nao tres formas, e dizer 'das 4 "
+        "formas coladas medidas, 3 reprovam e 1 escapa' contava representantes como se fossem "
+        "classes. "
+        "EIXO DO SEPARADOR: cruzado com a cola ha TRES classes de corrida -- pura de barra invertida, "
+        "pura de barra normal, e MISTA. Antes deste conserto DUAS escapavam: esta, declarada, e a "
+        "mista, que nao estava declarada em lugar nenhum -- e foi esse o achado que bloqueou a rodada "
+        "1 da PR. Depois dele sobra UMA, que e esta. "
+        "Condicao de saida, e ela vale SO para esta classe: a ancora teve de ficar na alternativa de "
+        "barra normal pura porque sem ela o padrao casa esquema de URL -- a ultima letra do esquema "
+        "ocupa o lugar da letra de unidade, e as duas barras normais depois dos dois-pontos sao a "
+        "corrida. Medido no head final desta rodada, tirar a ancora das duas alternativas custa 155 "
+        "linhas novas em 24 arquivos sobre os 195 de texto, das quais 154 sao esquema de URL (128 so "
+        "no manifesto do npm) e UMA e a cena desta propria entrada -- isto e, a unica forma de fechar "
+        "esta classe hoje tambem acende em toda URL do repositorio. Nao sai enquanto for assim: furo "
+        "declarado com numero vale mais que guarda que grita no legitimo e acaba desligada. "
+        "E A MISTA NAO HERDAVA ESTA CONDICAO, nem a favor nem contra, e e essa a correcao desta "
+        "rodada: corrida mista TAMBEM tem custo de URL, mas de URL ESCAPADA -- uma linha, em "
+        "`frontend/e2e/jornada.mjs`, adjudicada no permitido. Custo de uma entrada e custo pago; "
+        "custo de 128 linhas de manifesto e guarda desligada. Foi por tratar os dois como o mesmo "
+        "custo que a classe mista saiu da cobertura carregando a condicao de saida da classe vizinha."
     ),
 }
 
@@ -1061,8 +1331,30 @@ def test_a_bateria_do_caminho_absoluto_mede_as_duas_pontas():
     )
     # A BATERIA TEM DE TER OLHADO dos dois lados: so reprovacoes mede um padrao largo demais, e so
     # aprovacoes mede um padrao morto.
-    assert sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is not None) >= 11
-    assert sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is None) >= 5
+    # O PISO SOBE JUNTO COM AS CENAS NOVAS, e e por isso que ele nao e decorativo: piso que fica
+    # parado deixa apagar uma cena sem ninguem ver. Ele subiu de 11 para 14 quando as tres cenas
+    # COLADAS entraram, e desta rodada vai a 19 com as CINCO cenas de corrida MISTA -- as duas ordens
+    # sem cola, as duas ordens com cola, e a corrida de comprimento 4 produzida por convencao de
+    # escape. O piso das que passam continua em 5.
+    reprovam = sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is not None)
+    passam = sum(1 for _, e, _ in CENAS_DE_CAMINHO_ABSOLUTO if e is None)
+    assert reprovam >= 19, (
+        f"a bateria tem {reprovam} cena(s) que reprovam e o piso desta rodada e 19. Cena apagada sem "
+        "o piso descer junto e exatamente o que o piso existe para pegar."
+    )
+    assert passam >= 5, (
+        f"a bateria tem {passam} cena(s) que passam e o piso e 5. So reprovacoes mede um padrao largo "
+        "demais, e padrao que grita no legitimo acaba desligado."
+    )
+    # E a bateria tem de ter medido as DUAS ORDENS da corrida mista: cobrir so uma ordem deixa metade
+    # da classe de fora, e metade de classe coberta apresentada como classe e a forma deste defeito.
+    mistas = [m for cena, e, m in CENAS_DE_CAMINHO_ABSOLUTO
+              if e is not None and BARRA_INVERTIDA in cena and BARRA_NORMAL in cena]
+    assert len(mistas) >= 5, (
+        f"so {len(mistas)} cena(s) de corrida MISTA reprovam, e a classe tem dois eixos (ordem e "
+        "cola) mais a forma produzida por convencao de escape. Faltando uma, a classe volta a ficar "
+        "meio coberta -- que e o achado que bloqueou a rodada 1."
+    )
 
 
 def test_o_furo_do_caminho_absoluto_esta_declarado_e_medido():
@@ -1126,20 +1418,38 @@ def test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada():
     Permitido largo demais e falha aberta, e falha aberta e pior que guarda ausente -- a pessoa que
     ve o arquivo na lista acredita que ele foi pensado.
 
-    Dez arquivos ganharam permissao para carregar caminho absoluto de unidade nesta rodada. Nenhum
-    deles tem motivo para ficar cego a caminho de usuario, a caminho de Linux ou a pasta de
-    workspace, e este caso afirma isso ARQUIVO POR ARQUIVO em vez de confiar no desenho.
+    QUAIS ENTRADAS ESTE CASO MEDE, dito por ESTRUTURA e nao por digito: ele mede as entradas de
+    `CAMINHO_ABSOLUTO_PERMITIDO` que NAO estao tambem em `CAMINHO_DE_MAQUINA_PERMITIDO`, e PULA as da
+    intersecao -- nessas o portao e cego aos dois rotulos congelados, entao medir reabertura dentro
+    delas nao mediria nada. Os dois numeros nao sao escritos em lugar nenhum desta docstring: eles sao
+    COMPOSTOS no corpo, das proprias listas, e afirmados contra a contagem do laco. Esta e a quarta
+    vez que um numero desta familia envelhece neste arquivo, e f-string como primeira instrucao nao
+    vira docstring -- `__doc__` sairia `None` --, entao aqui fica a estrutura e o digito fica onde ha
+    quem o reprove.
+
+    O que prende as entradas puladas nao e este caso, e esta dito inteiro no comentario de
+    `CAMINHO_ABSOLUTO_LEGITIMO`: os rotulos derivados, que nao tem permitido nenhum, e a contagem
+    exata por arquivo em dois inventarios independentes, os dois fechando no head.
     """
     from pathlib import Path as _Path
 
-    from guard_commit import CAMINHO_ABSOLUTO_PERMITIDO, check_content
+    from guard_commit import (CAMINHO_ABSOLUTO_PERMITIDO, CAMINHO_DE_MAQUINA_PERMITIDO,
+                              check_content)
 
     raiz = _Path(__file__).resolve().parents[1]
     reabertas = []
+    medidos: set[str] = set()
+    pulados: set[str] = set()
+    cenas_medidas = 0
     for arquivo in sorted(CAMINHO_ABSOLUTO_PERMITIDO):
+        if arquivo in CAMINHO_DE_MAQUINA_PERMITIDO:
+            # ja tinha permissao declarada e contada no outro inventario: o portao e cego aos dois
+            # rotulos congelados dentro dele, entao nao ha reabertura para medir aqui.
+            pulados.add(arquivo)
+            continue
+        medidos.add(arquivo)
         for cena, rotulo in FORMAS_VAZADAS_QUE_NAO_PODEM_REABRIR:
-            if arquivo in __import__("guard_commit").CAMINHO_DE_MAQUINA_PERMITIDO:
-                continue  # este arquivo ja tinha permissao declarada e contada no outro inventario
+            cenas_medidas += 1
             medido = check_content(cena, arquivo, raiz)
             if medido != rotulo:
                 reabertas.append((arquivo, rotulo, medido))
@@ -1147,6 +1457,40 @@ def test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada():
         "permitido de caminho absoluto que REABRIU uma forma vazada (arquivo, esperado, medido):\n"
         + "\n".join(f"  {a}: esperado {e!r}, medido {d!r}" for a, e, d in reabertas)
     )
+
+    # A AFIRMACAO QUE SUBSTITUIU O "SETE DE DEZ" DIGITADO, e ela e contra as PROPRIAS listas: o laco
+    # conta quantas entradas mediu e quantas pulou, e as duas contagens tem de bater com a particao
+    # das duas listas. Numero digitado numa frase envelhece calado; numero composto reprova quando
+    # mente. Os digitos aparecem SO na mensagem de assercao, que so e montada quando ja falhou.
+    de_fora = set(CAMINHO_ABSOLUTO_PERMITIDO) - set(CAMINHO_DE_MAQUINA_PERMITIDO)
+    intersecao = set(CAMINHO_ABSOLUTO_PERMITIDO) & set(CAMINHO_DE_MAQUINA_PERMITIDO)
+    assert medidos == de_fora, (
+        f"o laco mediu {len(medidos)} entrada(s) e as de fora da intersecao sao {len(de_fora)}. "
+        f"Medidas e nao esperadas: {sorted(medidos - de_fora)}; esperadas e nao medidas: "
+        f"{sorted(de_fora - medidos)}."
+    )
+    assert pulados == intersecao, (
+        f"o laco pulou {len(pulados)} entrada(s) e a intersecao das duas listas tem {len(intersecao)}. "
+        f"Puladas e nao esperadas: {sorted(pulados - intersecao)}; esperadas e nao puladas: "
+        f"{sorted(intersecao - pulados)}."
+    )
+    assert len(medidos) + len(pulados) == len(CAMINHO_ABSOLUTO_PERMITIDO), (
+        f"{len(medidos)} medidas mais {len(pulados)} puladas nao fecham as "
+        f"{len(CAMINHO_ABSOLUTO_PERMITIDO)} entradas do permitido. A particao tem de ser TOTAL: "
+        "entrada que nao cai num dos dois lados fica sem ninguem a conferir."
+    )
+    # E O LACO TEM DE TER OLHADO: zero cenas medidas passaria vazio por nao ter exercitado o caminho.
+    assert cenas_medidas == len(medidos) * len(FORMAS_VAZADAS_QUE_NAO_PODEM_REABRIR), (
+        f"o laco rodou {cenas_medidas} cena(s) e deveria rodar "
+        f"{len(medidos) * len(FORMAS_VAZADAS_QUE_NAO_PODEM_REABRIR)} "
+        f"({len(medidos)} entradas medidas x {len(FORMAS_VAZADAS_QUE_NAO_PODEM_REABRIR)} formas "
+        "vazadas). Cena que nem alcanca o caminho que diverge fica verde cega para sempre."
+    )
+    assert medidos and pulados, (
+        "um dos dois lados da particao ficou vazio: com `medidos` vazio este caso nao mede nada, e "
+        "com `pulados` vazio as duas listas se fundiram sem ninguem ver."
+    )
+
     # E o controle positivo do proprio permitido: a forma permitida PASSA no arquivo declarado e
     # REPROVA em qualquer outro. Permissao que valesse em toda parte nao seria permissao.
     declarado = sorted(CAMINHO_ABSOLUTO_PERMITIDO)[0]
