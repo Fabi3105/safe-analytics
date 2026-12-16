@@ -16,7 +16,10 @@ Z95 = 1.96
 RECENT = 3
 MIN_MONTHS = 6
 YEAR_MONTHS = 15
-MONTHS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+# `MONTHS` SAIU NA PR D DO PASSO 7, e a saida e medida: o unico consumidor dela era `_label`, que
+# montava "out a dez/2026" por f-string, e esse texto passou a sair do catalogo (`periodo.mes.NN`).
+# Tabela sem consumidor e peso morto, e peso morto e porta de tras -- bastaria alguem voltar a ler
+# dela para o nome do mes nascer fora do catalogo de novo, sem nenhuma varredura olhando.
 # A LEGENDA DA MARGEM, nas DUAS formas desde a PR D do passo 7: a constante continua congelada em
 # portugues (ela e o texto GRAVADO de quem nao regenerar) e a CHAVE e de onde a renderizacao por
 # idioma a tira. As duas sao conferidas uma contra a outra por igualdade em
@@ -46,9 +49,8 @@ def _mes(iso: str, com_ano: bool) -> dict:
     """Um mes como ESPECIFICACAO: `out` sozinho, ou `out/2026` quando o ano precisa aparecer.
 
     O ANO E NUMERO SEM AGRUPAMENTO, como em `negocio._month`: `2.026` nao e ano em lingua nenhuma. A
-    chave do mes e a mesma do periodo (`periodo.mes.NN`) -- duas tabelas de nome de mes no catalogo
-    seriam duas fontes para a mesma escolha, e `MONTHS` continua aqui so porque `complete_period`
-    grava o `rotulo` do periodo no cofre.
+    chave do mes e a mesma do periodo (`periodo.mes.NN`): duas tabelas de nome de mes no catalogo
+    seriam duas fontes para a mesma escolha.
     """
     mes = mensagens.especificacao(f"{CHAVE_DO_MES}{iso[5:7]}")
     if not com_ano:

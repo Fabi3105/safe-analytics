@@ -300,12 +300,13 @@ RECORTE_MEDIDO = {
     #
     # 6 -> 7 na PR D: `indicadores.py` entrou com `windows` e as auxiliares da JANELA DA COMPARACAO,
     # que ate `62c7703` era f-string em portugues e que o pseudo-idioma contava na classe (v). Os
-    # nomes subiram de 70 para 98 porque `negocio.py` ganhou o texto de painel (`build_panels`,
+    # nomes subiram de 70 para 97 porque `negocio.py` ganhou o texto de painel (`build_panels`,
     # `_panel`, `_com_visual`, `_lower`, `_seasonal_projection` e seis constantes), `nivel.py` ganhou
     # os tres construtores de painel, `report.py` ganhou `_texto_do_tema` com a constante da chave, e
-    # `indicadores.py` entrou inteiro com onze nomes.
+    # `indicadores.py` entrou com dez nomes -- a tabela `MONTHS` dele SAIU do produto na mesma PR, por
+    # ficar sem consumidor quando o nome do mes passou a vir do catalogo.
     "modulos": 7,
-    "nomes": 98,                 # funcoes e constantes declaradas em RECORTE
+    "nomes": 97,                 # funcoes e constantes declaradas em RECORTE
     "funcoes_de_conclusao": 12,  # derivadas: as que chamam `_finding`
     "chamadas_de_conclusao": 15, # tres delas chamam duas vezes
     "fecho_do_relatorio": 38,    # derivado de build_pdf/build_docx dentro de report.py
@@ -319,11 +320,13 @@ RECORTE_MEDIDO = {
 # `nivel.py` inteiro na PR A2 -- os 160 a mais sao quase todos IDENTIFICADOR e FRAGMENTO DE SQL
 # (`choose_measures`, `_cross_sql` e `_within_pair` montam consulta), e nao prosa: a classe de prosa
 # que entrou sao as DUAS metades do titulo do painel de apoio do foco, declaradas uma a uma.
-# 1630 na PR D, com `negocio.build_panels`/`_panel`, `nivel.level_panels` e `indicadores.windows` no
-# recorte: os 458 a mais sao quase todos IDENTIFICADOR e FRAGMENTO DE SQL (as consultas de painel, que
+# 1618 na PR D, com `negocio.build_panels`/`_panel`, `nivel.level_panels` e `indicadores.windows` no
+# recorte: os 446 a mais sao quase todos IDENTIFICADOR e FRAGMENTO DE SQL (as consultas de painel, que
 # sao a maior parte desses tres corpos). A prosa que entrou virou CHAVE, nao DECLARADO -- e e esse o
-# ponto da PR; o unico declarado novo sao os quatro rotulos de faixa de atraso que o SQL escreve.
-LITERAIS_MEDIDOS = 1630
+# ponto da PR; o unico declarado novo sao os quatro rotulos de faixa de atraso que o SQL escreve. Os
+# doze nomes de mes de `indicadores.MONTHS` NAO estao entre eles: a tabela saiu do produto na mesma PR,
+# por ter ficado sem consumidor.
+LITERAIS_MEDIDOS = 1618
 
 
 def _por_classe() -> dict[str, int]:
@@ -342,7 +345,10 @@ CLASSES_MEDIDAS = {
     # agora citam. DECLARADO sobe quatro, que sao os rotulos de faixa de atraso escritos pelo SQL, e
     # cai dois, que sao as metades do titulo do painel de nivel que viraram chave.
     TECNICO: 947,
-    VALOR: 87,
+    # 87 -> 75 com a saida de `indicadores.MONTHS`: os doze nomes de mes dela COINCIDIAM com o valor de
+    # `periodo.mes.NN` no catalogo, e por isso caiam nesta classe e nao em TECNICO. Com a tabela fora do
+    # produto, eles saem do recorte inteiro.
+    VALOR: 75,
     SQL: 224,
     CHAVE: 280,
     DECLARADO: 45,

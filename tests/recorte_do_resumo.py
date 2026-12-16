@@ -125,7 +125,7 @@ RECORTE: dict[str, tuple[str, ...]] = {
     # classe (v). As constantes entram junto porque GUARDAM chave de catalogo -- o mesmo motivo de
     # `report.CHAVES_DO_CABECALHO`. `MONTHS` entra porque ela e a tabela de nome de mes que o catalogo
     # substituiu e que `complete_period` ainda usa para o `rotulo` GRAVADO do periodo.
-    "indicadores.py": ("windows", "_label", "_label_mensagens", "_mes", "MONTHS", "MARGIN_CAPTION",
+    "indicadores.py": ("windows", "_label", "_label_mensagens", "_mes", "MARGIN_CAPTION",
                        "CHAVE_DA_MARGEM", "CHAVE_DA_JANELA", "CHAVE_DO_INTERVALO", "CHAVE_DO_MES",
                        "CHAVE_DO_MES_COM_ANO"),
 }

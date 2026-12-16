@@ -1268,10 +1268,11 @@ ALCANCE_DO_PSEUDO = {
     # 51 -> 53 no passo 7: `sigilo.protect_view` e a constante da chave dela entraram no recorte.
     # 53 -> 70 na PR A2: `nivel.py` entrou inteiro (dez corpos do fecho, quatro funcoes chamadas de
     # fora do modulo e tres constantes de chave).
-    # 70 -> 98 na PR D: o texto de painel entrou -- `negocio.build_panels`/`_panel`/`_com_visual` e
+    # 70 -> 97 na PR D: o texto de painel entrou -- `negocio.build_panels`/`_panel`/`_com_visual` e
     # seis constantes, os tres construtores de painel de `nivel.py`, `report._texto_do_tema` com a
-    # constante da chave, e o modulo `indicadores.py` inteiro, com onze nomes.
-    "funcoes_do_recorte": 98,
+    # constante da chave, e `indicadores.py` com dez nomes (a tabela `MONTHS` dele saiu do produto na
+    # mesma PR, por ter ficado sem consumidor).
+    "funcoes_do_recorte": 97,
     # 31 -> 32 no passo 7: `sigilo.protect_view` entrou no recorte e o rastreio o ve, porque o servico
     # o CHAMA em toda geracao. O alcance aqui e de CHAMADA: nenhuma base do golden liga o minimo de
     # grupo (`minimo_celula`), entao `protect_view` devolve a copia de exibicao na primeira linha e a

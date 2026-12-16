@@ -35,15 +35,17 @@ DE ONDE VEM CADA LADO DA COMPARACAO (a regra das testemunhas, que esta serie ja 
      chamando `build_panels`/`level_panels` no head. Foi exatamente isso -- sintetizar o lado
      "antigo" chamando o produto de hoje -- que fez a primeira testemunha da PR A1 comparar dois
      caminhos de leitura do mesmo head, ficar verde e nao provar nada.
-  2. CANARIO DE CORRUPCAO COM CONTAGEM DE ACERTOS, e o contador mora NO CAMINHO DO PRODUTO: a cena
-     instala um dicionario de rotulos que devolve a sentinela e CONTA dentro do proprio `get`, que e
-     o metodo que a f-string do sitio chama. Na PR A2 o contador era incrementado pelo teste logo
+  2. CANARIO DE CORRUPCAO COM CONTAGEM DE ACERTOS, e o contador mora NO CAMINHO DO PRODUTO. SAO DOIS,
+     e cada um diz o que pega: o de ROTULO instala um dicionario de rotulos cujo `get` devolve a
+     sentinela e CONTA -- e o metodo que a resolucao de `col_*` executa; o de CATALOGO instala um mapa
+     de mensagens cujo `get` conta -- e o metodo que `mensagens.t` executa, que e o sitio que o produto
+     passou a consultar no commit do conserto. Na PR A2 o contador era incrementado pelo TESTE logo
      depois de instalar o patch, e `acertos > 0` virou tautologia que media o patch CARREGAR e nunca
-     CASAR.
+     CASAR; aqui nenhum teste incrementa nada.
   3. CONTAGEM SAUDAVEL PINADA POR IGUALDADE, nunca `> 0`. `> 0` nao distingue "casou o que tinha de
-     casar" de "casou alguma coisa", e e a contagem exata que torna o zero legivel. A cena deformada
-     e CASO PROPRIO (`test_a_cena_deformada_nao_casa_folha_nenhuma`) e afirma o zero, e a mensagem
-     do aborto acusa A CENA, nunca o produto.
+     casar" de "casou alguma coisa", e e a contagem exata que torna o zero legivel. CADA canario tem
+     CASO PROPRIO para a cena deformada, afirmando o zero, e a mensagem do aborto acusa A CENA, nunca
+     o produto.
   4. A CENA E ESCRITA NA FORMA QUE O PRODUTO USA DE VERDADE, resolvida LENDO O SITIO. Aqui o sitio e
      f-string com rotulo de coluna dentro (`negocio.build_panels`, na `indicator("vendas", ...)`),
      entao a cena corrompe o dicionario que AQUELA f-string le. E MEDIDO que a cena so acende com a
