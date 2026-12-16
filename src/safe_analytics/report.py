@@ -40,7 +40,7 @@ from . import sigilo
 from .mensagens import t
 from .acompanhamento import change, target_status, target_text, value_of
 from .analysis import chart_series, clean_visual, donut_slices, is_number, resolve_chart
-from .brand import CYAN, NAVY, SIGNATURE, mark_png
+from .brand import CYAN, NAME, NAVY, mark_png
 
 DONUT_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 
@@ -55,6 +55,30 @@ DEFAULT_THEME = {
     "empresa": "", "titulo": t("resumo.tema.titulo"), "autor": "", "rodape": t("resumo.tema.rodape"),
     "cor_primaria": "#1c5cab", "cor_secundaria": "#52514e", "logo": None, "modelo_docx": None,
 }
+# O PREFIXO DAS CHAVES DO TEMA. O padrao de `DEFAULT_THEME` sai delas, e e a IGUALDADE com elas que
+# decide, na leitura, se o valor gravado e o padrao (e entao resolve pelo idioma) ou e autoral.
+CHAVE_DO_TEMA = "resumo.tema."
+
+
+def _texto_do_tema(theme: dict, campo: str, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """O titulo ou o rodape do tema, resolvido pelo idioma SO quando o valor gravado e o padrao.
+
+    A DECISAO DO DONO, de 2026-12-15: tema editado e AUTORAL e sai byte a byte como esta gravado --
+    resolver o titulo de um cliente pelo idioma da analise mudaria a identidade dele. O padrao, nao:
+    ele nasce do catalogo (`DEFAULT_THEME`), e depois da primeira edicao de QUALQUER campo do tema o
+    portugues padrao fica persistido em `vault["tema"]`. Entao a comparacao e com o padrao PORTUGUES,
+    e nao com o padrao do idioma de saida: o que esta gravado foi gravado em portugues.
+
+    ESTA LEITURA NAO GRAVA NADA. `vault["tema"]` nao e tocado, e `save_theme` nao muda -- quem afirma
+    isso lendo o cofre antes e depois da geracao e
+    `tests/test_texto_de_painel_por_idioma.py`, nos dois ramos.
+    """
+    gravado = theme.get(campo) or ""
+    if gravado == t(f"{CHAVE_DO_TEMA}{campo}", formato.IDIOMA_PADRAO):
+        return t(f"{CHAVE_DO_TEMA}{campo}", idioma)
+    return gravado
+
+
 MAX_TABLE_ROWS = 15
 MAX_CONCLUSIONS = 5
 MAX_INVESTIGATIONS = 20
@@ -933,7 +957,7 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False,
         return item
 
     story: list = [Spacer(1, 4.2 * cm)]
-    story.append(Paragraph(escape(theme["titulo"]), title))
+    story.append(Paragraph(escape(_texto_do_tema(theme, "titulo", idioma)), title))
     story.append(Paragraph(escape(doc["nome"]), h1))
     story += [Paragraph(escape(line), body) for line in _credit_lines(theme, idioma)]
     executive = _executive(doc, idioma)
@@ -1035,14 +1059,14 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False,
             if (item.get("painel") or {}).get("sql"):
                 story.append(KeepTogether([Paragraph(escape(f"Aprofundamento: {item['pergunta']}"), h2), Paragraph(escape(item["painel"]["sql"]), mono), Paragraph(f"SHA-256: {escape(str((item.get('resultado') or {}).get('sha256')))}", mono)]))
 
-    footer = theme.get("rodape") or ""
+    footer = _texto_do_tema(theme, "rodape", idioma)
 
     def on_page(canvas, document):
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.HexColor("#52514e"))
         canvas.drawImage(ImageReader(io.BytesIO(mark_png(128))), 2 * cm, 0.95 * cm, width=0.45 * cm, height=0.45 * cm, mask="auto")
-        canvas.drawString(2.6 * cm, 1.1 * cm, SIGNATURE)
+        canvas.drawString(2.6 * cm, 1.1 * cm, t("marca.assinatura", idioma, dado_produto=NAME))
         canvas.drawCentredString(A4[0] / 2, 1.1 * cm, footer)
         canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, t("resumo.rodape.pagina", idioma, num_numero=str(document.page)))
         canvas.restoreState()
@@ -1075,7 +1099,7 @@ def build_pdf(doc: dict, theme: dict, output: Path, resumo: bool = False,
         on_page(canvas, document)
 
     SimpleDocTemplate(str(output), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm, bottomMargin=1.9 * cm,
-                      title=theme["titulo"], author=theme.get("autor") or "").build(story, onFirstPage=on_cover, onLaterPages=on_page)
+                      title=_texto_do_tema(theme, "titulo", idioma), author=theme.get("autor") or "").build(story, onFirstPage=on_cover, onLaterPages=on_page)
     return output
 
 
@@ -1129,7 +1153,7 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False,
         client = masthead.cell(0, 1).paragraphs[0]
         client.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         client.add_run().add_picture(io.BytesIO(base64.b64decode(theme["logo"])), height=Cm(1.8))
-    document.add_heading(theme["titulo"], 0)
+    document.add_heading(_texto_do_tema(theme, "titulo", idioma), 0)
     document.add_heading(doc["nome"], 1)
     for line in _credit_lines(theme, idioma):
         document.add_paragraph(line)
@@ -1174,7 +1198,7 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False,
             note.runs[0].font.size = Pt(8)
             stamp = document.add_paragraph(t("resumo.hash_da_fonte", idioma, cod_hash=doc["resultado"]["fonte_hash"], num_versao=str(doc["resultado"]["versao"])))
             stamp.runs[0].font.size = Pt(7)
-            return _save_docx(document, theme, output)
+            return _save_docx(document, theme, output, idioma)
         document.add_page_break()
     document.add_heading(t("resumo.secao.base_analisada", idioma) if executive else "Resumo", 1)
     for line in _summary_lines(doc, idioma):
@@ -1269,17 +1293,24 @@ def build_docx(doc: dict, theme: dict, output: Path, resumo: bool = False,
             digest = document.add_paragraph().add_run(f"SHA-256: {(item.get('resultado') or {}).get('sha256')}")
             digest.font.size = Pt(7.5)
 
-    return _save_docx(document, theme, output)
+    return _save_docx(document, theme, output, idioma)
 
 
-def _save_docx(document, theme: dict, output: Path) -> Path:
-    """Rodape com a assinatura e propriedades do arquivo, iguais no relatorio e no resumo."""
+def _save_docx(document, theme: dict, output: Path, idioma: str = formato.IDIOMA_PADRAO) -> Path:
+    """Rodape com a assinatura e propriedades do arquivo, iguais no relatorio e no resumo.
+
+    `idioma` CHEGA POR PARAMETRO, como em todo o caminho migrado: os tres sitios daqui (a
+    assinatura, o rodape do tema e o titulo nas propriedades do arquivo) sao os ultimos do resumo
+    que ainda imprimiam portugues gravado sem passar pelo catalogo.
+    """
     footer = document.sections[0].footer.paragraphs[0]
     footer.text = ""
     footer.add_run().add_picture(io.BytesIO(mark_png(128)), height=Cm(0.45))
-    signature = footer.add_run(f"  {SIGNATURE}" + (f"  ·  {theme['rodape']}" if theme.get("rodape") else ""))
+    rodape = _texto_do_tema(theme, "rodape", idioma)
+    signature = footer.add_run(f"  {t('marca.assinatura', idioma, dado_produto=NAME)}"
+                               + (f"  ·  {rodape}" if rodape else ""))
     signature.font.size = Pt(8)
-    document.core_properties.title = theme["titulo"]
+    document.core_properties.title = _texto_do_tema(theme, "titulo", idioma)
     document.core_properties.author = theme.get("autor") or ""
     document.save(output)
     return output

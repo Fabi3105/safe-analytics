@@ -21,7 +21,8 @@ from pathlib import Path
 
 from . import __version__, progresso
 from .acompanhamento import MAX_ALERTS, build_alerts, clean_targets
-from .analysis import CHART_TYPES, RULE_KEYS, TYPES, clean_visual, compatible_charts, default_panels, run_panel
+from .analysis import (CHART_TYPES, RULE_KEYS, TYPES, UNIT_KEYS, clean_visual,
+                       compatible_charts, default_panels, run_panel)
 from .audit import AuditLog
 from . import exportacao, jornada
 from .audit_checks import lineage, manual_changes, source_controls
@@ -295,6 +296,42 @@ def _acrescentar_texto(dossie: dict, idioma: str) -> None:
         if isinstance(item, dict):
             campo_do_rotulo, _campo_do_codigo = CAMPO_GRAVADO[enum]
             item[campo_do_rotulo + SUFIXO_DO_TEXTO] = para_documento(item, enum, idioma)
+
+
+# Os campos do irmao `mensagens` de um painel, na ordem em que `negocio._panel` os grava.
+CAMPOS_DO_IRMAO_DO_PAINEL = ("titulo", "legenda", "comparacao", "sufixo")
+
+
+def _irmao_de_painel(irmao) -> dict:
+    """O irmao `mensagens` de um painel, saneado: so campo conhecido e so chave que EXISTE no catalogo.
+
+    POR QUE ELE PRECISA DE SANEAMENTO, e por que o saneamento e por EXISTENCIA DE CHAVE e nao por
+    prefixo de id. `_validated_panels` roda sobre DUAS origens: o painel que o produto construiu
+    (`negocio.build_panels`, `nivel.level_panels`) e o painel que chega pela API -- `create` com
+    `paineis` e `update_panels`. Deixar o irmao passar cru da API poria no cofre uma especificacao que
+    ninguem do produto escreveu, e a leitura a renderizaria; descarta-lo sempre -- que e o que esta
+    funcao existe para consertar -- apagava o irmao de TODO painel de analise com foco escolhido, que
+    foi medido: `choose_focus` reconstruia o painel sem ele, e a superficie inteira voltava ao
+    portugues gravado sem nada ficar vermelho.
+
+    Chave inexistente faz `mensagens.render` estourar `KeyError` na LEITURA, isto e, na hora de abrir o
+    documento. Conferir a existencia aqui transforma isso em "sem irmao, vale o gravado", que e a porta
+    de tras que o produto ja tem.
+    """
+    if not isinstance(irmao, dict):
+        return {}
+    limpo: dict[str, dict] = {}
+    for campo in CAMPOS_DO_IRMAO_DO_PAINEL:
+        spec = irmao.get(campo)
+        if not isinstance(spec, dict):
+            continue
+        try:
+            chaves = mensagens.chaves_da_especificacao(spec)
+        except (AttributeError, KeyError, TypeError):
+            continue
+        if chaves and chaves <= mensagens.chaves(mensagens.IDIOMA_PADRAO):
+            limpo[campo] = spec
+    return limpo
 
 
 class Service:
@@ -698,7 +735,10 @@ class Service:
         view = {**doc, "rotulos": labels, "rotulos_personalizados": doc.get("rotulos_personalizados") or {}}
         texts = doc.get("textos") or {}
         version = (doc.get("resultado") or {}).get("versao")
-        view["paineis"] = [cls._own_panel_text({**panel, "titulo": relabel(panel["titulo"], labels)}, (texts.get("painel") or {}).get(panel["id"]), version) for panel in doc["paineis"]]
+        idioma_do_painel = mensagens.idioma_da_analise(doc)
+        view["paineis"] = [cls._own_panel_text(cls._texto_do_painel(panel, labels, idioma_do_painel),
+                                               (texts.get("painel") or {}).get(panel["id"]), version)
+                           for panel in doc["paineis"]]
         view["paineis"] = group_sections(view["paineis"])
         names = valores.merged(doc.get("rotulos_valores"))
         if names and doc.get("resultado"):
@@ -727,6 +767,41 @@ class Service:
                                "limites": cls._limites_da_analise(doc["negocio"], idioma)}
             view["conclusoes_retiradas"] = [{"id": item["id"], "titulo": item["titulo"], "painel": item.get("painel")} for item in items if item["id"] in hidden]
         return view
+
+    @staticmethod
+    def _texto_do_painel(panel: dict, labels: dict[str, str], idioma: str) -> dict:
+        """O painel como o leitor o ve: o irmao `mensagens` renderizado no idioma da analise.
+
+        ESTA E A PORTA DE TRAS DA PR D, e ela e obrigatoria pelo mesmo motivo da das conclusoes:
+        painel gravado antes desta versao nao tem o irmao, e renderizar so do irmao deixaria o titulo
+        vazio -- a tabela de indicadores abriria sem o nome dos indicadores. Entao: com irmao, o texto
+        vem do catalogo, no idioma da analise; sem irmao, vale o portugues que esta gravado.
+
+        A ORDEM E A DITADA: `col_*` resolve PRIMEIRO, dentro de `mensagens.render`, com o dicionario
+        de rotulos JA no idioma; so entao `relabel` passa sobre o titulo. Resolvido antes, `relabel`
+        nao tem nome tecnico para procurar -- e por isso ele nao precisa saber idioma nenhum. O que
+        ele ainda faz, e que importa, e o colapso de "Mediana de média de" e a caixa da primeira
+        letra, que sao regras sobre a FRASE e nao sobre o rotulo.
+
+        `prefixo` fica intocado: ele e a MOEDA, e moeda e simbolo, nao texto.
+        """
+        irmao = panel.get("mensagens") or {}
+        titulo = (mensagens.render(irmao["titulo"], idioma, rotulos=labels) if irmao.get("titulo")
+                  else panel["titulo"])
+        lido = {**panel, "titulo": relabel(titulo, labels)}
+        visual = panel.get("visual") or {}
+        # O LIMITE DE TAMANHO E O MESMO DO CAMPO GRAVADO, e isto e conserto medido e nao zelo: `legenda`
+        # cabe em 200 caracteres por `analysis.UNIT_KEYS`, e `clean_visual` TRUNCA o valor gravado nesse
+        # limite. A legenda da projecao sazonal tem 234 caracteres no catalogo -- renderizar sem o corte
+        # faria o documento imprimir MAIS texto do que `62c7703` imprimia, que e mudanca de portugues
+        # entrando por uma porta que nenhuma grade de titulo olharia.
+        renderizados = {campo: mensagens.render(irmao[campo], idioma,
+                                                rotulos=labels)[:UNIT_KEYS[campo]]
+                        for campo in ("legenda", "comparacao", "sufixo")
+                        if irmao.get(campo) and visual.get(campo)}
+        if renderizados:
+            lido["visual"] = {**visual, **renderizados}
+        return lido
 
     @staticmethod
     def _texto_da_conclusao(item: dict, campo: str, idioma: str):
@@ -1414,7 +1489,8 @@ class Service:
             # Sem indicadores de vendas, o painel padrao entra antes dos graficos que sustentam as conclusoes.
             own = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
             if not own and not doc.get("padrao_criado") and not _business_kpis(doc["paineis"]):
-                standard = level_panels(profile, doc["fonte"]["nivel"], labels) if level else default_panels(profile, doc.get("periodo_padrao"), labels)
+                standard = (level_panels(profile, doc["fonte"]["nivel"], labels, mensagens.idioma_da_analise(doc))
+                            if level else default_panels(profile, doc.get("periodo_padrao"), labels))
                 doc["paineis"] = standard + doc["paineis"]
                 doc["padrao_criado"] = True
             if doc.get("paineis_modelo"):
@@ -1954,6 +2030,7 @@ class Service:
 
     @staticmethod
     def _validated_panels(paineis: list[dict]) -> list[dict]:
+        """Painel saneado para o cofre. Veja `_irmao_de_painel` para o irmao `mensagens`."""
         clean = []
         seen = set()
         for panel in paineis:
@@ -1967,6 +2044,9 @@ class Service:
             item = {"id": panel_id, "titulo": str(panel.get("titulo") or "Sem título")[:120], "tipo": panel["tipo"], "sql": str(panel["sql"])}
             if panel.get("visual"):
                 item["visual"] = clean_visual(panel["visual"])
+            irmao = _irmao_de_painel(panel.get("mensagens"))
+            if irmao:
+                item["mensagens"] = irmao
             clean.append(item)
         if not clean:
             raise ValueError("Mantenha ao menos um painel.")
@@ -2099,7 +2179,8 @@ class Service:
             available = {item["id"]: item for item in doc.get("focos", [])}
             if set(ids) - set(available):
                 raise ValueError("Ponto de foco inválido.")
-            standard = (level_panels(doc["resultado"]["perfil"], doc["fonte"]["nivel"], self._labels(doc)) if is_level(doc["fonte"])
+            standard = (level_panels(doc["resultado"]["perfil"], doc["fonte"]["nivel"], self._labels(doc),
+                                     mensagens.idioma_da_analise(doc)) if is_level(doc["fonte"])
                         else default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), self._labels(doc)))
             standard_ids = {panel["id"] for panel in standard}
             if _business_kpis(doc["paineis"]):

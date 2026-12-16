@@ -97,6 +97,11 @@ TOKENS_SQL = (
     # Ele e maiusculo e cercado de espaco: nenhuma prosa deste repositorio o contem, e a classe de
     # SQL continua recusando qualquer texto com acento.
     " AS ",
+    # OS TOKENS QUE ENTRARAM NA PR D, com `negocio.build_panels`, `nivel.level_panels` e
+    # `indicadores.windows` no recorte. Todos sao GRAMATICA do DuckDB e nenhum aparece em prosa deste
+    # repositorio; `test_todo_token_de_sql_e_usado` cobra que cada um tenha ocorrencia de verdade.
+    "CASE WHEN", "date_diff", "UNION ALL", " DESC", "LIMIT ", "median(", "round(", "greatest(",
+    "row_number()", "nullif(",
 )
 
 MARCACAO_XML = re.compile(r"^\s*</?[A-Za-z][^>]*>\s*$")
@@ -196,21 +201,44 @@ LITERAIS_DECLARADOS: dict[str, Declarado] = {
                              "motivo da entrada `Classe A`: a classe ABC ainda nao tem codigo, e a "
                              "identidade dela e o rotulo em portugues escrito pelo SQL.",
                           "passo 8 ou 9, com a superficie de painel"),
-    # ---- O TITULO DO PAINEL DE APOIO DO FOCO DA ANALISE POR NIVEL, em duas metades (a f-string
-    #      `f"Média de {right} por faixa de {left}"` rende dois literais). E TEXTO DE PAINEL GRAVADO,
-    #      classe (v) do pseudo-idioma, e o painel e do FOCO -- que e do relatorio completo e nao
-    #      chega ao resumo (medido no plano do passo 7). Migra-lo aqui dobraria o recorte.
-    "Média de ": Declarado(
-        1, "a primeira metade do titulo do painel de apoio do foco de correlacao da analise por "
-           "nivel. TEXTO DE PAINEL GRAVADO, classe (v): titulo de painel e campo do cofre lido por "
-           "tres superficies (a tela, o painel HTML e o pacote do Power BI), e o painel deste titulo "
-           "pertence ao FOCO, que e do relatorio completo e nao chega ao resumo.",
-        "passo 8 ou 9, com a superficie de painel, junto com os titulos de `level_panels`"),
-    " por faixa de ": Declarado(
-        1, "a segunda metade do mesmo titulo. Ela esta declarada a parte porque a f-string rende DOIS "
-           "literais, e a particao conta literal e nao frase -- declarar so um deixaria o outro sem "
-           "classe e a particao reprovaria por metade de uma declaracao.",
-        "passo 8 ou 9, junto com a primeira metade"),
+    # ---- OS ROTULOS DE FAIXA DE ATRASO, escritos PELO SQL do painel `n_atraso_nota`. Eles entraram na
+    #      particao com `negocio.build_panels` (PR D) e sao a mesma classe de `Classe A`/`Classe C`: o
+    #      SQL escreve a categoria em portugues e o painel a le de volta como DADO da consulta. Eles
+    #      NAO chegam a texto de fluxo de entregavel nenhum -- sao categoria de EIXO, desenhada dentro
+    #      do PNG pelo matplotlib --, e texto desenhado em PNG esta declarado fora do recorte desde o
+    #      passo 5 (nenhum extrator de texto o alcanca).
+    " <= 0 THEN '1. No prazo' WHEN ": Declarado(
+        1, "a primeira faixa do `CASE` que o painel `n_atraso_nota` usa para agrupar as entregas. E "
+           "CATEGORIA escrita pelo SQL e lida de volta como dado da consulta, e ela so aparece "
+           "desenhada no PNG do grafico -- fora do alcance de extrator de texto, como o passo 5 ja "
+           "declarava para todo texto de eixo.",
+        "passo de graficos: precisa de outro instrumento que nao extrator de texto"),
+    " <= 3 THEN '2. 1 a 3 dias de atraso' WHEN ": Declarado(
+        1, "a segunda faixa do `CASE` que o painel `n_atraso_nota` usa para agrupar as entregas. E "
+           "CATEGORIA escrita pelo SQL e lida de volta como dado da consulta, e ela so aparece "
+           "desenhada no PNG do grafico -- fora do alcance de extrator de texto, como o passo 5 ja "
+           "declarava para todo texto de eixo.",
+        "passo de graficos: precisa de outro instrumento que nao extrator de texto"),
+    " <= 7 THEN '3. 4 a 7 dias de atraso' WHEN ": Declarado(
+        1, "a terceira faixa do `CASE` que o painel `n_atraso_nota` usa para agrupar as entregas. E "
+           "CATEGORIA escrita pelo SQL e lida de volta como dado da consulta, e ela so aparece "
+           "desenhada no PNG do grafico -- fora do alcance de extrator de texto, como o passo 5 ja "
+           "declarava para todo texto de eixo.",
+        "passo de graficos: precisa de outro instrumento que nao extrator de texto"),
+    " <= 14 THEN '4. 8 a 14 dias de atraso' ELSE '5. 15 dias ou mais' END": Declarado(
+        1, "a quarta e a quinta faixa do `CASE` que o painel `n_atraso_nota` usa para agrupar as entregas. E "
+           "CATEGORIA escrita pelo SQL e lida de volta como dado da consulta, e ela so aparece "
+           "desenhada no PNG do grafico -- fora do alcance de extrator de texto, como o passo 5 ja "
+           "declarava para todo texto de eixo.",
+        "passo de graficos: precisa de outro instrumento que nao extrator de texto"),
+    # ---- AS DUAS METADES DO TITULO DO PAINEL DE APOIO DO FOCO DE NIVEL SAIRAM AQUI, e a saida e a
+    #      CONDICAO que a propria declaracao escrevia ("passo 8 ou 9, com a superficie de painel").
+    #      A PR D do passo 7 antecipou essa superficie por decisao do dono de 15/12: a f-string
+    #      `f"Média de {right} por faixa de {left}"` virou `painel.nivel.media_por_faixa.titulo`, com
+    #      o nome da coluna em `col_*`, e os dois literais deixaram de existir. A entrada some em vez
+    #      de ficar com contagem zero: declaracao de literal que nao existe mais e carta branca
+    #      guardada para o proximo literal com o mesmo texto -- e `test_toda_declaracao_corresponde_a`
+    #      reprova orfa.
 }
 
 
@@ -269,12 +297,19 @@ RECORTE_MEDIDO = {
     # 5 -> 6 na PR A2: `nivel.py` entrou com os dez corpos do fecho de `level_reading`/`level_labels`,
     # as quatro funcoes chamadas de fora do modulo (`size_note`, `within_reading`,
     # `per_thousand_words` e `aviso_de_tamanho`) e as tres constantes que guardam chave de catalogo.
-    "modulos": 6,
-    "nomes": 70,                 # funcoes e constantes declaradas em RECORTE
+    #
+    # 6 -> 7 na PR D: `indicadores.py` entrou com `windows` e as auxiliares da JANELA DA COMPARACAO,
+    # que ate `62c7703` era f-string em portugues e que o pseudo-idioma contava na classe (v). Os
+    # nomes subiram de 70 para 98 porque `negocio.py` ganhou o texto de painel (`build_panels`,
+    # `_panel`, `_com_visual`, `_lower`, `_seasonal_projection` e seis constantes), `nivel.py` ganhou
+    # os tres construtores de painel, `report.py` ganhou `_texto_do_tema` com a constante da chave, e
+    # `indicadores.py` entrou inteiro com onze nomes.
+    "modulos": 7,
+    "nomes": 98,                 # funcoes e constantes declaradas em RECORTE
     "funcoes_de_conclusao": 12,  # derivadas: as que chamam `_finding`
     "chamadas_de_conclusao": 15, # tres delas chamam duas vezes
-    "fecho_do_relatorio": 37,    # derivado de build_pdf/build_docx dentro de report.py
-    "fecho_do_nivel": 10,        # derivado de level_reading/level_labels dentro de nivel.py
+    "fecho_do_relatorio": 38,    # derivado de build_pdf/build_docx dentro de report.py
+    "fecho_do_nivel": 11,        # derivado de level_reading/level_labels dentro de nivel.py
 }
 
 # Os numeros do PLANO eram teto e orientacao: ele cita "119 + 246 literais" por um criterio de
@@ -284,7 +319,11 @@ RECORTE_MEDIDO = {
 # `nivel.py` inteiro na PR A2 -- os 160 a mais sao quase todos IDENTIFICADOR e FRAGMENTO DE SQL
 # (`choose_measures`, `_cross_sql` e `_within_pair` montam consulta), e nao prosa: a classe de prosa
 # que entrou sao as DUAS metades do titulo do painel de apoio do foco, declaradas uma a uma.
-LITERAIS_MEDIDOS = 1172
+# 1630 na PR D, com `negocio.build_panels`/`_panel`, `nivel.level_panels` e `indicadores.windows` no
+# recorte: os 458 a mais sao quase todos IDENTIFICADOR e FRAGMENTO DE SQL (as consultas de painel, que
+# sao a maior parte desses tres corpos). A prosa que entrou virou CHAVE, nao DECLARADO -- e e esse o
+# ponto da PR; o unico declarado novo sao os quatro rotulos de faixa de atraso que o SQL escreve.
+LITERAIS_MEDIDOS = 1630
 
 
 def _por_classe() -> dict[str, int]:
@@ -295,27 +334,20 @@ def _por_classe() -> dict[str, int]:
 
 
 CLASSES_MEDIDAS = {
-    # 180 na PR #13; os tres a mais eram as chaves novas da juncao por catalogo
-    # (negocio.categorias.lider, resumo.credito.parte e resumo.credito.separador). 184 no passo 7, com
-    # `sigilo.nota`. E TECNICO sobe 14 com os identificadores do corpo de `protect_view` ("resultado",
-    # "paineis", "minimo", "ocultadas"...), que sao chave de dicionario e nao texto de leitor.
-    # A PR A2 remediu as sete com `nivel.py` dentro, e nenhuma foi somada: CHAVE sobe 28 (as 27
-    # chaves novas de `nivel.*` mais `lista.espaco`), TECNICO sobe 94 e SQL 36 com os identificadores
-    # e os pedacos de consulta de `choose_measures`, `_cross_sql` e `_within_pair`, e DECLARADO sobe 2
-    # com as duas metades do titulo do painel de apoio do foco.
-    #
-    # A PR DO ROTULO DE COLUNA POR IDIOMA remediu as sete DE NOVO, sobre esta arvore, e tambem nao
-    # somou nenhuma: o que ela move e a fronteira entre `VALOR` e `TECNICO`, pelo
-    # motivo medido que esta escrito na definicao da classe -- quinze literais `"valor"` do recorte
-    # passaram a COINCIDIR com o valor de `rotulos.palavra.vl` e `rotulos.palavra.vlr`, e `classe()`
-    # confere `VALORES` antes de `_tecnico`.
-    CHAVE: 212,
-    VALOR: 58,
-    TECNICO: 701,
-    SQL: 111,
+    # A PR D remediu as sete com `negocio.build_panels`/`_panel`/`_com_visual`, `nivel.level_panels` e
+    # `indicadores.windows` dentro, e NENHUMA foi somada a medida anterior: a medida inteira foi
+    # refeita. O que cresce e o que se esperava de corpos que montam CONSULTA -- TECNICO sobe com os
+    # identificadores de coluna e de papel, SQL sobe com os pedacos das consultas de painel -- e CHAVE
+    # sobe com as 67 chaves novas (`painel.*` e `marca.assinatura`) mais as que os sitios de painel
+    # agora citam. DECLARADO sobe quatro, que sao os rotulos de faixa de atraso escritos pelo SQL, e
+    # cai dois, que sao as metades do titulo do painel de nivel que viraram chave.
+    TECNICO: 947,
+    VALOR: 87,
+    SQL: 224,
+    CHAVE: 280,
+    DECLARADO: 45,
     ESTILO: 41,
     MARCACAO: 6,
-    DECLARADO: 43,
 }
 
 
@@ -601,7 +633,8 @@ def test_toda_chave_referenciada_existe_no_catalogo():
 # limite de pessoas, as tres da conclusao, as sete do `o_que`, as duas do veredito de robustez, as
 # quatro de "por mil", as seis de rotulo de coluna e a do foco), e `lista` subiu de 3 para 4 com
 # `lista.espaco`, o separador das sentencas opcionais do `o_que`.
-CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "negocio": 116, "nivel": 27, "periodo": 14, "resumo": 50,
+CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "marca": 1, "negocio": 116, "nivel": 27,
+                      "painel": 66, "periodo": 14, "resumo": 50,
                       # A chave que o passo 7 acrescentou: a nota de protecao de grupos pequenos, que
                       # ate `81b789b` era f-string em portugues dentro de `sigilo.py`.
                       "sigilo": 1,
@@ -617,7 +650,7 @@ CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "negocio": 116, "nivel": 27, "peri
 # 215 ate `0def2ee`; 243 com as 27 chaves de `nivel.*` e `lista.espaco`, acrescentadas na PR A2; 330
 # com as 87 de `rotulos.*`. O total NAO e escrito a mao: a asercao o confere contra a soma das
 # familias E contra `len(CHAVES)`, que sai do arquivo de catalogo.
-CHAVES_MEDIDAS = 330
+CHAVES_MEDIDAS = 397
 
 
 def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
@@ -719,6 +752,12 @@ def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
                                 "`f\"{PREFIXO_DA_COLUNA}{name}\"` em `rotulos._base`"),
         "rotulos.palavra.": (30, "as trinta palavras acentuadas de `rotulos.PORTUGUESE`, montadas "
                                  "por `f\"{PREFIXO_DA_PALAVRA}{token}\"` em `rotulos._word`"),
+        # A PR D: a unidade do painel de pedidos e montada por `f"painel.unidade.{unit}"` em
+        # `negocio.build_panels`, onde `unit` e `pedidos` ou `registros`. As outras tres chaves da
+        # familia (`clientes`, `dias`, `escala`) sao citadas LITERALMENTE e `ast` as acha; a declaracao
+        # cobre a familia inteira porque a contagem e o que prende o tamanho dela.
+        "painel.unidade.": (5, "as cinco unidades de painel; `pedidos` e `registros` sao montadas por "
+                               "`f\"painel.unidade.{unit}\"` em `negocio.build_panels`"),
     }
     citadas = rec.chaves_citadas()
     de_familia = {chave for chave in CHAVES if any(chave.startswith(p) for p in familias)}
@@ -1459,7 +1498,12 @@ def _juncoes_do_recorte(arvores: dict[str, ast.AST] | None = None) -> tuple[Junc
 # `chegam_a_argumento_de_mensagem` CAI PARA ZERO: era so aquele, e era a condicao de saida que a
 # declaracao dele escrevia.
 JUNCOES_MEDIDAS = {
-    "sitios_no_recorte": 4,
+    # 4 -> 6 na PR D: `negocio.build_panels` entrou no recorte, e com ela os dois `.join` do SQL de
+    # faixa de vendedores e de cobertura. Nenhum dos dois chega a argumento de mensagem -- eles
+    # montam CONSULTA --, e por isso `chegam_a_argumento_de_mensagem` continua ZERO. O `", ".join`
+    # que montava a legenda dos status perdidos SAIU: ele virou `mensagens.juncao` com
+    # `lista.separador`, que era a condicao escrita na declaracao dele.
+    "sitios_no_recorte": 6,
     "normalizacao_de_um_valor": 1,
     "chegam_a_argumento_de_mensagem": 0,
 }
@@ -1745,13 +1789,17 @@ ALCANCE_DA_GUARDA_DE_BOOLEANO = {
     # 269 -> 273 na PR A2: `nivel._comma` passou a construir especificacao e os quatro sitios de
     # `nivel.py` que o chamam (o rho da conclusao, os dois limites do intervalo de 95% e o
     # coeficiente da robustez) entraram no universo.
-    "chamadas_a_auxiliar_de_numero": 273,
+    # 273 -> 277 na PR D: quatro chamadas novas a `mensagens.numero`, todas CONSTRUTORAS -- o ano da
+    # janela de comparacao (`indicadores._mes`), a escala da nota, o horizonte da projecao e o minimo
+    # de registros do ranking de nivel. O conjunto ESTREITO sobe os mesmos quatro, e nenhum deles passa
+    # expressao booleana: a condicao de saida da guarda continua apagada.
+    "chamadas_a_auxiliar_de_numero": 277,
     # UNIDADE: so as que CONSTROEM especificacao, resolvidas pelo corpo da auxiliar de cada modulo.
     # E o universo que a guarda de booleano de fato alcanca -- `negocio`, `report` e `sigilo`.
     # 63 -> 67: as mesmas quatro, agora tambem no conjunto ESTREITO -- `_comma` constroi
     # especificacao, entao a guarda de booleano de `_numero_puro` passa a alcanca-las. Nenhuma delas
     # passa expressao booleana (o caso abaixo reprova nomeando o sitio se alguma passar).
-    "sitios_construtores": 67,
+    "sitios_construtores": 71,
 }
 
 # OBSERVACAO DATADA, e nao medida viva: o que chegou as construtoras durante a geracao dos 26
@@ -1941,7 +1989,9 @@ def test_a_guarda_de_booleano_so_conhece_o_bool_do_python():
 # SEM `xfail`, pelo motivo de sempre: o CI entrega o JUnit a `scripts/trava_ci.py`, que reprova
 # QUALQUER `<skipped>`, e o pytest grava `xfail` como `<skipped type="pytest.xfail">`.
 IDIOMA_QUE_FALTA = "en-US"
-SITIOS_DO_ANO = 3  # medido por `ast`: negocio._month e as duas pontas de report._janela_do_periodo
+# 3 -> 4 na PR D: `indicadores._mes` grava o ano da JANELA DA COMPARACAO pela mesma forma e pelo
+# mesmo motivo. Ele nao foi SOMADO ao numero anterior: a derivacao por `ast` foi refeita.
+SITIOS_DO_ANO = 4  # negocio._month, as duas pontas de report._janela_do_periodo e indicadores._mes
 
 
 def _sitios_do_ano() -> list[tuple[str, int, str]]:
@@ -2021,3 +2071,70 @@ def test_quando_o_catalogo_en_us_chegar_o_ano_nao_pode_agrupar():
     # nao pode disparar e pior que ausencia, porque parece cobertura: quem lesse o piso acreditaria que
     # a pasta vazia esta vigiada por este caso, quando quem a vigia e o fato de nada carregar sem ela.
     # Por isso aqui fica o que protege, dito e medido, e nao uma assercao de enfeite.
+
+
+# ================================================================================================
+# AS CONSTANTES DE LEGENDA DE PAINEL <-> O CATALOGO, nos dois sentidos (PR D do passo 7)
+# ================================================================================================
+#
+# POR QUE AS DUAS FORMAS EXISTEM, e por que isto nao e duplicacao por descuido. A constante e o TEXTO
+# GRAVADO: ela e o que a tela, o painel HTML e o pacote do Power BI leem, e o que vale para analise que
+# ninguem regenerou. A chave e de onde a RENDERIZACAO POR IDIOMA tira o texto. E o mesmo desenho de
+# `rotulos_auditoria.ENUMS` <-> `enum.*` e de `rotulos.PHRASES` <-> `rotulos.coluna.*`: uma fonte
+# guarda a PERTINENCIA, a outra o TEXTO, e a divergencia entre elas reprova aqui.
+#
+# A TABELA E (modulo, nome da constante, nome da chave). Ela e escrita; a GUARDA DE PREMISSA abaixo
+# confere que os dois nomes existem de verdade no modulo, pelo mesmo motivo de `tests/rotulos_0_22.py`:
+# nome que sumiu num rename reprova em vez de virar um par que ninguem compara.
+LEGENDAS_DE_PAINEL = (
+    ("indicadores", "MARGIN_CAPTION", "CHAVE_DA_MARGEM"),
+    ("negocio", "SELLER_CAPTION", "CHAVE_DA_LEGENDA_DE_VENDEDOR"),
+    ("negocio", "CORRELATION_CAPTION", "CHAVE_DA_LEGENDA_DE_CORRELACAO"),
+    ("carteira", "ABC_CAPTION", "CHAVE_DA_LEGENDA_ABC"),
+    ("carteira", "PARETO_CAPTION", "CHAVE_DA_LEGENDA_PARETO"),
+    ("carteira", "RFM_CAPTION", "CHAVE_DA_LEGENDA_RFM"),
+    ("projecao", "CAPTION", "CHAVE_DA_LEGENDA"),
+    ("projecao", "SEASONAL_CAPTION", "CHAVE_DA_LEGENDA_SAZONAL"),
+    ("termos", "CAPTION", "CHAVE_DA_LEGENDA"),
+    ("termos", "VARIANTS_CAPTION", "CHAVE_DA_LEGENDA_DE_VARIANTES"),
+)
+
+
+def test_cada_legenda_de_painel_congelada_bate_com_a_chave_do_catalogo():
+    """A IGUALDADE NOS DOIS SENTIDOS: a constante congelada e a chave dizem a mesma coisa em portugues.
+
+    O QUE ESTE CASO PEGA: alguem editar uma das duas formas e nao a outra -- e ai o cofre guardaria um
+    texto e a leitura produziria outro, e a analise mudaria de portugues ao ser reaberta. O QUE ELE
+    NAO PEGA: a legenda nao chegar ao documento; quem pega isso e o golden e (P1).
+
+    Motivo esperado, se falhar: a constante e a chave divergiram. Se a mudanca foi intencional, as duas
+    mudam no MESMO commit, e a mudanca de portugues vai para o corpo da PR.
+    """
+    import importlib
+
+    assert len(LEGENDAS_DE_PAINEL) == LEGENDAS_MEDIDAS, (
+        f"a tabela tem {len(LEGENDAS_DE_PAINEL)} par(es) e esta declarada {LEGENDAS_MEDIDAS}; sem esta "
+        "igualdade o laco abaixo poderia estar vazio"
+    )
+    divergentes = []
+    for nome_do_modulo, constante, chave in LEGENDAS_DE_PAINEL:
+        modulo = importlib.import_module(f"safe_analytics.{nome_do_modulo}")
+        assert hasattr(modulo, constante), f"{nome_do_modulo}.{constante} nao existe"
+        assert hasattr(modulo, chave), f"{nome_do_modulo}.{chave} nao existe"
+        valor, chave_do_catalogo = getattr(modulo, constante), getattr(modulo, chave)
+        assert chave_do_catalogo in CHAVES, (
+            f"{nome_do_modulo}.{chave} aponta para {chave_do_catalogo!r}, que nao esta no catalogo"
+        )
+        do_catalogo = mensagens.t(chave_do_catalogo, mensagens.IDIOMA_PADRAO)
+        if do_catalogo != valor:
+            divergentes.append(f"  {nome_do_modulo}.{constante} vs {chave_do_catalogo}:\n"
+                               f"    constante: {valor!r}\n"
+                               f"    catalogo : {do_catalogo!r}")
+    assert not divergentes, (
+        "legenda(s) de painel em que a constante congelada e o catalogo divergem:\n"
+        + "\n".join(divergentes)
+    )
+
+
+# Quantos pares (constante, chave) a PR D criou. Unidade: par. Re-medido pelo caso acima.
+LEGENDAS_MEDIDAS = 10

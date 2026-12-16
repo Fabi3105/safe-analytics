@@ -772,38 +772,100 @@ def within_reading(rho: float, within: float | None) -> str:
     return mensagens.render(dentro_da_uf(rho, within), mensagens.IDIOMA_PADRAO)
 
 
-def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = None) -> list[dict]:
-    """Painel inicial da base por campo comum: cobertura, relacoes entre fontes, ranking e UF."""
+# Atalho local, como em `negocio`: `_m("chave", arg=...)` e a especificacao de uma mensagem.
+_m = mensagens.especificacao
+
+
+def _painel_de_nivel(painel_id: str, tipo: str, sql: str, *, titulo: dict,
+                     legenda: dict | None = None, visual: dict | None = None) -> dict:
+    """Um painel da analise por nivel, nas DUAS formas: o texto GRAVADO e o irmao `mensagens`.
+
+    O TEXTO GRAVADO E SEMPRE PORTUGUES, renderizado da propria especificacao -- o mesmo desenho de
+    `negocio._panel` e de `negocio._finding`. `rotulos` NAO entra: veja `level_panels`.
+
+    A ORDEM DAS CHAVES e a de `62c7703` (`id`, `titulo`, `tipo`, `sql`, `visual`), com `mensagens` por
+    ultimo e, dentro de `visual`, a legenda DEPOIS das chaves de eixo. Ela entra no JSON do cofre.
+    """
+    painel = {"id": painel_id, "titulo": mensagens.render(titulo, mensagens.IDIOMA_PADRAO),
+              "tipo": tipo, "sql": sql}
+    irmao = {"titulo": titulo}
+    chaves = dict(visual or {})
+    if legenda is not None:
+        chaves["legenda"] = mensagens.render(legenda, mensagens.IDIOMA_PADRAO)
+        irmao["legenda"] = legenda
+    if chaves:
+        painel["visual"] = chaves
+    painel["mensagens"] = irmao
+    return painel
+
+
+def _painel_inline_de_nivel(titulo: dict, tipo: str, sql: str) -> dict:
+    """O painel de apoio que `level_reading` poe DENTRO de uma conclusao de correlacao.
+
+    Ele nao tem `id` aqui: quem o numera e `insights._item`, que o prefixa com `f_<digesto>_<n>`. Por
+    isso ele nao passa por `_painel_de_nivel`, que monta o `id`.
+
+    A ORDEM DAS CHAVES e a de `62c7703` (`titulo`, `tipo`, `sql`), com `mensagens` por ultimo.
+    """
+    return {"titulo": mensagens.render(titulo, mensagens.IDIOMA_PADRAO), "tipo": tipo, "sql": sql,
+            "mensagens": {"titulo": titulo}}
+
+
+def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = None,
+                 idioma: str = mensagens.IDIOMA_PADRAO) -> list[dict]:
+    """Painel inicial da base por campo comum: cobertura, relacoes entre fontes, ranking e UF.
+
+    O `idioma` ENTROU NA PR D DO PASSO 7, e ele e desta PR e nao de uma anterior: a PR A2 deu idioma a
+    `level_labels`, nao a esta. O CONSUMIDOR DELE E UM SO, e esta dito para ninguem procurar outro:
+    as tres chamadas a `level_labels` daqui, que montam o nome legivel das colunas que viram ALIAS do
+    SQL de cruzamento e de controle por UF. Ate `62c7703` essas chamadas nao passavam idioma e caiam
+    no portugues CALADO -- a mesma classe de defeito que o pino de `rotulos.IDIOMAS_COM_GRAMATICA`
+    existe para fechar.
+
+    O TEXTO GRAVADO DO PAINEL NAO DEPENDE DELE, e isso e a receita e nao um esquecimento: gravado e
+    sempre portugues (`IDIOMA_PADRAO`), e quem renderiza por idioma e `service._readable`, na leitura.
+
+    E O `col_*` DAQUI NAO RESOLVE ROTULO, de proposito: os titulos desta superficie carregam o NOME
+    TECNICO da coluna (`escola_nota_media`), e quem o troca pelo rotulo e `relabel`, na leitura. Entao
+    a renderizacao daqui NAO passa `rotulos`, e `col_*` cai no nome cru -- exatamente o que `62c7703`
+    gravava.
+    """
     name = snake_case(str(nivel.get("nome") or "chave"))
     words = name.replace("_", " ")
     sources = [snake_case(item.get("apelido") or "") for item in nivel.get("fontes") or []]
     columns = {c["nome"] for c in profile["detalhe_colunas"]}
     measures = choose_measures(profile, nivel)
-    panels = [{"id": "v_total", "titulo": f"Total de {words}", "tipo": "indicador", "sql": f"SELECT count(*) AS valor FROM {VIEW_NAME}",
-               "visual": {"legenda": "Valores do campo comum encontrados em pelo menos uma fonte."}}]
+    panels = [_painel_de_nivel("v_total", "indicador", f"SELECT count(*) AS valor FROM {VIEW_NAME}",
+                               titulo=_m("painel.nivel.total.titulo", dado_campo=words),
+                               legenda=_m("painel.nivel.total.legenda"))]
     coverage = " UNION ALL ".join(f"SELECT {_lit(source)} AS fonte, count({_q(source + '_registros')}) AS lugares, "
                                   f"round(100.0 * count({_q(source + '_registros')}) / count(*), 1) AS percentual FROM {VIEW_NAME}"
                                   for source in sources if f"{source}_registros" in columns)
     if coverage:
-        panels.append({"id": "v_cobertura", "titulo": f"Cobertura de cada fonte (% dos valores de {words})", "tipo": "barra", "sql": coverage,
-                       "visual": {"y": "percentual", "rotulos": True, "sufixo": "%",
-                                  "legenda": "Uma fonte que não cobre um lugar deixa as colunas dela vazias nesse lugar. As relações usam só os lugares que as duas fontes cobrem."}})
-    cross = _cross_sql(measures, level_labels([c["nome"] for c in profile["detalhe_colunas"]], nivel, labels or {}))
+        panels.append(_painel_de_nivel(
+            "v_cobertura", "barra", coverage,
+            titulo=_m("painel.nivel.cobertura.titulo", dado_campo=words),
+            legenda=_m("painel.nivel.cobertura.legenda"),
+            visual={"y": "percentual", "rotulos": True, "sufixo": "%"}))
+    cross = _cross_sql(measures, level_labels([c["nome"] for c in profile["detalhe_colunas"]], nivel,
+                                              labels or {}, idioma))
     if cross:
-        panels.append({"id": "v_correlacao", "titulo": f"O que anda junto entre as fontes: correlação de Spearman por {words} (-1 a 1)", "tipo": "barra", "sql": cross,
-                       # A legenda e TEXTO DE PAINEL GRAVADO (classe (v) do pseudo-idioma, declarada
-                       # fora do recorte ate a PR que migrar a superficie de painel). Ela sai do
-                       # catalogo em portugues, que e o que estava gravado antes.
-                       "visual": {"y": "correlacao", "rotulos": True,
-                                  "legenda": mensagens.render(limite_de_pessoas(),
-                                                              mensagens.IDIOMA_PADRAO)}})
+        panels.append(_painel_de_nivel(
+            "v_correlacao", "barra", cross,
+            titulo=_m("painel.nivel.correlacao.titulo", dado_campo=words),
+            # A LEGENDA E O LIMITE DA LEITURA, a mesma chave que a conclusao cita: duas chaves para a
+            # mesma frase seriam duas traducoes a divergir.
+            legenda=limite_de_pessoas(),
+            visual={"y": "correlacao", "rotulos": True}))
     label = f"{name}_nome" if f"{name}_nome" in columns else name
     uf = f"{name}_uf" if f"{name}_uf" in columns else None
-    within = _within_sql(measures, uf, level_labels([c["nome"] for c in profile["detalhe_colunas"]], nivel, labels or {})) if uf and cross else None
+    within = _within_sql(measures, uf, level_labels([c["nome"] for c in profile["detalhe_colunas"]],
+                                                    nivel, labels or {}, idioma)) if uf and cross else None
     if within:
-        panels.append({"id": "v_controle_uf", "titulo": "A relação continua dentro da mesma UF? Correlação geral e dentro do estado", "tipo": "tabela", "sql": within,
-                       "visual": {"legenda": "Dentro da UF, cada lugar é comparado só com os do próprio estado. Se a correlação cai perto de zero, "
-                                             "a relação vinha da diferença entre estados, e não de algo que acontece em cada lugar."}})
+        panels.append(_painel_de_nivel(
+            "v_controle_uf", "tabela", within,
+            titulo=_m("painel.nivel.controle_uf.titulo"),
+            legenda=_m("painel.nivel.controle_uf.legenda")))
     if measures:
         first, origin = measures[0]
         shown = [label, *([uf] if uf else []), *[c for c, _s in measures[:4]]]
@@ -812,13 +874,19 @@ def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = Non
         count = f"{origin}_registros"
         # Media de um lugar com 2 registros vai ao extremo por acaso: o ranking pede um minimo.
         minimum = f" AND {_q(count)} >= {MIN_RANK_RECORDS}" if count in columns and not first.endswith("_por_mil") else ""
-        panels.append({"id": "v_ranking", "titulo": f"Maiores valores de {first}" + (f" (lugares com {MIN_RANK_RECORDS} registros ou mais)" if minimum else ""), "tipo": "tabela",
-                       "sql": f"SELECT {', '.join(shown_sql)} FROM {VIEW_NAME} WHERE {_q(first)} IS NOT NULL{minimum} ORDER BY {_q(first)} DESC, {_q(name)} LIMIT 15"})
+        panels.append(_painel_de_nivel(
+            "v_ranking", "tabela",
+            f"SELECT {', '.join(shown_sql)} FROM {VIEW_NAME} WHERE {_q(first)} IS NOT NULL{minimum} ORDER BY {_q(first)} DESC, {_q(name)} LIMIT 15",
+            titulo=_m("painel.nivel.ranking.titulo", cod_minimo="com" if minimum else "sem",
+                      col_medida=first,
+                      num_minimo=mensagens.numero(MIN_RANK_RECORDS, 0, milhar=False))))
         if uf:
             for index, (column, _s) in enumerate(measures[:2]):
-                panels.append({"id": f"v_uf_{index}", "titulo": f"Mediana de {column} por {uf}", "tipo": "barra",
-                               "sql": f"SELECT {_q(uf)}::VARCHAR AS categoria, round(median({_q(column)}), 2) AS mediana, count({_q(column)}) AS lugares FROM {VIEW_NAME} "
-                                      f"WHERE {_q(uf)} IS NOT NULL AND {_q(column)} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 30"})
+                panels.append(_painel_de_nivel(
+                    f"v_uf_{index}", "barra",
+                    f"SELECT {_q(uf)}::VARCHAR AS categoria, round(median({_q(column)}), 2) AS mediana, count({_q(column)}) AS lugares FROM {VIEW_NAME} "
+                    f"WHERE {_q(uf)} IS NOT NULL AND {_q(column)} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 30",
+                    titulo=_m("painel.nivel.uf.titulo", col_medida=column, col_uf=uf)))
     return panels
 
 
@@ -867,7 +935,9 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
         focus.append(_item("correlacao", [left, right],
                            mensagens.render(titulo, mensagens.IDIOMA_PADRAO), why,
                            min(100, abs(rho) * 110),
-                           [{"titulo": f"Média de {right} por faixa de {left}", "tipo": "linha", "sql": sql}]))
+                           [_painel_inline_de_nivel(
+                               _m("painel.nivel.media_por_faixa.titulo", col_direita=right,
+                                  col_esquerda=left), "linha", sql)]))
         if len(conclusions) < 3 and abs(rho) >= 0.3 and per_pair[sources] == 1:
             # AS SENTENCAS DO `o_que`, EM LISTA, juntadas por `lista.espaco`. Ate `0def2ee` elas eram
             # concatenadas com " " escrito no sitio, em tres pontos diferentes do corpo; a ORDEM

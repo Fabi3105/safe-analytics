@@ -20,7 +20,8 @@ from .analysis import is_additive
 from .cleaning import DERIVED_VALUE
 from .connectors import VIEW_NAME
 from .correlacao import matrix_sql, strength, target_sql
-from .indicadores import MARGIN_CAPTION, between, compose, mean_margin, share_margin, windows
+from .indicadores import (CHAVE_DA_MARGEM, MARGIN_CAPTION, between, compose, mean_margin,
+                          share_margin, windows)
 
 MIN_EDGE_SHARE = 0.10
 STRAY_SHARE = 0.01
@@ -30,6 +31,20 @@ MIN_REGION_SHARE = 0.005
 MIN_MONTHS_TREND = 6
 DELAY_MEASURES = ("Entrega atrasada (1 = sim)", "Dias além do prazo")
 CORRELATION_CAPTION = "Perto de 1 ou -1, as medidas andam juntas. Perto de 0, não há relação. Correlação não prova causa."
+# AS DUAS FORMAS DE CADA LEGENDA DE PAINEL, desde a PR D do passo 7: a constante continua congelada em
+# portugues (ela e o texto GRAVADO, que a tela, o painel HTML e o pacote do Power BI leem e que vale
+# para quem nao regenerar) e a CHAVE e de onde a renderizacao por idioma tira o texto. As duas sao
+# conferidas uma contra a outra POR IGUALDADE em `tests/test_catalogo_do_resumo.py` -- o mesmo desenho
+# de `rotulos_auditoria.ENUMS` <-> `enum.*`, e pelo mesmo motivo: uma guarda a PERTINENCIA, a outra o
+# TEXTO, e divergencia entre elas reprova nomeando a constante.
+CHAVE_DA_LEGENDA_DE_CORRELACAO = "painel.correlacao.legenda"
+CHAVE_DA_LEGENDA_DE_VENDEDOR = "painel.vendedores.legenda"
+# As duas caudas que o produto costura no fim de uma legenda, e o separador delas. Ate `62c7703` as
+# duas entravam por f-string com a pontuacao escrita no sitio.
+# `CHAVE_DA_MARGEM` vem de `indicadores`, onde a CONSTANTE dela mora: a chave anda junto
+# com o texto que ela nomeia, e nao em duas casas.
+CHAVE_DOS_PERDIDOS = "painel.legenda.exclui_perdidos"
+CHAVE_DO_ESPACO = "lista.espaco"
 RECENT_MONTHS = 8
 STABLE_SLOPE = 1.0
 LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|devolvid|refund|rejeitad", re.IGNORECASE)
@@ -58,7 +73,24 @@ LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|dev
 # ramo, contra o literal congelado de `0def2ee`) mais o golden da base `nivel`, gravado antes da
 # mudanca. A versao e do modulo `negocio` e nao de `nivel` porque o CAMPO e `doc["negocio"]["versao"]`
 # -- a analise por nivel grava o mesmo campo, e e ele que `service._execute` compara.
-BUSINESS_VERSION = 10
+#
+# 11 = passo 7 do i18n, PR D: o TEXTO DE PAINEL entrou no catalogo. `_panel` passou a gravar o irmao
+# `mensagens` (titulo, legenda, janela e unidade) ao lado do texto, e `indicadores.windows` passou a
+# devolver a especificacao da janela junto com o `rotulo` gravado. Painel gravado na versao 10 nao tem
+# o irmao e continua abrindo pelo texto gravado (`service._texto_do_painel`, a porta de tras); na
+# proxima atualizacao a analise regenera os paineis de `negocio` e ganha o irmao sozinha.
+#
+# O QUE A VERSAO NAO ALCANCA, e isto esta MEDIDO e declarado: a atualizacao reconstroi SO os paineis de
+# `build_panels` (`n_*`). Os `v_*` de `nivel.level_panels`, o painel inline da conclusao de nivel e os
+# `p_*`/`f_*` de `analysis.default_panels` e de `insights.py` NAO sao reconstruidos por ela -- eles so
+# nascem na criacao e na troca de foco --, entao analise antiga continua com o texto gravado deles ate
+# que algo os reconstrua. Para eles vale a porta de tras, e quem mede os dois lados e
+# `tests/test_texto_de_painel_por_idioma.py`.
+#
+# O TEXTO EM PORTUGUES E O MESMO, e quem o afirma e a grade congelada de
+# `tests/test_texto_de_painel_por_idioma.py` (folha por folha, contra `62c7703`) mais o golden dos
+# trinta entregaveis, gravado antes da mudanca.
+BUSINESS_VERSION = 11
 SELLER_CAPTION = ("Vendedores ordenados do que mais vende para o que menos vende. Cada barra mostra quanto do total vem daquela faixa: "
                   "se os 10% maiores fazem a maior parte, o resultado depende de poucos.")
 # O simbolo aparece antes dos valores no painel e no relatorio. A ordem e a da lista na tela.
@@ -411,21 +443,85 @@ def _context(con, roles: dict, chosen: dict | None = None) -> dict:
     window = windows(period) if roles.get("data_evento") else None
     if window:
         d = _q(roles["data_evento"])
-        context["janelas"] = {"rotulo": window["rotulo"], **{key: " AND ".join([between(d, *window[key]), *conditions]) for key in ("recente", "anterior")}}
+        # `rotulo_mensagens` anda JUNTO do `rotulo`: um e o texto gravado, o outro a especificacao que
+        # `service._readable` renderiza no idioma da analise. Separa-los aqui deixaria o painel com
+        # janela em portugues e o resto traduzido.
+        context["janelas"] = {"rotulo": window["rotulo"], "rotulo_mensagens": window["rotulo_mensagens"],
+                              **{key: " AND ".join([between(d, *window[key]), *conditions]) for key in ("recente", "anterior")}}
     return context
 
 
-def _panel(key: str, title: str, kind: str, sql: str, prefix: str = "", suffix: str = "", caption: str = "") -> dict:
-    """A unidade e a legenda dizem o que o numero mede: dinheiro, pedidos, dias ou percentual."""
-    panel = {"id": f"n_{key}", "titulo": title, "tipo": kind, "sql": sql}
-    unit = {key: value for key, value in (("prefixo", prefix), ("sufixo", suffix), ("legenda", caption)) if value}
+def _panel(key: str, title, kind: str, sql: str, prefix: str = "", suffix="", caption="",
+           *, rotulos: dict[str, str] | None = None) -> dict:
+    """A unidade e a legenda dizem o que o numero mede: dinheiro, pedidos, dias ou percentual.
+
+    O QUE MUDOU NA PR D DO PASSO 7, e e a MESMA RECEITA das conclusoes: `title`, `suffix` e `caption`
+    podem chegar como ESPECIFICACAO (par chave-do-catalogo mais argumentos) em vez de texto. Quando
+    chegam assim, o painel ganha o irmao `mensagens` ao lado do texto, e o TEXTO GRAVADO continua
+    sendo o portugues de hoje, byte a byte -- ele e `mensagens.render(spec, "pt-BR")`, com os `col_*`
+    resolvidos pelos `rotulos` que o construtor tem na mao.
+
+    POR QUE O TEXTO CONTINUA GRAVADO: a tela, o painel HTML e o pacote do Power BI leem o campo
+    GRAVADO e nao tem idioma. Analise criada antes desta versao tambem nao tem o irmao, e
+    `service._readable` cai no gravado quando ele falta -- e a porta de tras, e ela e obrigatoria.
+
+    `prefixo` NAO entra no irmao: ele e a MOEDA, que e simbolo e nao texto, e esta declarada como
+    residuo em `tests/test_resumo_em_pseudo_idioma.py`.
+    """
+    irmao: dict[str, dict] = {}
+
+    def escrever(campo: str, valor):
+        """O texto em portugues do campo, guardando a especificacao no irmao quando ha uma."""
+        if isinstance(valor, dict):
+            irmao[campo] = valor
+            return mensagens.render(valor, mensagens.IDIOMA_PADRAO, rotulos=rotulos)
+        return valor
+
+    panel = {"id": f"n_{key}", "titulo": escrever("titulo", title), "tipo": kind, "sql": sql}
+    unit = {key: value for key, value in (("prefixo", prefix), ("sufixo", escrever("sufixo", suffix)),
+                                          ("legenda", escrever("legenda", caption))) if value}
     if unit:
         panel["visual"] = unit
+    if irmao:
+        # O irmao fica POR ULTIMO, como em `_finding`: ele entra no JSON gravado, e a ordem das
+        # chaves e a que o cofre guarda.
+        panel["mensagens"] = irmao
     return panel
 
 
-def _lower(label: str) -> str:
-    return label if label[:2].isupper() else label[0].lower() + label[1:]
+def _com_visual(panel: dict, extra: dict) -> dict:
+    """Junta ao painel as chaves de `visual` que a REGRA escolhe: eixo, rotulos de barra e serie.
+
+    Ate `62c7703` cada sitio escrevia `{**_panel(...), "visual": {...}}`, e com isso a LEGENDA tinha
+    de ser escrita no proprio sitio -- fora de `_panel`, que e quem guarda a especificacao no irmao.
+    Juntar aqui e o que permite a legenda desses paineis entrar no catalogo pelo mesmo caminho dos
+    indicadores.
+
+    O irmao `mensagens` e reposto POR ULTIMO: ele entra no JSON gravado, e a ordem das chaves do
+    painel e a que o cofre guarda.
+    """
+    visual = {**(panel.get("visual") or {}), **extra}
+    irmao = panel.pop("mensagens", None)
+    if visual:
+        panel["visual"] = visual
+    if irmao:
+        panel["mensagens"] = irmao
+    return panel
+
+
+def _lower(label: str, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """A inicial em minuscula no meio da frase, DELEGADA a `rotulos` -- ela e gramatica, nao texto.
+
+    Ate `62c7703` a regra estava escrita aqui em outro corpo, igual a de `rotulos`: duas fontes para a
+    mesma escolha, e e onde uma divergencia se esconde. Na PR D ela virou uma so, porque a resolucao de
+    `col_*` passou a precisar dela tambem -- seriam TRES copias.
+
+    O import e LOCAL porque `rotulos` importa `mensagens`, que importa `formato`, e `negocio` ja importa
+    os tres; manter o import dentro do corpo e o padrao que `nivel.level_reading` ja usa aqui.
+    """
+    from .rotulos import inicial_minuscula
+
+    return inicial_minuscula(label, idioma)
 
 
 def _plain(label: str) -> str:
@@ -467,29 +563,68 @@ def _delivery_sql(roles: dict) -> tuple[str, str, str] | None:
 
 def build_panels(roles: dict, context: dict, labels: dict | None = None, currency: str = DEFAULT_CURRENCY,
                  profile: dict | None = None, themes: list[dict] | None = None) -> list[dict]:
-    """Cada indicador e grafico e uma consulta que o auditor pode ler e reexecutar."""
+    """Cada indicador e grafico e uma consulta que o auditor pode ler e reexecutar.
+
+    O TEXTO DE CADA PAINEL E CHAVE DE CATALOGO desde a PR D do passo 7, e o portugues GRAVADO e o
+    mesmo de `62c7703`, byte a byte -- quem afirma isso folha por folha e
+    `tests/test_texto_de_painel_por_idioma.py`, contra uma grade congelada naquele commit.
+
+    O ROTULO DE COLUNA ENTRA COMO `col_*`, com o NOME CRU da coluna no valor: quem o resolve e
+    `mensagens.render`, pelo dicionario de rotulos JA no idioma. Aqui ele e resolvido pelos `labels`
+    que o construtor recebeu, para o texto gravado continuar o de hoje; na leitura,
+    `service._readable` o resolve de novo, no idioma da analise.
+    """
     labels = labels or {}
     w, base = context["efetivos"], f"FROM {VIEW_NAME} WHERE {context['efetivos']}"
     value = _q(roles["valor"]) if roles.get("valor") else None
     order = f"count(DISTINCT {_q(roles['pedido'])})" if roles.get("pedido") else "count(*)"
     unit = "pedidos" if roles.get("pedido") else "registros"
-    lost = " Exclui cancelados e indisponíveis." if context.get("perdidos") else ""
+    # O CODIGO DA UNIDADE, e nao a palavra: ele e o seletor dos ramos `{cod_unidade, select, ...}` do
+    # catalogo. A palavra em portugues passou a ser `painel.unidade.*`, e o `unit` acima continua
+    # existindo porque ele e o SUFIXO GRAVADO do painel de pedidos.
+    unidade = _m(f"painel.unidade.{unit}")
+    lost = _m(CHAVE_DOS_PERDIDOS) if context.get("perdidos") else None
     janelas = context.get("janelas") or {}
 
-    def indicator(key: str, title: str, make, prefix: str = "", suffix: str = "", caption: str = "", better: str = "maior", margin: bool = False) -> dict:
-        """Indicador do periodo inteiro, mais a comparacao dos meses recentes quando ha meses suficientes."""
-        panel = _panel(key, title, "indicador", compose(make, w, janelas.get("recente"), janelas.get("anterior")), prefix, suffix,
-                       f"{caption} {MARGIN_CAPTION}" if margin else caption)
+    def legenda(chave: str, *, margem: bool = False, perdidos: bool = False, **args) -> dict:
+        """A legenda de um painel: a chave dela, mais as duas caudas que o produto costura.
+
+        AS CAUDAS SAO JUNCAO, e nao concatenacao no sitio: ate `62c7703` a margem entrava por
+        `f"{caption} {MARGIN_CAPTION}"` e o aviso de perdidos por `f"...{lost}"`, com a pontuacao
+        escrita aqui. Juncao por `lista.espaco` reproduz os dois caractere por caractere e tira a
+        pontuacao do sitio, que e o que (P2) cobra de todo corpo do recorte.
+        """
+        partes: list = [_m(chave, **args)]
+        if perdidos and lost is not None:
+            partes.append(lost)
+        if margem:
+            partes.append(_m(CHAVE_DA_MARGEM))
+        return partes[0] if len(partes) == 1 else mensagens.juncao(partes, separador=CHAVE_DO_ESPACO)
+
+    def indicator(key: str, title, make, prefix: str = "", suffix="", caption="", better: str = "maior") -> dict:
+        """Indicador do periodo inteiro, mais a comparacao dos meses recentes quando ha meses suficientes.
+
+        O `margin` SAIU da assinatura na PR D: a cauda da margem passou a ser costurada por `legenda`,
+        junto com a do aviso de perdidos, porque as duas sao JUNCAO por chave de catalogo e nao
+        f-string no sitio. Parametro que nao faz mais nada e porta de tras.
+        """
+        panel = _panel(key, title, "indicador", compose(make, w, janelas.get("recente"), janelas.get("anterior")),
+                       prefix, suffix, caption, rotulos=labels)
         panel.setdefault("visual", {})["melhor"] = better
         if janelas:
             panel["visual"]["comparacao"] = janelas["rotulo"]
+            # A JANELA TAMBEM GANHA IRMAO. Ela e montada por `indicadores.windows`, que agora devolve
+            # a especificacao ao lado do texto gravado -- veja `windows`.
+            panel.setdefault("mensagens", {})["comparacao"] = janelas["rotulo_mensagens"]
         return panel
 
-    panels = [indicator("pedidos", "Pedidos efetivos" if roles.get("pedido") else "Registros efetivos", lambda where: f"SELECT {order} AS valor FROM {VIEW_NAME} WHERE {where}",
-                        suffix=unit, caption=f"Quantidade de {unit} distintos no período.{lost}" if roles.get("pedido") else f"Quantidade de registros no período.{lost}")]
+    panels = [indicator("pedidos", _m("painel.pedidos.titulo", cod_unidade=unit),
+                        lambda where: f"SELECT {order} AS valor FROM {VIEW_NAME} WHERE {where}",
+                        suffix=unidade,
+                        caption=legenda("painel.pedidos.legenda", cod_unidade=unit, perdidos=True))]
     if value:
-        source = _lower(labels.get(roles["valor"], roles["valor"]))
-        freight_note = ", sem frete" if roles.get("frete") else ""
+        freight = "com" if roles.get("frete") else "sem"
+        sem_frete = _m("painel.legenda.sem_frete") if roles.get("frete") else _m("lista.vazio")
         if roles.get("pedido"):
             orders = _q(roles["pedido"])
             ticket = lambda where: (f"SELECT round(avg(v), 2) AS valor, {mean_margin('v')} AS margem FROM "
@@ -497,124 +632,168 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
         else:
             ticket = lambda where: f"SELECT round(avg({value}), 2) AS valor, {mean_margin(value)} AS margem FROM {VIEW_NAME} WHERE {where}"
         # Sem frete, o nome diz isso: quem compara com o valor pago nao confunde os dois totais.
-        panels += [indicator("vendas", "Faturamento no período (sem frete)" if roles.get("frete") else "Faturamento no período", lambda where: f"SELECT sum({value}) AS valor FROM {VIEW_NAME} WHERE {where}", prefix=currency,
-                             caption=f"Soma de {source}{freight_note}. É valor em dinheiro, não quantidade."),
-                   indicator("ticket", "Ticket médio por pedido" if roles.get("pedido") else "Valor médio por registro", ticket, prefix=currency,
-                             caption=f"Faturamento dividido pelo número de {unit}{freight_note}.", margin=True)]
+        panels += [indicator("vendas", _m("painel.vendas.titulo", cod_frete=freight),
+                             lambda where: f"SELECT sum({value}) AS valor FROM {VIEW_NAME} WHERE {where}", prefix=currency,
+                             caption=legenda("painel.vendas.legenda", col_valor=roles["valor"], msg_frete=sem_frete)),
+                   indicator("ticket", _m("painel.ticket.titulo", cod_unidade=unit), ticket, prefix=currency,
+                             caption=legenda("painel.ticket.legenda", msg_unidade=unidade,
+                                             msg_frete=sem_frete, margem=True))]
     if value and roles.get("frete"):
-        freight = _q(roles["frete"])
-        panels.append(indicator("frete_pct", "Frete sobre o faturamento",
-                                lambda where: f"SELECT round(100.0 * sum({freight}) / nullif(sum({value}), 0), 1) AS valor FROM {VIEW_NAME} WHERE {where}",
-                                suffix="%", caption="Frete somado dividido pelo faturamento.", better="menor"))
+        freight_column = _q(roles["frete"])
+        panels.append(indicator("frete_pct", _m("painel.frete_pct.titulo"),
+                                lambda where: f"SELECT round(100.0 * sum({freight_column}) / nullif(sum({value}), 0), 1) AS valor FROM {VIEW_NAME} WHERE {where}",
+                                suffix="%", caption=legenda("painel.frete_pct.legenda"), better="menor"))
     if roles.get("cliente"):
         client = _q(roles["cliente"])
-        panels.append(indicator("clientes", "Clientes", lambda where: f"SELECT count(DISTINCT {client}) AS valor FROM {VIEW_NAME} WHERE {where}",
-                                suffix="clientes", caption="Clientes distintos que compraram no período."))
+        panels.append(indicator("clientes", _m("painel.clientes.titulo"),
+                                lambda where: f"SELECT count(DISTINCT {client}) AS valor FROM {VIEW_NAME} WHERE {where}",
+                                suffix=_m("painel.unidade.clientes"), caption=legenda("painel.clientes.legenda")))
         if roles.get("pedido"):
             orders = _q(roles["pedido"])
             repeat = lambda where: (f"SELECT round(100.0 * count(*) FILTER (n >= 2) / count(*), 1) AS valor, {share_margin('count(*) FILTER (n >= 2)', 'count(*)')} AS margem "
                                     f"FROM (SELECT {client} AS k, count(DISTINCT {orders}) AS n FROM {VIEW_NAME} WHERE {where} AND {client} IS NOT NULL GROUP BY 1) c")
-            panels.append(indicator("recompra", "Clientes que compraram mais de uma vez", repeat, suffix="%",
-                                    caption="Percentual dos clientes com dois pedidos ou mais.", margin=True))
+            panels.append(indicator("recompra", _m("painel.recompra.titulo"), repeat, suffix="%",
+                                    caption=legenda("painel.recompra.legenda", margem=True)))
     delivery = _delivery_sql(roles)
     if delivery:
         delivered, days, late = delivery
-        panels.append(indicator("prazo", "Prazo de entrega (mediana)", lambda where: f"SELECT median({days}) AS valor FROM {VIEW_NAME} WHERE {where} AND {delivered} IS NOT NULL",
-                                suffix="dias", caption="Dias corridos da compra até a entrega. Metade dos pedidos chega antes disso.", better="menor"))
+        panels.append(indicator("prazo", _m("painel.prazo.titulo"),
+                                lambda where: f"SELECT median({days}) AS valor FROM {VIEW_NAME} WHERE {where} AND {delivered} IS NOT NULL",
+                                suffix=_m("painel.unidade.dias"), caption=legenda("painel.prazo.legenda"),
+                                better="menor"))
         if late:
-            panels.append(indicator("atraso", "Entregas com atraso",
+            panels.append(indicator("atraso", _m("painel.atraso.titulo"),
                                     lambda where: (f"SELECT round(100.0 * count(*) FILTER ({late}) / nullif(count(*), 0), 1) AS valor, "
                                                    f"{share_margin(f'count(*) FILTER ({late})', 'count(*)')} AS margem FROM {VIEW_NAME} WHERE {where} AND {delivered} IS NOT NULL"),
-                                    suffix="%", caption="Percentual das entregas feitas depois da data prometida.", better="menor", margin=True))
+                                    suffix="%", caption=legenda("painel.atraso.legenda", margem=True),
+                                    better="menor"))
     if roles.get("nota"):
         stats = next((c["estatisticas"] for c in (profile or {}).get("detalhe_colunas", []) if c["nome"] == roles["nota"]), {})
         top = stats.get("max")
-        # TEXTO, e nao especificacao: isto vira o `sufixo` GRAVADO do painel, que nao passa por
-        # mensagem nenhuma (classe (v) do pseudo-idioma, declarada fora do recorte).
-        scale = f"de {_num_texto(top)}" if isinstance(top, (int, float)) and top in (5, 10, 100) else ""
+        # A ESCALA DA NOTA agora e chave de catalogo com o numero como ESPECIFICACAO: ate `62c7703`
+        # ela era `f"de {_num_texto(top)}"`, texto gravado que nenhum idioma alcancava.
+        scale = (_m("painel.unidade.escala", num_escala=mensagens.numero(top, 0, milhar=False))
+                 if isinstance(top, (int, float)) and top in (5, 10, 100) else "")
         score = _q(roles["nota"])
-        panels.append(indicator("nota", "Nota média", lambda where: f"SELECT round(avg({score}), 2) AS valor, {mean_margin(score)} AS margem FROM {VIEW_NAME} WHERE {where}",
-                                suffix=scale, caption="Média das avaliações dadas pelos clientes.", margin=True))
-    money_label = f"Faturamento ({currency})" if currency else "Faturamento"
+        panels.append(indicator("nota", _m("painel.nota.titulo"),
+                                lambda where: f"SELECT round(avg({score}), 2) AS valor, {mean_margin(score)} AS margem FROM {VIEW_NAME} WHERE {where}",
+                                suffix=scale, caption=legenda("painel.nota.legenda", margem=True)))
+    # A MEDIDA DO EIXO: "Faturamento (R$)" quando ha moeda, "Faturamento" quando nao, "Pedidos" sem
+    # valor. A moeda entra como DADO (simbolo), e nao como texto do catalogo.
+    money_label = (_m("painel.medida.faturamento_com_moeda", dado_moeda=currency) if currency
+                   else _m("painel.medida.faturamento"))
     if roles.get("data_evento"):
         d = _q(roles["data_evento"])
-        measure, label = (f"sum({value})", money_label) if value else (order, "Pedidos")
-        panels.append(_panel("mensal", f"{label} por mês (meses completos)", "linha", f"SELECT strftime(date_trunc('month', {d}), '%Y-%m') AS periodo, {measure} AS total {base} GROUP BY 1 ORDER BY 1",
-                             prefix=currency if value else ""))
-    measure, label = (f"sum({value})", "Faturamento") if value else ("count(*)", "Pedidos")
+        measure, label = (f"sum({value})", money_label) if value else (order, _m("painel.medida.pedidos"))
+        panels.append(_panel("mensal", _m("painel.mensal.titulo", msg_medida=label), "linha",
+                             f"SELECT strftime(date_trunc('month', {d}), '%Y-%m') AS periodo, {measure} AS total {base} GROUP BY 1 ORDER BY 1",
+                             prefix=currency if value else "", rotulos=labels))
+    measure, label = (f"sum({value})", _m("painel.medida.faturamento")) if value else ("count(*)", _m("painel.medida.pedidos"))
     # Participacao no total facilita a leitura: 69 mil vendas viram 42% do total.
     share = lambda column, limit: (f"WITH g AS (SELECT {column}::VARCHAR AS categoria, {measure} AS valor FROM {VIEW_NAME} WHERE {context['efetivos']} AND {column} IS NOT NULL GROUP BY 1) "
                                    f"SELECT categoria, valor, round(100.0 * valor / nullif(sum(valor) OVER (), 0), 1) AS percentual FROM g ORDER BY valor DESC LIMIT {limit}")
     if roles.get("categoria"):
-        panels.append({**_panel("categoria", f"{label} por categoria (12 maiores, % do total)", "barra", share(_q(roles["categoria"]), 12)), "visual": {"y": "percentual", "rotulos": True, **({"prefixo": currency} if value and currency else {})}})
+        panels.append(_com_visual(_panel("categoria", _m("painel.categoria.titulo", msg_medida=label), "barra",
+                                         share(_q(roles["categoria"]), 12), rotulos=labels),
+                                  {"y": "percentual", "rotulos": True, **({"prefixo": currency} if value and currency else {})}))
     if roles.get("regiao"):
         r = _q(roles["regiao"])
-        panels.append({**_panel("regiao", f"{label} por estado ou região (% do total)", "barra", share(r, 30)), "visual": {"y": "percentual", "rotulos": True, **({"prefixo": currency} if value and currency else {})}})
+        panels.append(_com_visual(_panel("regiao", _m("painel.regiao.titulo", msg_medida=label), "barra",
+                                         share(r, 30), rotulos=labels),
+                                  {"y": "percentual", "rotulos": True, **({"prefixo": currency} if value and currency else {})}))
         if delivery and delivery[2]:
             # Mesmo corte da conclusao, para o grafico e o texto apontarem os mesmos grupos.
             minimum = f"greatest({MIN_GROUP}, (SELECT count(*) {base} AND {delivery[0]} IS NOT NULL) * {MIN_REGION_SHARE})"
-            panels.append(_panel("regiao_atraso", "Atraso por estado ou região (%), grupos com ao menos 0,5% das entregas", "barra",
-                                 f"SELECT {r}::VARCHAR AS categoria, round(100.0 * count(*) FILTER ({delivery[2]}) / count(*), 1) AS atraso_pct, count(*) AS registros {base} AND {delivery[0]} IS NOT NULL AND {r} IS NOT NULL GROUP BY 1 HAVING count(*) >= {minimum} ORDER BY 2 DESC LIMIT 30"))
+            panels.append(_panel("regiao_atraso", _m("painel.regiao_atraso.titulo"), "barra",
+                                 f"SELECT {r}::VARCHAR AS categoria, round(100.0 * count(*) FILTER ({delivery[2]}) / count(*), 1) AS atraso_pct, count(*) AS registros {base} AND {delivery[0]} IS NOT NULL AND {r} IS NOT NULL GROUP BY 1 HAVING count(*) >= {minimum} ORDER BY 2 DESC LIMIT 30",
+                                 rotulos=labels))
     if delivery and delivery[2] and roles.get("nota"):
         promised = _q(roles["data_prometida"])
         gap = f"date_diff('day', {promised}::DATE, {delivery[0]}::DATE)"
         band = (f"CASE WHEN {gap} <= 0 THEN '1. No prazo' WHEN {gap} <= 3 THEN '2. 1 a 3 dias de atraso' WHEN {gap} <= 7 THEN '3. 4 a 7 dias de atraso' "
                 f"WHEN {gap} <= 14 THEN '4. 8 a 14 dias de atraso' ELSE '5. 15 dias ou mais' END")
-        panels.append(_panel("atraso_nota", "Nota média por faixa de atraso", "coluna",
-                             f"SELECT {band} AS categoria, round(avg({_q(roles['nota'])}), 2) AS nota_media, count(*) AS registros {base} AND {delivery[0]} IS NOT NULL AND {_q(roles['nota'])} IS NOT NULL GROUP BY 1 ORDER BY 1"))
+        panels.append(_panel("atraso_nota", _m("painel.atraso_nota.titulo"), "coluna",
+                             f"SELECT {band} AS categoria, round(avg({_q(roles['nota'])}), 2) AS nota_media, count(*) AS registros {base} AND {delivery[0]} IS NOT NULL AND {_q(roles['nota'])} IS NOT NULL GROUP BY 1 ORDER BY 1",
+                             rotulos=labels))
     if roles.get("vendedor"):
         # Grafico da conclusao de concentracao: mesma regra de corte dos 10% maiores.
         seller = _q(roles["vendedor"])
-        panels.append({**_panel("vendedores", f"{label} por faixa de vendedores, dos maiores para os menores (% do total)", "coluna",
-                                f"WITH v AS (SELECT {seller} AS k, {measure}::DOUBLE AS v {base} AND {seller} IS NOT NULL GROUP BY 1 HAVING v > 0), "
-                                "r AS (SELECT v, row_number() OVER (ORDER BY v DESC) AS n, count(*) OVER () AS t FROM v) "
-                                "SELECT CASE WHEN n <= greatest(1, floor(t * 0.1 + 0.5)) THEN '1. 10% maiores' WHEN n <= floor(t * 0.3 + 0.5) THEN '2. Do 11% ao 30%' "
-                                "WHEN n <= floor(t * 0.6 + 0.5) THEN '3. Do 31% ao 60%' ELSE '4. Os 40% menores' END AS categoria, "
-                                "count(*) AS vendedores, round(100.0 * sum(v) / sum(sum(v)) OVER (), 1) AS percentual FROM r GROUP BY 1 ORDER BY 1"),
-                       "visual": {"y": "percentual", "rotulos": True, "sufixo": "%", "legenda": SELLER_CAPTION}})
+        panels.append(_com_visual(
+            _panel("vendedores", _m("painel.vendedores.titulo", msg_medida=label), "coluna",
+                   f"WITH v AS (SELECT {seller} AS k, {measure}::DOUBLE AS v {base} AND {seller} IS NOT NULL GROUP BY 1 HAVING v > 0), "
+                   "r AS (SELECT v, row_number() OVER (ORDER BY v DESC) AS n, count(*) OVER () AS t FROM v) "
+                   "SELECT CASE WHEN n <= greatest(1, floor(t * 0.1 + 0.5)) THEN '1. 10% maiores' WHEN n <= floor(t * 0.3 + 0.5) THEN '2. Do 11% ao 30%' "
+                   "WHEN n <= floor(t * 0.6 + 0.5) THEN '3. Do 31% ao 60%' ELSE '4. Os 40% menores' END AS categoria, "
+                   "count(*) AS vendedores, round(100.0 * sum(v) / sum(sum(v)) OVER (), 1) AS percentual FROM r GROUP BY 1 ORDER BY 1",
+                   caption=_m(CHAVE_DA_LEGENDA_DE_VENDEDOR), rotulos=labels),
+            {"y": "percentual", "rotulos": True, "sufixo": "%"}))
     if roles.get("status") and context.get("perdidos"):
         status = _q(roles["status"])
-        panels.append({**_panel("status", "Registros por situação (% do total)", "barra",
-                                f"SELECT {status}::VARCHAR AS categoria, count(*) AS registros, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percentual "
-                                f"FROM {VIEW_NAME} WHERE {context['no_periodo']} AND {status} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15"),
-                       "visual": {"y": "percentual", "rotulos": True, "sufixo": "%", "legenda": "Situações consideradas perdidas: " + ", ".join(context["perdidos"][:6]) + "."}})
+        # OS STATUS PERDIDOS ENTRAM POR JUNCAO, e nao por `", ".join` no sitio: a pontuacao de lista e
+        # `lista.separador`, no catalogo. Cada status e DADO DO CLIENTE e entra como `dado_status`.
+        perdidos = mensagens.juncao([_m("painel.status.perdido", dado_status=item)
+                                     for item in context["perdidos"][:6]])
+        panels.append(_com_visual(
+            _panel("status", _m("painel.status.titulo"), "barra",
+                   f"SELECT {status}::VARCHAR AS categoria, count(*) AS registros, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percentual "
+                   f"FROM {VIEW_NAME} WHERE {context['no_periodo']} AND {status} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15",
+                   caption=_m("painel.status.legenda", msg_perdidos=perdidos), rotulos=labels),
+            {"y": "percentual", "rotulos": True, "sufixo": "%"}))
     rows = (profile or {}).get("linhas")
     measures = _measures(roles, profile, labels)
     if roles.get("nota"):
         sql = target_sql((_q(roles["nota"]), labels.get(roles["nota"], roles["nota"])), measures, w, rows)
-        title = f"O que acompanha a {_lower(labels.get(roles['nota'], 'nota'))}: correlação de Spearman (-1 a 1)"
+        title = _m("painel.correlacao.titulo_com_nota", col_nota=roles["nota"])
     else:
         sql = matrix_sql(measures, w, rows)
-        title = "Correlação entre medidas: Spearman (-1 a 1)"
+        title = _m("painel.correlacao.titulo")
     if sql:
-        panels.append({**_panel("correlacao", title, "barra", sql),
-                       "visual": {"y": "correlacao", "rotulos": True, "legenda": CORRELATION_CAPTION}})
+        panels.append(_com_visual(_panel("correlacao", title, "barra", sql,
+                                         caption=_m(CHAVE_DA_LEGENDA_DE_CORRELACAO), rotulos=labels),
+                                  {"y": "correlacao", "rotulos": True}))
     money = {"prefixo": currency} if currency else {}
     if value:
         entity = next((role for role in ("produto", "categoria") if roles.get(role)), None)
         if entity:
-            name = ENTITY_WORDS[entity]
+            name = _m(f"negocio.entidade.{ENTITY_WORDS[entity]}")
             e = _q(roles[entity])
-            panels.append({**_panel("abc", f"Curva ABC de {name}: % do faturamento por classe", "coluna", carteira.abc_sql(e, value, w)),
-                           "visual": {"y": "percentual", "rotulos": True, "legenda": carteira.ABC_CAPTION, **money}})
-            panels.append({**_panel("pareto", f"Concentração do faturamento: % acumulado por % dos {name}", "linha", carteira.pareto_sql(e, value, w)),
-                           "visual": {"legenda": carteira.PARETO_CAPTION}})
+            panels.append(_com_visual(
+                _panel("abc", _m("painel.abc.titulo", msg_entidade=name), "coluna",
+                       carteira.abc_sql(e, value, w), caption=_m(carteira.CHAVE_DA_LEGENDA_ABC),
+                       rotulos=labels),
+                {"y": "percentual", "rotulos": True, **money}))
+            panels.append(_com_visual(
+                _panel("pareto", _m("painel.pareto.titulo", msg_entidade=name), "linha",
+                       carteira.pareto_sql(e, value, w), caption=_m(carteira.CHAVE_DA_LEGENDA_PARETO),
+                       rotulos=labels),
+                {}))
         if roles.get("cliente") and roles.get("pedido") and roles.get("data_evento"):
-            panels.append({**_panel("rfm", "Clientes por segmento de recência, frequência e valor (% dos clientes)", "barra",
-                                    carteira.rfm_sql(_q(roles["cliente"]), _q(roles["pedido"]), _q(roles["data_evento"]), value, w)),
-                           "visual": {"y": "percentual", "rotulos": True, "legenda": carteira.RFM_CAPTION, **money}})
+            panels.append(_com_visual(
+                _panel("rfm", _m("painel.rfm.titulo"), "barra",
+                       carteira.rfm_sql(_q(roles["cliente"]), _q(roles["pedido"]), _q(roles["data_evento"]), value, w),
+                       caption=_m(carteira.CHAVE_DA_LEGENDA_RFM), rotulos=labels),
+                {"y": "percentual", "rotulos": True, **money}))
         if roles.get("data_evento") and context.get("periodo"):
             forecast = projecao.projection_sql(_q(roles["data_evento"]), f"sum({value})", w, context["periodo"]["meses"])
             if forecast:
-                panels.append({**_panel("projecao", f"{money_label}: realizado e projeção dos próximos {projecao.HORIZON} meses", "linha", forecast),
-                               "visual": {"series": projecao.SERIES, "legenda": projecao.CAPTION, **money}})
+                panels.append(_com_visual(
+                    _panel("projecao", _m("painel.projecao.titulo", msg_medida=money_label,
+                                          num_meses=mensagens.numero(projecao.HORIZON, 0, milhar=False)),
+                           "linha", forecast, caption=_m(projecao.CHAVE_DA_LEGENDA), rotulos=labels),
+                    {"series": projecao.SERIES, **money}))
     if roles.get("comentario") and themes:
         comment = _q(roles["comentario"])
         score = _q(roles["nota"]) if roles.get("nota") else None
-        panels.append({**_panel("termos", "Temas citados nos comentários (% dos comentários)", "barra", termos.summary_sql(comment, w, themes, score)),
-                       "visual": {"y": "percentual", "rotulos": True, "legenda": termos.CAPTION}})
-        panels.append({**_panel("termos_variantes", "Palavras encontradas em cada tema", "tabela", termos.variants_sql(comment, w, themes)),
-                       "visual": {"legenda": termos.VARIANTS_CAPTION}})
+        panels.append(_com_visual(
+            _panel("termos", _m("painel.termos.titulo"), "barra",
+                   termos.summary_sql(comment, w, themes, score),
+                   caption=_m(termos.CHAVE_DA_LEGENDA), rotulos=labels),
+            {"y": "percentual", "rotulos": True}))
+        panels.append(_com_visual(
+            _panel("termos_variantes", _m("painel.termos_variantes.titulo"), "tabela",
+                   termos.variants_sql(comment, w, themes),
+                   caption=_m(termos.CHAVE_DA_LEGENDA_DE_VARIANTES), rotulos=labels),
+            {}))
     return panels
 
 
@@ -1003,6 +1182,11 @@ def _seasonal_projection(con, roles: dict, context: dict, panels: list[dict]) ->
     if choice:
         panel["sql"] = projecao.seasonal_sql(date, f"sum({value})", context["efetivos"], choice["faixa"])
         panel["visual"] = {**panel.get("visual", {}), "legenda": projecao.SEASONAL_CAPTION}
+        # O IRMAO ACOMPANHA A TROCA. Sem isto, o painel ficaria com o texto sazonal GRAVADO e a
+        # especificacao da legenda de tendencia ao lado -- e `_readable` renderizaria a legenda
+        # ERRADA, que e pior que legenda em portugues: seria a frase de outro metodo.
+        panel["mensagens"] = {**panel.get("mensagens", {}),
+                              "legenda": _m(projecao.CHAVE_DA_LEGENDA_SAZONAL)}
 
 
 def _projection(con, roles: dict, panels: list[dict], currency: str, context: dict) -> dict | None:

@@ -148,10 +148,16 @@ def gramatica(idioma: str = mensagens.IDIOMA_PADRAO) -> Gramatica:
     return GRAMATICAS.get(idioma, GRAMATICAS[mensagens.IDIOMA_PADRAO])
 
 
-def _inicial_minuscula(texto: str, idioma: str) -> str:
+def inicial_minuscula(texto: str, idioma: str = mensagens.IDIOMA_PADRAO) -> str:
     """A inicial em minuscula no MEIO da frase. Regra do portugues; sigla fica de fora.
 
     `base[:2].isupper()` e a excecao de sigla: "Média de UF", e nao "Média de uF".
+
+    PUBLICA DESDE A PR D DO PASSO 7, e ela e a FONTE UNICA da regra. Tres sitios precisavam dela:
+    este modulo (na montagem do rotulo), `negocio._lower` (no titulo e na legenda de painel) e a
+    resolucao de `col_*` em `mensagens.render`. Antes da PR D, `negocio._lower` era uma copia da
+    regra escrita em outro corpo; duas fontes para a mesma escolha e onde uma divergencia se
+    esconde, e por isso ela virou uma so.
     """
     if not texto or not gramatica(idioma).minuscula_no_meio or texto[:2].isupper():
         return texto
@@ -240,7 +246,7 @@ def friendly_name(column: str, sources: list[str] | tuple = (),
         return _base(name[:-10], idioma)
     if name.endswith("_media"):
         return mensagens.t(CHAVE_DA_MEDIA, idioma,
-                           rotulo=_inicial_minuscula(_base(name[:-6], idioma), idioma))
+                           rotulo=inicial_minuscula(_base(name[:-6], idioma), idioma))
     return _base(name, idioma)
 
 

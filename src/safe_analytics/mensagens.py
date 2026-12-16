@@ -513,7 +513,33 @@ def _render_numero(spec: dict, idioma: str) -> str:
     return formato.percentual(valor, casas, milhar=milhar, minimo=minimo, idioma=idioma)
 
 
-def render(spec, idioma: str = IDIOMA_PADRAO) -> str:
+# O PREFIXO DO ARGUMENTO QUE CARREGA NOME DE COLUNA, e ele e a entrada da PR D do passo 7 na regra
+# (P4). O VALOR de um `col_*` e o NOME CRU da coluna (`valor_venda`), nunca o rotulo humanizado: o
+# rotulo depende do idioma e de `rotulos_personalizados`, e gravar o rotulo no cofre congelaria o
+# portugues de quem gravou dentro do `args` -- o mesmo defeito que o numero formatado tinha ate
+# `0def2ee`.
+#
+# QUEM RESOLVE E `render`, com o dicionario de rotulos JA NO IDIOMA (`service._labels`). Quando
+# nenhum dicionario chega, o nome cru e o proprio texto: e assim que `nivel.level_reading` grava o
+# titulo do painel inline, que `relabel` resolve depois na leitura.
+PREFIXO_DE_COLUNA = "col_"
+
+
+def rotulo_de_coluna(coluna, rotulos: dict | None, idioma: str = IDIOMA_PADRAO) -> str:
+    """O rotulo de UMA coluna, no idioma, ja com a caixa do meio da frase.
+
+    A REGRA DE CAIXA VEM DE `rotulos.inicial_minuscula`, e nao de uma copia aqui: ela e GRAMATICA
+    (varia por idioma, e o ingles nao minusculiza) e mora na tabela por idioma daquele modulo. O
+    import e LOCAL porque `rotulos` importa este modulo no topo; o padrao e o mesmo de
+    `nivel.level_reading` importando `negocio._forca`.
+    """
+    from .rotulos import inicial_minuscula
+
+    nome = str(coluna)
+    return inicial_minuscula((rotulos or {}).get(nome, nome), idioma)
+
+
+def render(spec, idioma: str = IDIOMA_PADRAO, *, rotulos: dict | None = None) -> str:
     """O texto de uma especificacao: mensagem, juncao, numero, ou folha ja em texto.
 
     FOLHA JA EM TEXTO E A PORTA DE TRAS, e ela e obrigatoria: analise gravada antes desta PR tem o
@@ -521,13 +547,16 @@ def render(spec, idioma: str = IDIOMA_PADRAO) -> str:
     daquela analise sem o numero. Com string, vale o que esta gravado; com especificacao, `formato`
     escreve no idioma da renderizacao. `tests/test_regeneracao_do_resumo.py` prova que a analise
     antiga REGERADA da o mesmo resumo byte a byte, e o golden prova o portugues de hoje.
+
+    `rotulos` e o dicionario de rotulos de coluna JA NO IDIOMA, usado so para resolver os argumentos
+    `col_*`. Ele e opcional porque nem todo sitio tem rotulo na mao -- veja `PREFIXO_DE_COLUNA`.
     """
     if isinstance(spec, str):
         return spec
     if e_numero(spec):
         return _render_numero(spec, idioma)
     if isinstance(spec, dict) and "itens" in spec:
-        partes = [render(item, idioma) for item in spec["itens"]]
+        partes = [render(item, idioma, rotulos=rotulos) for item in spec["itens"]]
         if not partes:
             return ""
         separador = t(spec["separador"], idioma)
@@ -535,10 +564,17 @@ def render(spec, idioma: str = IDIOMA_PADRAO) -> str:
             return separador.join(partes[:-1]) + t(spec["ultima"], idioma) + partes[-1]
         return separador.join(partes)
     if isinstance(spec, dict) and "chave" in spec:
-        args = {nome: render(valor, idioma) if isinstance(valor, dict) else valor
+        args = {nome: _argumento_renderizado(nome, valor, idioma, rotulos)
                 for nome, valor in (spec.get("args") or {}).items()}
         return t(spec["chave"], idioma, **args)
     raise ValueError(f"Especificação de mensagem desconhecida: {spec!r}")
+
+
+def _argumento_renderizado(nome: str, valor, idioma: str, rotulos: dict | None):
+    """Um argumento pronto para `t`: `col_*` vira rotulo de coluna, especificacao vira texto."""
+    if nome.startswith(PREFIXO_DE_COLUNA):
+        return rotulo_de_coluna(valor, rotulos, idioma)
+    return render(valor, idioma, rotulos=rotulos) if isinstance(valor, dict) else valor
 
 
 def chaves_da_especificacao(spec) -> set[str]:

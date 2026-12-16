@@ -45,3 +45,11 @@ def rfm_sql(client: str, order: str, when: str, value: str, where: str) -> str:
             "SELECT segmento AS categoria, count(*) AS clientes, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percentual, "
             "round(sum(val), 2) AS faturamento, round(100.0 * sum(val) / sum(sum(val)) OVER (), 1) AS faturamento_pct, "
             "CAST(median(rec) AS INTEGER) AS recencia_dias FROM g GROUP BY 1 ORDER BY 1")
+
+# AS DUAS FORMAS DE CADA LEGENDA DE PAINEL, desde a PR D do passo 7: a constante continua
+# congelada em portugues (ela e o texto GRAVADO de quem nao regenerar) e a CHAVE e de onde a
+# renderizacao por idioma a tira. As duas sao conferidas uma contra a outra por igualdade em
+# `tests/test_catalogo_do_resumo.py`.
+CHAVE_DA_LEGENDA_ABC = "painel.abc.legenda"
+CHAVE_DA_LEGENDA_PARETO = "painel.pareto.legenda"
+CHAVE_DA_LEGENDA_RFM = "painel.rfm.legenda"

@@ -10,12 +10,25 @@ from __future__ import annotations
 
 from datetime import date
 
+from . import mensagens
+
 Z95 = 1.96
 RECENT = 3
 MIN_MONTHS = 6
 YEAR_MONTHS = 15
 MONTHS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+# A LEGENDA DA MARGEM, nas DUAS formas desde a PR D do passo 7: a constante continua congelada em
+# portugues (ela e o texto GRAVADO de quem nao regenerar) e a CHAVE e de onde a renderizacao por
+# idioma a tira. As duas sao conferidas uma contra a outra por igualdade em
+# `tests/test_catalogo_do_resumo.py` -- o mesmo desenho de `rotulos_auditoria.ENUMS` <-> `enum.*`.
 MARGIN_CAPTION = "A margem de erro (95%) mostra quanto o número pode variar só pelo acaso."
+CHAVE_DA_MARGEM = "painel.legenda.margem"
+# A JANELA DA COMPARACAO, pelas mesmas duas formas. `periodo.janela` e reusada de proposito: ela ja e
+# `"{msg_inicio} a {msg_fim}"`, que e exatamente a forma que `_label` escrevia a mao.
+CHAVE_DA_JANELA = "painel.janela.contra"
+CHAVE_DO_INTERVALO = "periodo.janela"
+CHAVE_DO_MES = "periodo.mes."
+CHAVE_DO_MES_COM_ANO = "periodo.rotulo_do_mes"
 
 
 def shift(iso: str, months: int) -> str:
@@ -25,11 +38,31 @@ def shift(iso: str, months: int) -> str:
 
 
 def _label(start: str, end: str) -> str:
+    """O intervalo de uma janela JA EM TEXTO, em portugues, para o campo GRAVADO no cofre."""
+    return mensagens.render(_label_mensagens(start, end), mensagens.IDIOMA_PADRAO)
+
+
+def _mes(iso: str, com_ano: bool) -> dict:
+    """Um mes como ESPECIFICACAO: `out` sozinho, ou `out/2026` quando o ano precisa aparecer.
+
+    O ANO E NUMERO SEM AGRUPAMENTO, como em `negocio._month`: `2.026` nao e ano em lingua nenhuma. A
+    chave do mes e a mesma do periodo (`periodo.mes.NN`) -- duas tabelas de nome de mes no catalogo
+    seriam duas fontes para a mesma escolha, e `MONTHS` continua aqui so porque `complete_period`
+    grava o `rotulo` do periodo no cofre.
+    """
+    mes = mensagens.especificacao(f"{CHAVE_DO_MES}{iso[5:7]}")
+    if not com_ano:
+        return mes
+    return mensagens.especificacao(CHAVE_DO_MES_COM_ANO, msg_mes=mes,
+                                   num_ano=mensagens.numero(int(iso[:4]), 0, milhar=False))
+
+
+def _label_mensagens(start: str, end: str) -> dict:
+    """O intervalo de uma janela como especificacao. O ano do inicio so aparece quando ele difere."""
     last = shift(end, -1)
-    first = f"{MONTHS[int(start[5:7]) - 1]}"
-    if start[:4] != last[:4]:
-        first += f"/{start[:4]}"
-    return f"{first} a {MONTHS[int(last[5:7]) - 1]}/{last[:4]}"
+    return mensagens.especificacao(CHAVE_DO_INTERVALO,
+                                   msg_inicio=_mes(start, start[:4] != last[:4]),
+                                   msg_fim=_mes(last, True))
 
 
 def windows(period: dict | None) -> dict | None:
@@ -42,7 +75,14 @@ def windows(period: dict | None) -> dict | None:
         previous = (shift(end, -RECENT - 12), shift(end, -12))
     else:
         previous = (shift(end, -2 * RECENT), recent[0])
-    return {"recente": recent, "anterior": previous, "rotulo": f"{_label(*recent)} contra {_label(*previous)}"}
+    # AS DUAS FORMAS, lado a lado: `rotulo` e o texto GRAVADO (portugues, byte a byte o de `62c7703`)
+    # e `rotulo_mensagens` e a especificacao que `service._readable` renderiza no idioma da analise.
+    rotulo_mensagens = mensagens.especificacao(CHAVE_DA_JANELA,
+                                               msg_recente=_label_mensagens(*recent),
+                                               msg_anterior=_label_mensagens(*previous))
+    return {"recente": recent, "anterior": previous,
+            "rotulo": mensagens.render(rotulo_mensagens, mensagens.IDIOMA_PADRAO),
+            "rotulo_mensagens": rotulo_mensagens}
 
 
 def between(column_sql: str, start: str, end: str) -> str:

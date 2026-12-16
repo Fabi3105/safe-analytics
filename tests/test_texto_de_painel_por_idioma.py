@@ -209,9 +209,6 @@ FOLHAS_DO_CANARIO = 1
 
 SENTINELA = "ZZ-SENTINELA-DE-ROTULO-ZZ"
 
-# O total de paineis das seis bases, medido em `62c7703`. Unidade: painel em
-# `doc["paineis"]`. Re-medido por `test_hoje_nenhum_painel_tem_irmao_mensagens`.
-PAINEIS_POR_BASE_TOTAL = 49
 
 
 # ================================================================================================
@@ -566,95 +563,255 @@ def test_a_cena_deformada_nao_casa_folha_nenhuma(tmp_path):
 
 
 # ================================================================================================
-# CARACTERIZACAO (i): o estado de HOJE. O commit que migra a superficie INVERTE cada um destes.
+# A INVERSAO (ii): o que o commit do conserto passou a afirmar, no lugar da caracterizacao
 # ================================================================================================
+#
+# Cada caso abaixo substituiu, no MESMO commit que mudou o produto, uma caracterizacao que dizia o
+# contrario. Os quatro pares, para ninguem procurar a caracterizacao que sumiu:
+#
+#   `painel.get("mensagens") is None` em todo painel  ->  todo painel das superficies migradas TEM
+#                                                         irmao, com o conjunto derivado por `ast`
+#   `level_panels` sem `idioma`                       ->  `level_panels` recebe `idioma`
+#   `report` sem `_texto_do_tema`                      ->  o tema resolve por idioma nos dois ramos
+#   `marca.assinatura` fora do catalogo                ->  a assinatura sai por `t`, com `SIGNATURE`
+#                                                         congelado por igualdade
 
-def test_hoje_nenhum_painel_tem_irmao_mensagens(analises):
-    """CARACTERIZACAO: hoje `painel.get("mensagens")` e `None` em TODO painel das seis bases.
+# As duas contagens do recorte de `negocio.py`, DERIVADAS por `ast` e pinadas por igualdade.
+# Confirmadas em `62c7703`: 9 chamadas a `indicator()` e 14 chamadas diretas a `_panel()`. A 15a
+# ocorrencia de `_panel(` e a chamada que o proprio `indicator()` faz por dentro, e ela NAO e contada
+# duas vezes -- a derivacao so conta chamada cujo primeiro argumento e literal de texto, e a de dentro
+# passa a variavel `key`.
+CHAMADAS_DE_INDICADOR = 9
+CHAMADAS_DIRETAS_DE_PAINEL = 14
 
-    Esta linha INVERTE no commit do conserto, para "todo painel de `_panel` tem irmao para `titulo`
-    e, quando existem, `legenda`, `comparacao` e `sufixo`".
 
-    A contagem total vem junto e por igualdade: sem ela, uma construcao que devolvesse zero painel
-    deixaria o `all()` verde por vacuidade.
+def _chaves_de_painel_do_fonte() -> dict[str, set[str]]:
+    """As chaves de painel que `negocio.py` constroi, DERIVADAS do fonte por `ast`.
 
-    Motivo esperado, se falhar: o irmao `mensagens` chegou ao painel. Se foi o commit do conserto,
-    inverta esta caracterizacao no MESMO commit.
+    Por `ast` e nao por lista a mao: painel novo entra sozinho na derivacao e reprova a declaracao ate
+    alguem a reescrever. Lista a mao envelhece calada, que e a classe de defeito que esta serie ja
+    pagou mais de uma vez.
     """
-    total = sum(len(feita["doc"]["paineis"]) for feita in analises.values())
-    assert total == PAINEIS_POR_BASE_TOTAL, (
-        f"as seis bases construiram {total} painel(eis) e estao declaradas {PAINEIS_POR_BASE_TOTAL}; "
-        "sem esta igualdade a afirmacao abaixo poderia passar por vacuidade"
+    import ast as _ast
+
+    arvore = _ast.parse((RAIZ / "src" / "safe_analytics" / "negocio.py").read_text(encoding="utf-8"))
+    achadas: dict[str, set[str]] = {"indicator": set(), "_panel": set()}
+    for no in _ast.walk(arvore):
+        if not isinstance(no, _ast.Call) or not isinstance(no.func, _ast.Name):
+            continue
+        if no.func.id not in achadas or not no.args:
+            continue
+        primeiro = no.args[0]
+        if isinstance(primeiro, _ast.Constant) and isinstance(primeiro.value, str):
+            achadas[no.func.id].add(primeiro.value)
+    return achadas
+
+
+def test_as_chamadas_de_painel_do_fonte_batem_com_a_contagem_declarada():
+    """GUARDA DE PREMISSA DA DERIVACAO: `ast` que pare de achar deixaria o caso seguinte vazio.
+
+    O QUE ESTA GUARDA PEGA: a derivacao por `ast` deixando de enxergar os sitios -- um rename de
+    `_panel`/`indicator`, ou a chave deixando de ser literal. Sem ela, o conjunto derivado viria vazio
+    e "todo painel tem irmao" ficaria verde por nao haver painel nenhum na conta.
+    O QUE ELA NAO PEGA: painel sem irmao; quem pega isso e o caso seguinte.
+
+    Motivo esperado, se falhar: um painel novo entrou (ou saiu) de `negocio.build_panels`. Remeca e
+    reescreva as duas contagens no mesmo commit.
+    """
+    achadas = _chaves_de_painel_do_fonte()
+    medido = {"indicator": len(achadas["indicator"]), "_panel": len(achadas["_panel"])}
+    declarado = {"indicator": CHAMADAS_DE_INDICADOR, "_panel": CHAMADAS_DIRETAS_DE_PAINEL}
+    assert medido == declarado, (
+        f"as chamadas de painel de `negocio.py` mudaram: medido {medido}, declarado {declarado}.\n"
+        f"  `indicator()`: {sorted(achadas['indicator'])}\n"
+        f"  `_panel()`   : {sorted(achadas['_panel'])}"
     )
-    com_irmao = [f"{nome}/{painel['id']}" for nome, feita in sorted(analises.items())
-                 for painel in feita["doc"]["paineis"] if painel.get("mensagens") is not None]
-    assert com_irmao == [], (
-        f"painel(eis) com irmao `mensagens` em {COMMIT_DA_ANCORA}: {com_irmao}"
+
+
+def test_todo_painel_das_superficies_migradas_tem_irmao_mensagens(analises):
+    """A INVERSAO DE (i): todo painel migrado tem irmao para `titulo` e para o que existir ao lado.
+
+    No commit anterior esta linha dizia `painel.get("mensagens") is None` em TODO painel. Agora ela
+    diz que o irmao existe, com `titulo` sempre e com `legenda`, `comparacao` e `sufixo` sempre que o
+    campo correspondente de `visual` existir -- e que ele RENDERIZA exatamente o texto gravado, que e
+    a propriedade que impede o cofre de guardar um texto e a leitura de produzir outro.
+
+    O CONJUNTO VEM DA DERIVACAO POR `ast` (as chaves que `negocio.py` constroi) somada aos `v_*` e ao
+    painel inline de nivel, e nao da grade: a grade e literal congelado, e usar o congelado como
+    universo faria a prova medir a propria grade.
+
+    `prefixo` fica DE FORA por regra: ele e a moeda, declarada como residuo.
+
+    Motivo esperado, se falhar: um painel das superficies migradas ficou sem irmao, ou o irmao nao
+    reproduz o texto gravado. O segundo e o pior: a tela leria um texto e o resumo imprimiria outro.
+    """
+    do_fonte = {f"n_{chave}" for chaves in _chaves_de_painel_do_fonte().values() for chave in chaves}
+    sem_irmao: list[str] = []
+    divergentes: list[str] = []
+    conferidos = 0
+    for nome, feita in sorted(analises.items()):
+        doc = feita["doc"]
+        rotulos = Service._labels(doc)
+        no_recorte = [painel for painel in doc["paineis"]
+                      if painel["id"] in do_fonte or painel["id"].startswith("v_")
+                      or painel["id"] in _ids_inline_do_nivel(doc)]
+        for painel in no_recorte:
+            irmao = painel.get("mensagens") or {}
+            visual = painel.get("visual") or {}
+            esperados = ["titulo"] + [campo for campo in ("legenda", "comparacao", "sufixo")
+                                      if visual.get(campo)
+                                      and visual[campo] not in SIMBOLOS_SEM_IRMAO]
+            for campo in esperados:
+                if campo not in irmao:
+                    sem_irmao.append(f"{nome}/{painel['id']}.{campo}")
+                    continue
+                conferidos += 1
+                gravado = painel["titulo"] if campo == "titulo" else visual[campo]
+                # A RESOLUCAO DE `col_*` NO TEXTO GRAVADO E ASSIMETRICA, e a assimetria e do PRODUTO e
+                # nao deste teste. `negocio._panel` recebe `rotulos=labels` e grava o ROTULO ("Soma de
+                # valor venda."); `nivel` nao passa rotulo nenhum e grava o NOME TECNICO ("Média de
+                # saude_gasto_media por faixa de escola_nota_media"), porque e `relabel` quem o troca na
+                # leitura daquela superficie. As duas reproduzem o que `62c7703` gravava, que e o aceite;
+                # o prefixo do id diz qual e qual porque e o PROPRIO CONSTRUTOR quem o escreve
+                # (`negocio._panel` sempre `n_<chave>`, `nivel.level_panels` sempre `v_*`).
+                de_negocio = painel["id"].startswith("n_")
+                lido = mensagens.render(irmao[campo], mensagens.IDIOMA_PADRAO,
+                                        rotulos=rotulos if de_negocio else None)
+                if lido != gravado:
+                    divergentes.append(f"  {nome}/{painel['id']}.{campo}:\n"
+                                       f"    gravado : {gravado!r}\n"
+                                       f"    do irmao: {lido!r}")
+    assert sem_irmao == [], f"painel(eis) sem irmao `mensagens`: {sem_irmao}"
+    assert conferidos == FOLHAS_COM_IRMAO, (
+        f"o irmao foi conferido em {conferidos} folha(s) e esta declarado {FOLHAS_COM_IRMAO}; sem esta "
+        "igualdade as duas listas acima poderiam estar vazias por nao haver o que conferir"
+    )
+    assert divergentes == [], (
+        "o irmao `mensagens` nao reproduz o texto GRAVADO:\n" + "\n".join(divergentes[:10])
     )
 
 
+# OS SIMBOLOS QUE NAO GANHAM IRMAO, declarados. `%` e simbolo e nao texto: ele e o mesmo nos dois
+# idiomas, e `report._change_cell` o LE para decidir se a variacao e em pontos percentuais
+# (`visual.get("sufixo") == "%"`). Poe-lo no catalogo nao traduziria nada e poria uma decisao de
+# comportamento atras de uma chave de texto. E a mesma classe da MOEDA (`prefixo`), que tambem fica
+# como residuo declarado -- veja `tests/test_resumo_em_pseudo_idioma.py`.
+SIMBOLOS_SEM_IRMAO = ("%",)
 
-def test_hoje_level_panels_nao_recebe_idioma():
-    """CARACTERIZACAO (C4): `nivel.level_panels` NAO tem parametro de idioma, e isso e desta PR.
+# Quantas folhas (par painel x campo) carregam irmao nas seis bases, medido no commit do conserto.
+# Unidade: folha conferida. Re-medido por `test_todo_painel_das_superficies_migradas_tem_irmao_mensagens`.
+FOLHAS_COM_IRMAO = 68
 
-    A PR A2 deu idioma a `nivel.level_labels`, nao a esta. Quem da idioma a `level_panels` e a PR D,
-    diretamente -- nao uma PR anterior. Esta linha INVERTE no commit do conserto.
 
-    Motivo esperado, se falhar: `level_panels` ganhou (ou perdeu) o parametro. Se foi o commit do
-    conserto, inverta esta caracterizacao no MESMO commit.
+def test_o_col_so_carrega_nome_de_coluna_que_existe_no_perfil(analises):
+    """(P4) PARA O PREFIXO NOVO: `col_*` so aceita nome de coluna que esta no perfil da analise.
+
+    A REGRA TEM DUAS METADES, em dois instrumentos, e cada uma pega uma coisa:
+      - a FORMA (minuscula, digito e `_`, sem acento) e cobrada por `_args_fora_da_regra`, em
+        `tests/test_frases_do_resumo.py`, que e onde (P4) mora;
+      - a EXISTENCIA no perfil e cobrada AQUI, porque so aqui ha perfil. Atribuir a uma das duas a
+        suficiencia da outra seria a confusao de instrumento que a auditoria de `c61044a` achou.
+
+    Motivo esperado, se falhar: um `col_*` passou a carregar rotulo humanizado em vez do nome cru da
+    coluna -- e ai o cofre guardaria o portugues de quem gravou dentro do `args`, que e o defeito que
+    o prefixo existe para fechar.
+    """
+    fora: list[str] = []
+    conferidos = 0
+    for nome, feita in sorted(analises.items()):
+        doc = feita["doc"]
+        colunas = {c["nome"] for c in doc["resultado"]["perfil"]["detalhe_colunas"]}
+        for painel in doc["paineis"]:
+            for campo, spec in sorted((painel.get("mensagens") or {}).items()):
+                for arg, valor in mensagens.folhas_da_especificacao(spec):
+                    if not arg.startswith(mensagens.PREFIXO_DE_COLUNA):
+                        continue
+                    conferidos += 1
+                    if valor not in colunas:
+                        fora.append(f"{nome}/{painel['id']}.{campo}.{arg} = {valor!r}")
+    assert conferidos == FOLHAS_COM_COLUNA, (
+        f"o perfil foi conferido em {conferidos} folha(s) `col_*` e esta declarado "
+        f"{FOLHAS_COM_COLUNA}; sem esta igualdade a lista abaixo poderia estar vazia por vacuidade"
+    )
+    assert fora == [], f"`col_*` com valor que nao e coluna do perfil: {fora}"
+
+
+# Quantas folhas `col_*` as seis bases gravam, medido no commit do conserto. Unidade: par (painel,
+# argumento). Re-medido por `test_o_col_so_carrega_nome_de_coluna_que_existe_no_perfil`.
+FOLHAS_COM_COLUNA = 4
+
+
+# Quantas chamadas a `level_labels` o corpo de `level_panels` faz. Unidade: chamada. Re-medido por
+# `test_level_panels_recebe_idioma`, que e tambem quem afirma que todas elas passam `idioma`.
+CHAMADAS_DE_LEVEL_LABELS = 2
+
+
+def test_level_panels_recebe_idioma():
+    """A INVERSAO DE (C4): `level_panels` passou a receber `idioma`, e quem o deu foi ESTA PR.
+
+    A PR A2 deu idioma a `level_labels`, nao a esta. No commit anterior esta linha afirmava a
+    AUSENCIA do parametro.
+
+    Motivo esperado, se falhar: o parametro saiu, ou mudou de nome. Sem ele, as tres chamadas a
+    `level_labels` de dentro de `level_panels` voltariam a cair no portugues CALADO.
     """
     parametros = tuple(inspect.signature(nivel.level_panels).parameters)
-    assert parametros == ("profile", "nivel", "labels"), (
-        f"a assinatura de `level_panels` e {parametros}, e em {COMMIT_DA_ANCORA} ela era "
-        "('profile', 'nivel', 'labels')"
+    assert parametros == ("profile", "nivel", "labels", "idioma"), (
+        f"a assinatura de `level_panels` e {parametros}"
     )
-    assert "idioma" not in parametros, (
-        "`level_panels` ganhou `idioma`: inverta esta caracterizacao no commit que o deu a ela"
+    # E O PARAMETRO TEM CONSUMIDOR, que e a outra metade: parametro aceito e ignorado seria pior que
+    # parametro ausente -- ele faria a chamada parecer correta. A conferencia e por `ast` sobre o corpo
+    # da funcao, e nao por busca de texto: o consumidor e uma CHAMADA, e chamada se deriva.
+    import ast as _ast
+    import textwrap
+
+    corpo = _ast.parse(textwrap.dedent(inspect.getsource(nivel.level_panels)))
+    chamadas = [no for no in _ast.walk(corpo)
+                if isinstance(no, _ast.Call) and isinstance(no.func, _ast.Name)
+                and no.func.id == "level_labels"]
+    assert len(chamadas) == CHAMADAS_DE_LEVEL_LABELS, (
+        f"`level_panels` faz {len(chamadas)} chamada(s) a `level_labels` e estao declaradas "
+        f"{CHAMADAS_DE_LEVEL_LABELS}; sem esta igualdade a afirmacao abaixo poderia passar por nao "
+        "haver chamada nenhuma"
+    )
+    sem_idioma = [no.lineno for no in chamadas
+                  if not any(isinstance(arg, _ast.Name) and arg.id == "idioma" for arg in no.args)
+                  and not any(palavra.arg == "idioma" for palavra in no.keywords)]
+    assert sem_idioma == [], (
+        f"chamada(s) a `level_labels` sem `idioma`: o parametro viraria peso morto, e peso morto e "
+        f"porta de tras. Linha(s) relativa(s) ao inicio da funcao: {sem_idioma}"
     )
 
 
-def test_hoje_o_tema_sai_do_cofre_e_nao_passa_pelo_catalogo():
-    """CARACTERIZACAO: o padrao do tema E do catalogo, mas o documento imprime o valor GRAVADO.
+def test_a_assinatura_sai_por_chave_de_catalogo_e_a_constante_fica_congelada():
+    """A INVERSAO DE (q3): a assinatura e `marca.assinatura`, com `SIGNATURE` congelado por igualdade.
 
-    As duas metades importam. A igualdade com `t()` diz que o padrao gravado hoje E o texto do
-    catalogo em portugues -- e e essa igualdade que o conserto usa para decidir se resolve pelo
-    idioma ou devolve o autoral intocado. A ausencia de `_texto_do_tema` em `report` diz que hoje
-    ninguem faz essa decisao.
+    TRES AFIRMACOES, e cada uma pega uma coisa diferente:
+      - a IGUALDADE entre `brand.SIGNATURE` e a chave renderizada em portugues: ela e o que impede as
+        duas fontes de divergirem, e e o mesmo desenho de `rotulos_auditoria.ENUMS` <-> `enum.*`;
+      - `report.py` nao cita mais a CONSTANTE: enquanto ela estiver escrita la, o sitio imprime
+        portugues em qualquer idioma e a igualdade acima nao percebe;
+      - `audit_report.py` CONTINUA citando a constante: o dossie e segunda superficie, declarada fora
+        deste passo, e "declarado" sem caso vira esquecimento.
 
-    Esta linha INVERTE no commit do conserto: `report` ganha `_texto_do_tema(theme, campo, idioma)` e
-    os seis sitios passam a chama-lo.
-
-    Motivo esperado, se falhar: o padrao do tema divergiu do catalogo, ou o conserto entrou. No
-    segundo caso, inverta no MESMO commit.
+    Motivo esperado, se falhar: a constante divergiu do catalogo, um sitio de `report` voltou a
+    constante, ou o dossie foi traduzido por acidente.
     """
-    from safe_analytics import report
-
-    for campo in ("titulo", "rodape"):
-        assert report.DEFAULT_THEME[campo] == mensagens.t(f"resumo.tema.{campo}",
-                                                          mensagens.IDIOMA_PADRAO), (
-            f"o padrao do tema para {campo!r} divergiu de `resumo.tema.{campo}` no catalogo"
-        )
-    assert not hasattr(report, "_texto_do_tema"), (
-        "`report._texto_do_tema` existe: o conserto do tema por idioma entrou, e esta caracterizacao "
-        "tem de inverter no mesmo commit"
+    assert brand.SIGNATURE == mensagens.t("marca.assinatura", mensagens.IDIOMA_PADRAO,
+                                          dado_produto=brand.NAME), (
+        "`brand.SIGNATURE` divergiu de `marca.assinatura`; as duas formas da assinatura tem de dizer "
+        "a mesma coisa em portugues"
     )
-
-
-def test_hoje_a_assinatura_e_constante_de_marca_e_nao_chave_de_catalogo():
-    """CARACTERIZACAO: hoje a assinatura e `brand.SIGNATURE`, e `marca.assinatura` nao existe.
-
-    Esta linha INVERTE no commit do conserto: a chave passa a existir, `report` imprime por `t` nos
-    dois sitios, e `SIGNATURE` continua congelado com guarda de IGUALDADE com o catalogo.
-
-    Motivo esperado, se falhar: a chave entrou no catalogo. Se foi o commit do conserto, inverta esta
-    caracterizacao no MESMO commit.
-    """
-    assert brand.SIGNATURE == "Gerado com Safe Analytics"
-    assert brand.NAME == "Safe Analytics"
-    assert "marca.assinatura" not in mensagens.chaves(mensagens.IDIOMA_PADRAO), (
-        "`marca.assinatura` entrou no catalogo: inverta esta caracterizacao no commit que a criou"
+    fonte_do_report = (RAIZ / "src" / "safe_analytics" / "report.py").read_text(encoding="utf-8")
+    assert "SIGNATURE" not in fonte_do_report, (
+        "`report.py` voltou a citar `SIGNATURE`: o sitio imprimiria portugues em qualquer idioma"
     )
-
+    assert 'marca.assinatura' in fonte_do_report, "`report.py` nao cita a chave da assinatura"
+    fonte_do_dossie = (RAIZ / "src" / "safe_analytics" / "audit_report.py").read_text(encoding="utf-8")
+    assert "SIGNATURE" in fonte_do_dossie, (
+        "`audit_report.py` deixou de citar `SIGNATURE`: o dossie e segunda superficie e esta "
+        "declarado fora deste passo -- se ele foi migrado, a declaracao e que esta velha"
+    )
 
 # ================================================================================================
 # (q4) A PROVA DE REGENERACAO: ela prende ORIGEM, e NAO era
@@ -922,3 +1079,291 @@ def test_o_titulo_escrito_pelo_analista_sobrevive_a_regeneracao(regeneradas):
                 for nome, feita in sorted(regeneradas.items())
                 if feita["vista"].get(feita["editado"], {}).get("titulo") != TITULO_DO_ANALISTA]
     assert perdidos == [], f"titulo(s) do analista perdido(s) na regeneracao: {perdidos}"
+
+
+# ================================================================================================
+# (q2) O TEMA POR IDIOMA, NOS DOIS RAMOS -- e o cofre intocado nos dois
+# ================================================================================================
+#
+# A DECISAO DO DONO, de 2026-12-15: o padrao resolve pelo idioma; o tema EDITADO e autoral e sai byte
+# a byte. Os dois ramos tem caso proprio, porque um so deles verde nao distingue "resolve o padrao" de
+# "resolve tudo" -- e resolver tudo apagaria a identidade do cliente.
+#
+# O PSEUDO-IDIOMA E O INSTRUMENTO, e ele vem do modulo que ja o define: `xx` envolve cada segmento do
+# catalogo em `[xx: ... ]`, entao texto que SAIU do catalogo aparece envolvido e texto GRAVADO aparece
+# nu. Importar `_registrar_pseudo` em vez de copiar a montagem e deliberado: duas montagens do
+# pseudo-idioma, ainda que iguais no dia em que sao escritas, divergiriam sem nada ficar vermelho.
+
+# O tema que o ANALISTA escreveu, para o ramo autoral. Sem acento e sem palavra do catalogo, de
+# proposito: assim ele nao pode ser confundido com nada que o produto saiba escrever.
+TEMA_DO_ANALISTA = {"titulo": "Relatorio da Loja ZZ", "rodape": "Rodape da Loja ZZ"}
+
+# A base em que os dois ramos sao medidos, e POR QUE ela: `pequena` e a mais barata das seis (120
+# linhas) e o tema nao depende de nada que as outras tenham a mais -- ele vem do COFRE, e nao da
+# analise. Medir nas seis custaria seis geracoes de documento para prender a mesma propriedade.
+BASE_DO_TEMA = "pequena"
+
+# Os seis sitios do tema, por entregavel e por campo, como `report` os imprime. A contagem de cada um
+# e re-medida pelos casos abaixo; ela NAO e previsao.
+#
+#   PDF  : titulo na capa, titulo nos metadados do arquivo, rodape em toda pagina
+#   DOCX : titulo no cabecalho do corpo, titulo nas propriedades do arquivo, rodape no rodape
+#
+# O extrator do golden alcanca o texto do CORPO e o do rodape; titulo de metadado de PDF e propriedade
+# de .docx NAO sao texto de fluxo e ficam fora do alcance dele -- quem os prende e
+# `test_os_seis_sitios_do_tema_passam_por_texto_do_tema`, por leitura do FONTE, e isso esta dito para
+# ninguem atribuir ao artefato uma cobertura que ele nao tem.
+SITIOS_DO_TEMA = 6
+
+
+def _gerar_resumo_com_tema(tmp_path, tema: dict | None, idioma: str) -> dict:
+    """Gera o resumo de uma base com o tema pedido, e devolve o texto mais o cofre antes e depois.
+
+    O COFRE E LIDO ANTES E DEPOIS da geracao e devolvido nos dois estados: a decisao do dono diz que
+    LEITURA QUE RENDERIZA NAO GRAVA NADA, e isso e afirmado comparando os dois -- nao conferido a olho.
+    """
+    from _pytest.monkeypatch import MonkeyPatch
+
+    import test_resumo_em_pseudo_idioma as pseudo
+    from safe_analytics.service import Service
+    from safe_analytics.vault import Vault
+
+    patch = MonkeyPatch()
+    pseudo._registrar_pseudo(patch)
+    golden.congelar(patch)
+    base = _base_do_golden(BASE_DO_TEMA)
+    pasta = tmp_path / "tema"
+    pasta.mkdir(parents=True, exist_ok=True)
+    service = Service(pasta / "drive" / "workspace")
+    service.vault = Vault.create(service.workspace, golden.FRASE)
+    try:
+        origem = base.construir(pasta / "base.csv")
+        fonte = origem if isinstance(origem, dict) else {"tipo": "arquivo", "caminho": str(origem)}
+        doc = service.create(base.nome.capitalize(), fonte, base.mascaras)
+        if tema is not None:
+            service.save_theme(dict(tema))
+        interno = service._load(doc["id"])
+        interno[mensagens.CAMPO_DO_IDIOMA] = idioma
+        service._save(interno)
+        antes = service.require_vault().read_json("tema", {})
+        destino = pasta / "saida"
+        destino.mkdir(exist_ok=True)
+        nos: dict[str, list[str]] = {}
+        for formato_ in ("docx", "pdf"):
+            service.build_report(doc["id"], formato_, str(destino), "resumo", resumo=True)
+            nos[formato_] = golden.sequencia(f"x.{formato_}", destino / f"resumo.{formato_}")
+        depois = service.require_vault().read_json("tema", {})
+        return {"nos": nos, "cofre_antes": antes, "cofre_depois": depois}
+    finally:
+        service.shutdown()
+        patch.undo()
+
+
+def test_o_tema_padrao_resolve_pelo_idioma_e_o_cofre_fica_intocado(tmp_path):
+    """RAMO 1 (q2): tema igual ao padrao PT sai no idioma da analise, e o cofre nao e tocado.
+
+    O pseudo-idioma envolve o texto do catalogo em `[xx: ... ]`. Entao o titulo e o rodape do tema,
+    que ate `62c7703` saiam NUS no artefato em `xx` (eram valor GRAVADO), passam a sair envolvidos.
+
+    O QUE ESTE CASO PEGA: um dos sitios do tema ainda imprimindo o valor gravado. O QUE ELE NAO PEGA:
+    os dois sitios que nao sao texto de fluxo (titulo de metadado do PDF e propriedade do .docx) --
+    quem os prende e o caso de leitura do fonte, e isso esta dito em `SITIOS_DO_TEMA`.
+
+    Motivo esperado, se falhar: `_texto_do_tema` deixou de ser chamado num dos sitios alcancaveis, ou
+    a comparacao com o padrao parou de casar.
+    """
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    saida = _gerar_resumo_com_tema(tmp_path, None, pseudo.PSEUDO)
+    padrao = {campo: mensagens.t(f"resumo.tema.{campo}", mensagens.IDIOMA_PADRAO)
+              for campo in ("titulo", "rodape")}
+    for formato_, nos in sorted(saida["nos"].items()):
+        cru = "\n".join(no.partition("\t")[2] for no in nos)
+        assert len(nos) >= 20, (
+            f"resumo.{formato_}: so {len(nos)} no(s); a geracao ou o extrator colapsou e a busca "
+            "abaixo concordaria com qualquer coisa"
+        )
+        for campo, texto in sorted(padrao.items()):
+            assert f"{pseudo.ABRE}{texto}{pseudo.FECHA}" in cru, (
+                f"resumo.{formato_}: o {campo} do tema NAO saiu do catalogo -- procurei o envelope do "
+                f"pseudo-idioma em volta do padrao e nao achei"
+            )
+            assert cru.count(texto) == cru.count(f"{pseudo.ABRE}{texto}{pseudo.FECHA}"), (
+                f"resumo.{formato_}: o {campo} do tema aparece tambem NU, fora do envelope; ha sitio "
+                "que ainda imprime o valor gravado"
+            )
+    assert saida["cofre_antes"] == saida["cofre_depois"], (
+        "a geracao do documento MUDOU `vault[\"tema\"]`; leitura que renderiza nao grava nada "
+        "(decisao do dono, 2026-12-15)"
+    )
+
+
+def test_o_tema_editado_sai_byte_a_byte_e_o_cofre_fica_intocado(tmp_path):
+    """RAMO 2 (q2): tema editado e AUTORAL -- sai como esta gravado, mesmo em analise noutro idioma.
+
+    Sem este ramo, o ramo 1 verde nao distinguiria "resolve o padrao" de "resolve tudo", e resolver
+    tudo trocaria o titulo do cliente quando ele mudasse o idioma da analise.
+
+    O QUE ESTE CASO PEGA: o tema autoral sendo traduzido ou perdido. O QUE ELE NAO PEGA: o tema padrao
+    ficando em portugues -- isso e o ramo 1.
+
+    Motivo esperado, se falhar: `_texto_do_tema` passou a resolver pelo idioma mesmo com valor
+    diferente do padrao.
+    """
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    saida = _gerar_resumo_com_tema(tmp_path, TEMA_DO_ANALISTA, pseudo.PSEUDO)
+    for formato_, nos in sorted(saida["nos"].items()):
+        cru = "\n".join(no.partition("\t")[2] for no in nos)
+        for campo, texto in sorted(TEMA_DO_ANALISTA.items()):
+            assert texto in cru, (
+                f"resumo.{formato_}: o {campo} do tema escrito pelo analista sumiu do documento"
+            )
+            assert f"{pseudo.ABRE}{texto}{pseudo.FECHA}" not in cru, (
+                f"resumo.{formato_}: o {campo} do tema escrito pelo analista saiu ENVOLVIDO pelo "
+                "pseudo-idioma, ou seja, foi tratado como texto do catalogo -- ele e autoral"
+            )
+    assert saida["cofre_antes"] == saida["cofre_depois"], (
+        "a geracao do documento MUDOU `vault[\"tema\"]` no ramo autoral"
+    )
+
+
+def test_os_seis_sitios_do_tema_passam_por_texto_do_tema():
+    """OS SEIS SITIOS, por leitura do FONTE -- porque dois deles nao sao alcancaveis pelo extrator.
+
+    Titulo de metadado do PDF (`SimpleDocTemplate(title=...)`) e titulo nas propriedades do .docx
+    (`core_properties.title`) nao sao texto de fluxo: nenhum extrator de texto os ve, e por isso os
+    casos de artefato acima NAO os cobrem. Quem os cobre e esta leitura, e e so por isso que ela
+    existe -- atribuir ao artefato a cobertura que vem daqui seria a confusao de instrumento que a
+    auditoria de `c61044a` achou.
+
+    Motivo esperado, se falhar: um sitio voltou a ler `theme["titulo"]`/`theme["rodape"]` direto.
+    """
+    fonte = (RAIZ / "src" / "safe_analytics" / "report.py").read_text(encoding="utf-8")
+    chamadas = fonte.count("_texto_do_tema(theme,")
+    assert chamadas == SITIOS_DO_TEMA, (
+        f"`report.py` chama `_texto_do_tema` {chamadas} vez(es) e os sitios do tema sao "
+        f"{SITIOS_DO_TEMA}"
+    )
+    crus = [linha.strip() for linha in fonte.split("\n")
+            if ('theme["titulo"]' in linha or "theme['rodape']" in linha
+                or 'theme.get("rodape")' in linha) and "_texto_do_tema" not in linha
+            and not linha.strip().startswith("#")]
+    assert crus == [], f"sitio(s) lendo o tema direto do cofre: {crus}"
+
+
+# ================================================================================================
+# O SEGUNDO CANARIO: a cena na forma que o produto usa DEPOIS da migracao
+# ================================================================================================
+#
+# POR QUE DOIS, e o que cada um pega -- a distincao importa porque atribuir a um a suficiencia do
+# outro foi achado de auditoria em `c61044a`:
+#
+#   - o canario de ROTULO (acima) corrompe o dicionario que a resolucao de `col_*` le. Ele pega a
+#     grade deixando de observar o rotulo de coluna dentro do texto, e casa UMA folha.
+#   - este canario corrompe O CATALOGO, que e o sitio que o produto passou a consultar no commit do
+#     conserto. Ele pega a grade deixando de observar o texto que vem do catalogo, e casa as folhas
+#     das superficies migradas. Antes do conserto ele casaria ZERO -- nenhum texto de painel vinha
+#     do catalogo --, e e por isso que ele nasce aqui e nao no commit 1.
+#
+# O CONTADOR MORA NO CAMINHO DO PRODUTO: quem conta e o `get` do proprio mapa de mensagens, que
+# `mensagens.t` executa. O teste nao incrementa nada.
+
+PREFIXO_CORROMPIDO = "painel."
+SENTINELA_DE_CATALOGO = "ZZ-SENTINELA-DE-CATALOGO-ZZ"
+
+# A CONTAGEM SAUDAVEL, POR IGUALDADE, medida no commit do conserto na base `negocio`. Unidade: FOLHA
+# (par painel x campo) de `doc["paineis"]` que carrega a sentinela depois da reconstrucao.
+FOLHAS_DO_CANARIO_DE_CATALOGO = 27
+
+
+class _MensagensComSentinela(dict):
+    """Mapa de mensagens que devolve a SENTINELA para as chaves de painel, e CONTA no proprio `get`."""
+
+    entregas = 0
+
+    def get(self, chave, padrao=None):  # noqa: D102
+        if isinstance(chave, str) and chave.startswith(PREFIXO_CORROMPIDO) and chave in self:
+            _MensagensComSentinela.entregas += 1
+            return SENTINELA_DE_CATALOGO
+        return dict.get(self, chave, padrao)
+
+
+def _cena_de_catalogo_corrompido(tmp_path, nome: str, prefixo: str) -> dict:
+    """Reconstroi os paineis de UMA base com as chaves de `prefixo` trocadas pela sentinela."""
+    from _pytest.monkeypatch import MonkeyPatch
+
+    patch = MonkeyPatch()
+    golden.congelar(patch)
+    service, analise, _pasta = golden.construir_analise(tmp_path / nome, _base_do_golden(nome))
+    try:
+        original = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
+        _MensagensComSentinela.entregas = 0
+        global PREFIXO_CORROMPIDO
+        anterior, PREFIXO_CORROMPIDO = PREFIXO_CORROMPIDO, prefixo
+        try:
+            patch.setitem(mensagens.CATALOGOS, mensagens.IDIOMA_PADRAO,
+                          mensagens.Catalogo(original.idioma,
+                                             _MensagensComSentinela(original.mensagens),
+                                             original.pendentes))
+            velho = service._load(analise)
+            velho["negocio"]["versao"] = negocio.BUSINESS_VERSION - 1
+            service._save(velho)
+            service.refresh(analise)
+            doc = service._load(analise)
+        finally:
+            PREFIXO_CORROMPIDO = anterior
+        casadas = [f"{painel_id}.{campo}"
+                   for painel_id, item in sorted(_folhas(doc["paineis"]).items())
+                   for campo, valor in sorted(item.items())
+                   if SENTINELA_DE_CATALOGO in str(valor)]
+        return {"entregas": _MensagensComSentinela.entregas, "folhas": casadas}
+    finally:
+        service.shutdown()
+        patch.undo()
+
+
+def test_a_cena_de_catalogo_corrompido_casa_a_contagem_declarada(tmp_path):
+    """O CANARIO DO CATALOGO: trocar as chaves `painel.*` tem de acender as folhas da grade.
+
+    A contagem saudavel e pinada por IGUALDADE: `> 0` nao distinguiria "casou o que tinha de casar" de
+    "casou alguma coisa", e e a contagem exata que torna o zero do caso seguinte legivel.
+
+    O QUE ESTE CANARIO PEGA: o texto de painel deixando de vir do catalogo -- se um sitio voltasse a
+    f-string, a sentinela nao chegaria aquela folha e a contagem cairia, nomeando quantas. O QUE ELE
+    NAO PEGA: texto errado no catalogo; quem pega isso e a grade.
+
+    Motivo esperado, se falhar: a contagem mudou porque um painel entrou ou saiu da base, ou porque um
+    campo deixou de sair do catalogo. A mensagem acusa A CENA e a contagem, nunca o produto.
+    """
+    resultado = _cena_de_catalogo_corrompido(tmp_path, BASE_DO_CANARIO, "painel.")
+    assert len(resultado["folhas"]) == FOLHAS_DO_CANARIO_DE_CATALOGO, (
+        f"A CENA, e nao o produto: ela casou {len(resultado['folhas'])} folha(s) na base "
+        f"{BASE_DO_CANARIO!r} e esta declarada {FOLHAS_DO_CANARIO_DE_CATALOGO}. Folhas casadas: "
+        f"{resultado['folhas']}. A sentinela foi entregue {resultado['entregas']} vez(es) ao produto "
+        "-- entrega NAO e acerto."
+    )
+
+
+def test_a_cena_de_catalogo_deformada_nao_casa_folha_nenhuma(tmp_path):
+    """A CENA DEFORMADA E CASO PROPRIO, e ele AFIRMA O ZERO.
+
+    A deformacao e corromper uma familia de chaves que o texto de painel NAO usa (`enum.`, que e
+    vocabulario do dossie). Sem este caso, a contagem acima seria um numero sem referencia.
+
+    Motivo esperado, se falhar: o texto de painel passou a citar chave de `enum.*`, ou o prefixo da
+    deformacao deixou de ser uma familia alheia.
+    """
+    resultado = _cena_de_catalogo_corrompido(tmp_path, BASE_DO_CANARIO, "enum.")
+    assert resultado["folhas"] == [], (
+        f"A CENA deformada casou {resultado['folhas']}; ela deveria casar zero, e e esse zero que "
+        f"torna a contagem de {FOLHAS_DO_CANARIO_DE_CATALOGO} legivel"
+    )
+    # A DEFORMACAO TEM DE SER UMA CENA DE VERDADE: ela corrompe uma familia que EXISTE no catalogo e
+    # que o texto de painel nao cita. Zero ENTREGA aqui e o resultado certo -- o painel nao consulta
+    # `enum.*` --, e por isso a premissa afirmada e a existencia da familia, e nao a entrega. Afirmar
+    # entrega seria pedir a cena deformada que acendesse, que e o oposto do que ela existe para medir.
+    assert any(chave.startswith("enum.") for chave in mensagens.chaves(mensagens.IDIOMA_PADRAO)), (
+        "A CENA deformada nao corrompe nada: a familia `enum.*` sumiu do catalogo, e entao ela nao e "
+        "a deformacao escrita -- ela e cena nenhuma"
+    )

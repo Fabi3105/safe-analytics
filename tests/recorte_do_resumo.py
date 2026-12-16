@@ -60,10 +60,20 @@ RECORTE: dict[str, tuple[str, ...]] = {
         "_month", "_month_texto", "_janela", "MONTHS",
         # O construtor da conclusao e as auxiliares de texto que ele usa.
         "_finding", "_large", "_money", "_forca",
+        # O TEXTO DE PAINEL, que entrou na PR D do passo 7. `build_panels` cobre as duas funcoes
+        # ANINHADAS nela (`indicator` e `legenda`), porque a varredura le o corpo inteiro. As
+        # constantes entram porque GUARDAM chave de catalogo ou o texto congelado que a chave nomeia --
+        # o mesmo motivo de `report.CHAVES_DO_CABECALHO`.
+        "build_panels", "_panel", "_com_visual", "_lower", "_seasonal_projection",
+        "CHAVE_DA_LEGENDA_DE_CORRELACAO", "CHAVE_DA_LEGENDA_DE_VENDEDOR", "CHAVE_DOS_PERDIDOS",
+        "CHAVE_DO_ESPACO", "SELLER_CAPTION", "CORRELATION_CAPTION", "ENTITY_WORDS",
     ),
     "report.py": (
         "_credit_lines", "_summary_items", "_summary_lines", "_brief_lines", "_executive",
         "_janela_do_periodo", "_support", "small_note", "_with_unit", "_change_cell",
+        # A PR D DO PASSO 7: o titulo e o rodape do tema resolvem pelo idioma quando o valor gravado e
+        # o padrao. `_texto_do_tema` guarda a chave do catalogo, e o corpo dela entra na particao.
+        "_texto_do_tema", "CHAVE_DO_TEMA",
         "build_pdf", "build_docx", "_save_docx",
         "indicator_head", "CHAVES_DO_CABECALHO", "DEFAULT_THEME", "EXTRAS_DA_HIGIENIZACAO",
     ),
@@ -103,7 +113,21 @@ RECORTE: dict[str, tuple[str, ...]] = {
         "_comma", "dentro_da_uf", "limite_de_pessoas", "por_mil", "_lit",
         "aviso_de_tamanho", "size_note", "within_reading", "per_thousand_words",
         "CHAVE_DO_AVISO_DE_TAMANHO", "CHAVE_DO_LIMITE_DE_PESSOAS", "CHAVE_DO_ESPACO",
+        # A PR D DO PASSO 7: o texto de painel desta superficie virou chave de catalogo. `level_panels`
+        # NAO esta no fecho de `level_reading`/`level_labels` -- ela e chamada de fora (`service`) --,
+        # entao ela entra escrita, como as outras quatro; `_painel_inline_de_nivel` esta no fecho e
+        # entraria por ele, e esta escrita junto para a lista dizer a superficie inteira de uma vez.
+        "level_panels", "_painel_de_nivel", "_painel_inline_de_nivel",
     ),
+    # O MODULO QUE ENTROU NA PR D. `indicadores.windows` monta a JANELA DA COMPARACAO ("out a dez/2026
+    # contra out a dez/2025"), que `report._change_cell` imprime na coluna "Meses recentes" do resumo.
+    # Ate `62c7703` ela era f-string em portugues dentro de `_label`, e o pseudo-idioma a contava na
+    # classe (v). As constantes entram junto porque GUARDAM chave de catalogo -- o mesmo motivo de
+    # `report.CHAVES_DO_CABECALHO`. `MONTHS` entra porque ela e a tabela de nome de mes que o catalogo
+    # substituiu e que `complete_period` ainda usa para o `rotulo` GRAVADO do periodo.
+    "indicadores.py": ("windows", "_label", "_label_mensagens", "_mes", "MONTHS", "MARGIN_CAPTION",
+                       "CHAVE_DA_MARGEM", "CHAVE_DA_JANELA", "CHAVE_DO_INTERVALO", "CHAVE_DO_MES",
+                       "CHAVE_DO_MES_COM_ANO"),
 }
 
 

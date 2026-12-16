@@ -59,7 +59,7 @@ import pytest
 
 import golden_documentos as golden
 import recorte_do_resumo as rec
-from safe_analytics import formato, mensagens, rotulos
+from safe_analytics import formato, mensagens, negocio, rotulos
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -394,36 +394,35 @@ class DeclaradoNoArtefato(NamedTuple):
 # CLASSE (iv): o que sobra num no do artefato e esta DECLARADO.
 # ------------------------------------------------------------------------------------------------
 SOBRAS_DECLARADAS: dict[str, DeclaradoNoArtefato] = {
-    "Gerado com Safe Analytics": DeclaradoNoArtefato(
-        4, "a assinatura do rodape (`brand.SIGNATURE`), uma por entregavel. O passo 6 nao a toca: ela "
-           "e MARCA, e a superficie de marca nao e a do catalogo de mensagens -- assinatura traduzida "
-           "deixaria de identificar quem gerou o documento.",
-        "passo de UI, se e quando a assinatura virar texto traduzivel"),
+    # A CLASSE (iv) CAIU AO NOME DO PRODUTO NA PR D DO PASSO 7, e as tres entradas que sairam estao
+    # nomeadas aqui para ninguem procurar o que sumiu:
+    #
+    #   "Gerado com Safe Analytics" -- a assinatura virou `marca.assinatura`, com o nome do produto
+    #       como DADO. Em `xx` ela sai `[xx:Gerado com ]Safe Analytics`, entao o unico pedaco nu que
+    #       sobra dela e o nome do produto, que ja tem entrada propria.
+    #   "Relatório de Análise de Dados" e "Documento confidencial" -- o titulo e o rodape do tema
+    #       passaram a resolver pelo idioma quando o valor gravado e o padrao. A condicao de saida que
+    #       as duas entradas escreviam era "passo de UI: quando o dono puder escolher o tema por
+    #       idioma"; o dono decidiu em 15/12, e ela foi CUMPRIDA aqui.
+    #
+    # As entradas SAEM em vez de ficar com contagem zero: declaracao para texto que nao aparece mais e
+    # permissao guardada para o proximo texto com o mesmo valor, e o proprio caso abaixo reprova orfa.
     "Safe Analytics": DeclaradoNoArtefato(
-        4, "o nome do produto no cabecalho do .docx e na capa do PDF, alem do que ja vem dentro da "
-           "assinatura do rodape. Nome proprio nao muda de lingua.",
+        32, "o nome do produto. Ele aparece no cabecalho do .docx, na capa do PDF e dentro da "
+            "assinatura do rodape de toda pagina -- e por isso a contagem acompanha o numero de "
+            "paginas de cada PDF, e nao o de entregaveis. Nome proprio nao muda de lingua, e desde a "
+            "PR D ele e DADO da assinatura (`dado_produto`) e nao mais texto dentro dela.",
         "nunca: nome proprio nao se traduz"),
     "Safe": DeclaradoNoArtefato(
-        4, "a primeira metade do logotipo da capa do PDF, desenhada em negrito por `drawString` "
-           "separada da segunda para o peso da fonte mudar no meio. E NOME DO PRODUTO.",
+        38, "a primeira metade do logotipo da capa do PDF, desenhada em negrito por `drawString` "
+            "separada da segunda para o peso da fonte mudar no meio -- mais as 32 ocorrencias dentro "
+            "de `Safe Analytics`, porque a contagem e de OCORRENCIA do literal e nao de sitio. E NOME "
+            "DO PRODUTO.",
         "nunca: nome proprio nao se traduz"),
     "Analytics": DeclaradoNoArtefato(
-        4, "a segunda metade do logotipo da capa do PDF, em peso regular, pelo mesmo motivo.",
+        38, "a segunda metade do logotipo da capa do PDF, em peso regular, pelo mesmo motivo -- mais "
+            "as 32 ocorrencias dentro de `Safe Analytics`, pela mesma unidade de contagem.",
         "nunca: nome proprio nao se traduz"),
-    # ---- O TEMA GRAVADO NO COFRE. O padrao dele vem do catalogo (`resumo.tema.titulo` e
-    #      `resumo.tema.rodape`), mas o VALOR que o documento imprime e lido de `vault["tema"]`, e e
-    #      por isso que ele chega aqui nu: `theme["titulo"]` nao passa por `t()`.
-    "Relatório de Análise de Dados": DeclaradoNoArtefato(
-        8, "o TITULO DO TEMA, gravado em `vault[\"tema\"]`. O padrao sai de `resumo.tema.titulo`, no "
-           "catalogo, mas o documento imprime o valor GRAVADO -- e isso e decisao, nao esquecimento: "
-           "tema editado pelo dono e AUTORAL, e resolver o titulo pelo idioma da analise faria o tema "
-           "de um cliente mudar de texto quando o idioma mudasse. Tema e identidade dele.",
-        "passo de UI: quando o dono puder escolher o tema por idioma, o padrao passa a ser resolvido "
-        "na leitura e nao na gravacao"),
-    "Documento confidencial": DeclaradoNoArtefato(
-        12, "o RODAPE DO TEMA, gravado em `vault[\"tema\"]`, pelo mesmo motivo do titulo. Ele aparece "
-            "no rodape de toda pagina do PDF, e por isso a contagem e maior que a de entregaveis.",
-        "passo de UI, junto com o titulo do tema"),
 }
 
 
@@ -631,34 +630,37 @@ def _texto_de_painel(doc: dict) -> set[str]:
 # dobraria o recorte (titulo de painel e campo GRAVADO lido pela tela, pelo painel HTML e pelo pacote
 # do Power BI) e contrariaria a propria tabela de fora-de-escopo do plano.
 PAINEL_MEDIDO = {
-    "vendas": 5, "qualidade": 6, "pequena": 1, "negocio": 29,
-    # A SEXTA BASE, remedida na PR A2 com ela dentro: 12 pedacos de texto de painel gravado chegam ao
-    # resumo dela. Eles sao os titulos dos paineis de apoio das TRES conclusoes de correlacao -- cada
-    # titulo e `f"Média de {right} por faixa de {left}"`, que `level_reading` grava dentro do foco e
-    # `report._support` imprime -- mais a legenda do painel de correlacao. Nao sao somados ao numero de
-    # A1: a medida inteira foi refeita com as seis bases.
-    #
-    # 12 -> 16 NA PR DO ROTULO DE COLUNA POR IDIOMA, e a causa esta MEDIDA, com a medida feita nos dois
-    # pontos: a PR A2 fechou verde com 12 na `main`, e com esta PR a mesma geracao mede 16. O motivo e
-    # de INSTRUMENTO e nao de produto. Os titulos de painel gravados desta base carregam o NOME TECNICO
-    # da coluna dentro (`f"Média de {right} por faixa de {left}"`, com `saude_gasto_media` e
-    # `escola_nota_media`), e `service._readable` passa esse titulo por `relabel`. Ate esta PR o rotulo
-    # substituido era texto nu; agora ele vem do catalogo, entao no pseudo-idioma ele sai envolvido em
-    # `[xx: ... ]` e a remocao do envelope PARTE o titulo em mais pedacos nus -- os fragmentos tecnicos
-    # em volta (`municipio`, `escola`, `nota`, `gasto`, `saude`). Quatro deles a mais caem em (v) pela
-    # regra de substring da segunda chance, porque sao pedaco de um titulo de painel gravado.
-    #
-    # O PORTUGUES ENTREGUE NAO MUDOU: o golden dos trinta entregaveis passa byte a byte nesta mesma
-    # arvore. O que mudou e quantos pedacos o artefato em `xx` apresenta, que e medida do instrumento.
-    "nivel": 16,
-    # A quinta base entrou nesta rodada e ela tem indicador: 31 pedacos de texto de painel gravado
-    # chegam ao resumo dela, o maior de todos. O furo nao mudou de natureza -- so passou a ser medido
-    # tambem onde ele e maior.
-    "categorias": 31,
+    "vendas": 5, "qualidade": 5, "pequena": 0, "negocio": 23, "nivel": 16, "categorias": 24,
 }
-SAIDA_DO_PAINEL = ("passo 8 ou 9, junto com o painel HTML e o pacote do Power BI: o titulo e a legenda "
-                   "de painel sao campo GRAVADO lido por tres superficies, e migra-los e a PR daquele "
-                   "passo, nao desta")
+
+# O QUE SOBRA EM (v) DEPOIS DA PR D, e a medida que diz o que ele E -- nao o que alguem estima.
+#
+# A contagem caiu de 5/6/1/29/16/31 para 5/5/0/23/16/24, e a leitura FACIL dessa queda seria errada:
+# ela nao mede "quanto de texto de painel sobrou". A classe (v) e atribuida por SUBSTRING -- um pedaco
+# cai nela se for substring de algum texto de painel GRAVADO --, e o texto gravado NAO mudou nesta PR
+# (o golden dos trinta entregaveis prova isso byte a byte, e a grade de
+# `tests/test_texto_de_painel_por_idioma.py` prova folha por folha). Entao um numero, um ano ou o
+# simbolo da moeda que aparecam dentro de um titulo gravado continuam caindo em (v) depois de o titulo
+# passar a sair do catalogo.
+#
+# O QUE A PR D DE FATO FECHOU esta no pino ABAIXO, que e a pergunta certa: QUANTOS pedacos de (v) NAO
+# TEM OUTRA CLASSE. Medido reclassificando cada pedaco de (v) com o conjunto de texto de painel VAZIO:
+# o que continua com classe e numero, dado do cliente ou rotulo do produto -- estava em (v) por
+# coincidencia de substring --, e o que fica sem classe nenhuma e o residuo de verdade.
+#
+# A MOEDA, lida do PRODUTO e nao escrita aqui: escrever "R$" neste arquivo seria uma segunda fonte para
+# a mesma escolha.
+MOEDA_DO_RESIDUO = negocio.DEFAULT_CURRENCY
+
+PAINEL_SEM_OUTRA_CLASSE = {
+    "vendas": 5, "qualidade": 5, "pequena": 0, "negocio": 7, "nivel": 0, "categorias": 7,
+}
+SAIDA_DO_PAINEL = ("o residuo e a MOEDA (`visual[\"prefixo\"]`), que e simbolo e nao texto: ela e a "
+                   "mesma nos dois idiomas e por isso nao vai ao catalogo, por decisao escrita em "
+                   "`negocio._panel`. Ela sai no passo 8 ou 9 so se a moeda passar a ter forma por "
+                   "idioma, que nao e decisao deste passo. O RESTANTE de (v) nao e texto de painel: e "
+                   "numero, ano ou dado do cliente que cai na classe por coincidencia de substring, e "
+                   "cada um tem classe propria -- veja o pino PAINEL_SEM_OUTRA_CLASSE.")
 
 
 # ------------------------------------------------------------------------------------------------
@@ -713,14 +715,16 @@ def test_todo_no_do_resumo_em_pseudo_idioma_tem_classe(em_pseudo):
 # texto declarado, de proposito: "Safe" esta dentro de "Safe Analytics", que esta dentro de "Gerado
 # com Safe Analytics", e contar por texto somaria o mesmo pedaco tres vezes. O pedaco e a unidade que
 # a particao classifica, entao ele e a unidade que ela conta.
+# REMEDIDO NA PR D, com a classe (iv) caida ao nome do produto. Nenhum numero foi somado ao anterior:
+# a medida inteira foi refeita. O .docx cai de 3 para 2 pedacos (o titulo e o rodape do tema sairam de
+# (iv) e entraram em (i)) e o PDF cai na mesma proporcao por pagina.
 DECLARADO_MEDIDO = {
-    "vendas": {"docx": 3, "pdf": 9},
-    # A sexta base: 3 pedacos no .docx e 9 no PDF, os mesmos quatro textos de marca das outras.
-    "nivel": {"docx": 3, "pdf": 9},
-    "qualidade": {"docx": 3, "pdf": 11},
-    "pequena": {"docx": 3, "pdf": 7},
-    "negocio": {"docx": 3, "pdf": 9},
-    "categorias": {"docx": 3, "pdf": 11},
+    "vendas": {"docx": 2, "pdf": 5},
+    "nivel": {"docx": 2, "pdf": 5},
+    "qualidade": {"docx": 2, "pdf": 6},
+    "pequena": {"docx": 2, "pdf": 4},
+    "negocio": {"docx": 2, "pdf": 6},
+    "categorias": {"docx": 2, "pdf": 6},
 }
 
 
@@ -750,6 +754,17 @@ def test_toda_sobra_declarada_tem_contagem_exata_motivo_e_saida(em_pseudo):
     for texto, item in sorted(SOBRAS_DECLARADAS.items()):
         assert len(item.motivo) > 60, f"{texto!r}: motivo curto demais"
         assert len(item.saida) > 20, f"{texto!r}: sem condicao de saida escrita"
+    # E A CONTAGEM DE CADA DECLARACAO E RE-MEDIDA, o que ate a PR D ela NAO era: o campo `contagem`
+    # existia desde o passo 6 e nenhum caso o lia -- numero em prosa, sem instrumento, exatamente a
+    # classe que esta serie ja pagou caro. A unidade e OCORRENCIA DO LITERAL no texto dos doze
+    # entregaveis (seis bases x dois formatos), e nao sitio nem pedaco: por isso `Safe` conta tambem as
+    # que estao dentro de `Safe Analytics`, e isso esta escrito no motivo de cada entrada.
+    ocorrencias = {texto: sum(tudo.count(texto) for tudo in [tudo])
+                   for texto in SOBRAS_DECLARADAS}
+    declaradas = {texto: item.contagem for texto, item in SOBRAS_DECLARADAS.items()}
+    assert ocorrencias == declaradas, (
+        f"a contagem declarada de cada sobra nao fecha: medido {ocorrencias}, declarado {declaradas}"
+    )
 
 
 # ------------------------------------------------------------------------------------------------
@@ -1011,6 +1026,46 @@ def test_o_tamanho_do_furo_de_texto_de_painel_e_pinado_por_igualdade(em_pseudo):
     assert len(SAIDA_DO_PAINEL) > 60
 
 
+def test_o_que_sobra_em_v_sem_outra_classe_e_so_a_moeda(em_pseudo):
+    """O PINO QUE MEDE O QUE A PR D FECHOU: quantos pedacos de (v) NAO tem outra classe.
+
+    A contagem de (v) sozinha nao responde isso, e e por isso que este caso existe ao lado dela: (v) e
+    atribuida por SUBSTRING de texto de painel gravado, e o gravado nao muda nesta PR. Entao numero,
+    ano e simbolo que aparecam dentro de um titulo gravado continuam em (v) depois de o titulo passar a
+    sair do catalogo. Aqui cada pedaco de (v) e reclassificado com o conjunto de texto de painel VAZIO:
+    o que sobra sem classe nenhuma e o residuo de verdade.
+
+    O QUE ESTE CASO PEGA: um pedaco de texto de painel voltando a nascer fora do catalogo -- ele
+    apareceria aqui sem classe nenhuma e a contagem subiria, nomeando a base. O QUE ELE NAO PEGA: o
+    texto estar ERRADO; quem pega isso e o golden e a grade de `test_texto_de_painel_por_idioma.py`.
+
+    Motivo esperado, se falhar: o residuo mudou de tamanho. Se cresceu, uma superficie de painel saiu
+    do catalogo; se encolheu, a moeda passou a ter forma por idioma -- e ai a declaracao e que esta
+    velha.
+    """
+    medido = {}
+    moeda_de_fora = {}
+    for nome, geracao in sorted(em_pseudo.items()):
+        painel = _texto_de_painel(geracao.doc)
+        rotulos_produto = _rotulos_do_produto(geracao)
+        orfaos = [sobra for sobra in sobras(geracao.nos["docx"])
+                  if "v" in classificar(sobra, geracao, painel, rotulos_produto).split("+")
+                  and not classificar(sobra, geracao, set(), rotulos_produto)]
+        medido[nome] = len(orfaos)
+        moeda_de_fora[nome] = [sobra for sobra in orfaos if MOEDA_DO_RESIDUO not in sobra]
+    assert medido == PAINEL_SEM_OUTRA_CLASSE, (
+        f"o residuo de (v) mudou de tamanho: medido {medido}, declarado {PAINEL_SEM_OUTRA_CLASSE}.\n"
+        + SAIDA_DO_PAINEL
+    )
+    # E TODO ELE CARREGA A MOEDA: a declaracao acima nao diz so QUANTO, diz O QUE. Sem esta metade, o
+    # numero poderia fechar com um residuo de natureza completamente diferente.
+    sem_moeda = {nome: pedacos for nome, pedacos in sorted(moeda_de_fora.items()) if pedacos}
+    assert not sem_moeda, (
+        f"pedaco(s) de residuo que NAO carregam a moeda {MOEDA_DO_RESIDUO!r}: {sem_moeda}. A "
+        "declaracao diz que o residuo e a moeda, e ela deixou de ser verdade."
+    )
+
+
 # ------------------------------------------------------------------------------------------------
 # O NUMERO GRAVADO EM PORTUGUES, DEPOIS DO CONSERTO: nenhum.
 #
@@ -1213,7 +1268,10 @@ ALCANCE_DO_PSEUDO = {
     # 51 -> 53 no passo 7: `sigilo.protect_view` e a constante da chave dela entraram no recorte.
     # 53 -> 70 na PR A2: `nivel.py` entrou inteiro (dez corpos do fecho, quatro funcoes chamadas de
     # fora do modulo e tres constantes de chave).
-    "funcoes_do_recorte": 70,
+    # 70 -> 98 na PR D: o texto de painel entrou -- `negocio.build_panels`/`_panel`/`_com_visual` e
+    # seis constantes, os tres construtores de painel de `nivel.py`, `report._texto_do_tema` com a
+    # constante da chave, e o modulo `indicadores.py` inteiro, com onze nomes.
+    "funcoes_do_recorte": 98,
     # 31 -> 32 no passo 7: `sigilo.protect_view` entrou no recorte e o rastreio o ve, porque o servico
     # o CHAMA em toda geracao. O alcance aqui e de CHAMADA: nenhuma base do golden liga o minimo de
     # grupo (`minimo_celula`), entao `protect_view` devolve a copia de exibicao na primeira linha e a
@@ -1223,6 +1281,11 @@ ALCANCE_DO_PSEUDO = {
     # nao supostos -- `level_reading`, `level_labels`, `choose_measures`, `_cross_sql`,
     # `_within_pair`, `_lit`, `_comma`, `dentro_da_uf`, `limite_de_pessoas`, `aviso_de_tamanho` e
     # `size_note`.
+    # 43 -> 54 na PR D, MEDIDO pelo rastreio: os onze corpos novos que a geracao de fato executa sao os
+    # que montam painel (`build_panels`, `_panel`, `_com_visual`, `_lower`, `level_panels`,
+    # `_painel_de_nivel`, `_painel_inline_de_nivel`, `windows`, `_label`, `_label_mensagens`, `_mes`).
+    # O numero e de ALCANCE e nunca de universo -- as outras 44 estao no recorte e nao sao executadas
+    # pelas seis bases.
     #
     # TRES FUNCOES DE `nivel.py` FICAM FORA DO ALCANCE, e cada uma por um motivo medido:
     #   `por_mil` e `per_thousand_words` -- a base do golden nao tem denominador, entao nenhuma coluna
@@ -1233,7 +1296,7 @@ ALCANCE_DO_PSEUDO = {
     #
     # AS TRES CONSTANTES (`CHAVE_DO_*`) nao aparecem aqui por construcao: o rastreio conta CHAMADA, e
     # constante nao se chama. Elas estao no recorte pelo literal que guardam, que (P2) classifica.
-    "funcoes_alcancadas": 43,
+    "funcoes_alcancadas": 54,
     "conclusoes_no_recorte": 12,
     # 3 ate a rodada 1 da auditoria da PR #13. A quinta base do golden (`categorias`) entrou para
     # alcancar os dois sitios de juncao, e ela trouxe `_categories` junto: o alcance de (P1) subiu de

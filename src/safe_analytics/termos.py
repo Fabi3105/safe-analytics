@@ -108,3 +108,10 @@ def variants_sql(column: str, where: str, themes: list[dict]) -> str | None:
             "v AS (SELECT tema, achado AS tok, count(DISTINCT rid) AS n FROM f GROUP BY 1, 2) "
             "SELECT tema, tok AS palavra_encontrada, n AS comentarios FROM "
             f"(SELECT *, row_number() OVER (PARTITION BY tema ORDER BY n DESC, tok) AS o FROM v) WHERE o <= {SHOWN_VARIANTS} ORDER BY tema, n DESC, tok")
+
+# AS DUAS FORMAS DE CADA LEGENDA DE PAINEL, desde a PR D do passo 7: a constante continua
+# congelada em portugues (ela e o texto GRAVADO de quem nao regenerar) e a CHAVE e de onde a
+# renderizacao por idioma a tira. As duas sao conferidas uma contra a outra por igualdade em
+# `tests/test_catalogo_do_resumo.py`.
+CHAVE_DA_LEGENDA = "painel.termos.legenda"
+CHAVE_DA_LEGENDA_DE_VARIANTES = "painel.termos_variantes.legenda"
