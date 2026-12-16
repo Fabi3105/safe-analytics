@@ -65,7 +65,18 @@ sem_node = pytest.mark.skipif(shutil.which("node") is None, reason="node indispo
 # AS CLASSES. Cada literal do recorte cai em EXATAMENTE uma, e quem nao cai em nenhuma reprova.
 # ------------------------------------------------------------------------------------------------
 CHAVE = "chave de catalogo"
-VALOR = "valor de catalogo"
+# O NOME DESTA CLASSE DIZ "OU COINCIDE", e a qualificacao e conserto de um achado: ate a PR do rotulo
+# de coluna por idioma ela se chamava so "valor de catalogo", e o nome AFIRMAVA MAIS DO QUE A MEDIDA
+# SUSTENTA. Medido naquela PR: de 58 literais, 15 nao foram migrados para o catalogo nenhum -- eles sao
+# o mesmo literal `"valor"`, chave de dicionario de papeis em `negocio.py`, e entraram aqui porque
+# `rotulos.palavra.vl` e `rotulos.palavra.vlr` passaram a ter `"valor"` como valor e `classe()` confere
+# `VALORES` ANTES de `_tecnico`. A particao continua TOTAL e o motivo ao lado de cada numero continua
+# certo; o que estava errado era o nome prometer origem quando a classe tambem aceita coincidencia.
+#
+# A ORDEM DE `classe()` NAO FOI MEXIDA, e isso e decisao: reescrever uma particao medida para caber num
+# caso novo e pior que a divergencia que ela produz. Quem quiser separar origem de coincidencia um dia
+# precisa de uma classe nova com instrumento proprio, nao de uma troca de ordem.
+VALOR = "valor de catalogo ou coincidencia de texto"
 TECNICO = "tecnico por forma"
 SQL = "fragmento de SQL"
 ESTILO = "nome de estilo, de fonte ou de cor"
@@ -294,7 +305,7 @@ CLASSES_MEDIDAS = {
     # com as duas metades do titulo do painel de apoio do foco.
     #
     # A PR DO ROTULO DE COLUNA POR IDIOMA remediu as sete DE NOVO, sobre esta arvore, e tambem nao
-    # somou nenhuma: o que ela move e a fronteira entre `VALOR_OU_COINCIDENCIA` e `TECNICO`, pelo
+    # somou nenhuma: o que ela move e a fronteira entre `VALOR` e `TECNICO`, pelo
     # motivo medido que esta escrito na definicao da classe -- quinze literais `"valor"` do recorte
     # passaram a COINCIDIR com o valor de `rotulos.palavra.vl` e `rotulos.palavra.vlr`, e `classe()`
     # confere `VALORES` antes de `_tecnico`.

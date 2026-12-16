@@ -94,14 +94,43 @@ INGLES = "en-US"
 
 LINHAS_DA_AMOSTRA = 30  # so o cabecalho e lido; trinta linhas e o menor custo que o construtor aceita
 
+# O PARAMETRO DE LINHAS, pelo nome, para a derivacao perguntar a ASSINATURA em vez de supor a forma.
+PARAMETRO_DE_LINHAS = "linhas"
+
+
+def _cabecalho(arquivo: Path) -> list[str]:
+    """Os nomes de coluna da primeira linha de um CSV escrito pelo construtor."""
+    return arquivo.read_text(encoding="utf-8").splitlines()[0].split(";")
+
 
 def _colunas_do_golden(raiz: Path) -> set[str]:
-    """As colunas de cada base do golden, lidas do cabecalho que o proprio construtor escreve."""
+    """As colunas de cada base do golden, lidas do cabecalho que o proprio construtor escreve.
+
+    AS BASES NAO TEM TODAS A MESMA FORMA, e a derivacao pergunta em vez de supor. Cinco construtores
+    recebem `(caminho, linhas)` e devolvem o CAMINHO de um CSV; o da base de cruzamento recebe so o
+    caminho -- ele o usa como PASTA -- e devolve o DESCRITOR da fonte, com uma tabela por arquivo.
+    Supor a primeira forma para as seis estourava `TypeError` na sexta, e ler `caminho` como arquivo
+    estouraria depois, porque aquele caminho nunca e escrito.
+
+    Decidir pela ASSINATURA e pelo TIPO DE RETORNO, e nao pelo nome da base, e o que faz esta
+    derivacao sobreviver a base nova: quem acrescentar uma setima base de cruzamento nao precisa vir
+    aqui.
+    """
     achadas: set[str] = set()
     for base in golden.BASES:
-        arquivo = raiz / f"{base.nome}.csv"
-        base.construir(arquivo, LINHAS_DA_AMOSTRA)
-        achadas.update(arquivo.read_text(encoding="utf-8").splitlines()[0].split(";"))
+        alvo = raiz / base.nome
+        alvo.mkdir(parents=True, exist_ok=True)
+        parametros = inspect.signature(base.construir).parameters
+        if PARAMETRO_DE_LINHAS in parametros:
+            arquivo = alvo / f"{base.nome}.csv"
+            devolvido = base.construir(arquivo, LINHAS_DA_AMOSTRA)
+        else:
+            devolvido = base.construir(alvo / f"{base.nome}.csv")
+        if isinstance(devolvido, dict):
+            for tabela in devolvido.get("tabelas") or []:
+                achadas.update(_cabecalho(Path(tabela["caminho"])))
+        else:
+            achadas.update(_cabecalho(Path(devolvido)))
     return achadas
 
 
@@ -123,7 +152,7 @@ def amostra_derivada(tmp_path_factory) -> tuple[str, ...]:
 
 # A particao da amostra, medida, por IGUALDADE. Ela existe para a amostra nao encolher em silencio:
 # uma base do golden que perdesse colunas deixaria a comparacao concordar com menos.
-TAMANHO_DA_AMOSTRA = {"golden": 18, "grade": 15, "uniao": 27}
+TAMANHO_DA_AMOSTRA = {"golden": 25, "grade": 15, "uniao": 33}
 
 
 def test_a_amostra_de_colunas_e_derivada_e_tem_tamanho_pinado(tmp_path_factory, amostra_derivada):
@@ -154,6 +183,7 @@ PORTUGUES_DA_AMOSTRA = {
     "canal": "Canal",
     "categoria": "Categoria",
     "cliente_id": "Cliente ID",
+    "codigo_ibge": "Código ibge",
     "comentario": "Comentario",
     "custo": "Custo",
     "data_entrega": "Data entrega",
@@ -163,11 +193,15 @@ PORTUGUES_DA_AMOSTRA = {
     "dia": "Dia",
     "dias": "Dias",
     "entrega": "Entrega",
+    "espera": "Espera",
     "frete_valor": "Frete valor",
+    "gasto": "Gasto",
     "id": "Código",
     "indice": "Indice",
     "itens": "Itens",
+    "municipio": "Município",
     "nome_cliente": "Nome cliente",
+    "nome_municipio": "Nome município",
     "nota": "Nota",
     "pedido_id": "Pedido ID",
     "produto": "Produto",
@@ -175,6 +209,7 @@ PORTUGUES_DA_AMOSTRA = {
     "receita": "Receita",
     "regiao": "Região",
     "setor": "Setor",
+    "sigla_uf": "Sigla UF",
     "status": "Situação",
     "valor_venda": "Valor venda",
     "vendedor_id": "Vendedor ID",
@@ -443,15 +478,21 @@ def test_o_canario_da_caracterizacao_de_assinatura_casa_as_quatro(monkeypatch):
 #     glifo de `m2`, e faz `id` cair no caminho de `[a-z]+\\d+` dentro de `pedido_id`.
 #   - `MASCULINE`/`FEMININE` so escolhem a preposicao em `_english`: esvazia-las troca `do`/`da` por
 #     `de`, e nada mais.
+# POR QUE `PHRASES esvaziada` DA 36 E NAO 50, e nao e furo: esvaziar a tabela nao APAGA o rotulo, ela
+# tira o nome da primeira porta de `_base` e o faz cair no caminho dos TOKENS. Para 14 das 50 entradas
+# o caminho dos tokens escreve EXATAMENTE o mesmo texto -- `order_id` da "Pedido" pela tabela e
+# "Pedido" por `_english(["order", "id"])`, e assim por diante --, entao o rotulo nao muda e a cena nao
+# as conta. A unidade e ENTRADA DE `PHRASES` cujo rotulo mudou, e as 14 que nao mudaram sao a medida de
+# quanto da tabela e redundante com a gramatica, nao de quanto a cena deixou passar.
 CENAS_DO_CANARIO = {
     "PHRASES esvaziada": {"amostra": 0, "plantados": 3, "phrases": 36},
     "catalogo de rotulos.coluna corrompido": {"amostra": 0, "plantados": 5, "phrases": 50},
-    "PORTUGUESE esvaziada": {"amostra": 1, "plantados": 0, "phrases": 0},
-    "catalogo de rotulos.palavra corrompido": {"amostra": 1, "plantados": 0, "phrases": 0},
+    "PORTUGUESE esvaziada": {"amostra": 4, "plantados": 0, "phrases": 0},
+    "catalogo de rotulos.palavra corrompido": {"amostra": 4, "plantados": 0, "phrases": 0},
     "catalogo de rotulos.moldura corrompido": {"amostra": 1, "plantados": 5, "phrases": 0},
     "catalogo de rotulos.preposicao corrompido": {"amostra": 0, "plantados": 11, "phrases": 0},
     "ENGLISH com o valor corrompido": {"amostra": 1, "plantados": 14, "phrases": 0},
-    "UPPER esvaziada": {"amostra": 4, "plantados": 5, "phrases": 0},
+    "UPPER esvaziada": {"amostra": 5, "plantados": 5, "phrases": 0},
     "MASCULINE esvaziada": {"amostra": 0, "plantados": 4, "phrases": 0},
     "FEMININE esvaziada": {"amostra": 0, "plantados": 7, "phrases": 0},
 }
@@ -515,11 +556,21 @@ def test_cada_cena_de_corrupcao_casa_a_contagem_declarada(cena, monkeypatch, amo
 
 
 def test_nenhuma_cena_do_canario_fica_sem_sitio_e_nenhum_sitio_fica_sem_cena():
-    """A COMPLETUDE DAS CENAS, derivada do modulo e do catalogo: sitio novo exige cena nova.
+    """A COMPLETUDE DAS CENAS, derivada do modulo e das familias DECLARADAS: sitio novo exige cena nova.
 
-    Motivo esperado, se falhar: `rotulos.py` ganhou (ou perdeu) uma tabela de modulo em caixa alta,
-    ou o dominio `rotulos.*` do catalogo ganhou uma familia. Sitio de texto sem cena de corrupcao e
-    sitio cuja testemunha ninguem mediu.
+    O ALCANCE REAL, e ele e menor do que a versao anterior desta frase prometia -- achado da
+    auditoria. Este caso compara as cenas contra `vars(rotulos)` e contra `CHAVES_DE_ROTULOS`, que e
+    uma tabela DESTE arquivo. Familia nova no catalogo que ninguem declare aqui deixa este caso VERDE:
+    ele nao le o catalogo, le a declaracao. Quem reprova nomeando a chave e
+    `test_as_chaves_de_rotulos_do_catalogo_tem_contagem_exata_por_familia`, que varre
+    `mensagens.chaves` e acusa chave de rotulo fora de toda familia declarada.
+
+    A frase errada era pior que as outras do mesmo achado: "motivo esperado, se falhar" que aponta
+    para a causa errada e o que torna um vermelho ilegivel, e foi disso que a PR A1 pagou uma rodada.
+
+    Motivo esperado, se falhar: `rotulos.py` ganhou (ou perdeu) uma tabela de modulo em caixa alta, ou
+    alguem declarou em `CHAVES_DE_ROTULOS` uma familia sem cena (ou o contrario). Tabela de texto sem
+    cena de corrupcao e tabela cuja testemunha ninguem mediu.
     """
     do_modulo = {nome for nome in vars(rotulos)
                  if nome.isupper() and isinstance(getattr(rotulos, nome), (dict, set, frozenset))
@@ -759,11 +810,32 @@ COLAPSO_NO_SITIO = re.compile(r"\b(Mediana|Média|mediana|média) de (média|Mé
 #     CHAVE de `ENGLISH`). E o conjunto que a prova de vazamento de valor precisa, porque so nele o
 #     valor portugues da tabela poderia aparecer.
 #   - `_colunas_sem_catalogo` pergunta ao PRODUTO, corrompendo o dominio `rotulos.*` em memoria e
-#     vendo qual rotulo NAO muda. E um SUPERCONJUNTO do primeiro -- inclui sigla, token desconhecido
-#     e nome que nenhuma tabela traduz -- e e o conjunto certo para a condicao de saida da gaveta da
-#     regex: afirmar sobre ele e afirmar sobre tudo que esta PR entrega sem depender da PR C.
+#     vendo qual rotulo NAO muda. Ele inclui sigla, token desconhecido e nome que nenhuma tabela
+#     traduz, e e o conjunto certo para a condicao de saida da gaveta da regex: afirmar sobre ele e
+#     afirmar sobre tudo que esta PR entrega sem depender da PR C.
+#
+# OS DOIS NAO SE CONTEM, e dizer que o segundo e superconjunto do primeiro era FALSO -- achado da
+# auditoria. A testemunha e `id`: ele esta nas 16 do caminho `_english` e FORA das 48 sem catalogo,
+# porque `_english` com `id` como unico token nao tem substantivo para qualificar e escreve o valor de
+# `rotulos.moldura.codigo`, que E catalogo. Montar o nome e ler o texto sao duas coisas, e e exatamente
+# nessa coluna que elas se separam.
+#
+# NENHUMA ASSERCAO DEPENDE DA CONTINENCIA, e por isso o conserto e da frase e nao do codigo: os dois
+# numeros sao pinos por IGUALDADE INDEPENDENTES, cada um usado pela prova que precisa daquele conjunto.
+# Inventar aqui uma asercao de continencia para a frase ficar verdadeira seria escrever prova para
+# salvar texto, que e o avesso do que esta serie faz.
+# 16 COLUNAS, e a composicao esta escrita porque o numero sozinho nao diz de que ele e feito: sao as
+# treze plantadas cujo nome inteiro e montado por `_english` (as dez `*_total` de nucleo masculino e
+# feminino, `qty`, `quantity` e o par `store_city`/`store_city_id` -- que sao catorze, menos
+# `store_city` e `store_city_id` contados uma vez cada), mais `status` e `id` da amostra derivada. A
+# unidade e COLUNA, nao rotulo: duas colunas podem produzir o mesmo rotulo em ingles, e o par plantado
+# da colisao e exatamente isso.
 COLUNAS_DO_CAMINHO_ENGLISH = 16
-COLUNAS_SEM_CATALOGO = 45
+# 48 COLUNAS: tudo da amostra e dos plantados cujo rotulo em `en-US` nao muda quando o dominio
+# `rotulos.*` e corrompido. Ele e maior que o de cima porque inclui o que NENHUMA tabela traduz (nome
+# de coluna que sai como esta), as siglas de `UPPER` e o nome ja em ingles na propria base -- nenhum
+# desses passa pelo catalogo, e por isso nenhum depende da PR C.
+COLUNAS_SEM_CATALOGO = 48
 
 
 def _colunas_do_caminho_english(colunas) -> set[str]:
@@ -832,6 +904,138 @@ def test_a_regex_do_colapso_nao_casa_rotulo_ingles_que_esta_pr_produz(amostra_de
     # casou nenhum" nao distinguiria "nao ha o que casar" de "a regex parou de casar".
     assert COLAPSO_NO_SITIO.search("Média de média de receita"), (
         "a regex do colapso parou de casar a propria forma portuguesa que ela existe para colapsar"
+    )
+
+
+# ================================================================================================
+# O RAMO DE FONTES: os quatro sitios que so existem quando a analise tem APELIDO DE FONTE
+# ================================================================================================
+#
+# POR QUE ESTA GRADE EXISTE, e a medida vem da auditoria desta PR. Instrumentando os 31 casos rodaveis
+# no head anterior: `friendly_name` foi chamada 2571 vezes, ZERO com `sources` nao vazio; `labels_for`
+# duas vezes, ZERO com `sources`; `_tudo_minusculo`, ZERO. As cinco bases daquele head eram todas de
+# arquivo unico -- `doc["fonte"]` delas nao tem `tabelas` --, entao nenhum dos 26 entregaveis passava
+# por aqui, e na suite inteira as unicas chamadas com fonte eram quatro linhas de
+# `tests/test_perguntas.py`, todas em `pt-BR`.
+#
+# NA ARVORE DE HOJE O RAMO JA ENTREGA BYTES. A base de cruzamento declara quatro fontes com apelido, e
+# os quatro goldens dela CONTEM a saida deste ramo: "Registros (cadastro)", "Registros (escola)",
+# "Registros (saude)", "Registros (transporte)", "Gasto (saude)", "Espera (transporte)". A moldura
+# "Quantidade de registros de <fonte>" NAO aparece neles: DOIS dos quatro sitios estao exercitados pelo
+# golden, dois nao.
+#
+# E ESTE E O RAIO, dito sem arredondar: o ramo esta coberto por IDENTIDADE DE SAIDA -- quatro arquivos
+# congelados, comparados byte a byte --, e NAO por testemunha que diga QUAL REGRA produziu aqueles
+# bytes. Golden que bate prova que os bytes nao mudaram; ele nao distingue "o corte de prefixo por
+# apelido funcionou" de "o rotulo veio inteiro por outro caminho e por acaso deu o mesmo texto". Por
+# isso os dois sitios que o golden ja exercita entram AQUI TAMBEM, nomeados, e nao so la.
+#
+# O PORTUGUES ABAIXO FOI MEDIDO EM `585786d` -- o `rotulos.py` daquele commit, carregado do blob --, e
+# bate com o desta arvore nos oito casos. E a prova de que o ramo de fontes nao mudou de portugues
+# quando o texto migrou para o catalogo.
+
+APELIDOS_DA_BASE_DE_CRUZAMENTO = ("cadastro", "escola", "saude", "transporte")
+
+# (sitio, colunas, apelidos, portugues, ingles)
+GRADE_DO_RAMO_DE_FONTES = (
+    ("corte de prefixo por apelido",
+     ["escola_nota"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
+     {"escola_nota": "Nota"},
+     {"escola_nota": "Nota"}),
+    ("corte de prefixo: o apelido MAIS LONGO vence, e e por isso que a ordem e por tamanho",
+     ["escola_nota", "cadastro_nome_municipio"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
+     {"escola_nota": "Nota", "cadastro_nome_municipio": "Nome município"},
+     {"escola_nota": "Nota", "cadastro_nome_municipio": "Nome município"}),
+    ("moldura de registros NA FORMA COM FONTE -- o ramo `sim` do `select`",
+     ["escola_qtd_registros"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
+     {"escola_qtd_registros": "Quantidade de registros de escola"},
+     {"escola_qtd_registros": "Quantidade de registros de Escola"}),
+    ("moldura de registros na forma SEM fonte -- o ramo `other`, o controle do de cima",
+     ["qtd_registros"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
+     {"qtd_registros": "Quantidade de registros"},
+     {"qtd_registros": "Quantidade de registros"}),
+    ("desempate `(fonte)` de labels_for -- o sitio que os goldens da sexta base ja imprimem",
+     ["escola_nota", "saude_nota"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
+     {"escola_nota": "Nota (escola)", "saude_nota": "Nota (saude)"},
+     {"escola_nota": "Nota (Escola)", "saude_nota": "Nota (Saude)"}),
+    # `_tudo_minusculo` TEM CASO PROPRIO, e com SIGLA, porque e so com ela que a regra aparece: ela
+    # minusculiza o rotulo INTEIRO, entao em portugues a sigla PERDE A CAIXA ("Nota (uf)"), e em
+    # ingles, onde a regra nao se aplica, ela a mantem ("Nota (UF)"). Sem sigla as duas saidas
+    # coincidiriam e o caso nao distinguiria regra nenhuma.
+    ("`_tudo_minusculo`: em portugues a sigla do apelido perde a caixa; em ingles, nao",
+     ["uf_nota", "saude_nota"], ("uf", "saude"),
+     {"uf_nota": "Nota (uf)", "saude_nota": "Nota (saude)"},
+     {"uf_nota": "Nota (UF)", "saude_nota": "Nota (Saude)"}),
+    ("desempate SEM apelido cai no nome tecnico, e nao no apelido -- o controle do desempate",
+     ["nota", "outro_nota"], (),
+     {"nota": "Nota", "outro_nota": "Outro nota"},
+     {"nota": "Nota", "outro_nota": "Outro nota"}),
+    ("a moldura de media com o prefixo ja cortado, que e a forma que a sexta base imprime",
+     ["escola_nota_media", "saude_gasto_media"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
+     {"escola_nota_media": "Média de nota", "saude_gasto_media": "Média de gasto"},
+     {"escola_nota_media": "Média de Nota", "saude_gasto_media": "Média de Gasto"}),
+)
+
+# Os quatro sitios, nomeados, e o trecho do titulo do caso que cobre cada um. Sitio sem caso reprova.
+SITIOS_DO_RAMO_DE_FONTES = {
+    "corte de prefixo por apelido": "corte de prefixo",
+    "moldura de registros na forma com fonte": "moldura de registros NA FORMA COM FONTE",
+    "desempate (fonte) de labels_for": "desempate `(fonte)` de labels_for",
+    "_tudo_minusculo": "`_tudo_minusculo`:",
+}
+
+# Quantas vezes a grade inteira chega a `_tudo_minusculo`, medido. A unidade e CHAMADA, nao caso: um
+# desempate com duas colunas o chama duas vezes, uma por coluna.
+CHAMADAS_DE_TUDO_MINUSCULO = 5
+
+
+def test_o_ramo_de_fontes_entrega_o_portugues_de_585786d_nos_quatro_sitios():
+    """OS QUATRO SITIOS DO RAMO DE FONTES, um a um, com o portugues congelado e o ingles ao lado.
+
+    Motivo esperado, se falhar: uma das quatro regras mudou. As duas que o golden da sexta base ja
+    imprime ficariam vermelhas la tambem; as outras duas -- a moldura de registros com fonte e,
+    dependendo do apelido, `_tudo_minusculo` -- so ficam vermelhas AQUI, porque nenhum entregavel do
+    golden as alcanca.
+    """
+    for sitio, colunas, apelidos, em_portugues, em_ingles in GRADE_DO_RAMO_DE_FONTES:
+        medido = rotulos.labels_for(list(colunas), apelidos, None)
+        assert medido == em_portugues, f"[{sitio}] pt-BR: " + _diferenca(medido, em_portugues)
+        medido = rotulos.labels_for(list(colunas), apelidos, None, idioma=INGLES)
+        assert medido == em_ingles, f"[{sitio}] en-US: " + _diferenca(medido, em_ingles)
+
+
+def test_cada_sitio_do_ramo_de_fontes_tem_caso_nomeado_na_grade():
+    """A COMPLETUDE DOS QUATRO: sitio sem caso e sitio que so o golden cobre, e golden nao mede regra.
+
+    Motivo esperado, se falhar: alguem acrescentou um sitio que so existe com apelido de fonte e nao
+    escreveu caso para ele, ou renomeou um caso e a referencia envelheceu.
+    """
+    assert len(SITIOS_DO_RAMO_DE_FONTES) == 4, "sao quatro sitios; o corpo da PR cita este numero"
+    titulos = [sitio for sitio, *_resto in GRADE_DO_RAMO_DE_FONTES]
+    for sitio, trecho in sorted(SITIOS_DO_RAMO_DE_FONTES.items()):
+        assert any(trecho in titulo for titulo in titulos), (
+            f"o sitio {sitio!r} nao tem caso na grade (procurei por {trecho!r})"
+        )
+    # E A GRADE CHAMA `_tudo_minusculo` DE VERDADE, contado: sem isto, o caso dele poderia estar verde
+    # por o apelido nunca chegar la -- que e exatamente o defeito que esta grade existe para fechar, e
+    # a forma que a gaveta do inventario declarava antes (um caso que nao o chamava nenhuma vez).
+    chamadas = []
+    original = rotulos._tudo_minusculo
+
+    def contado(texto, idioma):
+        chamadas.append((texto, idioma))
+        return original(texto, idioma)
+
+    rotulos._tudo_minusculo = contado
+    try:
+        for _sitio, colunas, apelidos, *_resto in GRADE_DO_RAMO_DE_FONTES:
+            rotulos.labels_for(list(colunas), apelidos, None)
+    finally:
+        rotulos._tudo_minusculo = original
+    assert len(chamadas) == CHAMADAS_DE_TUDO_MINUSCULO, (
+        f"a grade chamou `_tudo_minusculo` {len(chamadas)} vez(es) e esta declarado "
+        f"{CHAMADAS_DE_TUDO_MINUSCULO}. Zero significaria que o sitio dele nao e alcancado e que o "
+        "caso acima esta verde a vazio."
     )
 
 
@@ -930,8 +1134,18 @@ INVENTARIO: dict[str, Gaveta] = {
         "`Código` que `_english` escreve quando o unico token e `id`. A regra de CAIXA que acompanha "
         "as molduras e por idioma e mora em `GRAMATICAS`, nao no catalogo: caixa e comportamento. E "
         "sao DUAS regras de caixa distintas, nao uma -- a inicial minuscula da moldura de media e o "
-        "rotulo inteiro em minuscula dos outros dois sitios --, e junta-las mudaria portugues.",
+        "rotulo inteiro em minuscula dos outros dois sitios --, e junta-las mudaria portugues. OS "
+        "INSTRUMENTOS SAO DOIS E COBREM COISAS DIFERENTES: o literal congelado alcanca a moldura de "
+        "media, a de item principal e a de codigo, e NAO alcanca `_tudo_minusculo`, porque nenhuma "
+        "coluna plantada tem apelido de fonte -- quem o alcanca e a grade do ramo de fontes, que conta "
+        "as chamadas a ele. A versao anterior desta gaveta citava so o literal congelado, e isso era "
+        "instrumento declarado que nao alcanca o que diz medir. OS GOLDENS DA SEXTA BASE TAMBEM "
+        "imprimem dois dos quatro sitios, mas eles nao entram como instrumento de REGRA: golden e "
+        "IDENTIDADE DE SAIDA -- ele diz que os bytes nao mudaram, nao diz qual regra os produziu --, e "
+        "essa distincao e a que esta PR precisa manter de pe.",
         "test_o_portugues_dos_casos_plantados_bate_com_o_literal_congelado e "
+        "test_o_ramo_de_fontes_entrega_o_portugues_de_585786d_nos_quatro_sitios e "
+        "test_cada_sitio_do_ramo_de_fontes_tem_caso_nomeado_na_grade e "
         "test_as_chaves_de_rotulos_do_catalogo_tem_contagem_exata_por_familia"),
     "regras de portugues em relabel": Gaveta(
         FORA, 2, "regras de portugues no corpo de `relabel` (a minusculizacao no meio da frase e o "
