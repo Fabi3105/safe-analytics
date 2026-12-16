@@ -637,7 +637,20 @@ PAINEL_MEDIDO = {
     # titulo e `f"Média de {right} por faixa de {left}"`, que `level_reading` grava dentro do foco e
     # `report._support` imprime -- mais a legenda do painel de correlacao. Nao sao somados ao numero de
     # A1: a medida inteira foi refeita com as seis bases.
-    "nivel": 12,
+    #
+    # 12 -> 16 NA PR DO ROTULO DE COLUNA POR IDIOMA, e a causa esta MEDIDA, com a medida feita nos dois
+    # pontos: a PR A2 fechou verde com 12 na `main`, e com esta PR a mesma geracao mede 16. O motivo e
+    # de INSTRUMENTO e nao de produto. Os titulos de painel gravados desta base carregam o NOME TECNICO
+    # da coluna dentro (`f"Média de {right} por faixa de {left}"`, com `saude_gasto_media` e
+    # `escola_nota_media`), e `service._readable` passa esse titulo por `relabel`. Ate esta PR o rotulo
+    # substituido era texto nu; agora ele vem do catalogo, entao no pseudo-idioma ele sai envolvido em
+    # `[xx: ... ]` e a remocao do envelope PARTE o titulo em mais pedacos nus -- os fragmentos tecnicos
+    # em volta (`municipio`, `escola`, `nota`, `gasto`, `saude`). Quatro deles a mais caem em (v) pela
+    # regra de substring da segunda chance, porque sao pedaco de um titulo de painel gravado.
+    #
+    # O PORTUGUES ENTREGUE NAO MUDOU: o golden dos trinta entregaveis passa byte a byte nesta mesma
+    # arvore. O que mudou e quantos pedacos o artefato em `xx` apresenta, que e medida do instrumento.
+    "nivel": 16,
     # A quinta base entrou nesta rodada e ela tem indicador: 31 pedacos de texto de painel gravado
     # chegam ao resumo dela, o maior de todos. O furo nao mudou de natureza -- so passou a ser medido
     # tambem onde ele e maior.
@@ -737,6 +750,245 @@ def test_toda_sobra_declarada_tem_contagem_exata_motivo_e_saida(em_pseudo):
     for texto, item in sorted(SOBRAS_DECLARADAS.items()):
         assert len(item.motivo) > 60, f"{texto!r}: motivo curto demais"
         assert len(item.saida) > 20, f"{texto!r}: sem condicao de saida escrita"
+
+
+# ------------------------------------------------------------------------------------------------
+# A CLASSE (iii-b), PINADA POR IGUALDADE -- o aceite (d) da PR do rotulo por idioma.
+#
+# ATE AQUELA PR a classe (iii-b) tinha NOME e nao tinha NUMERO: `classificar` a devolvia, e nenhuma
+# prova dizia quantos pedacos caiam nela. Furo com nome e sem numero e a forma que "declarado" assume
+# quando ninguem mede -- e o mesmo motivo do pino do texto de painel, logo acima.
+#
+# O QUE ELA E DEPOIS DA MIGRACAO, e isto e MEDIDO e diverge do que o plano previa. O plano dizia que
+# (iii-b) "encolhe de proposito: o que vinha de `friendly_name` passa a vir do catalogo e vira (i); o
+# residuo e so token desconhecido e rotulo autoral". Medido nas cinco bases do golden, o residuo NAO
+# e so isso e NAO encolheu nestes entregaveis: as colunas destas bases quase nao tocam `PHRASES` nem
+# `PORTUGUESE` -- os rotulos delas vem da porta FINAL de `_word` (token que nenhuma tabela conhece,
+# devolvido como esta) e de `UPPER` (sigla, que e gaveta NEUTRA e por desenho nao vai ao catalogo).
+# Essas duas portas nao sao catalogo e continuam, certissimas, em (iii-b).
+#
+# O NUMERO E PEQUENO, E A CAUSA E A ORDEM DE `classificar` -- nao a raridade do rotulo. A segunda
+# chance roda painel, depois declarado, depois rotulo do produto, e so entao vem a reducao por
+# subtracao: um pedaco que seja parte de um titulo de painel sai como (v) ANTES de chegar a (iii-b), e
+# quase todo rotulo que aparece no resumo aparece dentro de um titulo de painel. Entao (iii-b) conta o
+# que e rotulo humanizado E MAIS NADA, que sao dezesseis pedacos nos doze entregaveis.
+#
+# A COMPOSICAO, MEDIDA, porque o numero sozinho nao diz de que a classe e feita -- e e a composicao que
+# explica por que ela e pequena e onde ela era fragil:
+#
+#   vendas     "Receita × Custo"       UM par de correlacao, dois rotulos humanizados com o simbolo no
+#   qualidade  "Receita × Desconto"    meio; o par inteiro nao e titulo de painel nenhum, entao ele
+#                                      chega a (iii-b) em vez de sair em (v).
+#   nivel      "espera", "transporte", a base de cruzamento, onde a classe cresceu: TRES textos
+#              "cadastro"              distintos, seis pedacos por formato. "espera" e nome de coluna;
+#                                      os outros dois sao APELIDO DE FONTE, e caem aqui porque o
+#                                      rotulo desambiguado ("Espera (transporte)") os contem e a
+#                                      segunda chance casa por substring.
+#
+# ATE A SEXTA BASE A CLASSE ERA DUAS STRINGS, uma por base, e era disso que a guarda de vacuidade
+# dependia sem dizer: se os dois pares de correlacao sumissem, tudo iria a zero e a comparacao
+# concordaria com instrumento cego. E por isso que a guarda passou a afirmar CONTEUDO, e nao tamanho.
+# ------------------------------------------------------------------------------------------------
+# O INSTRUMENTO DE (iii-b), E A DIFERENCA ENTRE O QUE A GUARDA PEGA E O QUE O PINO PEGA
+# ------------------------------------------------------------------------------------------------
+#
+# ACHADO A3 DA AUDITORIA, e ele e sobre SUFICIENCIA ATRIBUIDA AO INSTRUMENTO ERRADO. A primeira
+# versao desta guarda comparava TAMANHO (`len(rotulos_produto) >= len(geracao.colunas)`), e o texto ao
+# lado dizia que ela pegava instrumento cego. MEDIDO, ela nao pegava: ela tolerava perder de 50 a 58
+# por cento do conjunto, e nao olhava CONTEUDO nenhum -- um conjunto do mesmo tamanho com nomes que
+# nenhum artefato contem passava inteiro. Quem de fato pegava instrumento cego eram as DUAS LINHAS
+# NAO-ZERO do pino, e isso deixava a guarda apoiada em duas linhas que podem ir a zero por motivo
+# legitimo (uma base perder o par de correlacao, por exemplo). No dia em que fossem, a guarda ficaria
+# verde sobre instrumento cego.
+#
+# ENTAO A DIVISAO DE TRABALHO FICA ESCRITA, porque foi a atribuicao errada que custou o achado:
+#
+#   - A GUARDA (`_exigir_instrumento_de_iii_b`) pega INSTRUMENTO CEGO, por IGUALDADE DE CONJUNTO
+#     contra a derivacao feita AQUI a partir das colunas daquela geracao. Conjunto vazio, conjunto
+#     truncado, conjunto de OUTRA geracao e conjunto do mesmo tamanho com nomes inventados acendem os
+#     quatro. Ela NAO diz que o texto do rotulo esta certo -- isso e o literal congelado de
+#     `tests/test_rotulos_por_idioma.py`, que compara contra texto escrito FORA do produto.
+#   - O PINO (`ROTULO_DO_PRODUTO_MEDIDO`) pega TAMANHO DA CLASSE: quantos pedacos do artefato caem em
+#     (iii-b), por base e por formato. Ele nao diz nada sobre o instrumento estar cego -- com o
+#     conjunto errado ele mediria zero e concordaria com as tres bases que medem zero de verdade.
+#
+# E A AFIRMACAO DE `len(geracao.colunas)` VEM ANTES DE CONFIAR NA GUARDA, por igualdade e POR BASE.
+# Sem ela, uma base de cruzamento cujo perfil viesse com zero coluna faria a igualdade de conjunto ser
+# `set() == set()`, e a guarda de vacuidade ficaria ela mesma vazia.
+# As colunas do PERFIL de cada base, medidas e pinadas por igualdade. A unidade e coluna do perfil, e
+# nao coluna de arquivo: a base de cruzamento tem doze, que sao as das quatro fontes mais as do campo
+# comum que o cruzamento cria.
+COLUNAS_POR_BASE = {
+    "vendas": 6, "qualidade": 6, "pequena": 5, "negocio": 6, "categorias": 5, "nivel": 12,
+}
+
+
+def _rotulos_esperados_de_iii_b(geracao: "Geracao") -> set[str]:
+    """O conjunto que (iii-b) TEM de reconhecer, derivado das colunas DAQUELA geracao.
+
+    A derivacao e feita aqui, e nao pedida a `_rotulos_do_produto`: e justamente a divergencia entre
+    as duas que denuncia instrumento cego. Ela usa o mesmo caminho do produto
+    (`rotulos.labels_for` com os apelidos da analise) porque nao existe outra fonte do rotulo de uma
+    coluna -- o que esta prova afirma nao e que o TEXTO esta certo, e sim que o conjunto e o DAQUELA
+    geracao, e nao outro.
+    """
+    fontes = [tabela["apelido"] for tabela in geracao.doc["fonte"].get("tabelas") or []]
+    esperados: set[str] = set()
+    for rotulo in rotulos.labels_for(geracao.colunas, fontes, None).values():
+        esperados.add(rotulo)
+        esperados.add(rotulo.lower())
+        esperados.add(rotulo[0].lower() + rotulo[1:] if rotulo else rotulo)
+    return esperados
+
+
+def _instrumento_cego_de_iii_b(nome: str, geracao: "Geracao", produto: set[str]) -> str:
+    """O motivo quando o conjunto de (iii-b) nao e o daquela geracao. Vazio quando ele esta certo."""
+    esperados = _rotulos_esperados_de_iii_b(geracao)
+    if produto == esperados:
+        return ""
+    faltando = sorted(esperados - produto)
+    sobrando = sorted(produto - esperados)
+    return (
+        f"{nome}: o conjunto de rotulos do produto NAO e o das colunas desta geracao. "
+        f"{len(faltando)} nome(s) faltando (ex.: {faltando[:4]}), {len(sobrando)} sobrando "
+        f"(ex.: {sobrando[:4]}), {len(produto)} no conjunto contra {len(esperados)} esperados. "
+        "Com o conjunto errado, a contagem de (iii-b) mede o instrumento e nao a classe -- e tres das "
+        "seis bases medem zero de verdade, entao a comparacao do pino concordaria."
+    )
+
+
+def _exigir_instrumento_de_iii_b(nome: str, geracao: "Geracao", produto: set[str]) -> None:
+    """A guarda, nas duas metades: o perfil tem as colunas que esta escrito, e o conjunto bate."""
+    assert len(geracao.colunas) == COLUNAS_POR_BASE[nome], (
+        f"{nome}: o perfil veio com {len(geracao.colunas)} coluna(s) e esta escrito "
+        f"{COLUNAS_POR_BASE[nome]}. Esta afirmacao vem ANTES da igualdade de conjunto de proposito: "
+        "com zero coluna, a igualdade seria entre dois conjuntos vazios e a guarda de vacuidade "
+        "ficaria ela mesma vazia."
+    )
+    cego = _instrumento_cego_de_iii_b(nome, geracao, produto)
+    assert not cego, cego
+
+
+ROTULO_DO_PRODUTO_MEDIDO = {
+    "vendas": {"docx": 1, "pdf": 1},
+    "qualidade": {"docx": 1, "pdf": 1},
+    "pequena": {"docx": 0, "pdf": 0},
+    "negocio": {"docx": 0, "pdf": 0},
+    "categorias": {"docx": 0, "pdf": 0},
+    # A SEXTA BASE: seis pedacos por formato, de tres textos distintos. Ela e o motivo de a classe
+    # deixar de depender de duas linhas nao-zero.
+    "nivel": {"docx": 6, "pdf": 6},
+}
+
+
+def test_o_tamanho_da_classe_do_rotulo_humanizado_e_pinado_por_igualdade(em_pseudo):
+    """(d) DO ACEITE DA PR B: (iii-b) ganha NUMERO, por entregavel e por igualdade.
+
+    Motivo esperado, se falhar: a humanizacao de nome de coluna passou a produzir mais (ou menos)
+    pedacos no artefato. Caiu porque alguem migrou uma porta de `rotulos.py` para o catalogo -- e ai
+    o numero cai e a gaveta daquele item muda no inventario. Subiu, e ha rotulo novo chegando ao
+    resumo que ninguem previu.
+    """
+    medido = {}
+    for nome, geracao in sorted(em_pseudo.items()):
+        painel = _texto_de_painel(geracao.doc)
+        rotulos_produto = _rotulos_do_produto(geracao)
+        _exigir_instrumento_de_iii_b(nome, geracao, rotulos_produto)
+        medido[nome] = {formato_: sum(1 for sobra in sobras(nos)
+                                      if "iii-b" in classificar(sobra, geracao, painel,
+                                                                rotulos_produto).split("+"))
+                        for formato_, nos in sorted(geracao.nos.items())}
+    assert medido == ROTULO_DO_PRODUTO_MEDIDO, (
+        f"a classe (iii-b) mudou de tamanho: medido {medido}, declarado {ROTULO_DO_PRODUTO_MEDIDO}"
+    )
+
+
+# A FRACAO QUE A GUARDA ANTIGA TOLERAVA, medida pela auditoria: ela passava perdendo de 50 a 58 por
+# cento do conjunto, porque `len(rotulos_produto)` conta tres formas de caixa por rotulo e
+# `len(geracao.colunas)` conta uma coluna por coluna. A guarda nova nao tolera fracao nenhuma: ela e
+# igualdade de conjunto, entao UM nome a menos ja acende.
+FRACAO_QUE_A_GUARDA_ANTIGA_TOLERAVA = "de 50 a 58 por cento do conjunto, por base"
+
+
+def test_a_guarda_do_instrumento_de_iii_b_pega_conjunto_cego_e_nao_so_vazio(em_pseudo):
+    """A BATERIA DA GUARDA, nos dois sentidos, sobre as cenas que o achado A3 nomeou.
+
+    A CENA 2 E O ACHADO: um conjunto NAO VAZIO e do MESMO TAMANHO, com nomes que nenhum artefato
+    contem, passava pela guarda antiga inteiro -- ela comparava tamanho, e comparacao de tamanho nunca
+    distingue conjunto cego de conjunto certo. Depois do conserto ela acende nomeando a diferenca.
+
+    Motivo esperado, se falhar: a guarda voltou a olhar tamanho, ou deixou de nomear o que divergiu.
+    As cenas sao sinteticas, deformam o conjunto EM MEMORIA e nao tocam arquivo nenhum.
+    """
+    nome, geracao = sorted(em_pseudo.items())[0]
+    certo = _rotulos_do_produto(geracao)
+    assert not _instrumento_cego_de_iii_b(nome, geracao, certo), (
+        "o conjunto que o proprio instrumento devolve acendeu a guarda; a derivacao desta prova "
+        "divergiu do produto e nenhuma das cenas abaixo mediria o que diz medir"
+    )
+
+    # 1. CONJUNTO VAZIO -- ja acendia na guarda antiga, e nao se perde isso.
+    vazio = _instrumento_cego_de_iii_b(nome, geracao, set())
+    assert vazio and nome in vazio and "faltando" in vazio, (
+        f"conjunto vazio nao acendeu nomeando o instrumento e a base: {vazio!r}"
+    )
+
+    # 2. NAO VAZIO PORAM CEGO: mesmo tamanho, nomes que nenhum artefato contem. ESTE e o achado.
+    cego = {f"ROTULOSINTETICO{indice:03d}" for indice in range(len(certo))}
+    assert len(cego) == len(certo), "a cena perdeu o pe: ela tem de ter o MESMO tamanho"
+    motivo = _instrumento_cego_de_iii_b(nome, geracao, cego)
+    assert motivo and "sobrando" in motivo and "faltando" in motivo, (
+        f"conjunto do mesmo tamanho com nomes inventados NAO acendeu: {motivo!r}. E a cena que a "
+        "guarda antiga deixava passar, e e por ela que a comparacao de tamanho saiu."
+    )
+
+    # 3. CONJUNTO QUE PERDEU METADE: a guarda antiga tolerava; a nova acende.
+    metade = set(sorted(certo)[: len(certo) // 2])
+    assert _instrumento_cego_de_iii_b(nome, geracao, metade), (
+        f"conjunto com metade dos nomes nao acendeu; a guarda antiga tolerava "
+        f"{FRACAO_QUE_A_GUARDA_ANTIGA_TOLERAVA}"
+    )
+    # E a guarda NOVA nao tolera fracao nenhuma: um nome a menos ja acende.
+    um_a_menos = certo - {sorted(certo)[0]}
+    assert _instrumento_cego_de_iii_b(nome, geracao, um_a_menos), (
+        "um nome a menos nao acendeu; a guarda ainda tem folga de tamanho dentro dela"
+    )
+
+    # 4. CONJUNTO DE OUTRA GERACAO: mesmo tamanho de ordem e nomes legitimos, so que de outra base.
+    outro_nome, outra = sorted(em_pseudo.items())[1]
+    assert _instrumento_cego_de_iii_b(nome, geracao, _rotulos_do_produto(outra)), (
+        f"o conjunto da base {outro_nome!r} nao acendeu na base {nome!r}; a guarda nao esta presa "
+        "aquela geracao"
+    )
+
+
+def test_a_afirmacao_de_colunas_por_base_vem_antes_da_guarda_de_conjunto(em_pseudo):
+    """A OUTRA METADE: perfil com zero coluna faz a igualdade de conjunto virar `set() == set()`.
+
+    Sem a afirmacao de `len(geracao.colunas)` por base, uma base de cruzamento cujo perfil viesse
+    vazio passaria pela guarda -- os dois lados seriam o conjunto vazio --, e a guarda de vacuidade
+    ficaria ela mesma vazia. Por isso a afirmacao de colunas vem ANTES, e por igualdade.
+
+    Motivo esperado, se falhar: o perfil de uma base mudou de tamanho, ou alguem tirou a afirmacao de
+    colunas e deixou so a igualdade de conjunto.
+    """
+    medido = {nome: len(geracao.colunas) for nome, geracao in sorted(em_pseudo.items())}
+    assert medido == COLUNAS_POR_BASE, (
+        f"as colunas por base mudaram: medido {medido}, declarado {COLUNAS_POR_BASE}"
+    )
+    # A CENA DE ZERO COLUNA, em memoria: a igualdade de conjunto NAO a pega, e a afirmacao de colunas
+    # pega. As duas rodam na ordem certa, e e isso que esta prova afirma.
+    nome, geracao = sorted(em_pseudo.items())[0]
+    vazia = Geracao(geracao.nos, geracao.doc, [], geracao.valores)
+    assert not _instrumento_cego_de_iii_b(nome, vazia, set()), (
+        "a cena perdeu o pe: com zero coluna os dois lados sao o conjunto vazio, e e justamente por "
+        "isso que a igualdade de conjunto sozinha nao basta"
+    )
+    with pytest.raises(AssertionError) as erro:
+        _exigir_instrumento_de_iii_b(nome, vazia, set())
+    assert "coluna(s) e esta escrito" in str(erro.value), (
+        f"a guarda reprovou por outro motivo: {erro.value}"
+    )
 
 
 def test_o_tamanho_do_furo_de_texto_de_painel_e_pinado_por_igualdade(em_pseudo):
