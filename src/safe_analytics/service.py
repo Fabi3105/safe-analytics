@@ -21,8 +21,7 @@ from pathlib import Path
 
 from . import __version__, progresso
 from .acompanhamento import MAX_ALERTS, build_alerts, clean_targets
-from .analysis import (CHART_TYPES, RULE_KEYS, TYPES, UNIT_KEYS, clean_visual,
-                       compatible_charts, default_panels, run_panel)
+from .analysis import CHART_TYPES, RULE_KEYS, TYPES, clean_visual, compatible_charts, default_panels, run_panel
 from .audit import AuditLog
 from . import exportacao, jornada
 from .audit_checks import lineage, manual_changes, source_controls
@@ -300,6 +299,33 @@ def _acrescentar_texto(dossie: dict, idioma: str) -> None:
 
 # Os campos do irmao `mensagens` de um painel, na ordem em que `negocio._panel` os grava.
 CAMPOS_DO_IRMAO_DO_PAINEL = ("titulo", "legenda", "comparacao", "sufixo")
+
+
+def _como_o_gravado(renderizado: str, gravado: str) -> str:
+    """O texto renderizado cortado NO MESMO PONTO em que o gravado foi cortado -- e so nesse caso.
+
+    POR QUE ISTO EXISTE, e o defeito foi MEDIDO no CI e nao imaginado. `analysis.clean_visual` TRUNCA
+    cada campo de `visual` no limite de `UNIT_KEYS` (a legenda, em 200 caracteres), e uma legenda do
+    catalogo passa desse limite: `painel.projecao.legenda_sazonal` tem 234. Para um painel cujo gravado
+    foi truncado, renderizar o irmao inteiro faria o documento imprimir MAIS texto do que `62c7703`
+    imprimia -- mudanca de portugues entrando por uma porta que nenhuma grade de titulo olharia.
+
+    E POR QUE O CORTE E CONDICIONAL, que e a parte que custou uma rodada de CI: a primeira versao
+    cortava SEMPRE no limite de `analysis.UNIT_KEYS`. Medido no CI, isso quebrou o INSTRUMENTO: no
+    pseudo-idioma o texto renderizado e mais LONGO que o portugues (cada segmento ganha o envelope
+    `[xx: ... ]`), entao o corte caia no meio de um envelope, o `]` sumia, e a remocao do envelope
+    passava a engolir o texto seguinte -- cinco pedacos a menos por base em (P1), nas duas bases com
+    indicador. O corte agora so acontece quando o gravado e DE FATO um prefixo mais curto do
+    renderizado, que e a assinatura de "este campo foi truncado". Em qualquer outro idioma o texto
+    renderizado nao e prefixo do portugues, e nada e cortado.
+    """
+    if len(gravado) < len(renderizado) and renderizado.startswith(gravado):
+        return renderizado[:len(gravado)]
+    # FORA DESSE CASO, NADA E CORTADO, e a ausencia e deliberada. O limite de `UNIT_KEYS` e contrato do
+    # valor GRAVADO -- e `clean_visual` quem o aplica, no que entra no cofre --, e nao da copia de
+    # exibicao, que e efemera. Cortar aqui "por garantia" e exatamente o que quebrou o instrumento de
+    # (P1).
+    return renderizado
 
 
 def _irmao_de_painel(irmao) -> dict:
@@ -790,13 +816,8 @@ class Service:
                   else panel["titulo"])
         lido = {**panel, "titulo": relabel(titulo, labels)}
         visual = panel.get("visual") or {}
-        # O LIMITE DE TAMANHO E O MESMO DO CAMPO GRAVADO, e isto e conserto medido e nao zelo: `legenda`
-        # cabe em 200 caracteres por `analysis.UNIT_KEYS`, e `clean_visual` TRUNCA o valor gravado nesse
-        # limite. A legenda da projecao sazonal tem 234 caracteres no catalogo -- renderizar sem o corte
-        # faria o documento imprimir MAIS texto do que `62c7703` imprimia, que e mudanca de portugues
-        # entrando por uma porta que nenhuma grade de titulo olharia.
-        renderizados = {campo: mensagens.render(irmao[campo], idioma,
-                                                rotulos=labels)[:UNIT_KEYS[campo]]
+        renderizados = {campo: _como_o_gravado(mensagens.render(irmao[campo], idioma, rotulos=labels),
+                                               visual[campo])
                         for campo in ("legenda", "comparacao", "sufixo")
                         if irmao.get(campo) and visual.get(campo)}
         if renderizados:
