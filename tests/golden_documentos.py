@@ -438,17 +438,24 @@ BASES = (
     # da comparacao byte a byte. Veja `base_nivel` para a medida que a justifica e para o porque de
     # cada escolha dos dados sinteticos.
     #
-    # SO O RELATORIO E O RESUMO entram, e o motivo e de CUSTO e nao de instabilidade: medido, o dossie
-    # desta base rende 791 itens no .docx e 948 no PDF (1.739 no total) e o texto de nivel que ele
-    # imprime -- as tres conclusoes e o limite de pessoas -- ja esta preso pelo relatorio E pelo resumo
-    # desta mesma base. O aviso de tamanho (`nivel.size_note`) nem aparece nele (medido). Entao o
-    # dossie custaria 1.739 itens gravados para repetir texto ja comparado.
+    # SO O RELATORIO E O RESUMO entram, e o motivo e de SOBREPOSICAO e nao de instabilidade: o texto de
+    # nivel que o dossie imprime -- as tres conclusoes e o limite de pessoas -- JA esta preso pelo
+    # relatorio E pelo resumo desta mesma base, e o aviso de tamanho nao aparece nele. O dossie
+    # repetiria texto ja comparado, por um custo em itens gravados da ordem do dossie das outras bases.
+    #
+    # O MOTIVO E DE FORMA, E NAO DE NUMERO, e isso e conserto da rodada 1 da auditoria. A primeira
+    # versao deste bloco citava TRES contagens de item como medidas (o .docx, o PDF e o total), e o
+    # auditor remediu as tres com o MESMO extrator e obteve valores diferentes: numero apresentado como
+    # medido que nao reproduz, em prosa de repositorio publico, sem nenhum instrumento que o re-derive.
+    # As duas grandezas justificavam exatamente a mesma exclusao, entao o numero SAIU do texto vivo em
+    # vez de ganhar instrumento -- a razao que decide e a SOBREPOSICAO, e ela e conferivel sem contar
+    # item nenhum. Numero que nao diz de que arvore saiu envelhece calado; este nao precisa existir.
     Base("nivel", base_nivel, {},
          documentos=("relatorio", "resumo"),
-         motivo_do_recorte="o dossie desta base rende 1.739 itens de golden nos dois formatos (medido: "
-                           "791 no .docx e 948 no PDF) e o texto de nivel que ele imprime -- as tres "
-                           "conclusoes e o limite de pessoas -- ja esta preso pelo relatorio e pelo "
-                           "resumo desta mesma base; o aviso de tamanho nao aparece nele"),
+         motivo_do_recorte="o texto de nivel que o dossie imprime -- as tres conclusoes e o limite de "
+                           "pessoas -- ja esta preso pelo relatorio e pelo resumo desta mesma base, e o "
+                           "aviso de tamanho nao aparece nele; o dossie repetiria texto ja comparado "
+                           "por um custo em itens gravados da ordem do dossie das outras bases"),
 )
 
 

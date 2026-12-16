@@ -72,7 +72,7 @@ CAMPOS = ("titulo", "o_que", "por_que", "acao", "limite")
 # A BASE SINTETICA: uma tabela no formato que `open_level` produz, sem passar pelo cruzamento.
 #
 # POR QUE SEM O CRUZAMENTO: `level_reading` recebe `(con, profile, nivel)` e le a view `dados`. Montar
-# quatro CSVs e cruza-los para cada um dos nove ramos custaria minutos por ramo e mediria o
+# quatro CSVs e cruza-los para cada CENA custaria minutos por cena e mediria o
 # CRUZAMENTO, que tem prova propria em `tests/test_nivel.py` e golden proprio na base `nivel`. O que
 # esta grade mede e a FRASE.
 # ================================================================================================
@@ -143,7 +143,15 @@ def base(*, lugares: int = 90, ufs: int = 3, sinal: int = 1, entre: float = 1.0,
     return _con(linhas, colunas), _perfil(colunas)
 
 
-# Os nove ramos, com o botao que leva a cada um e o que cada um existe para prender.
+# AS CENAS, com o botao que leva a cada uma e o que cada uma existe para prender. QUANTAS SAO nao esta
+# escrito aqui: `test_a_grade_cobre_os_ramos_de_level_reading_e_cada_um_diz_o_que_prende` deriva o
+# numero de `len(CENAS)` e o afirma contra `CONCLUSOES_CONGELADAS`.
+#
+# E AS DUAS UNIDADES NAO SAO A MESMA, e isso e conserto da rodada 1 da auditoria: a primeira versao
+# deste comentario dizia "os nove ramos" sobre uma tabela de DEZ entradas. Medido pelo auditor: dez
+# TEXTOS distintos de `o_que` (uma cena por conclusao congelada, todas executando) e nove ASSINATURAS
+# DE LINHA percorrida -- dois ramos escolhem o SENTIDO por valor e nao por linha. Entao nao bastava
+# trocar nove por dez: o numero so vale com a unidade ao lado, e por isso ele e DERIVADO e nao escrito.
 CENAS = {
     "positivo_forte": ({}, "o ramo que a base `nivel` do golden alcanca: sentido positivo, intervalo, "
                            "relacao que continua dentro da UF e robustez que se mantem"),
@@ -358,11 +366,21 @@ def test_a_grade_cobre_os_ramos_de_level_reading_e_cada_um_diz_o_que_prende():
     )
     for nome, (_botoes, nota) in sorted(CENAS.items()):
         assert len(nota) > 40, f"{nome}: a cena nao diz o que prende"
-    # E OS RAMOS DE VERDADE ESTAO LA: sem estas marcas, as nove cenas poderiam ser nove variacoes do
-    # MESMO ramo, e a grade pareceria larga sem ser. Cada marca e um pedaco que SO aparece no ramo que
-    # ela nomeia.
+    # AS DUAS UNIDADES, DERIVADAS e ditas pelo nome -- nenhuma escrita. A de cima e CENA (uma por
+    # conclusao congelada); esta e TEXTO DISTINTO de `o_que`, que e o que a grade de fato prende. Elas
+    # coincidem hoje, e e isso que a assercao afirma: se duas cenas passarem a render o mesmo `o_que`,
+    # uma delas deixou de exercitar o ramo que ela diz exercitar, e a contagem de cenas continuaria
+    # subindo sem a cobertura subir junto.
+    #
+    # E OS RAMOS DE VERDADE ESTAO LA: sem estas marcas, as cenas poderiam ser todas variacoes do MESMO
+    # ramo, e a grade pareceria larga sem ser. Cada marca e um pedaco que SO aparece no ramo que ela
+    # nomeia.
     frases = [item["o_que"] for item in CONCLUSOES_CONGELADAS.values()]
     titulos = [item["titulo"] for item in CONCLUSOES_CONGELADAS.values()]
+    assert len(set(frases)) == len(CENAS), (
+        f"{len(CENAS)} cena(s) e so {len(set(frases))} texto(s) distinto(s) de `o_que`: duas "
+        "cenas renderam a mesma frase, entao uma delas nao exercita o ramo que diz exercitar"
+    )
     marcas = ("praticamente some", "a relação enfraquece (", "Não há lugares suficientes por UF",
               "vem de lugares pequenos", "é moderada", "é forte", "andam em sentidos opostos",
               "sobem juntas", "Intervalo de 95%")
@@ -617,6 +635,11 @@ def test_o_mecanismo_do_texto_de_nivel_e_o_declarado():
 # mediria o estouro em vez de medir a frase.
 PALAVRA_DO_CANARIO = "muito fraca"
 
+# As chamadas que o caminho saudavel faz, medidas e pinadas por IGUALDADE. O numero fica aqui pelo
+# mesmo motivo de `LEITURAS_DO_CANARIO_B`: `> 0` nao distingue "casou o que tinha de casar" de "casou
+# alguma coisa", e a contagem saudavel e o que torna o zero legivel.
+CHAMADAS_DO_CANARIO_A = 1
+
 
 def test_o_canario_da_palavra_de_forca_derruba_a_grade_e_casa_mais_de_zero(monkeypatch):
     """CANARIO A: troque a palavra de forca e a frase TEM de mudar, com os acertos contados.
@@ -637,10 +660,11 @@ def test_o_canario_da_palavra_de_forca_derruba_a_grade_e_casa_mais_de_zero(monke
 
     monkeypatch.setattr(correlacao, "strength", corrompida)
     item = _conclusao("positivo_forte")
-    assert acertos["n"] > 0, (
-        "a cena do canario A casou ZERO chamadas de `strength`. Ela errou o alvo: `level_reading` "
-        "importa `strength` DE DENTRO do corpo, entao corromper o nome no modulo errado nao atinge "
-        "nada -- e cena que nao corrompe nada deixaria esta prova verde sem medir."
+    assert acertos["n"] == CHAMADAS_DO_CANARIO_A, (
+        f"a cena do canario A casou {acertos['n']} chamada(s) de `strength` e o medido e "
+        f"{CHAMADAS_DO_CANARIO_A}. ZERO significa que ela errou o alvo: `level_reading` importa "
+        "`strength` DE DENTRO do corpo, entao corromper o nome no modulo errado nao atinge nada -- e "
+        "cena que nao corrompe nada deixaria esta prova verde sem medir."
     )
     assert item["o_que"] != CONCLUSOES_CONGELADAS["positivo_forte"]["o_que"], (
         f"a palavra de forca foi trocada em {acertos['n']} chamada(s) e `o_que` continua igual ao "
@@ -651,43 +675,146 @@ def test_o_canario_da_palavra_de_forca_derruba_a_grade_e_casa_mais_de_zero(monke
     )
 
 
-def test_o_canario_da_frase_de_limite_derruba_a_grade_e_casa_mais_de_zero(monkeypatch):
-    """CANARIO B: corrompa a frase de limite ONDE ELA MORA e a frase TEM de mudar.
+def _instalar_sentinela(monkeypatch, forma: str, onde: str, sentinela: str,
+                        tabela: str = mensagens.IDIOMA_PADRAO) -> None:
+    """Poe a sentinela NO SITIO achado por `_onde_mora_o_limite`, sem contar nada.
 
-    O alvo e descoberto por `_onde_mora_o_limite`, pelo VALOR: antes da migracao e uma constante de
-    modulo de `nivel.py`, depois e uma chave do catalogo. O canario nao precisa saber qual das duas --
-    e justamente por isso ele sobrevive a migracao em vez de virar uma cena que erra o alvo.
+    `tabela` existe para a cena do ALVO NO LUGAR ERRADO: com outro idioma, o catalogo corrompido nao e
+    o que o produto consulta, e o contador tem de dar zero. Instalar e contar sao passos SEPARADOS de
+    proposito -- foi juntar os dois que fez a primeira versao deste canario contar o proprio patch.
     """
-    sentinela = "FRASE SINTETICA DO CANARIO"
-    forma, onde = _onde_mora_o_limite()
-    acertos = {"n": 0}
     if forma == "constante de modulo":
         assert getattr(nivel, onde) == LIMITE_CONGELADO, (
             f"a constante {onde!r} de `nivel.py` nao guarda mais a frase congelada"
         )
         monkeypatch.setattr(nivel, onde, sentinela)
-        acertos["n"] += 1
-    else:
-        catalogo = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
-        corrompido = mensagens.Catalogo(catalogo.idioma, dict(catalogo.mensagens), catalogo.pendentes)
-        assert corrompido.mensagens[onde] == LIMITE_CONGELADO
-        corrompido.mensagens[onde] = sentinela
-        monkeypatch.setitem(mensagens.CATALOGOS, mensagens.IDIOMA_PADRAO, corrompido)
-        acertos["n"] += 1
-    assert acertos["n"] > 0, (
-        f"a cena do canario B nao corrompeu nada: a frase de limite nao foi achada em {forma!r}"
+        return
+    catalogo = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
+    corrompido = mensagens.Catalogo(catalogo.idioma, dict(catalogo.mensagens), catalogo.pendentes)
+    assert corrompido.mensagens.get(onde) is not None, (
+        f"a cena aponta para a chave {onde!r}, que nao existe no catalogo: cena sem alvo nao corrompe "
+        "nada, e e justamente isso que o contador abaixo existe para pegar"
     )
+    corrompido.mensagens[onde] = sentinela
+    monkeypatch.setitem(mensagens.CATALOGOS, tabela, corrompido)
+
+
+def _contar_leituras_da_sentinela(monkeypatch, sentinela: str) -> dict:
+    """O CONTADOR, e ele mora NO CAMINHO DO PRODUTO: `mensagens.t` devolvendo a sentinela.
+
+    ISTO E O CONSERTO DA RODADA 1 DA AUDITORIA, e a correcao e de classe e nao de forma. A primeira
+    versao deste canario incrementava o contador NO PROPRIO TESTE, logo depois de instalar o patch,
+    nos dois ramos da particao -- entao `acertos > 0` era TAUTOLOGIA: ele media que o patch CARREGOU,
+    nunca que ele CASOU com alguma coisa. Medido pelo auditor: com a cena apontada para uma chave que
+    o sitio NAO le, a contagem ficava em 1, a assertiva nao disparava, e o teste abortava por outra
+    via -- com mensagem que CULPAVA O PRODUTO por uma falha da CENA.
+    #
+    AGORA QUEM INCREMENTA E O PRODUTO. `mensagens.render` resolve `t` nos globais do modulo na hora da
+    chamada (medido: o envelope e visto pelas duas leituras da frase de limite), e a contagem sobe so
+    quando `t` DEVOLVE a sentinela -- isto e, so quando o produto de fato leu o sitio corrompido.
+    Comparar por IGUALDADE e nao por `in` e de proposito: a frase de limite entra composta dentro de
+    `nivel.foco.correlacao`, e contar por `in` somaria a mensagem de fora junto com a de dentro.
+    """
+    original = mensagens.t
+    acertos = {"n": 0}
+
+    def contando(chave, idioma=mensagens.IDIOMA_PADRAO, **args):
+        saida = original(chave, idioma, **args)
+        if saida == sentinela:
+            acertos["n"] += 1
+        return saida
+
+    monkeypatch.setattr(mensagens, "t", contando)
+    return acertos
+
+
+# AS LEITURAS QUE O CAMINHO SAUDAVEL FAZ, medidas e pinadas por IGUALDADE: duas -- uma para o campo
+# `limite` da conclusao e outra para o `msg_limite` da frase do foco. O numero fica aqui para a
+# contagem nao poder virar "achei alguma coisa": cair para uma significa que um dos dois sitios deixou
+# de ler a frase, e isso tem de reprovar tanto quanto cair para zero.
+LEITURAS_DO_CANARIO_B = 2
+
+# A cena DEFORMADA: uma chave que EXISTE no catalogo e que este caminho NAO le. Ela esta aqui como
+# dado e nao escondida dentro do caso porque e ela que mede o contador -- com o contador antigo, esta
+# mesma cena dava 1.
+CHAVE_QUE_O_SITIO_NAO_LE = "negocio.tendencia.acao_alta"
+
+
+def test_o_canario_da_frase_de_limite_conta_leitura_real_e_aborta_em_zero(monkeypatch):
+    """CANARIO B, SAUDAVEL: corrompa a frase de limite ONDE ELA MORA e conte as leituras do PRODUTO.
+
+    O alvo e descoberto por `_onde_mora_o_limite`, pelo VALOR: antes da migracao era uma constante de
+    modulo de `nivel.py`, depois e uma chave do catalogo. O canario nao precisa saber qual das duas.
+
+    O QUE SE CONTA E LEITURA DO PRODUTO, nunca a instalacao do patch -- veja
+    `_contar_leituras_da_sentinela` para o defeito que essa distincao conserta.
+    """
+    sentinela = "FRASE SINTETICA DO CANARIO"
+    forma, onde = _onde_mora_o_limite()
+    assert forma == MECANISMO_DO_TEXTO
+    _instalar_sentinela(monkeypatch, forma, onde, sentinela)
+    acertos = _contar_leituras_da_sentinela(monkeypatch, sentinela)
     item = _conclusao("positivo_forte")
+    assert acertos["n"] == LEITURAS_DO_CANARIO_B, (
+        f"a cena do canario B casou {acertos['n']} leitura(s) da sentinela e o medido sao "
+        f"{LEITURAS_DO_CANARIO_B}. ZERO significa que a cena nao casou nada -- e cena que nao casa "
+        "nada deixaria esta prova verde sem medir; confira o ALVO da cena antes de qualquer outra "
+        "coisa. Menos que o medido significa que um dos dois sitios que leem a frase de limite "
+        "deixou de le-la."
+    )
     atingidos = [campo for campo in CAMPOS
                  if item.get(campo, "") != CONCLUSOES_CONGELADAS["positivo_forte"][campo]]
-    assert atingidos, (
-        f"a frase de limite foi trocada em {onde!r} ({forma}) e NENHUM dos cinco campos mudou. Ou a "
-        "grade nao olha esses campos, ou o produto deixou de ler a frase de onde ela foi achada."
-    )
-    assert "limite" in atingidos, (
-        f"a troca atingiu {atingidos} e nao o campo `limite`, que e o que esta cena existe para medir"
+    assert atingidos == ["limite"], (
+        f"a sentinela foi lida {acertos['n']} vez(es) e os campos que mudaram foram {atingidos}; o "
+        "esperado e exatamente `limite`, que e o campo que esta cena existe para medir"
     )
     assert sentinela in item["limite"]
+
+
+def test_o_canario_da_frase_de_limite_aborta_quando_a_cena_erra_a_chave(monkeypatch):
+    """BATERIA, CENA 2: a cena aponta para uma chave EXISTENTE que este caminho nao le.
+
+    Com o contador antigo (incrementado pelo teste) esta cena dava 1 e nao disparava nada. Com o
+    contador no caminho do produto ela da ZERO, e o caso afirma o zero -- e e o zero que diz que a
+    CENA errou o alvo.
+
+    A cena e sintetica e passa pela MESMA funcao de instalacao e pelo MESMO contador do caso saudavel.
+    """
+    sentinela = "FRASE SINTETICA DO CANARIO"
+    forma, _onde = _onde_mora_o_limite()
+    _instalar_sentinela(monkeypatch, forma, CHAVE_QUE_O_SITIO_NAO_LE, sentinela)
+    acertos = _contar_leituras_da_sentinela(monkeypatch, sentinela)
+    item = _conclusao("positivo_forte")
+    assert acertos["n"] == 0, (
+        f"a chave {CHAVE_QUE_O_SITIO_NAO_LE!r} passou a ser lida por este caminho ({acertos['n']} "
+        "leitura(s)): ela nao serve mais de cena deformada, e a bateria precisa de outra chave que o "
+        "caminho nao leia."
+    )
+    # E o produto segue intacto: nenhum dos cinco campos muda, porque nada foi corrompido no caminho.
+    assert not [campo for campo in CAMPOS
+                if item.get(campo, "") != CONCLUSOES_CONGELADAS["positivo_forte"][campo]]
+
+
+def test_o_canario_da_frase_de_limite_aborta_quando_o_alvo_esta_no_lugar_errado(monkeypatch):
+    """BATERIA, CENA 3: a chave certa, corrompida num catalogo que o produto NAO consulta.
+
+    E a forma do erro que a A1 pagou: alvo certo, lugar errado. O contador tem de dar ZERO -- o
+    produto leu a frase de verdade, e nao a sentinela.
+    """
+    sentinela = "FRASE SINTETICA DO CANARIO"
+    forma, onde = _onde_mora_o_limite()
+    if forma != "chave de catalogo":
+        pytest.fail("esta cena so existe na forma de catalogo; na forma de constante o 'lugar errado' "
+                    "seria outro modulo, e `_instalar_sentinela` nao o alcanca")
+    _instalar_sentinela(monkeypatch, forma, onde, sentinela, tabela="zz-cena-do-canario")
+    acertos = _contar_leituras_da_sentinela(monkeypatch, sentinela)
+    item = _conclusao("positivo_forte")
+    assert acertos["n"] == 0, (
+        f"a sentinela foi lida {acertos['n']} vez(es) de um catalogo que o produto nao consulta: o "
+        "contador esta casando por outra via que nao a leitura, e com isso ele deixaria de "
+        "discriminar o alvo no lugar errado."
+    )
+    assert item["limite"] == CONCLUSOES_CONGELADAS["positivo_forte"]["limite"]
 
 
 # ================================================================================================
@@ -774,6 +901,11 @@ def test_os_limites_da_leitura_por_nivel_tem_irmao_e_ele_reproduz_o_texto():
 # DIFERENTES das do portugues. Ele nao e o `xx` de (P1) -- ele mede uma coisa so, e menor: que o
 # parametro `idioma` de `level_labels` chega ate a busca no catalogo, em vez de ser decorativo.
 PSEUDO_DA_GRADE = "zz"
+
+# As diferencas de rotulo que o caminho saudavel produz, medidas e pinadas por IGUALDADE. Dez cenas de
+# rotulo, e nove delas tem moldura de catalogo: a decima (`proprio_campo`) e DADO puro e nao muda de
+# idioma -- e essa diferenca entre 10 e 9 e justamente o que o caso afirma logo abaixo.
+DIFERENCAS_DO_CANARIO_DAS_MOLDURAS = 9
 MOLDURAS_DO_PSEUDO = {
     "nivel.rotulo.uf": "ZZUF",
     "nivel.rotulo.nome_do": "ZZNOME {dado_campo}",
@@ -811,10 +943,11 @@ def test_o_idioma_de_level_labels_chega_as_molduras_do_catalogo(monkeypatch):
         em_pseudo = nivel.level_labels(colunas, dicionario, rotulos, PSEUDO_DA_GRADE)
         assert set(em_pseudo) == set(em_portugues), chave
         acertos += sum(1 for coluna in em_portugues if em_pseudo[coluna] != em_portugues[coluna])
-    assert acertos > 0, (
-        "a cena trocou as molduras de `nivel.rotulo.*` no catalogo e NENHUM rotulo mudou. Ou "
-        "`level_labels` nao le o catalogo, ou nao le o idioma que recebe -- e uma cena que nao casa "
-        "nada deixaria esta prova verde sem medir."
+    assert acertos == DIFERENCAS_DO_CANARIO_DAS_MOLDURAS, (
+        f"a cena trocou as molduras de `nivel.rotulo.*` e produziu {acertos} diferenca(s) de rotulo; "
+        f"o medido sao {DIFERENCAS_DO_CANARIO_DAS_MOLDURAS}. ZERO significa que ou `level_labels` nao "
+        "le o catalogo, ou nao le o idioma que recebe -- e cena que nao casa nada deixaria esta prova "
+        "verde sem medir."
     )
     # E o DADO sobrevive a troca: o apelido da fonte continua la, no idioma sintetico.
     (coluna,) = CENAS_DE_ROTULO["registros_da_fonte"][0]

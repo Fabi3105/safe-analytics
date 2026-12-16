@@ -39,7 +39,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 # Os entregaveis do golden, DERIVADOS das bases: cada base diz quais documentos entram, e por que,
 # em `golden.BASES`. Sao TRINTA -- as tres primeiras bases dao relatorio, dossie e resumo, e a quarta,
 # a quinta e a sexta dao relatorio e resumo (o dossie da quarta tem empate de ordenacao, o da quinta
-# nao acrescenta alcance e o da sexta custaria 1.739 itens para repetir texto ja comparado; os tres
+# nao acrescenta alcance e o da sexta repetiria texto de nivel ja comparado pelos outros dois; os tres
 # declarados la com o motivo medido).
 #
 # O RESUMO EXECUTIVO entrou aqui nesta rodada, e e a correcao do furo que a auditoria da PR #13 mediu:
