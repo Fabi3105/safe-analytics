@@ -1116,7 +1116,8 @@ BASE_DO_TEMA = "pequena"
 SITIOS_DO_TEMA = 6
 
 
-def _gerar_resumo_com_tema(tmp_path, tema: dict | None, idioma: str) -> dict:
+def _gerar_resumo_com_tema(tmp_path, tema: dict | None, idioma: str,
+                           titulo_de_painel: str = "") -> dict:
     """Gera o resumo de uma base com o tema pedido, e devolve o texto mais o cofre antes e depois.
 
     O COFRE E LIDO ANTES E DEPOIS da geracao e devolvido nos dois estados: a decisao do dono diz que
@@ -1144,6 +1145,15 @@ def _gerar_resumo_com_tema(tmp_path, tema: dict | None, idioma: str) -> dict:
             service.save_theme(dict(tema))
         interno = service._load(doc["id"])
         interno[mensagens.CAMPO_DO_IDIOMA] = idioma
+        alvo = ""
+        if titulo_de_painel:
+            # O PAINEL ESCOLHIDO E O PRIMEIRO QUE TEM IRMAO, derivado e nao escrito: painel sem irmao
+            # provaria so a porta de tras, e o que este caso mede e o autoral vencendo a RENDERIZACAO.
+            alvo = next(painel["id"] for painel in interno["paineis"] if painel.get("mensagens"))
+            interno.setdefault("textos", {}).setdefault("painel", {})[alvo] = {
+                "titulo": titulo_de_painel,
+                "versao": (interno.get("resultado") or {}).get("versao"),
+            }
         service._save(interno)
         antes = service.require_vault().read_json("tema", {})
         destino = pasta / "saida"
@@ -1153,7 +1163,7 @@ def _gerar_resumo_com_tema(tmp_path, tema: dict | None, idioma: str) -> dict:
             service.build_report(doc["id"], formato_, str(destino), "resumo", resumo=True)
             nos[formato_] = golden.sequencia(f"x.{formato_}", destino / f"resumo.{formato_}")
         depois = service.require_vault().read_json("tema", {})
-        return {"nos": nos, "cofre_antes": antes, "cofre_depois": depois}
+        return {"nos": nos, "cofre_antes": antes, "cofre_depois": depois, "painel_editado": alvo}
     finally:
         service.shutdown()
         patch.undo()
@@ -1367,3 +1377,35 @@ def test_a_cena_de_catalogo_deformada_nao_casa_folha_nenhuma(tmp_path):
         "A CENA deformada nao corrompe nada: a familia `enum.*` sumiu do catalogo, e entao ela nao e "
         "a deformacao escrita -- ela e cena nenhuma"
     )
+
+
+def test_o_titulo_de_painel_editado_nao_e_traduzido_em_analise_noutro_idioma(tmp_path):
+    """(q1) O AUTORAL VENCE A RENDERIZACAO, e nao so a reconstrucao.
+
+    `test_o_titulo_escrito_pelo_analista_sobrevive_a_regeneracao` mede o autoral contra a RECONSTRUCAO,
+    em portugues. Este mede o autoral contra a RENDERIZACAO POR IDIOMA, que e outra coisa: o painel tem
+    irmao, a analise esta em `xx`, e o titulo tinha de sair do catalogo -- envolvido em `[xx: ... ]`. O
+    que sai e o texto do analista, NU, porque `_own_panel_text` vale por cima.
+
+    Sem este caso, "texto do analista continua autoral e por cima" seria afirmado so no idioma em que a
+    renderizacao nao muda nada -- e e justamente no outro idioma que ele poderia ser comido.
+
+    Motivo esperado, se falhar: `_own_panel_text` deixou de valer sobre o painel renderizado, ou o
+    painel escolhido parou de ter irmao (e ai a cena mediria a porta de tras, nao a renderizacao).
+    """
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    saida = _gerar_resumo_com_tema(tmp_path, None, pseudo.PSEUDO,
+                                   titulo_de_painel=TITULO_DO_ANALISTA)
+    assert saida["painel_editado"], (
+        "a cena nao achou painel com irmao na base: ela mediria a porta de tras e nao a renderizacao"
+    )
+    for formato_, nos in sorted(saida["nos"].items()):
+        cru = "\n".join(no.partition("\t")[2] for no in nos)
+        assert TITULO_DO_ANALISTA in cru, (
+            f"resumo.{formato_}: o titulo de painel escrito pelo analista sumiu do documento"
+        )
+        assert f"{pseudo.ABRE}{TITULO_DO_ANALISTA}{pseudo.FECHA}" not in cru, (
+            f"resumo.{formato_}: o titulo do analista saiu ENVOLVIDO pelo pseudo-idioma, ou seja, foi "
+            "tratado como texto do catalogo -- ele e autoral"
+        )
