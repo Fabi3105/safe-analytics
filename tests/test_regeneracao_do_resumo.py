@@ -273,6 +273,18 @@ def test_a_ancora_e_o_golden_commitado_e_nao_o_arquivo_do_disco():
     # A ANCORA TEM DE SER ALCANCAVEL a partir do head. Sem isto, um rebase sobre historico reescrito
     # deixaria `git show` falhar -- o que reprovaria, mas por erro de processo -- ou, pior, resolveria
     # para outro objeto. Aqui a ancestralidade e afirmada em voz alta, pelo proprio git.
+    # CLONE RASO E A CAUSA MAIS PROVAVEL, e ela e nomeada primeiro. MEDIDO: o `actions/checkout` baixa
+    # `fetch-depth: 1` por padrao, e com isso a ancora nao existe no clone do runner -- esta prova
+    # reprovou no CI com `fatal: Not a valid object name`. O workflow passou a pedir o historico
+    # inteiro, e esta assercao e a que diz o porque quando alguem rodar num clone raso.
+    raso = subprocess.run(["git", "-C", str(RAIZ), "rev-parse", "--is-shallow-repository"],
+                          check=True, capture_output=True).stdout.decode("utf-8").strip()
+    assert raso == "false", (
+        "o clone e RASO, entao a ancora nao esta nele e esta prova nao pode medir o estado anterior "
+        "ao passo 7. No CI isso significa `fetch-depth: 0` ausente no passo de checkout; localmente, "
+        "um clone com `--depth`. A prova NAO cai para o arquivo do disco: referencia condicional e o "
+        "furo que ela existe para fechar."
+    )
     ancestral = subprocess.run(
         ["git", "-C", str(RAIZ), "merge-base", "--is-ancestor", COMMIT_DA_ANCORA, "HEAD"])
     assert ancestral.returncode == 0, (

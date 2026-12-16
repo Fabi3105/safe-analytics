@@ -40,8 +40,22 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # HISTORICO INTEIRO, e nao o clone raso do padrao. MEDIDO, e nao previsto: com o padrao
+      # (`fetch-depth: 1`) o runner baixa so o commit de merge, e
+      # `tests/test_regeneracao_do_resumo.py` reprovou com `fatal: Not a valid object name 81b789b`.
+      # Aquela testemunha compara o resumo REGERADO com os BYTES QUE O COMMIT DE ANCORA GRAVOU, lidos
+      # do blob -- e nao com nada que o codigo de hoje sintetize, que foi o defeito que a auditoria da
+      # PR #18 mediu nela. Sem o historico, a ancora nao existe no clone e a prova nao pode rodar onde
+      # ela mais importa.
+      #
+      # O CUSTO E MEDIDO E PEQUENO: o repositorio tem pouco mais de duzentos arquivos versionados e um
+      # historico de dezenas de commits. A alternativa seria a testemunha cair para o arquivo do DISCO
+      # quando o clone fosse raso -- referencia condicional, que e exatamente o furo que ela acabou de
+      # fechar: no CI ela usaria o disco em silencio.
       - name: Baixar o codigo
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Preparar o Node
         uses: actions/setup-node@v7
