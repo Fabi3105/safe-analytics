@@ -50,19 +50,26 @@ SECRET_PATTERNS = {
     # nome de maquina", e as tres estao cobertas; o que nao estava era justamente a forma vazada.
     #
     # POR QUE E UM ROTULO SEPARADO, e nao mais uma alternativa no padrao de cima: os permitidos sao
-    # DIFERENTES. As dez ocorrencias legitimas desta forma (caminhos do proprio Windows, texto de
-    # exemplo na tela, caminhos sinteticos de teste) nao tem motivo nenhum para tambem ficarem cegas
-    # as tres formas que o padrao de cima pega. Juntar os dois rotulos num so faria cada
-    # permitido desta lista REABRIR as formas vazadas naquele arquivo -- e permitido largo demais e
-    # falha aberta, que e pior que guarda ausente. Separados, um arquivo permitido aqui continua
-    # sendo varrido pelo padrao de cima -- em SETE DAS DEZ entradas, e nao nas dez, e
+    # DIFERENTES. As ocorrencias legitimas desta forma -- uma entrada por arquivo em
+    # `CAMINHO_ABSOLUTO_PERMITIDO`, com a contagem de linhas de cada uma na coluna de
+    # `tests/test_identidade_auditoria.py::CAMINHO_ABSOLUTO_LEGITIMO` -- nao tem motivo nenhum para
+    # tambem ficarem cegas as tres formas que o padrao de cima pega. Juntar os dois rotulos num so
+    # faria cada permitido desta lista REABRIR as formas vazadas naquele arquivo -- e permitido largo
+    # demais e falha aberta, que e pior que guarda ausente. Separados, um arquivo permitido aqui
+    # continua sendo varrido pelo padrao de cima nas entradas que NAO estao tambem em
+    # `CAMINHO_DE_MAQUINA_PERMITIDO`, e
     # `tests/test_identidade_auditoria.py::test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada`
     # mede isso entrada por entrada.
     #
-    # AS TRES QUE NAO SAO: `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e
-    # `tests/test_identidade_auditoria.py` estao NAS DUAS listas, entao sao cegas aos DOIS rotulos
+    # O NUMERO DELAS NAO MORA MAIS NESTA PROSA, e a ausencia e deliberada: e a QUARTA vez que um
+    # numero desta familia envelhece neste arquivo. Comentario nao compoe -- comentario nao e codigo
+    # --, entao aqui fica a ESTRUTURA ("as que nao estao tambem na outra lista") e o nome do caso que
+    # mede. O digito fica onde ha quem o reprove: o corpo daquele caso conta quantas entradas MEDIU e
+    # quantas PULOU e afirma as duas contagens contra as proprias listas, com a soma fechando o total.
+    #
+    # AS DA INTERSECAO DAS DUAS LISTAS: `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e
+    # `tests/test_identidade_auditoria.py` estao NAS DUAS, entao sao cegas aos DOIS rotulos
     # congelados aqui -- caminho de perfil de usuario plantado dentro delas passa calado no portao.
-    # Medido (30 cenas: 3 formas do rotulo antigo x 10 arquivos permitidos deste rotulo).
     # Isto e ESCOPO DE AFIRMACAO, e nao buraco aberto, porque o que segura essas tres nao e o portao:
     #   - os rotulos DERIVADOS (nome de maquina, pasta de trabalho) nao tem permitido NENHUM, em
     #     arquivo nenhum, e reprovam nas tres;
@@ -70,75 +77,117 @@ SECRET_PATTERNS = {
     #     (`CAMINHO_ABSOLUTO_LEGITIMO`) e o do rotulo de cima (`CAMINHO_DE_MAQUINA_DECLARADO`) --,
     #     os dois varridos sobre a arvore inteira sem permitido nenhum e os dois fechando no head.
     #     Linha nova em qualquer uma das tres muda uma contagem e reprova NOMEANDO o arquivo.
-    # A frase anterior generalizava para as dez; ela valia para sete, e a diferenca estava escrita
-    # como cobertura. Promessa escrita apresentada como cobertura e a classe que esta serie ja pagou
-    # varias vezes -- por isso o numero fica aqui, e nao a generalizacao.
+    # HISTORIA DO DEFEITO, e nao contagem de hoje: uma rodada anterior generalizou esta afirmacao para
+    # TODAS as entradas quando ela valia so para as de fora da intersecao, e a diferenca estava
+    # escrita como cobertura. Promessa escrita apresentada como cobertura e a classe que esta serie ja
+    # pagou varias vezes. A contagem de hoje nao esta nesta frase nem em frase nenhuma: ela e composta
+    # das duas listas no caso nomeado acima.
     #
     # DUAS CHAVES DE DESENHO, as duas medidas sobre a arvore inteira antes de serem escritas:
     #
-    #   - `{2,}` depois da barra NAO e enfeite. Sem ele o padrao casa `class C:\n` dentro de um
-    #     fonte sintetico e casa `[^\s:/@]` dentro do proprio padrao de URL acima -- isto e, o
-    #     portao reprovaria o proprio portao, e um portao que precisa de permissao para si mesmo e o
-    #     que esta rodada acabou de tirar daqui.
-    #   - a negativa antes do UNC exclui `\` e caractere de caminho. Sem ela o padrao casa
-    #     `.venv\\Scripts`, `..\\lib` e `'^-?\\d{{1,3}}'` -- 17 das 19 ocorrencias da arvore eram
-    #     barra de escape, nao caminho de rede. Padrao que grita no legitimo acaba desligado.
+    #   - `{2,}` depois da corrida NAO e enfeite. Sem ele o padrao casa `class C:` seguido de barra
+    #     dentro de um fonte sintetico e casa o proprio padrao de URL acima -- isto e, o portao
+    #     reprovaria o proprio portao, e um portao que precisa de permissao para si mesmo e o que
+    #     esta serie ja tirou daqui.
+    #   - a negativa antes do UNC exclui barra invertida e caractere de caminho. Sem ela o padrao casa
+    #     barra de escape dobrada -- 17 das 19 ocorrencias da arvore eram escape, nao caminho de rede.
+    #     Padrao que grita no legitimo acaba desligado.
     #
-    # Caminho relativo nao e afetado: `.venv\Scripts\python.exe` nao tem letra de unidade.
+    # Caminho relativo nao e afetado: `.venv` com barra e nome de pasta nao tem letra de unidade.
     #
     # A expressao e igual byte a byte a `SONDA_DE_CAMINHO_ABSOLUTO` da suite, e os dois sao
     # conferidos um contra o outro: la ela prende o INVENTARIO (quantas linhas em cada arquivo), aqui
-    # ela prende o COMMIT (quais arquivos podem carregar a forma). Ate esta rodada a sonda existia so
-    # na suite, e a assimetria era declarada como inofensiva "porque `main` so e alcancada por PR" --
-    # com `main` sem protecao de branch, essa condicao nunca esteve garantida. Agora as duas portas
-    # cobram a mesma coisa.
+    # ela prende o COMMIT (quais arquivos podem carregar a forma).
     #
-    # A ANCORA DE PALAVRA SAIU DA ALTERNATIVA DE BARRA INVERTIDA, e a medida e que decidiu.
+    # A PARTICAO DAS CORRIDAS DE SEPARADOR, ditada como PROPRIEDADE e nao como expressao, e e ela
+    # que esta rodada devolveu. Duas alternativas de unidade, e a particao entre elas e TOTAL e
+    # DISJUNTA:
     #
-    # ACHADO: `\b` antes da letra de unidade exige fronteira de palavra, entao caminho de unidade
-    # COLADO -- alfanumerico grudado na letra de unidade, sem nada entre os dois -- escapava das duas
-    # portas em arquivo versionado. Nao e forma teorica: e a corrupcao que a auditoria dirigida de
-    # 2026-12-15 mediu na saida de OCR, e a mesma forma passa calada num arquivo de texto comum.
-    # A forma vai descrita e nao escrita: escreve-la aqui faria o portao reprovar o proprio portao,
-    # que e o defeito que a rodada passada tirou daqui. As cenas executaveis ficam na bateria, no
-    # arquivo que tem permitido e contagem exata para carrega-las.
+    #   - corrida que CONTEM pelo menos uma barra invertida (pura ou MISTA): SEM ancora de palavra.
+    #     Barra invertida nao aparece em URL nao escapada, e e dai que vinha o custo quase zero.
+    #   - corrida PURA de barra normal: COM ancora, que e o que impede esquema de URL de acender.
     #
-    # POR QUE SO A BARRA INVERTIDA PERDE A ANCORA, e esta e a razao de o aperto ser gratuito.
+    # O ARGUMENTO, e nao so a tabela: toda corrida de separadores ou tem pelo menos uma barra
+    # invertida, ou nao tem nenhuma e portanto e pura de barra normal. Nao ha terceiro caso, e os dois
+    # casos se excluem. Logo toda corrida que a alternativa unica do padrao da base casava cai hoje
+    # num dos dois lados, e em exatamente um. Isso esta MEDIDO e nao so argumentado: a conferencia
+    # percorre toda corrida possivel ate comprimento 5 sobre os dois bytes e nao acha corrida casada
+    # pela alternativa antiga que fique fora do par novo, nem corrida casada pelos dois lados.
+    #
+    # O DEFEITO QUE ESTA RODADA CONSERTA: a rodada anterior trocou a corrida que aceitava as duas
+    # barras MISTURADAS na mesma corrida por duas alternativas de corrida PURA, e com isso a classe de
+    # corrida MISTA saiu da cobertura do portao INTEIRO -- letra de unidade seguida de uma corrida com
+    # as duas barras deixou de casar o rotulo. A perda e do PORTAO INTEIRO e nao do rotulo: o rotulo
+    # de cima continua usando corrida mista e ainda pega as mistas que atravessam `Users`, entao o que
+    # ficou descoberto e exatamente a UNIDADE NUA com separador misto -- que e a classe que este
+    # rotulo existe para cobrir e a forma dos dois incidentes desta serie. Nao era vazamento presente:
+    # nas duas arvores o conjunto de linhas do padrao antigo menos o do novo dava ZERO linha. Era
+    # cobertura do instrumento, e e por isso que bloqueou antes de mesclar.
+    #
+    # A CONTENCAO E MEDIDA POR CONJUNTO, nunca por total: total maior convive com perder uma e ganhar
+    # duas. Conferido nas duas arvores, por conjunto de LINHAS e por conjunto de FORMAS -- nenhuma
+    # linha e nenhuma forma do padrao antigo ficou de fora do novo, e a unica forma nova e a da
+    # corrida mista de comprimento 4.
+    #
+    # A ANCORA DE PALAVRA SAIU DA ALTERNATIVA QUE CONTEM BARRA INVERTIDA, e a medida e que decidiu.
+    #
+    # ACHADO: fronteira de palavra antes da letra de unidade exige que o byte anterior nao seja de
+    # palavra, entao caminho de unidade COLADO -- alfanumerico grudado na letra de unidade, sem nada
+    # entre os dois -- escapava das duas portas em arquivo versionado. Nao e forma teorica: e a
+    # corrupcao que a auditoria dirigida mediu na saida de OCR, e a mesma forma passa calada num
+    # arquivo de texto comum. A forma vai descrita e nao escrita: escreve-la aqui faria o portao
+    # reprovar o proprio portao. As cenas executaveis ficam na bateria, no arquivo que tem permitido e
+    # contagem exata para carrega-las, e la elas sao montadas de `chr()` -- alfabeto de medicao
+    # escrito como literal atravessa shell, arquivo e captura e chega adulterado.
     #
     # O UNIVERSO DA MEDIDA, dito e nao implicito, porque medida sem universo declarado nao da para
-    # conferir: a arvore da BASE desta branch tem 210 arquivos rastreados, e a varredura percorreu os
-    # 195 DE TEXTO. Os 15 de fora sao 14 `.png` e 1 `.gz`, e essa divisao nao e lista deste
-    # comentario: ela e a particao que o repositorio ja declara em
-    # `tests/test_sem_rotulo_literal.SUFIXOS_BINARIOS`, a mesma de que `_universo_de_texto()` sai.
-    # `.svg` ENTRA no universo, por essa particao -- a primeira versao desta medida o excluia, por
-    # uma lista de sufixos escrita a mao no script de medicao em vez de derivada, e por isso contava
-    # 193 arquivos e uma linha nova a menos.
+    # conferir: as duas arvores -- a da BASE desta branch e a do HEAD desta rodada -- tem 210 arquivos
+    # rastreados cada uma, e a varredura percorreu os 195 DE TEXTO. Os 15 de fora sao 14 `.png` e
+    # 1 `.gz`, e essa divisao nao e lista deste comentario: ela e a particao que o repositorio ja
+    # declara em `tests/test_sem_rotulo_literal.SUFIXOS_BINARIOS`, a mesma de que
+    # `_universo_de_texto()` sai. `.svg` ENTRA no universo, por essa particao -- a primeira versao
+    # desta medida o excluia, por uma lista de sufixos escrita a mao no script de medicao em vez de
+    # derivada, e por isso contava 193 arquivos e uma linha nova a menos.
     #
-    #   - tirar `\b` das DUAS alternativas de unidade faz o padrao pegar 154 LINHAS NOVAS, em 23
-    #     arquivos, e TODAS AS 154 sao esquema de URL -- `https://` casa como `s` + `:` + `//` +
-    #     dominio --, com 128 delas so no `package-lock.json`. Guarda que grita no legitimo acaba
-    #     desligada, e e o principio que ja mantem `.venv` fora do padrao de cima.
-    #   - tirar `\b` SO da barra invertida custa ZERO linhas novas: URL nao usa barra invertida, e
-    #     nenhum dos 195 arquivos de texto ganha uma ocorrencia. As 35 linhas legitimas daquela
-    #     arvore continuam as mesmas 35, nos mesmos 10 arquivos e com a mesma contagem em cada um --
-    #     nenhum permitido novo precisou ser adjudicado. A arvore COM esta rodada conta mais, porque
-    #     ela acrescentou as cenas coladas a bateria; esse numero sai da coluna de
-    #     `CAMINHO_ABSOLUTO_LEGITIMO`, nao daqui.
-    # Entao: barra invertida sem ancora (pega o colado), barra normal COM ancora (protege a URL).
+    #   - tirar a ancora das DUAS alternativas de unidade (V1) faz o padrao pegar 155 LINHAS NOVAS,
+    #     em 24 arquivos, medido no head final contra o padrao NOVO -- e a referencia mudou nesta
+    #     rodada, entao o numero foi remedido e nao herdado. Dessas 155, 154 sao esquema de URL (a
+    #     ultima letra do esquema ocupa o lugar da letra de unidade, e as duas barras depois dos
+    #     dois-pontos sao a corrida), com 128 delas so no manifesto do npm. A 155a NAO e URL: e a
+    #     propria cena da lacuna declarada da suite, isto e, a unica linha que V1 fecharia de verdade.
+    #     Guarda que grita no legitimo acaba desligada, e e o principio que ja mantem `.venv` fora do
+    #     padrao de cima.
+    #   - devolver a classe MISTA (o conserto desta rodada) custa UMA linha nova, nas duas arvores, e
+    #     essa linha custou UMA entrada no permitido. ISTO SUBSTITUI A FRASE QUE DIZIA QUE O APERTO
+    #     ERA GRATUITO: ela afirmava que tirar a ancora so de uma das alternativas custava ZERO linha
+    #     e que as 35 legitimas continuavam as mesmas 35 nos mesmos 10 arquivos, e com a corrida mista
+    #     de volta isso ficou FALSO. O aperto deixou de ser gratuito: ele custa uma entrada
+    #     ADJUDICADA, e o custo e de URL ESCAPADA e nao de URL -- dentro de um literal de regex do
+    #     JavaScript, e pela mesma convencao em JSON, cada barra normal se escreve escapada e a
+    #     corrida sai MISTA. Os numeros das tres arvores ficam nas colunas e no texto da lacuna, que
+    #     os compoe; aqui fica o fato de que o custo existe.
+    # Entao: corrida que contem barra invertida sem ancora (pega o colado e a mista), corrida pura de
+    # barra normal COM ancora (protege a URL).
     #
     # O `{2,}` e a negativa antes do UNC continuam intactos, e as formas que eles existem para deixar
-    # passar continuam passando -- `class C:`, `\d{1,3}`, `.venv` e `..` com barra dobrada, e as 12
-    # formas legitimas que a auditoria dirigida cobrou. Das 19 cenas da bateria, as 16 que ja
-    # existiam mantiveram o veredito byte a byte; as 3 que mudaram sao as cenas COLADAS que esta
-    # rodada acrescentou, e mudaram de "passa" para "reprova", que e o ponto.
+    # passar continuam passando -- `class C:`, classe de regex com escape dobrado, `.venv` e `..` com
+    # barra dobrada, e as 12 formas legitimas que a auditoria dirigida cobrou. Das 24 cenas da
+    # bateria, as 19 que ja existiam mantiveram o veredito byte a byte; as 5 que entraram sao as
+    # cenas de corrida MISTA desta rodada -- as duas ordens sem cola, as duas ordens com cola, e a
+    # corrida de comprimento 4 produzida por convencao de escape.
     #
-    # O FURO QUE SOBRA, declarado com numero em vez de calado: o mesmo colado, mas com barra PARA A
-    # FRENTE, continua escapando -- e nessa alternativa que a ancora teve de ficar para a URL nao
-    # acender. Das 4 formas coladas medidas, 3 passam a reprovar e 1 escapa. Cena e
-    # condicao de saida em
-    # `tests/test_identidade_auditoria.py::FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE`.
+    # O FURO QUE SOBRA, declarado POR CLASSE e com os dois eixos ditos, em vez de contado por
+    # representante. EIXO DA COLA: a alternativa que contem barra invertida nao tem retrovisor nenhum,
+    # entao para ela o byte anterior e irrelevante; quem parte esse eixo e a ancora da outra
+    # alternativa, e a particao TOTAL dos 256 bytes mede onde -- os 63 bytes de palavra passam e os
+    # outros 193 reprovam. Os 63 sao UMA classe indistinguivel ao veredito, e nao 63 casos. EIXO DO
+    # SEPARADOR: cruzado com a cola ha TRES classes de corrida, e antes deste conserto DUAS escapavam
+    # -- a pura de barra normal, que estava declarada, e a MISTA, que nao estava. Depois dele sobra
+    # UMA: colado com corrida PURA de barra normal. Cena, motivo e condicao de saida em
+    # `tests/test_identidade_auditoria.py::FORMAS_QUE_O_CAMINHO_ABSOLUTO_NAO_VE`, onde esta escrito
+    # tambem por que a corrida mista NAO podia herdar a condicao de saida da vizinha.
     "caminho absoluto de unidade": re.compile(
-        rb"[A-Za-z]:\\+[A-Za-z0-9_.-]{2,}|"
+        rb"[A-Za-z]:[\\/]*\\[\\/]*[A-Za-z0-9_.-]{2,}|"
         rb"\b[A-Za-z]:/+[A-Za-z0-9_.-]{2,}|"
         rb"(?<![\\A-Za-z0-9_.:-])\\{2,4}[A-Za-z0-9][A-Za-z0-9._-]{1,62}\\{1,2}[A-Za-z0-9]",
         re.I),
@@ -298,20 +347,32 @@ CAMINHO_DE_MAQUINA_PERMITIDO = {
 
 # Os arquivos que podem carregar CAMINHO ABSOLUTO DE UNIDADE ou CAMINHO DE REDE, e por que.
 #
+# PERMITIDO E POR ARQUIVO E NAO POR LINHA, e isto fica escrito e nao subentendido. Com a entrada,
+# aquele arquivo INTEIRO deixa de ser varrido por este rotulo -- nao so a linha que motivou a
+# entrada. O que segura a cobertura dentro dele e o PINO DE CONTAGEM da suite, e so ele: uma segunda
+# ocorrencia naquele arquivo fica VERMELHA NOMEANDO O ARQUIVO, e e isso que sobra de guarda ali.
+# Quem adjudica uma entrada nova esta aceitando exatamente essa troca, e a contagem presa e o que a
+# torna aceitavel.
+#
 # Lista SEPARADA de proposito, e a separacao e o que impede que um permitido daqui reabra a forma
-# vazada: um arquivo desta lista continua sendo varrido pelo padrao `caminho de maquina` -- em SETE
-# das dez entradas abaixo --, entao nessas sete as tres formas do padrao de cima continuam reprovando
-# dentro dele. Nas outras TRES nao: `scripts/teste_sandbox.ps1`, `tests/test_entregas.py` e
-# `tests/test_identidade_auditoria.py` tambem estao em `CAMINHO_DE_MAQUINA_PERMITIDO`, e portanto sao
-# cegas aos dois rotulos congelados. O que as prende esta no comentario do padrao, la em cima: os
-# rotulos derivados, que nao tem permitido nenhum, e a contagem exata em dois inventarios.
+# vazada: um arquivo desta lista continua sendo varrido pelo padrao `caminho de maquina` nas entradas
+# que NAO estao tambem em `CAMINHO_DE_MAQUINA_PERMITIDO`, e nessas as tres formas do padrao de cima
+# continuam reprovando dentro dele. Nas da INTERSECAO nao: `scripts/teste_sandbox.ps1`,
+# `tests/test_entregas.py` e `tests/test_identidade_auditoria.py` tambem estao em
+# `CAMINHO_DE_MAQUINA_PERMITIDO`, e portanto sao cegas aos dois rotulos congelados. O que as prende
+# esta no comentario do padrao, la em cima: os rotulos derivados, que nao tem permitido nenhum, e a
+# contagem exata em dois inventarios.
+#
+# QUANTAS SAO DE CADA LADO NAO FICA ESCRITO AQUI. O numero e composto das duas listas no corpo de
+# `tests/test_identidade_auditoria.py::test_o_permitido_do_caminho_absoluto_nao_reabre_a_forma_vazada`,
+# que conta quantas entradas MEDIU e quantas PULOU e afirma as duas contra a particao das listas.
+# Escrito aqui ele ja envelheceu quatro vezes.
 #
 # CADA ENTRADA FOI MEDIDA ANTES DE SER ESCRITA, rodando o padrao sobre a arvore inteira do head:
 # todas adjudicadas uma a uma, nenhuma delas estrutura local de quem desenvolve.
 #
-# A CONTAGEM NAO MORA MAIS NESTE COMENTARIO, e a ausencia dela e deliberada. Ela vivia aqui como
-# numero digitado e saiu errada TRES vezes seguidas -- 22, depois 35, e 35 de novo depois de a coluna
-# da suite passar a somar outra coisa --, sempre com a coluna certa do lado. Na segunda falha da
+# A CONTAGEM NAO MORA NESTE COMENTARIO, e a ausencia dela e deliberada. Ela vivia aqui como numero
+# digitado e saiu errada TRES vezes seguidas, sempre com a coluna certa do lado. Na segunda falha da
 # mesma correcao o que se revisa e o desenho: comentario de portao nao carrega contagem que vive
 # medida em outro lugar. Quem quiser o numero le a coluna de
 # `tests/test_identidade_auditoria.py::CAMINHO_ABSOLUTO_LEGITIMO`, que e quem o prende por arquivo, e
@@ -324,6 +385,13 @@ CAMINHO_DE_MAQUINA_PERMITIDO = {
 # em qualquer um deles muda uma contagem e reprova nomeando o arquivo, que e o pino que torna um
 # permitido por arquivo aceitavel.
 CAMINHO_ABSOLUTO_PERMITIDO = {
+    # a URL de LOOPBACK que o roteiro de ponta a ponta espera na saida do servidor, escrita
+    # dentro de um literal de expressao regular do JavaScript: ali a convencao da linguagem manda
+    # escapar cada barra normal, entao o esquema de URL chega ao padrao como letra colada mais
+    # dois-pontos mais uma corrida MISTA de separadores. Nao e caminho de maquina nenhuma, e o
+    # rotulo de cima nao a ve: ela nao passa por `Users` nem por `home`. Contagem presa em 1 na
+    # coluna da suite.
+    "frontend/e2e/jornada.mjs",
     "frontend/public/tutorial.html",
     "frontend/src/App.jsx",
     "scripts/build_portable.py",
