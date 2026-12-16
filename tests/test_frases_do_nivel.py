@@ -453,17 +453,27 @@ def test_o_coeficiente_e_o_mesmo_de_0def2ee(valor, esperado):
 
     Em Python `-0.0 == 0.0`, entao num dicionario as duas chaves colapsariam numa so e o caso de
     `-0,0` -- o sinal que sobrevive ao arredondamento -- sumiria calado.
+
+    O LITERAL CONGELADO NAO MUDOU; a CHAMADA mudou. Ate o commit anterior `_comma` devolvia TEXTO,
+    escrito por `formato.numero` sem idioma; agora ela devolve a ESPECIFICACAO (valor mais casas), e
+    quem escreve o numero e `formato`, no idioma da renderizacao. O que esta prova continua prendendo
+    e o portugues de `0def2ee`, agora com a especificacao no meio do caminho.
     """
-    assert nivel._comma(valor) == esperado
+    especificacao = nivel._comma(valor)
+    assert mensagens.e_numero(especificacao), (
+        f"`_comma({valor!r})` devolveu {especificacao!r}, que nao e especificacao de numero"
+    )
+    assert mensagens.render(especificacao, mensagens.IDIOMA_PADRAO) == esperado
 
 
 # ================================================================================================
 # AS DUAS CARACTERIZACOES QUE O COMMIT SEGUINTE INVERTE
 # ================================================================================================
 
-# A assinatura de `level_labels` HOJE. Invertida no commit que migra.
-ASSINATURA_DE_LEVEL_LABELS = ("columns", "nivel", "labels")
-IDIOMA_EM_LEVEL_LABELS = False
+# A assinatura de `level_labels` HOJE. ESTA E A INVERSAO: o commit anterior desta PR declarava
+# `("columns", "nivel", "labels")` e `IDIOMA_EM_LEVEL_LABELS = False`, e ficava verde na `main`.
+ASSINATURA_DE_LEVEL_LABELS = ("columns", "nivel", "labels", "idioma")
+IDIOMA_EM_LEVEL_LABELS = True
 
 # As quatro funcoes de `rotulos.py` que esta caracterizacao NAO cobre, com o dono de cada uma escrito:
 # quem as caracteriza e a PR B, que corre em paralelo. Escrito aqui para que ninguem "complete a
@@ -522,8 +532,9 @@ def test_level_labels_ainda_nao_tem_idioma():
     )
 
 
-# Onde a frase de limite da analise por nivel mora HOJE. Invertido no commit que migra.
-MECANISMO_DO_TEXTO = "constante de modulo"
+# Onde a frase de limite da analise por nivel mora HOJE. ESTA E A OUTRA INVERSAO: o commit anterior
+# declarava "constante de modulo" (era `nivel.LEVEL_CAVEAT`) e ficava verde na `main`.
+MECANISMO_DO_TEXTO = "chave de catalogo"
 
 # A frase que o canario procura, congelada. Ela NAO e lida do produto: e o literal medido em
 # `0def2ee`, e e por ele que o canario ACHA o sitio, em vez de conhece-lo pelo nome.
@@ -677,3 +688,140 @@ def test_o_canario_da_frase_de_limite_derruba_a_grade_e_casa_mais_de_zero(monkey
         f"a troca atingiu {atingidos} e nao o campo `limite`, que e o que esta cena existe para medir"
     )
     assert sentinela in item["limite"]
+
+
+# ================================================================================================
+# O CAMINHO NOVO: o par (chave, args) gravado, a regra dos argumentos e o idioma do rotulo
+#
+# Estes casos NAO existiam no commit so de testes -- eles nao podiam existir, porque o caminho que
+# eles medem nao existia. Eles entram no mesmo commit que o cria.
+# ================================================================================================
+
+@pytest.mark.parametrize("nome", sorted(CENAS))
+def test_cada_conclusao_do_nivel_grava_o_par_chave_args_ao_lado_do_texto(nome):
+    """O irmao `mensagens` existe em TODO ramo, e ele renderiza exatamente o texto gravado.
+
+    Motivo esperado, se falhar: um ramo voltou a montar texto por f-string, ou o par (chave, args) nao
+    reproduz o texto. O segundo e o pior dos dois: o cofre teria um texto e a leitura produziria
+    outro, e a analise mudaria de portugues ao ser reaberta.
+    """
+    item = _conclusao(nome)
+    assert item.get("mensagens"), f"{nome}: a conclusao nao gravou o irmao `mensagens`"
+    assert set(item["mensagens"]) == set(CAMPOS), (
+        f"{nome}: o irmao cobre {sorted(item['mensagens'])} e os campos sao {list(CAMPOS)}"
+    )
+    for campo in CAMPOS:
+        spec = item["mensagens"][campo]
+        assert mensagens.render(spec, mensagens.IDIOMA_PADRAO) == item[campo], (
+            f"{nome}: o par (chave, args) do campo {campo} nao reproduz o texto gravado"
+        )
+
+
+@pytest.mark.parametrize("nome", sorted(CENAS))
+def test_os_args_gravados_do_nivel_nao_carregam_portugues(nome):
+    """(P4) DO ACEITE, pela MESMA regra de `tests/test_frases_do_resumo.py` -- importada, nao copiada.
+
+    Duas copias da regra dos prefixos, ainda que iguais no dia em que sao escritas, deixariam uma
+    delas afrouxar sem nada ficar vermelho. A regra mora la e e chamada daqui.
+
+    Motivo esperado, se falhar: alguem pos prosa em portugues num `args` da analise por nivel. Seria
+    texto GRAVADO no cofre fora do catalogo, e ele chegaria ao resumo em portugues com o resto
+    traduzido.
+    """
+    import test_frases_do_resumo as do_resumo
+
+    item = _conclusao(nome)
+    maus = []
+    for campo, spec in sorted(item["mensagens"].items()):
+        for argumento, valor in mensagens.folhas_da_especificacao(spec):
+            motivo = do_resumo._args_fora_da_regra(argumento, valor)
+            if motivo:
+                maus.append(f"  {campo}.{argumento} = {valor!r}: {motivo}")
+    assert not maus, f"{nome} -- argumento(s) fora da regra:\n" + "\n".join(maus)
+
+
+def test_os_limites_da_leitura_por_nivel_tem_irmao_e_ele_reproduz_o_texto():
+    """O ACEITE (c2) do lado dos LIMITES: `_update_level` grava `limites_mensagens`.
+
+    `service._update_level` usa do `source` apenas o `con`, entao a cena passa um objeto com esse
+    unico atributo -- nada de analise completa, nada de arquivo. O que se mede e o que fica GRAVADO.
+
+    Motivo esperado, se falhar: os limites voltaram a ser texto sem irmao, e ai uma analise por nivel
+    em outro idioma imprimiria os dois limites em portugues.
+    """
+    from types import SimpleNamespace
+
+    from safe_analytics.service import Service
+
+    con, perfil = base()
+    doc = {"fonte": {"tipo": "cruzamento", "nivel": NIVEL}, "moeda": "R$"}
+    Service._update_level(doc, SimpleNamespace(con=con), perfil)
+    negocio_do_doc = doc["negocio"]
+    assert len(negocio_do_doc["limites"]) == 2, negocio_do_doc["limites"]
+    assert len(negocio_do_doc["limites_mensagens"]) == 2
+    for texto, spec in zip(negocio_do_doc["limites"], negocio_do_doc["limites_mensagens"]):
+        assert mensagens.render(spec, mensagens.IDIOMA_PADRAO) == texto
+    # E o texto gravado e o de `0def2ee`: o aviso de tamanho com o nome do campo, e o limite de pessoas.
+    assert negocio_do_doc["limites"] == [AVISO_CONGELADO["com_nome"], LIMITE_CONGELADO]
+    # A leitura usa o irmao quando ele existe -- e e esse o caminho que um idioma de saida alcanca.
+    assert Service._limites_da_analise(negocio_do_doc, mensagens.IDIOMA_PADRAO) == negocio_do_doc["limites"]
+    # E sem o irmao ela cai no texto gravado, que e a porta de tras das analises antigas.
+    antiga = {chave: valor for chave, valor in negocio_do_doc.items() if chave != "limites_mensagens"}
+    assert Service._limites_da_analise(antiga, mensagens.IDIOMA_PADRAO) == negocio_do_doc["limites"]
+
+
+# O pseudo-idioma desta grade: um catalogo em memoria em que as molduras de rotulo de nivel sao
+# DIFERENTES das do portugues. Ele nao e o `xx` de (P1) -- ele mede uma coisa so, e menor: que o
+# parametro `idioma` de `level_labels` chega ate a busca no catalogo, em vez de ser decorativo.
+PSEUDO_DA_GRADE = "zz"
+MOLDURAS_DO_PSEUDO = {
+    "nivel.rotulo.uf": "ZZUF",
+    "nivel.rotulo.nome_do": "ZZNOME {dado_campo}",
+    "nivel.rotulo.registros": "ZZREGISTROS",
+    "nivel.rotulo.percentual_de": "ZZPCT {dado_medida} {dado_categoria}",
+    "nivel.rotulo.prefixo": "ZZPREFIXO {dado_campo} {dado_resto}",
+    "nivel.rotulo.com_fonte": "ZZFONTE {dado_texto} {dado_fonte}",
+    "nivel.por_mil.habitantes": "ZZPORMIL",
+    "nivel.por_mil.generico": "ZZPORMILDE {dado_nome}",
+    "lista.espaco": "~",
+}
+
+
+def test_o_idioma_de_level_labels_chega_as_molduras_do_catalogo(monkeypatch):
+    """CANARIO COM CONTAGEM DE ACERTOS: troque a moldura no catalogo e o rotulo TEM de mudar.
+
+    E a prova de que `idioma` nao e parametro decorativo. A cena troca SO as molduras de `nivel.*` por
+    marcas sinteticas; o DADO (nome de coluna, apelido de fonte) continua o mesmo, e e isso que
+    separa "a moldura veio do catalogo" de "o rotulo inteiro veio do catalogo".
+
+    ABORTA EM ZERO ACERTOS: uma cena que trocasse chave que o sitio nao le deixaria esta prova verde
+    sem medir nada -- o defeito que custou duas rodadas na A1.
+    """
+    catalogo = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
+    assert set(MOLDURAS_DO_PSEUDO) <= set(catalogo.mensagens), (
+        "a cena declara moldura que nao existe no catalogo: "
+        f"{sorted(set(MOLDURAS_DO_PSEUDO) - set(catalogo.mensagens))}"
+    )
+    pseudo = mensagens.Catalogo(PSEUDO_DA_GRADE, {**catalogo.mensagens, **MOLDURAS_DO_PSEUDO},
+                                dict(catalogo.pendentes))
+    monkeypatch.setitem(mensagens.CATALOGOS, PSEUDO_DA_GRADE, pseudo)
+    acertos = 0
+    for chave, (colunas, dicionario, rotulos) in sorted(CENAS_DE_ROTULO.items()):
+        em_portugues = nivel.level_labels(colunas, dicionario, rotulos)
+        em_pseudo = nivel.level_labels(colunas, dicionario, rotulos, PSEUDO_DA_GRADE)
+        assert set(em_pseudo) == set(em_portugues), chave
+        acertos += sum(1 for coluna in em_portugues if em_pseudo[coluna] != em_portugues[coluna])
+    assert acertos > 0, (
+        "a cena trocou as molduras de `nivel.rotulo.*` no catalogo e NENHUM rotulo mudou. Ou "
+        "`level_labels` nao le o catalogo, ou nao le o idioma que recebe -- e uma cena que nao casa "
+        "nada deixaria esta prova verde sem medir."
+    )
+    # E o DADO sobrevive a troca: o apelido da fonte continua la, no idioma sintetico.
+    (coluna,) = CENAS_DE_ROTULO["registros_da_fonte"][0]
+    rotulo = nivel.level_labels(*CENAS_DE_ROTULO["registros_da_fonte"], PSEUDO_DA_GRADE)[coluna]
+    assert rotulo == "ZZFONTE ZZREGISTROS escola", rotulo
+    # O ramo que NAO tem moldura continua igual nos dois idiomas: o nome do proprio campo comum e DADO
+    # puro, e dado nao se traduz. Sem este caso, "o rotulo todo mudou" passaria por "o idioma chegou".
+    (proprio,) = CENAS_DE_ROTULO["proprio_campo"][0]
+    assert (nivel.level_labels(*CENAS_DE_ROTULO["proprio_campo"], PSEUDO_DA_GRADE)[proprio]
+            == ROTULOS_CONGELADOS["proprio_campo"][proprio])

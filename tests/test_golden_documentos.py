@@ -852,8 +852,8 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
-    "formas_no_inventario": 42,   # tests/formato_sitios.py, derivado por `ast`
-    "formas_alcancadas": 25,      # medido pelo rastreio desta fixture, com as seis bases
+    "formas_no_inventario": 41,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_alcancadas": 24,      # medido pelo rastreio desta fixture, com as seis bases
 }
 
 # O ALCANCE CAIU DE 26 PARA 24 NO PASSO 7, E A QUEDA E DO INSTRUMENTO E NAO DO DOCUMENTO. As duas
@@ -888,6 +888,10 @@ FORMAS_SEM_CASAS_LITERAIS = {
 #   com a quinta base e o resumo: 26 de 41
 #   com o passo 7 (numero por especificacao): 24 de 42 -- veja FORMAS_SEM_CASAS_LITERAIS
 #   com a sexta base (analise por nivel):      25 de 42
+#   com nivel.py no catalogo (esta PR):        24 de 41 -- a MESMA migracao de camada da PR #18:
+#     `nivel._comma` devolve especificacao e quem escreve o numero e `mensagens._render_numero`, que
+#     ja esta no inventario e ja esta declarado em FORMAS_SEM_CASAS_LITERAIS como alcancado. O
+#     documento exercita a forma; o que saiu do inventario foi o SITIO, nao a escrita.
 # A forma que a SEXTA base acrescentou esta MEDIDA, e nao suposta: o rastreio foi rodado com as cinco
 # bases e com as seis, e a diferenca entre os dois conjuntos de formas alcancadas e exatamente uma --
 #   ('src/safe_analytics/nivel.py', '_comma', 'numero', '2', 'nao', '1')

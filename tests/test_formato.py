@@ -211,7 +211,11 @@ def test_a_tabela_de_casas_por_sitio_e_exata_nos_dois_sentidos():
     # `negocio._num`/`_pct`, que formatavam na GRAVACAO, e entraram tres -- as duas de
     # `mensagens._render_numero`, que formata na LEITURA pelo idioma da analise, e a de
     # `negocio._num_texto`, que atende os dois campos GRAVADOS que nao passam por mensagem.
-    assert len(FORMAS_DECLARADAS) == 42, (
+    # 42 -> 41 na PR A2: `nivel._comma` deixou de chamar `formato` -- ele devolve ESPECIFICACAO e
+    # quem escreve o numero e `mensagens._render_numero`, na leitura, com o idioma da analise. E a
+    # MESMA migracao de camada que `negocio._num`/`_pct` fizeram na PR #18, e com o mesmo efeito no
+    # inventario: a forma sai daqui e a escrita passa a acontecer num sitio que ja esta no inventario.
+    assert len(FORMAS_DECLARADAS) == 41, (
         f"{len(FORMAS_DECLARADAS)} formas; o corpo da PR e o relatorio citam este numero"
     )
 

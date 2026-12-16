@@ -251,8 +251,6 @@ FORMAS_DECLARADAS = {
     ('src/safe_analytics/negocio.py',
      '_num_texto', 'numero', 'digits=0', 'sim', '-'): 1,
     ('src/safe_analytics/nivel.py',
-     '_comma', 'numero', '2', 'nao', '1'): 1,
-    ('src/safe_analytics/nivel.py',
      'preview_level', 'percentual', '1', 'nao', '-'): 1,
     ('src/safe_analytics/perguntas.py',
      '_num', 'numero', 'digits=2', 'sim', '-'): 1,

@@ -1137,10 +1137,13 @@ SITIOS_SEM_MILHAR = {
     "evidence.py": 4,
     "ficha.py": 1,
     "joins.py": 1,
-    "nivel.py": 2,
+    # 2 -> 1 na PR A2: `nivel._comma` deixou de chamar `formato.numero` (ele devolve ESPECIFICACAO, e
+    # a escolha de agrupamento foi junto, para a linha de `ESPECIFICACOES_SEM_MILHAR` logo abaixo). O
+    # que sobra em `nivel.py` e o `preview_level`, que formata o percentual da previa da tela.
+    "nivel.py": 1,
     "report.py": 7,
 }
-TOTAL_SEM_MILHAR = 21
+TOTAL_SEM_MILHAR = 20
 
 # As ESPECIFICACOES que gravam "este numero nao agrupa", medidas. Cada uma reproduz uma forma de
 # 5754e46 que escrevia o numero com `str()` ou com f-string sem agrupamento:
@@ -1148,9 +1151,15 @@ TOTAL_SEM_MILHAR = 21
 #               incompletos (`{period['linhas_excluidas']}`, `{len(...)}`) e o ANO do rotulo de mes;
 #   report.py:  o ANO das duas pontas da janela do periodo;
 #   sigilo.py:  o minimo de grupo e o total de linhas ocultadas da nota de protecao (`{minimum}` e
-#               `{total}` na forma antiga).
-ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "report.py": 2, "sigilo.py": 2}
-TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 8
+#               `{total}` na forma antiga);
+#   nivel.py:   as QUATRO da analise por nivel, que entraram na PR A2 -- `_comma` (o coeficiente, que
+#               reproduz `str(round(v, 2))`, sem agrupamento e com uma casa no minimo) e as tres
+#               contagens de lugares do `o_que` (`{count}`, `{places}` e `{MIN_RANK_RECORDS}`, que
+#               eram `str(int)` na forma antiga). As DUAS linhas se movem juntas: a de cima perdeu um
+#               sitio de FORMATACAO e esta ganhou quatro de ESPECIFICACAO, e a unidade de cada uma
+#               esta escrita no nome.
+ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "nivel.py": 4, "report.py": 2, "sigilo.py": 2}
+TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 12
 
 
 def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dict[str, int]:
@@ -1240,7 +1249,9 @@ def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
             if any(palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant)
                    and palavra.value.value is False for palavra in no.keywords):
                 por_nome += 1
-    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 29, (
+    # 29 -> 32 na PR A2: a analise por nivel ganhou quatro especificacoes sem agrupamento e perdeu um
+    # sitio de formatacao, e o saldo por NOME de funcao e +3.
+    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 32, (
         f"a contagem por NOME de funcao deu {por_nome} e as duas familias somam "
         f"{TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}. Se elas nao fecham, ha uma terceira "
         "familia (outro modulo com uma funcao de mesmo nome) que ninguem declarou."

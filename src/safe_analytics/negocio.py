@@ -48,7 +48,17 @@ LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|dev
 # atualizacao ela regenera `negocio` e ganha a forma nova sozinha. O TEXTO EM PORTUGUES E O MESMO, e
 # sao `tests/test_frases_do_resumo.py` (frase por frase) e `tests/test_regeneracao_do_resumo.py` (a
 # analise na forma anterior, REGERADA, com o resumo byte a byte) que o afirmam.
-BUSINESS_VERSION = 9
+#
+# 10 = passo 7 do i18n, PR A2: a ANALISE POR NIVEL entrou no catalogo. `nivel.level_reading` passou a
+# gravar o irmao `mensagens` em cada conclusao e `service._update_level` passou a gravar
+# `limites_mensagens`, como `build_business` ja fazia. Analise por nivel gravada na versao 9 nao tem
+# os irmaos e continua abrindo pelo texto gravado (`service._texto_da_conclusao` e
+# `service._limites_da_analise`); na proxima atualizacao ela regenera `negocio` e ganha os irmaos
+# sozinha. O TEXTO EM PORTUGUES E O MESMO, e quem o afirma e `tests/test_frases_do_nivel.py` (ramo a
+# ramo, contra o literal congelado de `0def2ee`) mais o golden da base `nivel`, gravado antes da
+# mudanca. A versao e do modulo `negocio` e nao de `nivel` porque o CAMPO e `doc["negocio"]["versao"]`
+# -- a analise por nivel grava o mesmo campo, e e ele que `service._execute` compara.
+BUSINESS_VERSION = 10
 SELLER_CAPTION = ("Vendedores ordenados do que mais vende para o que menos vende. Cada barra mostra quanto do total vem daquela faixa: "
                   "se os 10% maiores fazem a maior parte, o resultado depende de poucos.")
 # O simbolo aparece antes dos valores no painel e no relatorio. A ordem e a da lista na tela.

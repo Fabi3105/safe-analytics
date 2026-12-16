@@ -423,11 +423,24 @@ SITIOS.update({
         antigo=lambda v: _tres_trocas(float(v), 2), atual=lambda v: perguntas._num(v), grade=GRADE,
         destino=ARTEFATO, nota="numero das respostas de pergunta. O padrao de 2 casas esta MORTO: "
                                "os 82 sitios de chamada passam `digits` explicito"),
-    ("src/safe_analytics/nivel.py", "_comma"): Sitio(
-        antigo=lambda v: str(round(float(v), 2)).replace(".", ","),
-        atual=lambda v: nivel._comma(v), grade=tuple(float(v) for v in GRADE), destino=ARTEFATO,
-        nota="coeficiente de correlacao do cruzamento por nivel; `str(round(...))` nunca deixa a "
-             "casa decimal cair, e por isso o sitio usa `minimo=1`"),
+    # ---- `nivel._comma` SAIU DAQUI NA PR A2, e a propriedade nao foi embora com ele.
+    #
+    # Ate `0def2ee` ele devolvia TEXTO e tinha caso aqui, com `antigo` reimplementando
+    # `str(round(float(v), 2)).replace(".", ",")`. Agora ele devolve ESPECIFICACAO, entao ele deixou
+    # de chamar `formato` e saiu do inventario derivado -- e a particao abaixo reprovaria o caso como
+    # FANTASMA. E a mesma saida que `negocio._num`/`_pct` tiveram na PR #18.
+    #
+    # QUEM PRENDE A PROPRIEDADE AGORA, e por isso ela nao se perdeu:
+    #   - `tests/test_frases_do_nivel.py::test_o_coeficiente_e_o_mesmo_de_0def2ee`, com DEZ valores
+    #     congelados como LITERAL (inclusive `-0,0`, `1,0` e `0,99`, que e o arredondamento, e tres
+    #     acima do limiar de agrupamento) -- prova mais forte que esta, porque o lado antigo nao e
+    #     reimplementado em tempo de execucao;
+    #   - `("src/safe_analytics/mensagens.py", "_render_numero")`, logo acima, que atravessa o caminho
+    #     inteiro da especificacao ate o texto;
+    #   - `tests/test_catalogo_do_resumo.py::test_a_especificacao_de_numero_honra_casas_milhar_e_minimo`,
+    #     que mede `milhar` e `minimo` por valor.
+    # Tirar o caso daqui SEM este endereco escrito seria apagar a unica testemunha de uma propriedade
+    # por contagem de cobertura, e e exatamente isso que este bloco existe para impedir.
 
     # ---- mensagens.py (sitio NOVO do passo 6)
     ("src/safe_analytics/mensagens.py", "_render"): Sitio(
@@ -561,9 +574,12 @@ def test_a_particao_do_inventario_derivado_e_total():
     # Os numeros que o corpo da PR e o relatorio citam.
     # 35 -> 36 no passo 6, com UM sitio novo medido: `mensagens._render` escreve o `#` de um ramo de
     # plural por `formato.inteiro`. Ele tem caso proprio acima.
-    assert len(derivados) == 36, f"{len(derivados)} sitios derivados; o relatorio cita este numero"
-    # 25 -> 26: o sitio novo entrou COM CASO, e nao como declaracao. A particao continua total.
-    assert len(SITIOS) == 26, f"{len(SITIOS)} sitios com caso; o relatorio cita este numero"
+    # 36 -> 35 na PR A2: `nivel._comma` deixou de chamar `formato` (ele devolve especificacao), entao
+    # ele saiu do inventario derivado e o caso dele saiu daqui junto -- com o endereco de quem passou a
+    # prender a propriedade escrito no lugar, logo acima de `mensagens._render_numero`.
+    assert len(derivados) == 35, f"{len(derivados)} sitios derivados; o relatorio cita este numero"
+    # 25 -> 26 no passo 6; 25 de novo na PR A2, pelo mesmo motivo.
+    assert len(SITIOS) == 25, f"{len(SITIOS)} sitios com caso; o relatorio cita este numero"
     assert len(SEM_CASO) == 10, f"{len(SEM_CASO)} sitios sem caso; o relatorio cita este numero"
 
 
@@ -715,7 +731,6 @@ PISO_DE_AGRUPAMENTO = {
     ("src/safe_analytics/report.py", "_compact"): 2,
     ("src/safe_analytics/acompanhamento.py", "build_alerts"): 1,
     ("src/safe_analytics/capacidade.py", "_br"): 1,
-    ("src/safe_analytics/nivel.py", "_comma"): 2,
     ("src/safe_analytics/ficha.py", "multiplicity_note"): 1,
 }
 
