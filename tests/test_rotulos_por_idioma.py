@@ -705,6 +705,47 @@ def test_o_colapso_de_mediana_de_media_de_dispara_em_portugues():
         )
 
 
+# O QUE A MOLDURA PORTUGUESA DO SITIO PRODUZ COM ROTULO INGLES DENTRO, MEDIDO e nao suposto.
+#
+# E ESTE O MOTIVO DE O CAMINHO `en-US` DESTA PR SER SO DE TESTE, e nao a regex: a moldura
+# (`f"Média de {right['nome']} por faixa de {left['nome']}"`) e literal em portugues NO SITIO, e quem a
+# migra e o passo D. Com um rotulo ingles dentro dela, o texto entregue sai MISTO -- e a minusculizacao
+# de meio de frase de `relabel`, que e regra do portugues, ainda se aplica a ele.
+#
+# O par abaixo e pinado por igualdade nos DOIS idiomas, com a mesma moldura e a mesma funcao do
+# produto. A linha de `en-US` muda no dia em que o passo D migrar a moldura, e e exatamente ai que
+# alguem tem de olhar para esta declaracao de novo.
+TEXTO_MISTO_MEDIDO = {
+    "pt-BR": "Média de total do pedido por faixa de canal",
+    "en-US": "Média de order total por faixa de canal",
+}
+MOLDURA_DO_SITIO = "Média de order_total por faixa de canal"
+
+
+def test_a_moldura_portuguesa_do_sitio_com_rotulo_ingles_entrega_texto_misto():
+    """A CONSEQUENCIA NO TEXTO ENTREGUE, medida rodando a funcao do produto sobre a forma do sitio.
+
+    Motivo esperado, se falhar: a moldura do sitio foi migrada (passo D) ou a gramatica inglesa mudou.
+    No primeiro caso esta declaracao perdeu o objeto e a gaveta da regex muda de condicao de saida; no
+    segundo, o rotulo ingles mudou de forma e o misto tambem.
+
+    A cena e sintetica, em memoria, e usa a MESMA `relabel` que `service._readable` chama.
+    """
+    for idioma, esperado in sorted(TEXTO_MISTO_MEDIDO.items()):
+        rotulo = rotulos.friendly_name("order_total", idioma=idioma)
+        entregue = rotulos.relabel(MOLDURA_DO_SITIO, {"order_total": rotulo, "canal": "canal"})
+        assert entregue == esperado, (
+            f"[{idioma}] rotulo {rotulo!r} na moldura do sitio entregou {entregue!r} e o medido e "
+            f"{esperado!r}"
+        )
+    # E O MISTO E MISTO MESMO: a moldura fica em portugues e o rotulo em ingles, no mesmo texto.
+    assert TEXTO_MISTO_MEDIDO["en-US"].startswith("Média de "), (
+        "a moldura deixou de ser portuguesa nesta medida; se o passo D a migrou, esta declaracao "
+        "precisa ser reescrita em vez de atualizada"
+    )
+    assert "order total" in TEXTO_MISTO_MEDIDO["en-US"], "o rotulo deixou de ser ingles nesta medida"
+
+
 # A REGEX DO COLAPSO, LIDA DO SITIO. Ela e reescrita aqui de proposito, e so para PROCURAR: o caso
 # acima prova o comportamento sem reimplementar nada, e este procura a forma em rotulo nenhum. As duas
 # nao se substituem.
@@ -900,7 +941,8 @@ INVENTARIO: dict[str, Gaveta] = {
         "sao literais em portugues e ficam: migra-las exigiria que a MOLDURA que compoe esse texto "
         "tambem fosse por idioma, e essa moldura e do passo D.",
         "test_o_colapso_de_mediana_de_media_de_dispara_em_portugues e "
-        "test_a_regex_do_colapso_nao_casa_rotulo_ingles_que_esta_pr_produz",
+        "test_a_regex_do_colapso_nao_casa_rotulo_ingles_que_esta_pr_produz e "
+        "test_a_moldura_portuguesa_do_sitio_com_rotulo_ingles_entrega_texto_misto",
         saida="o dia em que `relabel` receber texto RENDERIZADO EM INGLES. Enquanto a moldura dos "
               "sitios de titulo for literal em portugues (passo D), o texto que chega a `relabel` e "
               "portugues e as duas regras sao as certas. MEDIDO nesta PR, e no corpo dela: com "
