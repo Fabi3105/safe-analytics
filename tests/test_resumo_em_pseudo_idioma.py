@@ -206,21 +206,58 @@ def _registrar_pseudo(monkeypatch) -> None:
     monkeypatch.setitem(mensagens.CATALOGOS, PSEUDO, catalogo_pseudo())
 
 
+# ------------------------------------------------------------------------------------------------
+# AS BASES QUE (P1) MEDE, e a DECLARACAO de cada base do golden que ela NAO mede.
+#
+# O conjunto e DERIVADO de `golden.BASES` menos o que esta declarado aqui -- nunca uma lista propria.
+# Lista propria se separaria do golden em silencio no dia em que uma base nova entrasse: ela ficaria
+# no golden (comparada byte a byte em portugues) e FORA desta particao (sem nada dizendo se o texto
+# dela vem do catalogo), que e exatamente o furo que (P1) existe para fechar.
+# VAZIO, E ISSO E A INVERSAO DESTA PR. O commit anterior declarava a base `nivel` aqui fora, porque
+# `nivel.py` ainda montava a conclusao, os limites e o rotulo de coluna por f-string em portugues.
+# Agora o texto dela sai do catalogo e ela entra na particao, com TODOS os pinos de classe remedidos
+# com ela dentro -- nenhum numero desta PR foi somado ao anterior.
+FORA_DO_PSEUDO_IDIOMA: dict[str, tuple[str, str]] = {}
+
+
+def bases_do_pseudo_idioma() -> tuple:
+    """As bases do golden que (P1) gera, DERIVADAS -- as do golden menos as declaradas fora."""
+    return tuple(base for base in golden.BASES if base.nome not in FORA_DO_PSEUDO_IDIOMA)
+
+
+def test_toda_base_do_golden_esta_na_particao_ou_declarada_fora():
+    """PARTICAO TOTAL sobre `golden.BASES`: base nova entra em (P1) ou diz por que nao entra.
+
+    Motivo esperado, se falhar: uma base entrou no golden e ninguem disse se (P1) a mede. Sem isto,
+    ela ficaria comparada byte a byte em portugues e sem nenhuma prova de que o texto dela vem do
+    catalogo -- que e a diferenca entre "o portugues nao mudou" e "o portugues sai do catalogo".
+    """
+    nomes = {base.nome for base in golden.BASES}
+    orfas = sorted(set(FORA_DO_PSEUDO_IDIOMA) - nomes)
+    assert not orfas, f"declaracao(oes) para base que nao esta no golden: {orfas}"
+    assert {base.nome for base in bases_do_pseudo_idioma()} | set(FORA_DO_PSEUDO_IDIOMA) == nomes
+    for nome, (motivo, saida) in sorted(FORA_DO_PSEUDO_IDIOMA.items()):
+        assert len(motivo) > 150, f"{nome}: motivo curto demais"
+        assert len(saida) > 40, f"{nome}: sem condicao de saida escrita"
+
+
 def _gerar(monkeypatch, raiz: Path, idioma: str) -> dict[str, Geracao]:
-    """Gera o resumo em PDF e em DOCX das quatro bases do golden, no idioma pedido."""
+    """Gera o resumo em PDF e em DOCX das bases de (P1), no idioma pedido."""
     from safe_analytics.service import Service
     from safe_analytics.vault import Vault
 
     golden.congelar(monkeypatch)
     saida: dict[str, Geracao] = {}
-    for base in golden.BASES:
+    for base in bases_do_pseudo_idioma():
         pasta = raiz / base.nome
         pasta.mkdir(parents=True, exist_ok=True)
         service = Service(pasta / "drive" / "workspace")
         service.vault = Vault.create(service.workspace, golden.FRASE)
-        fonte = base.construir(pasta / "base.csv")
-        doc = service.create(base.nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)},
-                             base.mascaras)
+        origem = base.construir(pasta / "base.csv")
+        # Base de cruzamento devolve o DESCRITOR da fonte; base de arquivo devolve o caminho do CSV.
+        # A traducao e a mesma de `golden.construir_analise`, e por isso ela e feita do mesmo jeito.
+        fonte = origem if isinstance(origem, dict) else {"tipo": "arquivo", "caminho": str(origem)}
+        doc = service.create(base.nome.capitalize(), fonte, base.mascaras)
         if doc.get("focos"):
             service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
         for pergunta in base.perguntas:
@@ -238,8 +275,14 @@ def _gerar(monkeypatch, raiz: Path, idioma: str) -> dict[str, Geracao]:
             nos[formato_] = golden.sequencia(f"x.{formato_}", destino / f"resumo.{formato_}")
         perfil = interno["resultado"]["perfil"]
         valores = set()
-        for linha in (fonte.read_text(encoding="utf-8").splitlines())[1:]:
-            valores.update(parte for parte in linha.split(";") if parte)
+        # OS VALORES DA BASE saem de TODO arquivo da fonte, e nao de um: a base de cruzamento tem
+        # quatro CSVs, e ler so o primeiro deixaria o nome do lugar e a UF -- dado do cliente -- fora
+        # da classe (iii-a), onde eles reprovariam como texto sem classe.
+        caminhos = ([Path(tabela["caminho"]) for tabela in fonte.get("tabelas") or []]
+                    if fonte["tipo"] == "cruzamento" else [Path(fonte["caminho"])])
+        for caminho in caminhos:
+            for linha in (caminho.read_text(encoding="utf-8").splitlines())[1:]:
+                valores.update(parte for parte in linha.split(";") if parte)
         saida[base.nome] = Geracao(nos, interno, [c["nome"] for c in perfil["detalhe_colunas"]],
                                    valores)
     return saida
@@ -395,19 +438,47 @@ def sobras(nos: list[str]) -> list[str]:
     return [pedaco.strip() for pedaco in ENVELOPE.sub("\n", cru).split("\n") if pedaco.strip()]
 
 
-def _rotulos_do_produto(colunas: list[str]) -> set[str]:
+def _rotulos_do_produto(geracao: "Geracao") -> set[str]:
     """(iii-b), CHAMANDO O PRODUTO: o nome humanizado de cada coluna do perfil.
 
-    Nao e lista: e `rotulos.friendly_name` sobre as colunas que o perfil tem. Se a humanizacao mudar,
-    este conjunto muda junto -- lista a mao aqui envelheceria e passaria a reprovar o legitimo.
+    Nao e lista: e `rotulos.labels_for` sobre as colunas que o perfil tem, com os apelidos das fontes
+    da analise. Se a humanizacao mudar, este conjunto muda junto -- lista a mao aqui envelheceria e
+    passaria a reprovar o legitimo.
+
+    A CHAMADA PASSOU A SER A DO PRODUTO NA PR A2, e a diferenca esta medida. Ate `0def2ee` isto era
+    `rotulos.friendly_name(coluna)`, SEM as fontes, e com as cinco bases `tipo: arquivo` o resultado
+    era o mesmo -- `doc["fonte"]` delas nao tem `tabelas`, entao `sources` seria vazio de qualquer
+    jeito. Com a base de CRUZAMENTO os dois DIVERGEM: `service._labels` chama
+    `labels_for(columns, sources, None)` com os apelidos, e e por isso que o documento imprime "Média
+    de nota (escola)"; `friendly_name("escola_nota_media")` sem fontes daria "Média de escola nota",
+    que nao aparece em entregavel nenhum. Com a forma errada, o pedaco "média de nota" do titulo da
+    conclusao ficaria SEM CLASSE e (P1) reprovaria no legitimo.
+
+    O " (escola)" do rotulo de nivel NAO entra aqui, e isso e medida e nao esquecimento: a moldura
+    `nivel.rotulo.com_fonte` e CATALOGO, entao no pseudo-idioma ela sai envolvida em `[xx: ... ]` e o
+    pedaco que sobra e so o miolo. Quem reconhece o apelido e a classe (iii-a), por `_dados_da_analise`.
     """
+    fontes = [tabela["apelido"] for tabela in geracao.doc["fonte"].get("tabelas") or []]
     nomes = set()
-    for coluna in colunas:
-        rotulo = rotulos.friendly_name(coluna)
+    for rotulo in rotulos.labels_for(geracao.colunas, fontes, None).values():
         nomes.add(rotulo)
         nomes.add(rotulo.lower())
         nomes.add(rotulo[0].lower() + rotulo[1:] if rotulo else rotulo)
     return nomes
+
+
+def _dados_da_analise(geracao: "Geracao") -> list[str]:
+    """(iii-a): o que no artefato e DADO da analise -- nome, colunas e APELIDO DE FONTE.
+
+    O apelido entrou na PR A2, e ele e dado e nao texto do produto pela razao que o PROPRIO produto
+    declara: `report._summary_items` o passa como argumento de juncao numa frase cujo nome de
+    argumento e `dado_*`, na mesma linha em que passa o nome do campo comum. Ele e escolhido pelo
+    analista quando ele configura o cruzamento, exatamente como o nome da analise.
+    """
+    nivel = (geracao.doc["fonte"].get("nivel") or {})
+    apelidos = [str(tabela.get("apelido") or "") for tabela in geracao.doc["fonte"].get("tabelas") or []]
+    apelidos += [str(fonte.get("apelido") or "") for fonte in nivel.get("fontes") or []]
+    return [geracao.doc["nome"], *geracao.colunas, *(a for a in apelidos if a)]
 
 
 # O que as classes (ii) e `ii-pt` reconhecem DENTRO de um pedaco, e nao so como pedaco inteiro: uma
@@ -488,7 +559,7 @@ def classificar(sobra: str, geracao: Geracao, painel: set[str], rotulos_produto:
 
     tirar(painel, "v")
     tirar(SOBRAS_DECLARADAS, "iv")
-    tirar([geracao.doc["nome"], *geracao.colunas], "iii-a")
+    tirar(_dados_da_analise(geracao), "iii-a")
     tirar(rotulos_produto, "iii-b")
     # NUMERO GRAVADO EM PORTUGUES NAO TEM CLASSE, e esta RECUSA e o conserto desta PR.
     #
@@ -561,6 +632,12 @@ def _texto_de_painel(doc: dict) -> set[str]:
 # do Power BI) e contrariaria a propria tabela de fora-de-escopo do plano.
 PAINEL_MEDIDO = {
     "vendas": 5, "qualidade": 6, "pequena": 1, "negocio": 29,
+    # A SEXTA BASE, remedida na PR A2 com ela dentro: 12 pedacos de texto de painel gravado chegam ao
+    # resumo dela. Eles sao os titulos dos paineis de apoio das TRES conclusoes de correlacao -- cada
+    # titulo e `f"Média de {right} por faixa de {left}"`, que `level_reading` grava dentro do foco e
+    # `report._support` imprime -- mais a legenda do painel de correlacao. Nao sao somados ao numero de
+    # A1: a medida inteira foi refeita com as seis bases.
+    "nivel": 12,
     # A quinta base entrou nesta rodada e ela tem indicador: 31 pedacos de texto de painel gravado
     # chegam ao resumo dela, o maior de todos. O furo nao mudou de natureza -- so passou a ser medido
     # tambem onde ele e maior.
@@ -574,11 +651,14 @@ SAIDA_DO_PAINEL = ("passo 8 ou 9, junto com o painel HTML e o pacote do Power BI
 # ------------------------------------------------------------------------------------------------
 # OS PINOS. Por IGUALDADE, nunca piso.
 # ------------------------------------------------------------------------------------------------
-ENTREGAVEIS = tuple(f"{base.nome}" for base in golden.BASES)
+ENTREGAVEIS = tuple(f"{base.nome}" for base in bases_do_pseudo_idioma())
 
 # Contagem de nos por entregavel e por classe, medida. O piso de cegueira vem antes: no total abaixo
 # do piso significa que a geracao ou o extrator colapsou, e ai a particao concordaria com tudo.
-PISO_DE_NOS = {"vendas": 35, "qualidade": 35, "pequena": 20, "negocio": 55, "categorias": 60}
+# A sexta base entrou na PR A2. Medido em `xx`: 40 nos no .docx e 79 no PDF, e o piso segue a mesma
+# folga das outras (abaixo do menor dos dois).
+PISO_DE_NOS = {"vendas": 35, "qualidade": 35, "pequena": 20, "negocio": 55, "categorias": 60,
+               "nivel": 35}
 
 
 def test_o_piso_de_nos_do_resumo_em_pseudo_idioma(em_pseudo):
@@ -604,7 +684,7 @@ def test_todo_no_do_resumo_em_pseudo_idioma_tem_classe(em_pseudo):
     sem_classe = []
     for nome, geracao in sorted(em_pseudo.items()):
         painel = _texto_de_painel(geracao.doc)
-        rotulos_produto = _rotulos_do_produto(geracao.colunas)
+        rotulos_produto = _rotulos_do_produto(geracao)
         for formato_, nos in sorted(geracao.nos.items()):
             for sobra in sobras(nos):
                 if not classificar(sobra, geracao, painel, rotulos_produto):
@@ -622,6 +702,8 @@ def test_todo_no_do_resumo_em_pseudo_idioma_tem_classe(em_pseudo):
 # a particao classifica, entao ele e a unidade que ela conta.
 DECLARADO_MEDIDO = {
     "vendas": {"docx": 3, "pdf": 9},
+    # A sexta base: 3 pedacos no .docx e 9 no PDF, os mesmos quatro textos de marca das outras.
+    "nivel": {"docx": 3, "pdf": 9},
     "qualidade": {"docx": 3, "pdf": 11},
     "pequena": {"docx": 3, "pdf": 7},
     "negocio": {"docx": 3, "pdf": 9},
@@ -638,7 +720,7 @@ def test_toda_sobra_declarada_tem_contagem_exata_motivo_e_saida(em_pseudo):
     medido = {}
     for nome, geracao in sorted(em_pseudo.items()):
         painel = _texto_de_painel(geracao.doc)
-        rotulos_produto = _rotulos_do_produto(geracao.colunas)
+        rotulos_produto = _rotulos_do_produto(geracao)
         medido[nome] = {formato_: sum(1 for sobra in sobras(nos)
                                       if "iv" in classificar(sobra, geracao, painel,
                                                              rotulos_produto).split("+"))
@@ -667,7 +749,7 @@ def test_o_tamanho_do_furo_de_texto_de_painel_e_pinado_por_igualdade(em_pseudo):
     medido = {}
     for nome, geracao in sorted(em_pseudo.items()):
         painel = _texto_de_painel(geracao.doc)
-        rotulos_produto = _rotulos_do_produto(geracao.colunas)
+        rotulos_produto = _rotulos_do_produto(geracao)
         medido[nome] = sum(1 for sobra in sobras(geracao.nos["docx"])
                            if "v" in classificar(sobra, geracao, painel, rotulos_produto).split("+"))
     assert medido == PAINEL_MEDIDO, (
@@ -695,6 +777,7 @@ def test_o_tamanho_do_furo_de_texto_de_painel_e_pinado_por_igualdade(em_pseudo):
 # contagem, e em (P1), como no sem classe.
 NUMERO_GRAVADO_MEDIDO = {
     "vendas": {"docx": 0, "pdf": 0},
+    "nivel": {"docx": 0, "pdf": 0},
     "qualidade": {"docx": 0, "pdf": 0},
     "pequena": {"docx": 0, "pdf": 0},
     "negocio": {"docx": 0, "pdf": 0},
@@ -748,7 +831,7 @@ def test_a_recaida_do_numero_gravado_fica_sem_classe_e_p1_reprova(em_pseudo):
     """
     qualquer = em_pseudo["negocio"]
     painel = _texto_de_painel(qualquer.doc)
-    rotulos_produto = _rotulos_do_produto(qualquer.colunas)
+    rotulos_produto = _rotulos_do_produto(qualquer)
     for plantado in ("2.214,4", "75,7%", "1.234,56", "inclinação de 2.214,4 ao mês"):
         assert not classificar(plantado, qualquer, painel, rotulos_produto), (
             f"a cena {plantado!r} tem classe. Numero gravado em portugues precisa cair FORA de toda "
@@ -852,7 +935,7 @@ def test_chave_removida_do_pseudo_idioma_deixa_a_particao_vermelha(tmp_path_fact
     sem_classe = []
     for nome, geracao in sorted(geracoes.items()):
         painel = _texto_de_painel(geracao.doc)
-        rotulos_produto = _rotulos_do_produto(geracao.colunas)
+        rotulos_produto = _rotulos_do_produto(geracao)
         for formato_, nos in sorted(geracao.nos.items()):
             for sobra in sobras(nos):
                 if not classificar(sobra, geracao, painel, rotulos_produto):
@@ -876,13 +959,29 @@ ALCANCE_DO_PSEUDO = {
     # `build_business` chama as doze regras dentro de `try`, entao as doze executam -- e so TRES
     # produzem conclusao nas quatro bases do golden.
     # 51 -> 53 no passo 7: `sigilo.protect_view` e a constante da chave dela entraram no recorte.
-    "funcoes_do_recorte": 53,
+    # 53 -> 70 na PR A2: `nivel.py` entrou inteiro (dez corpos do fecho, quatro funcoes chamadas de
+    # fora do modulo e tres constantes de chave).
+    "funcoes_do_recorte": 70,
     # 31 -> 32 no passo 7: `sigilo.protect_view` entrou no recorte e o rastreio o ve, porque o servico
     # o CHAMA em toda geracao. O alcance aqui e de CHAMADA: nenhuma base do golden liga o minimo de
     # grupo (`minimo_celula`), entao `protect_view` devolve a copia de exibicao na primeira linha e a
     # nota de protecao NAO chega a entregavel nenhum destas cinco bases. Quem prende o texto dela e
     # `tests/test_grupos_pequenos.py`, que liga a protecao e le o documento.
-    "funcoes_alcancadas": 32,
+    # 32 -> 43 na PR A2: a sexta base EXERCITA ONZE corpos novos do recorte, MEDIDOS pelo rastreio e
+    # nao supostos -- `level_reading`, `level_labels`, `choose_measures`, `_cross_sql`,
+    # `_within_pair`, `_lit`, `_comma`, `dentro_da_uf`, `limite_de_pessoas`, `aviso_de_tamanho` e
+    # `size_note`.
+    #
+    # TRES FUNCOES DE `nivel.py` FICAM FORA DO ALCANCE, e cada uma por um motivo medido:
+    #   `por_mil` e `per_thousand_words` -- a base do golden nao tem denominador, entao nenhuma coluna
+    #     `_por_mil` existe nela e o ramo nem roda;
+    #   `within_reading` -- ela e a forma em TEXTO da frase de dentro da UF, e `level_reading` usa a
+    #     ESPECIFICACAO (`dentro_da_uf`) direto. Ela so e chamada pela grade.
+    # A rede das tres e `tests/test_frases_do_nivel.py`, que as chama direto em todos os ramos.
+    #
+    # AS TRES CONSTANTES (`CHAVE_DO_*`) nao aparecem aqui por construcao: o rastreio conta CHAMADA, e
+    # constante nao se chama. Elas estao no recorte pelo literal que guardam, que (P2) classifica.
+    "funcoes_alcancadas": 43,
     "conclusoes_no_recorte": 12,
     # 3 ate a rodada 1 da auditoria da PR #13. A quinta base do golden (`categorias`) entrou para
     # alcancar os dois sitios de juncao, e ela trouxe `_categories` junto: o alcance de (P1) subiu de

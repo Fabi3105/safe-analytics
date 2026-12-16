@@ -82,6 +82,28 @@ RECORTE: dict[str, tuple[str, ...]] = {
     # A constante entra junto: ela GUARDA a chave de catalogo, e um recorte que leia so o corpo da
     # funcao deixaria o literal dela fora da particao -- o mesmo motivo de `CHAVES_DO_CABECALHO`.
     "sigilo.py": ("protect_view", "CHAVE_DA_NOTA"),
+    # O MODULO QUE ENTROU NA PR A2. A ANALISE POR NIVEL entrega conclusao, limites e rotulo de coluna,
+    # e os quatro entregaveis dela (relatorio e resumo, Word e PDF) chegam ao cliente pelo mesmo
+    # `_readable -> _executive` das outras. Ate `0def2ee` todo esse texto era f-string em portugues
+    # dentro de `nivel.py`, com duas constantes de prosa (`SIZE_NOTE` e `LEVEL_CAVEAT`), e o plano do
+    # passo 6 o declarava como furo. Agora ele e catalogo, e o corpo entra na particao de (P2).
+    #
+    # A LISTA E CONFERIDA PELO FECHO, como a de `report.py`: `fecho_do_nivel` deriva de
+    # `level_reading` e `level_labels` as funcoes do PROPRIO modulo que elas alcancam, e toda funcao
+    # do fecho tem de estar aqui ou em `FORA_DO_RECORTE` com motivo. As quatro que NAO estao no fecho
+    # (`size_note`, `within_reading`, `per_thousand_words` e `aviso_de_tamanho`) entram escritas: elas
+    # sao chamadas de FORA do modulo (`service._update_level`, `report._summary_items`) e o fecho,
+    # por construcao, nao as alcanca.
+    #
+    # AS CONSTANTES ENTRAM JUNTO porque elas GUARDAM chave de catalogo, e um recorte que leia so o
+    # corpo das funcoes deixaria o literal delas fora da particao -- o mesmo motivo de
+    # `report.CHAVES_DO_CABECALHO` e de `sigilo.CHAVE_DA_NOTA`.
+    "nivel.py": (
+        "level_reading", "level_labels", "choose_measures", "_cross_sql", "_within_pair",
+        "_comma", "dentro_da_uf", "limite_de_pessoas", "por_mil", "_lit",
+        "aviso_de_tamanho", "size_note", "within_reading", "per_thousand_words",
+        "CHAVE_DO_AVISO_DE_TAMANHO", "CHAVE_DO_LIMITE_DE_PESSOAS", "CHAVE_DO_ESPACO",
+    ),
 }
 
 
@@ -281,18 +303,22 @@ def ids_de_conclusao() -> dict[str, tuple[str, ...]]:
     return dict(_ids_derivados())
 
 
-@lru_cache(maxsize=1)
-def fecho_do_relatorio() -> frozenset[str]:
-    """DERIVADO: o fecho de chamadas de `build_pdf`/`build_docx` dentro de `report.py`.
+@lru_cache(maxsize=None)
+def fecho(modulo: str, raizes: tuple[str, ...]) -> frozenset[str]:
+    """DERIVADO: o fecho de chamadas das `raizes` dentro do PROPRIO `modulo`.
 
-    So funcoes do PROPRIO modulo: a prova de que a lista escrita nao envelheceu e sobre `report.py`,
-    e chamada para outro modulo ja e, por construcao, fora do recorte deste passo (e esta declarada
-    em `FORA_DO_RECORTE` quando chega a texto).
+    So funcoes do PROPRIO modulo: a prova de que a lista escrita nao envelheceu e sobre aquele
+    arquivo, e chamada para outro modulo ja e, por construcao, fora do recorte deste passo (e esta
+    declarada em `FORA_DO_RECORTE` quando chega a texto).
+
+    UMA FUNCAO E NAO DUAS, desde a PR A2: `nivel.py` ganhou o mesmo mecanismo de `report.py`, e duas
+    copias do mesmo fecho -- ainda que iguais no dia em que sao escritas -- deixariam uma delas
+    envelhecer sem nada ficar vermelho. E a licao que esta serie ja pagou tres vezes.
     """
-    definidas = {nome: no for nome, no in nos_de_topo("report.py").items()
+    definidas = {nome: no for nome, no in nos_de_topo(modulo).items()
                  if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef))}
     vistos: set[str] = set()
-    pilha = ["build_pdf", "build_docx"]
+    pilha = list(raizes)
     while pilha:
         atual = pilha.pop()
         if atual in vistos or atual not in definidas:
@@ -304,6 +330,22 @@ def fecho_do_relatorio() -> frozenset[str]:
                 if nome in definidas:
                     pilha.append(nome)
     return frozenset(vistos)
+
+
+def fecho_do_relatorio() -> frozenset[str]:
+    """O fecho de `build_pdf`/`build_docx` dentro de `report.py`."""
+    return fecho("report.py", ("build_pdf", "build_docx"))
+
+
+def fecho_do_nivel() -> frozenset[str]:
+    """O fecho de `level_reading`/`level_labels` dentro de `nivel.py`.
+
+    As duas raizes sao os pontos de entrada da ANALISE POR NIVEL que escrevem texto para o leitor:
+    `level_reading` monta as conclusoes e `level_labels` os rotulos de coluna. `level_panels` NAO e
+    raiz de proposito -- o titulo e a legenda de painel sao TEXTO DE PAINEL GRAVADO, classe (v) do
+    pseudo-idioma, declarada fora do recorte ate a PR que migrar aquela superficie.
+    """
+    return fecho("nivel.py", ("level_reading", "level_labels"))
 
 
 class Literal(NamedTuple):

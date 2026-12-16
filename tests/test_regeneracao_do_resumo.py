@@ -52,6 +52,7 @@ Base sintetica, gerada pelo proprio teste, relogio congelado, em pasta descartav
 from __future__ import annotations
 
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -109,12 +110,64 @@ COMMIT_DA_ANCORA = "81b789b"
 # sobrepoe numa cena e a CENA, nao a PROPRIEDADE, e por isso nenhum outro eixo substitui este.
 BASE_DA_ANCORA = "negocio"
 
-# A versao que o `negocio` da FIXTURE declara. E `BUSINESS_VERSION - 1` de proposito, e nao um numero
-# escrito: e assim que ela continua sendo "uma analise gravada pela regra ANTERIOR" em qualquer
-# commit desta PR -- inclusive naquele em que `BUSINESS_VERSION` sobe, onde ela passa a ser
-# literalmente a versao de `81b789b`. Numero escrito aqui envelheceria no commit seguinte, e a
-# fixture viraria "uma analise atual", com a prova verde por nao regenerar nada.
-VERSAO_GRAVADA = negocio.BUSINESS_VERSION - 1
+
+@lru_cache(maxsize=1)
+def versao_gravada() -> int:
+    """`BUSINESS_VERSION` como `COMMIT_DA_ANCORA` a declarava, lida do BLOB -- nunca derivada da de hoje.
+
+    PREGUICOSA, E ISSO E CONSERTO DE RODADA DE AUDITORIA. A primeira versao desta leitura rodava no
+    CORPO DO MODULO, com `check=True`. Medido em clone `--depth 1`: o modulo quebrava na COLETA, com
+    `CalledProcessError` nu, e o caso de premissa deste arquivo -- cuja PRIMEIRA assertiva existe
+    justamente para dizer "o clone e RASO, falta `fetch-depth: 0`" -- nunca chegava a executar. Nenhum
+    defeito passava (erro de coleta reprova o CI), mas o DIAGNOSTICO sumia; e foi perder o diagnostico,
+    por esta mesma causa, que custou uma rodada inteira na A1.
+
+    Agora a leitura e resolvida NA CHAMADA, pelos casos, e a coleta termina mesmo em clone raso. Nao ha
+    `try/except` que devolva valor: ou a assertiva nomeia o que falta, ou estoura.
+
+    E NENHUMA MENSAGEM DAQUI CARREGA CAMINHO. O `-C <caminho>` saiu do `argv` e virou `cwd=`: com o
+    caminho dentro do comando, o `CalledProcessError` imprimia o caminho ABSOLUTO do checkout, e a
+    regra deste repositorio -- que e publico -- e descrever a FORMA e nunca o valor.
+
+    Uma unica linha do fonte daquele commit, achada pelo nome da constante: se ela sumir, mudar de nome
+    ou aparecer duas vezes, isto estoura pela assertiva em vez de devolver um numero plausivel. A
+    quebra de linha vem de `golden.QUEBRA_DE_LINHA`, a mesma que o golden usa -- `str.splitlines()`
+    quebraria tambem em U+2028 e companhia.
+    """
+    lido = subprocess.run(["git", "show", f"{COMMIT_DA_ANCORA}:src/safe_analytics/negocio.py"],
+                          cwd=RAIZ, capture_output=True)
+    assert lido.returncode == 0, (
+        f"o fonte de `negocio.py` nao pode ser lido em {COMMIT_DA_ANCORA}. A causa mais provavel e "
+        "CLONE RASO: no CI, `fetch-depth: 0` ausente no passo de checkout; localmente, um clone com "
+        "`--depth`. O caso de premissa deste arquivo nomeia o clone raso perguntando ao proprio git -- "
+        "leia-o primeiro. O caminho do checkout NAO entra nesta mensagem, de proposito."
+    )
+    achadas = [linha for linha in golden.QUEBRA_DE_LINHA.split(lido.stdout.decode("utf-8"))
+               if linha.startswith("BUSINESS_VERSION = ")]
+    assert len(achadas) == 1, (
+        f"{COMMIT_DA_ANCORA} tem {len(achadas)} linha(s) `BUSINESS_VERSION = `; a leitura ficou "
+        "ambigua, e um numero plausivel aqui seria pior que numero nenhum"
+    )
+    return int(achadas[0].split("=", 1)[1].strip())
+
+# A versao que o `negocio` da FIXTURE declara. ELA SAI DO PROPRIO COMMIT DE ANCORA, lida do blob do
+# git -- nao de `BUSINESS_VERSION - 1`, e a correcao e MEDIDA e nao de estilo.
+#
+# Ate a PR A2 esta linha era `negocio.BUSINESS_VERSION - 1`, com a justificativa de que assim ela
+# continuaria sendo "a versao anterior" em qualquer commit. A justificativa valia enquanto TODO
+# aumento de `BUSINESS_VERSION` mudasse a FORMA DO NUMERO -- e a PR A2 aumentou por OUTRO motivo (a
+# analise por NIVEL passou a gravar o irmao `mensagens`). Com ela, `BUSINESS_VERSION - 1` passou a
+# valer 9, e 9 e justamente a versao em que o numero JA e especificacao: a fixture continuaria sendo
+# convertida para a forma de `81b789b` (string) e passaria a DECLARAR uma versao que nunca gravou
+# string -- rotulo errado sobre a cena certa, com o teste verde, porque o unico efeito de `versao` e
+# ser diferente da atual.
+#
+# LIDA DO BLOB, a cena diz o que ela e: a versao que `81b789b` declarava, que e o commit de onde os
+# bytes do golden desta prova tambem vem. O caminho e o mesmo de `_golden_commitado`.
+#
+# E ELA E FUNCAO, NAO CONSTANTE DE MODULO: `versao_gravada()` resolve na CHAMADA, pelos casos, para a
+# COLETA terminar mesmo em clone raso e o caso de premissa conseguir se nomear. Veja o docstring dela
+# para a medida que obrigou a mudanca.
 
 # A FORMA DO NUMERO dentro dos `args` GRAVADOS, depois da regeneracao. ESTA LINHA E A INVERSAO: o
 # primeiro commit desta PR declarava `"string"` -- o numero era gravado ja formatado em portugues
@@ -148,8 +201,8 @@ def _golden_commitado(nome: str) -> list[str]:
     contra o commit, e a divergencia aparece.
     """
     bruto = subprocess.run(
-        ["git", "-C", str(RAIZ), "show", f"{COMMIT_DA_ANCORA}:tests/golden/{nome}.txt"],
-        check=True, capture_output=True).stdout.decode("utf-8")
+        ["git", "show", f"{COMMIT_DA_ANCORA}:tests/golden/{nome}.txt"],
+        cwd=RAIZ, check=True, capture_output=True).stdout.decode("utf-8")
     linhas = golden.QUEBRA_DE_LINHA.split(bruto)
     return linhas[:-1] if linhas and linhas[-1] == "" else linhas
 
@@ -224,7 +277,7 @@ def regenerada(tmp_path_factory):
     try:
         interno = service._load(analise)
         convertidas = _reescrever_na_forma_anterior(interno)
-        interno["negocio"]["versao"] = VERSAO_GRAVADA
+        interno["negocio"]["versao"] = versao_gravada()
         service._save(interno)
         antes_doc = service._load(analise)
 
@@ -303,7 +356,7 @@ def test_a_ancora_e_o_golden_commitado_e_nao_o_arquivo_do_disco():
     # `fetch-depth: 1` por padrao, e com isso a ancora nao existe no clone do runner -- esta prova
     # reprovou no CI com `fatal: Not a valid object name`. O workflow passou a pedir o historico
     # inteiro, e esta assercao e a que diz o porque quando alguem rodar num clone raso.
-    raso = subprocess.run(["git", "-C", str(RAIZ), "rev-parse", "--is-shallow-repository"],
+    raso = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=RAIZ,
                           check=True, capture_output=True).stdout.decode("utf-8").strip()
     assert raso == "false", (
         "o clone e RASO, entao a ancora nao esta nele e esta prova nao pode medir o estado anterior "
@@ -312,7 +365,7 @@ def test_a_ancora_e_o_golden_commitado_e_nao_o_arquivo_do_disco():
         "furo que ela existe para fechar."
     )
     ancestral = subprocess.run(
-        ["git", "-C", str(RAIZ), "merge-base", "--is-ancestor", COMMIT_DA_ANCORA, "HEAD"])
+        ["git", "merge-base", "--is-ancestor", COMMIT_DA_ANCORA, "HEAD"], cwd=RAIZ)
     assert ancestral.returncode == 0, (
         f"{COMMIT_DA_ANCORA} nao e ancestral do head: a ancora desta prova nao esta no historico desta "
         "branch, e a comparacao abaixo nao mede o estado anterior ao passo 7."
@@ -342,7 +395,7 @@ def test_a_fixture_esta_mesmo_na_forma_anterior(regenerada):
     regenerar -- que e a forma mais barata de uma prova de regeneracao mentir.
     """
     doc = regenerada["antes"]
-    assert doc["negocio"]["versao"] == VERSAO_GRAVADA != negocio.BUSINESS_VERSION, (
+    assert doc["negocio"]["versao"] == versao_gravada() != negocio.BUSINESS_VERSION, (
         "a fixture nao esta marcada como gravada pela regra anterior"
     )
     # A CONVERSAO FEZ ALGUMA COISA. Enquanto o produto gravava string, ela era identidade e este

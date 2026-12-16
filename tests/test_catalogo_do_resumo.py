@@ -80,6 +80,12 @@ TOKENS_SQL = (
     "SELECT", "FROM", "WHERE", " AND ", "GROUP BY", "ORDER BY", "HAVING", "FILTER", "DISTINCT",
     "WITH", "::", "DOUBLE", "VARCHAR", "NULL", "strftime", "date_trunc",
     "quantile_cont", "any_value", "count(", "sum(", "avg(", "var_samp(", "%Y-%m",
+    # O ALIAS DE COLUNA DERIVADA, que entrou na PR A2 com `nivel.py`: `_within_pair` e o laco de
+    # ranks de `level_reading` nomeiam `r1`, `r2`, `w1` e `w2` dentro da consulta, e nenhum dos
+    # tokens acima aparece nesses pedacos (`percent_rank` e `rank() OVER` nao estavam na gramatica).
+    # Ele e maiusculo e cercado de espaco: nenhuma prosa deste repositorio o contem, e a classe de
+    # SQL continua recusando qualquer texto com acento.
+    " AS ",
 )
 
 MARCACAO_XML = re.compile(r"^\s*</?[A-Za-z][^>]*>\s*$")
@@ -179,6 +185,21 @@ LITERAIS_DECLARADOS: dict[str, Declarado] = {
                              "motivo da entrada `Classe A`: a classe ABC ainda nao tem codigo, e a "
                              "identidade dela e o rotulo em portugues escrito pelo SQL.",
                           "passo 8 ou 9, com a superficie de painel"),
+    # ---- O TITULO DO PAINEL DE APOIO DO FOCO DA ANALISE POR NIVEL, em duas metades (a f-string
+    #      `f"Média de {right} por faixa de {left}"` rende dois literais). E TEXTO DE PAINEL GRAVADO,
+    #      classe (v) do pseudo-idioma, e o painel e do FOCO -- que e do relatorio completo e nao
+    #      chega ao resumo (medido no plano do passo 7). Migra-lo aqui dobraria o recorte.
+    "Média de ": Declarado(
+        1, "a primeira metade do titulo do painel de apoio do foco de correlacao da analise por "
+           "nivel. TEXTO DE PAINEL GRAVADO, classe (v): titulo de painel e campo do cofre lido por "
+           "tres superficies (a tela, o painel HTML e o pacote do Power BI), e o painel deste titulo "
+           "pertence ao FOCO, que e do relatorio completo e nao chega ao resumo.",
+        "passo 8 ou 9, com a superficie de painel, junto com os titulos de `level_panels`"),
+    " por faixa de ": Declarado(
+        1, "a segunda metade do mesmo titulo. Ela esta declarada a parte porque a f-string rende DOIS "
+           "literais, e a particao conta literal e nao frase -- declarar so um deixaria o outro sem "
+           "classe e a particao reprovaria por metade de uma declaracao.",
+        "passo 8 ou 9, junto com a primeira metade"),
 }
 
 
@@ -233,18 +254,26 @@ RECORTE_MEDIDO = {
     # 4 -> 5 no passo 7: `sigilo.py` entrou com `protect_view` e com a constante que guarda a chave da
     # nota de protecao de grupos pequenos. Ate `81b789b` essa nota era f-string em portugues fora do
     # catalogo, e o plano do passo 6 a declarava como furo da classe (iv).
-    "modulos": 5,
-    "nomes": 53,                 # funcoes e constantes declaradas em RECORTE
+    #
+    # 5 -> 6 na PR A2: `nivel.py` entrou com os dez corpos do fecho de `level_reading`/`level_labels`,
+    # as quatro funcoes chamadas de fora do modulo (`size_note`, `within_reading`,
+    # `per_thousand_words` e `aviso_de_tamanho`) e as tres constantes que guardam chave de catalogo.
+    "modulos": 6,
+    "nomes": 70,                 # funcoes e constantes declaradas em RECORTE
     "funcoes_de_conclusao": 12,  # derivadas: as que chamam `_finding`
     "chamadas_de_conclusao": 15, # tres delas chamam duas vezes
     "fecho_do_relatorio": 37,    # derivado de build_pdf/build_docx dentro de report.py
+    "fecho_do_nivel": 10,        # derivado de level_reading/level_labels dentro de nivel.py
 }
 
 # Os numeros do PLANO eram teto e orientacao: ele cita "119 + 246 literais" por um criterio de
 # contagem diferente (constante `str` fora de docstring com duas palavras ou acento). Este e o
 # criterio de (P2) -- TODO literal com ao menos uma letra, f-string incluida -- e o numero e o medido.
-# 997 ate o passo 6; 1012 com `sigilo.protect_view` e a constante dela no recorte.
-LITERAIS_MEDIDOS = 1012
+# 997 ate o passo 6; 1012 com `sigilo.protect_view` e a constante dela no recorte; 1172 com
+# `nivel.py` inteiro na PR A2 -- os 160 a mais sao quase todos IDENTIFICADOR e FRAGMENTO DE SQL
+# (`choose_measures`, `_cross_sql` e `_within_pair` montam consulta), e nao prosa: a classe de prosa
+# que entrou sao as DUAS metades do titulo do painel de apoio do foco, declaradas uma a uma.
+LITERAIS_MEDIDOS = 1172
 
 
 def _por_classe() -> dict[str, int]:
@@ -259,13 +288,17 @@ CLASSES_MEDIDAS = {
     # (negocio.categorias.lider, resumo.credito.parte e resumo.credito.separador). 184 no passo 7, com
     # `sigilo.nota`. E TECNICO sobe 14 com os identificadores do corpo de `protect_view` ("resultado",
     # "paineis", "minimo", "ocultadas"...), que sao chave de dicionario e nao texto de leitor.
-    CHAVE: 184,
+    # A PR A2 remediu as sete com `nivel.py` dentro, e nenhuma foi somada: CHAVE sobe 28 (as 27
+    # chaves novas de `nivel.*` mais `lista.espaco`), TECNICO sobe 94 e SQL 36 com os identificadores
+    # e os pedacos de consulta de `choose_measures`, `_cross_sql` e `_within_pair`, e DECLARADO sobe 2
+    # com as duas metades do titulo do painel de apoio do foco.
+    CHAVE: 212,
     VALOR: 43,
-    TECNICO: 622,
-    SQL: 75,
+    TECNICO: 716,
+    SQL: 111,
     ESTILO: 41,
     MARCACAO: 6,
-    DECLARADO: 41,
+    DECLARADO: 43,
 }
 
 
@@ -341,6 +374,47 @@ def test_o_fecho_do_relatorio_confere_a_lista_escrita_de_report_py():
         assert len(fora.saida) > 15, f"{modulo}:{dono}: sem condicao de saida escrita"
 
 
+def test_o_fecho_do_nivel_confere_a_lista_escrita_de_nivel_py():
+    """EIXO 2, DO OUTRO MODULO: funcao que `level_reading`/`level_labels` alcanca e ninguem
+    classificou reprova NOMEANDO.
+
+    O MESMO mecanismo do fecho de `report.py`, pela MESMA funcao (`rec.fecho`): duas copias do fecho,
+    ainda que iguais no dia em que sao escritas, deixariam uma delas envelhecer sem nada ficar
+    vermelho.
+
+    Motivo esperado, se falhar: alguem acrescentou uma funcao ao caminho da analise por nivel. Ou ela
+    entra no recorte (se escreve texto para o leitor), ou entra em `FORA_DO_RECORTE` com motivo e
+    condicao de saida.
+
+    `level_panels` NAO e raiz do fecho, de proposito: o titulo e a legenda de painel sao TEXTO DE
+    PAINEL GRAVADO, classe (v) do pseudo-idioma, declarada fora do recorte ate a PR que migrar aquela
+    superficie. As duas metades do titulo do painel de apoio do FOCO, que `level_reading` escreve,
+    estao em `LITERAIS_DECLARADOS` pelo mesmo motivo.
+    """
+    fecho = rec.fecho_do_nivel()
+    no_recorte = set(rec.RECORTE["nivel.py"])
+    declarada_fora = {dono for modulo, dono in rec.FORA_DO_RECORTE if modulo == "nivel.py"}
+
+    sem_classificacao = sorted(fecho - no_recorte - declarada_fora)
+    assert not sem_classificacao, (
+        "funcao(oes) no fecho de level_reading/level_labels sem classificacao:\n"
+        + "".join(f"  nivel.py:{n}\n" for n in sem_classificacao)
+        + "Ou ela entra em RECORTE, ou em FORA_DO_RECORTE com motivo e condicao de saida."
+    )
+    fantasmas = sorted(declarada_fora - fecho)
+    assert not fantasmas, (
+        f"declaracao de fora-do-recorte para funcao que o fecho nao alcanca mais: {fantasmas}"
+    )
+    assert not (no_recorte & declarada_fora), "funcao no recorte e declarada fora ao mesmo tempo"
+    assert len(fecho) == RECORTE_MEDIDO["fecho_do_nivel"], (
+        f"o fecho tem {len(fecho)} funcao(oes) e o relatorio cita "
+        f"{RECORTE_MEDIDO['fecho_do_nivel']}"
+    )
+    # E AS DUAS RAIZES CONTINUAM SENDO AS DUAS: raiz que sumisse deixaria o fecho menor e a lista
+    # escrita passaria a cobrir mais do que o fecho confere -- a forma silenciosa de afrouxar.
+    assert {"level_reading", "level_labels"} <= fecho
+
+
 def test_a_particao_dos_literais_do_recorte_e_total():
     """(P2), O ACEITE: literal de texto do recorte sem classe reprova NOMEANDO modulo, funcao e texto.
 
@@ -369,6 +443,7 @@ def test_os_numeros_do_recorte_e_das_classes_sao_exatos_e_nao_piso():
         "funcoes_de_conclusao": len(rec.funcoes_de_conclusao()),
         "chamadas_de_conclusao": sum(rec.funcoes_de_conclusao().values()),
         "fecho_do_relatorio": len(rec.fecho_do_relatorio()),
+        "fecho_do_nivel": len(rec.fecho_do_nivel()),
     }
     assert medido_do_recorte == RECORTE_MEDIDO, (
         f"o recorte mudou: medido {medido_do_recorte}, declarado {RECORTE_MEDIDO}"
@@ -505,11 +580,16 @@ def test_toda_chave_referenciada_existe_no_catalogo():
 # o sustente e a classe de defeito que esta serie ja pagou cinco vezes, e o marcador do README e a
 # cicatriz dela. Entao ele vira pino, por prefixo (para "214 continua 214" nao esconder uma chave que
 # trocou de familia) e por total.
-CHAVES_POR_PREFIXO = {"enum": 31, "lista": 3, "negocio": 116, "periodo": 14, "resumo": 50,
+# `nivel` entrou na PR A2 com 27 chaves (o aviso de tamanho e as duas formas do nome do campo, o
+# limite de pessoas, as tres da conclusao, as sete do `o_que`, as duas do veredito de robustez, as
+# quatro de "por mil", as seis de rotulo de coluna e a do foco), e `lista` subiu de 3 para 4 com
+# `lista.espaco`, o separador das sentencas opcionais do `o_que`.
+CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "negocio": 116, "nivel": 27, "periodo": 14, "resumo": 50,
                       # A chave que o passo 7 acrescentou: a nota de protecao de grupos pequenos, que
                       # ate `81b789b` era f-string em portugues dentro de `sigilo.py`.
                       "sigilo": 1}
-CHAVES_MEDIDAS = 215
+# 215 ate `0def2ee`; 243 com as 27 chaves de `nivel.*` e `lista.espaco`, acrescentadas na PR A2.
+CHAVES_MEDIDAS = 243
 
 
 def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
@@ -1340,10 +1420,16 @@ def _juncoes_do_recorte(arvores: dict[str, ast.AST] | None = None) -> tuple[Junc
 
 # O UNIVERSO, MEDIDO E PINADO POR IGUALDADE. Piso deixaria a varredura ficar verde por ter parado de
 # achar sitio: zero juncao no recorte "passa" tanto quanto nenhuma juncao errada.
+# REMEDIDO NA PR A2, e o saldo e de DOIS movimentos e nao de um: `nivel.py` entrou no recorte com
+# DOIS sitios de juncao (`_cross_sql` junta a lista de colunas da consulta com ", " e `level_reading`
+# junta o filtro de tamanho com " AND ") e `report._summary_items` DEIXOU de ter o seu -- os apelidos
+# das fontes cruzadas passaram a ser juntados por `mensagens.juncao` com chave de catalogo. Por isso
+# `chegam_a_argumento_de_mensagem` CAI PARA ZERO: era so aquele, e era a condicao de saida que a
+# declaracao dele escrevia.
 JUNCOES_MEDIDAS = {
-    "sitios_no_recorte": 3,
+    "sitios_no_recorte": 4,
     "normalizacao_de_um_valor": 1,
-    "chegam_a_argumento_de_mensagem": 1,
+    "chegam_a_argumento_de_mensagem": 0,
 }
 # MEDIDO, e o detalhe importa para ninguem ler o numero como cobertura: `identidade._com_aviso` conta
 # como normalizacao e NAO como "chega a argumento de mensagem", porque o valor e atribuido dentro de um
@@ -1358,17 +1444,16 @@ JUNCOES_MEDIDAS = {
 
 # O sitio que CHEGA a argumento de mensagem e continua com separador literal, declarado com motivo e
 # condicao de saida. Chave: (modulo, funcao).
-JUNCOES_DECLARADAS = {
-    ("report.py", "_summary_items"): (
-        "os apelidos das fontes cruzadas (`dado_apelidos`) sao juntados com `\", \"` no sitio. Este e o "
-        "MESMO mecanismo de `_categories`, e nao esta consertado aqui de proposito: a linha inteira so "
-        "existe para analise POR NIVEL (`doc[\"aviso_nivel\"]`), que e o achado A1 da auditoria -- a "
-        "analise por nivel entrega conclusao e limites em portugues FORA do catalogo, e isso e decisao "
-        "de recorte do dono, levada ao lote do passo 7. Consertar a juncao e deixar o resto da "
-        "superficie fora daria a impressao de que ela foi migrada.",
-        "sai no passo 7, junto com a decisao do dono sobre a analise por nivel; a condicao e "
-        "`nivel.py` passar a construir especificacao"),
-}
+# VAZIO, E ISSO E A CONDICAO DE SAIDA CUMPRIDA. Ate `0def2ee` havia uma entrada aqui:
+# `report._summary_items` juntava os apelidos das fontes cruzadas com `", "` escrito no sitio, e a
+# declaracao dizia, com todas as letras, que ela sairia "no passo 7, junto com a decisao do dono sobre
+# a analise por nivel; a condicao e `nivel.py` passar a construir especificacao". E esta PR: a juncao
+# passou a ser `mensagens.juncao` com `lista.separador`, e por isso
+# `JUNCOES_MEDIDAS["chegam_a_argumento_de_mensagem"]` caiu para zero.
+#
+# A TABELA FICA, vazia: ela e o endereco onde a PROXIMA juncao com pontuacao no sitio tera de se
+# declarar, e a particao abaixo continua reprovando sitio novo que nao esteja aqui.
+JUNCOES_DECLARADAS: dict[tuple[str, str], tuple[str, str]] = {}
 
 # O sitio de NORMALIZACAO, declarado pelo mesmo criterio derivado (`.join` sobre `.split()`).
 NORMALIZACOES_DECLARADAS = {
@@ -1625,10 +1710,16 @@ def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida
 ALCANCE_DA_GUARDA_DE_BOOLEANO = {
     # UNIDADE: chamada a `_num`/`_pct` por nome nu, mais `mensagens.numero`/`percentual` pelo receptor.
     # Inclui as auxiliares que devolvem TEXTO. E o universo que a varredura varre.
-    "chamadas_a_auxiliar_de_numero": 269,
+    # 269 -> 273 na PR A2: `nivel._comma` passou a construir especificacao e os quatro sitios de
+    # `nivel.py` que o chamam (o rho da conclusao, os dois limites do intervalo de 95% e o
+    # coeficiente da robustez) entraram no universo.
+    "chamadas_a_auxiliar_de_numero": 273,
     # UNIDADE: so as que CONSTROEM especificacao, resolvidas pelo corpo da auxiliar de cada modulo.
     # E o universo que a guarda de booleano de fato alcanca -- `negocio`, `report` e `sigilo`.
-    "sitios_construtores": 63,
+    # 63 -> 67: as mesmas quatro, agora tambem no conjunto ESTREITO -- `_comma` constroi
+    # especificacao, entao a guarda de booleano de `_numero_puro` passa a alcanca-las. Nenhuma delas
+    # passa expressao booleana (o caso abaixo reprova nomeando o sitio se alguma passar).
+    "sitios_construtores": 67,
 }
 
 # OBSERVACAO DATADA, e nao medida viva: o que chegou as construtoras durante a geracao dos 26

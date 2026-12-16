@@ -38,7 +38,7 @@ from . import backup, correcoes, dicionario, preparo
 from . import ficha
 from . import mensagens
 from . import sigilo
-from .nivel import LEVEL_CAVEAT, is_level, level_labels, level_panels, level_reading, open_level, preview_level, size_note
+from .nivel import aviso_de_tamanho, is_level, level_labels, level_panels, level_reading, limite_de_pessoas, open_level, preview_level, size_note
 from .negocio import BUSINESS_VERSION, CURRENCIES, DEFAULT_CURRENCY, ROLES, build_business, clean_roles, complete_period, detect_roles
 from .perguntas import FUNCTION_NAMES, OPERATORS, TYPES as QUESTION_TYPES, answer_question, build_crossing, describe, interpret, suggest_questions
 from . import valores
@@ -681,7 +681,11 @@ class Service:
         sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
         labels = labels_for(columns, sources, None)
         if is_level(doc["fonte"]):
-            labels = level_labels(columns, doc["fonte"]["nivel"], labels)
+            # O IDIOMA CHEGA POR PARAMETRO, lido UMA vez de `doc["idioma"]`: o rotulo da analise por
+            # nivel e montado na LEITURA (ele nao e campo gravado), entao ele acompanha o idioma de
+            # quem le. Veja `nivel.level_labels`.
+            labels = level_labels(columns, doc["fonte"]["nivel"], labels,
+                                  mensagens.idioma_da_analise(doc))
         # Descricoes do dicionario de dados da base, depois os nomes do analista.
         labels = dicionario.apply(labels, doc.get("dicionario") or {}, [snake_case(s) for s in sources])
         # Nomes escolhidos pelo analista valem por ultimo.
@@ -1477,8 +1481,16 @@ class Service:
         nivel = doc["fonte"]["nivel"]
         focus, conclusions = level_reading(source.con, profile, nivel)
         doc["_focos_nivel"] = focus
+        # OS DOIS LIMITES DA LEITURA POR NIVEL, cada um nas DUAS formas: a especificacao (chave mais
+        # argumentos), em `limites_mensagens`, e o texto em portugues ao lado, em `limites`. E o mesmo
+        # desenho de `negocio.build_business`, e pelo mesmo motivo: `service._limites_da_analise` le o
+        # irmao quando ele existe e cai no texto gravado quando nao existe, para analise criada antes
+        # desta versao nao abrir sem limite nenhum.
+        especificacoes = [aviso_de_tamanho(nivel), limite_de_pessoas()]
         doc["negocio"] = {"versao": BUSINESS_VERSION, "avisos_papeis": [], "perdidos": [], "moeda": doc.get("moeda", DEFAULT_CURRENCY), "moedas": CURRENCIES,
-                          "papeis": {}, "rotulos_papeis": ROLES, "periodo": None, "conclusoes": conclusions, "limites": [size_note(nivel), LEVEL_CAVEAT], "indicadores": []}
+                          "papeis": {}, "rotulos_papeis": ROLES, "periodo": None, "conclusoes": conclusions,
+                          "limites": [mensagens.render(spec, mensagens.IDIOMA_PADRAO) for spec in especificacoes],
+                          "limites_mensagens": especificacoes, "indicadores": []}
         doc["sql_regras"] = {}
 
     @staticmethod

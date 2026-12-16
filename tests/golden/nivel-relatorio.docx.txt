@@ -1,0 +1,120 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Relatório de Análise de Dados
+word/document.xml	Nivel
+word/document.xml	Emitido em: 31/12/2026 23:45
+word/document.xml	Resumo executivo
+word/document.xml	Principais conclusões
+word/document.xml	1. Média de nota (escola) e média de gasto (saude) sobem juntas
+word/document.xml	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (0,75). Intervalo de 95%: de 0,63 a 0,84. Dentro da mesma UF a relação continua (0,75): não é só diferença entre estados. Só com os 30 lugares com 30 registros ou mais em cada fonte, a correlação é 0,71: a relação se mantém.
+word/document.xml	Por que importa: 
+word/document.xml	As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+word/document.xml	Cuidado: 
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	2. Média de nota (escola) e média de espera (transporte) andam em sentidos opostos
+word/document.xml	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,66). Intervalo de 95%: de -0,77 a -0,51. Dentro da mesma UF a relação continua (-0,67): não é só diferença entre estados.
+word/document.xml	Por que importa: 
+word/document.xml	As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+word/document.xml	Cuidado: 
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	3. Média de gasto (saude) e média de espera (transporte) andam em sentidos opostos
+word/document.xml	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,63). Intervalo de 95%: de -0,75 a -0,47. Dentro da mesma UF a relação continua (-0,65): não é só diferença entre estados.
+word/document.xml	Por que importa: 
+word/document.xml	As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+word/document.xml	Próximo passo sugerido: 
+word/document.xml	Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+word/document.xml	Cuidado: 
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	Limites desta leitura
+word/document.xml	Totais por municipio crescem com o tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais casos ao mesmo tempo. Para comparar lugares, use as médias, os percentuais ou as colunas divididas pelo denominador escolhido.
+word/document.xml	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	Base analisada
+word/document.xml	Registros analisados: 90
+word/document.xml	Higienização: 0 valores ajustados, 1 colunas convertidas, 0 duplicatas removidas
+word/document.xml	Colunas: 12
+word/document.xml	Linhas duplicadas: 0
+word/document.xml	Apontamentos de qualidade: 2
+word/document.xml	Proteção aplicada: nenhuma coluna alterada
+word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
+word/document.xml	Fontes cruzadas por municipio: cadastro, escola, saude, transporte. Totais por municipio crescem com o tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais casos ao mesmo tempo. Para comparar lugares, use as médias, os percentuais ou as colunas divididas pelo denominador escolhido.
+word/document.xml	Foco da análise
+word/document.xml	Relação entre medidas: Média de nota (escola) e média de gasto (saude) sobem juntas
+word/document.xml	Em 90 lugares cobertos pelas duas fontes, média de nota (escola) e média de gasto (saude) sobem juntas: correlação forte de 0,75. Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+word/document.xml	Resultados
+word/document.xml	Indicador
+word/document.xml	Valor
+word/document.xml	Meses recentes
+word/document.xml	Meta
+word/document.xml	O que mede
+word/document.xml	Total de municipio
+word/document.xml	90,00
+word/document.xml	-
+word/document.xml	-
+word/document.xml	Valores do campo comum encontrados em pelo menos uma fonte.
+word/document.xml	Média de gasto (saude) por faixa de média de nota (escola)
+word/document.xml	Qualidade dos dados
+word/document.xml	Coluna
+word/document.xml	Classe
+word/document.xml	Nulos
+word/document.xml	Problemas
+word/document.xml	Municipio
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Nome do municipio
+word/document.xml	identificador
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	UF
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Registros (cadastro)
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	coluna constante
+word/document.xml	Média de nota (escola)
+word/document.xml	metrica
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Registros (escola)
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Gasto (saude)
+word/document.xml	metrica
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Média de gasto (saude)
+word/document.xml	metrica
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Registros (saude)
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	distribuicao assimetrica
+word/document.xml	Espera (transporte)
+word/document.xml	metrica
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Média de espera (transporte)
+word/document.xml	metrica
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Registros (transporte)
+word/document.xml	dimensao
+word/document.xml	0,0%
+word/document.xml	Nenhum
+word/document.xml	Anexo de verificação
+word/document.xml	Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.
+word/document.xml	Hash da fonte: 19fc15a4c760d34fb810c1ecab5c990123300f0f744d3b4e8e09c75c6b53e1d2
+word/document.xml	Total de municipio
+word/document.xml	SELECT count(*) AS valor FROM dados
+word/document.xml	SHA-256: 6dd8188a2b4b44f46edff2c76c8f6be7b4483d766a19e7181dcdbcc5558feeda
+word/document.xml	Média de gasto (saude) por faixa de média de nota (escola)
+word/document.xml	WITH a AS (SELECT "escola_nota_media"::DOUBLE x, "saude_gasto_media"::DOUBLE y FROM dados WHERE "escola_nota_media" IS NOT NULL AND "saude_gasto_media" IS NOT NULL), f AS (SELECT x, y, ntile(10) OVER (ORDER BY x) AS d FROM a) SELECT round(avg(x), 2) AS faixa, round(avg(y), 2) AS media FROM f GROUP BY d ORDER BY d
+word/document.xml	SHA-256: 8403e9fc892b8f79a66cb2300f223863daa6c3602f772d98a7073092e0ea2d6a
+word/footer1.xml	  Gerado com Safe Analytics  ·  Documento confidencial

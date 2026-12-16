@@ -17,7 +17,9 @@ import shutil
 
 from . import estatistica as est
 from . import formato
+from . import mensagens
 from . import progresso
+from .mensagens import t
 from .analysis import is_additive
 from .cleaning import snake_case
 from .connectors import VIEW_NAME, Source
@@ -47,8 +49,27 @@ FLAG_NAME = re.compile(r"^(in|ic|fl|st|is|tem|possui)_|^(indicador|ind_|flag)", 
 PRIORITY_WORD = re.compile(r"(salario|renda|remunera|valor|preco|receita|nota|saldo|potencia|energia|votos|taxa|indice|imc)", re.IGNORECASE)
 PROFILE_SAMPLE = 50000
 MIN_COVERAGE = 0.5
-SIZE_NOTE = ("Totais por {nivel} crescem com o tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais casos ao mesmo tempo. "
-             "Para comparar lugares, use as médias, os percentuais ou as colunas divididas pelo denominador escolhido.")
+# O TEXTO DA ANALISE POR NIVEL MORA NO CATALOGO desde o passo 7 (dominio `nivel.*` de
+# `catalogo/pt-BR.json`). Ate `0def2ee` este modulo tinha DUAS CONSTANTES DE PROSA (`SIZE_NOTE` e
+# `LEVEL_CAVEAT`) e montava as cinco frases da conclusao por f-string: a analise por nivel entregava
+# conclusao, limites e rotulo de coluna em portugues escrito AQUI, e nenhum idioma de saida os
+# alcancava. As constantes sairam. O que este modulo constroi agora e ESPECIFICACAO (chave mais
+# argumentos), e quem escreve a frase e `mensagens`, no idioma de quem le.
+#
+# O PORTUGUES E O MESMO, BYTE A BYTE, e sao duas as provas, cada uma de uma propriedade:
+#   - `tests/test_frases_do_nivel.py` prende a ORIGEM, ramo a ramo, contra o literal medido em
+#     `0def2ee` e congelado dentro do proprio arquivo de teste;
+#   - o golden da base `nivel` (`tests/golden/nivel-*.txt`) prende uma ERA: ele foi gravado no commit
+#     anterior, ANTES desta mudanca, e compara o artefato inteiro.
+#
+# AS CHAVES FICAM EM CONSTANTE quando o sitio as usa mais de uma vez ou quando outro modulo precisa
+# delas; o resto entra escrito na chamada, como em `negocio.py`.
+CHAVE_DO_AVISO_DE_TAMANHO = "nivel.aviso_tamanho"
+CHAVE_DO_LIMITE_DE_PESSOAS = "nivel.limite_pessoas"
+# O separador " " das sentencas opcionais do `o_que`. Ele e CHAVE DE CATALOGO e nao literal no sitio
+# pelo mesmo motivo de `lista.separador`: pontuacao escrita no sitio e prosa fora do catalogo, e ela
+# so apareceria no idioma seguinte, numa frase que nao junta como a vizinha.
+CHAVE_DO_ESPACO = "lista.espaco"
 
 
 def part_sql(alias: str, column: str, normalizer: str) -> str:
@@ -490,8 +511,34 @@ def open_level(tabelas: list[dict], nivel: dict, memory_limit: str | None = None
         raise
 
 
+def aviso_de_tamanho(nivel: dict) -> dict:
+    """A ESPECIFICACAO do aviso de tamanho: o aviso que acompanha toda analise por campo comum.
+
+    O NOME DO CAMPO ENTRA POR COMPOSICAO, e nao como argumento de texto, porque esta especificacao e
+    GRAVADA (`negocio["limites_mensagens"]`) e especificacao gravada nao pode carregar idioma nenhum
+    dentro. Quando a analise tem nome de campo, ele e DADO (`nivel.campo.proprio`); quando nao tem, a
+    palavra padrao e TEXTO DO PRODUTO (`nivel.campo.padrao`), que precisa de traducao como qualquer
+    outra. Passar a palavra padrao como `dado_` gravaria "lugar" em portugues dentro do cofre.
+
+    AUSENTE e VAZIO caem no mesmo ramo, e isso e a forma de 5754e46 (`nivel.get("nome") or "lugar"`).
+    Em `report._summary_items` os dois NAO sao iguais, e o comentario de la diz por que -- os dois
+    sitios ficam diferentes de proposito, e `tests/test_frases_do_nivel.py` prende os tres casos.
+    """
+    nome = str(nivel.get("nome") or "")
+    return mensagens.especificacao(
+        CHAVE_DO_AVISO_DE_TAMANHO,
+        msg_nivel=(mensagens.especificacao("nivel.campo.proprio", dado_nivel=nome) if nome
+                   else mensagens.especificacao("nivel.campo.padrao")))
+
+
 def size_note(nivel: dict) -> str:
-    return SIZE_NOTE.format(nivel=str(nivel.get("nome") or "lugar"))
+    """O aviso de tamanho JA EM TEXTO, em portugues, para o campo GRAVADO `doc["aviso_nivel"]`.
+
+    Duas funcoes e nao uma com dois comportamentos, pelo mesmo motivo de `negocio._num`/`_num_texto`:
+    uma funcao que devolvesse texto ou especificacao conforme o chamador seria a porta de tras desta
+    migracao.
+    """
+    return mensagens.render(aviso_de_tamanho(nivel), mensagens.IDIOMA_PADRAO)
 
 
 def is_level(fonte: dict) -> bool:
@@ -504,37 +551,72 @@ def is_level(fonte: dict) -> bool:
 MEASURES_PER_SOURCE = 3
 MAX_LEVEL_MEASURES = 15
 MIN_RANK_RECORDS = 30
-LEVEL_CAVEAT = ("Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que "
-                "as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.")
 
 
-def _comma(value: float) -> str:
-    """Coeficiente com duas casas e UMA casa no minimo: 0,31 e tambem 1,0 e 0,0.
+def limite_de_pessoas() -> dict:
+    """A ESPECIFICACAO do limite da leitura por nivel: correlacao entre lugares nao descreve pessoas.
+
+    Sem argumento nenhum: a frase e fixa. Ela chega ao campo `limite` de cada conclusao, aos limites
+    da leitura e a legenda do painel de correlacao.
+    """
+    return mensagens.especificacao(CHAVE_DO_LIMITE_DE_PESSOAS)
+
+
+def _comma(value: float) -> dict:
+    """A ESPECIFICACAO do coeficiente: duas casas e UMA casa no minimo -- 0,31, e tambem 1,0 e 0,0.
 
     `minimo=1` reproduz `str(round(value, 2))`, que nunca deixa o decimal cair -- `str(round(2.0, 2))`
     e "2.0", nao "2". Todos os valores que chegam aqui sao `float` (vem de `corr()` em DOUBLE e de
     `estatistica.spearman_ci`, que devolve `math.tanh`). Com um `int`, as duas formas DIVERGEM, e o
     caso que mede isso esta em `tests/test_formato.py`.
+
+    DEVOLVE ESPECIFICACAO desde o passo 7, e nao mais texto: ate `0def2ee` o coeficiente era escrito
+    por `formato.numero` AQUI, sem idioma, e a string pronta ia para dentro do `args` gravado -- o
+    mesmo defeito que `negocio._num` carregava, medido e consertado na PR #18. Agora o que vai para o
+    cofre e o valor mais as casas, e quem escreve o numero e `formato`, no idioma da renderizacao.
     """
-    return formato.numero(float(value), 2, milhar=False, minimo=1)
+    return mensagens.numero(float(value), 2, milhar=False, minimo=1)
 
 
 def _lit(text: str) -> str:
     return "'" + str(text).replace("'", "''") + "'"
 
 
-def per_thousand_words(column: str) -> str:
-    """"por mil habitantes" para populacao, "por mil votos" para votos; senao o nome da coluna em palavras."""
+def por_mil(column: str) -> dict:
+    """A ESPECIFICACAO de "por mil habitantes"/"por mil votos"/"por mil eleitores"/"por mil de X".
+
+    A regra de ESCOLHA fica aqui (ela e sobre o nome da coluna, que e dado); o TEXTO de cada ramo
+    mora no catalogo, em `nivel.por_mil.*`.
+    """
     name = snake_case(column)
     if re.search(r"popula|habitant|residente", name):
-        return "por mil habitantes"
+        return mensagens.especificacao("nivel.por_mil.habitantes")
     if re.search(r"(^|_)(votos|eleitores|eleitorado)($|_)", name):
-        return "por mil votos" if "voto" in name else "por mil eleitores"
-    return f"por mil de {name.replace('_', ' ')}"
+        return mensagens.especificacao("nivel.por_mil.votos" if "voto" in name
+                                       else "nivel.por_mil.eleitores")
+    return mensagens.especificacao("nivel.por_mil.generico", dado_nome=name.replace("_", " "))
 
 
-def level_labels(columns: list[str], nivel: dict, labels: dict[str, str]) -> dict[str, str]:
-    """Rotulos que dizem de qual fonte vem cada coluna: Media de nota de matematica (enem)."""
+def per_thousand_words(column: str) -> str:
+    """A mesma palavra JA EM TEXTO, em portugues. Veja `por_mil`, que e a especificacao dela.
+
+    SEM PARAMETRO DE IDIOMA, e isso e decisao e nao esquecimento: quem monta rotulo no idioma de quem
+    le e `level_labels`, e ela compoe a especificacao de `por_mil` direto. Um `idioma` aqui seria
+    parametro sem consumidor, que e porta de tras. `tests/test_frases_do_nivel.py` afirma a ausencia.
+    """
+    return mensagens.render(por_mil(column), mensagens.IDIOMA_PADRAO)
+
+
+def level_labels(columns: list[str], nivel: dict, labels: dict[str, str],
+                 idioma: str = mensagens.IDIOMA_PADRAO) -> dict[str, str]:
+    """Rotulos que dizem de qual fonte vem cada coluna: Media de nota de matematica (enem).
+
+    `idioma` CHEGA POR PARAMETRO desde o passo 7, como em todo o caminho migrado: quem o sabe e o
+    servico, que o le UMA vez de `doc["idioma"]` (`service._labels`). O rotulo NAO e campo gravado --
+    ele e montado na leitura, sobre a copia de exibicao --, entao nao ha forma antiga no cofre para
+    preservar: o portugues dele e o de `0def2ee`, byte a byte, e quem afirma isso e a grade de
+    `tests/test_frases_do_nivel.py` mais o golden da base `nivel`.
+    """
     sources = [snake_case(item.get("apelido") or "") for item in nivel.get("fontes") or []]
     name = snake_case(str(nivel.get("nome") or "chave"))
     denominator = nivel.get("denominador") or {}
@@ -542,13 +624,16 @@ def level_labels(columns: list[str], nivel: dict, labels: dict[str, str]) -> dic
     for column in columns:
         source = next((s for s in sorted(sources, key=len, reverse=True) if column.startswith(f"{s}_")), None)
         if column == name:
+            # O nome do campo comum, como o analista o escreveu: DADO, e nao texto do produto.
             out[column] = name.replace("_", " ").capitalize()
         elif column == f"{name}_uf":
-            out[column] = "UF"
+            out[column] = t("nivel.rotulo.uf", idioma)
         elif column == f"{name}_nome":
-            out[column] = f"Nome do {name.replace('_', ' ')}"
+            out[column] = t("nivel.rotulo.nome_do", idioma, dado_campo=name.replace("_", " "))
         elif column.startswith(f"{name}_") and not source:
-            out[column] = f"{name.replace('_', ' ').capitalize()}: {column[len(name) + 1:].replace('_', ' ')}"
+            out[column] = t("nivel.rotulo.prefixo", idioma,
+                            dado_campo=name.replace("_", " ").capitalize(),
+                            dado_resto=column[len(name) + 1:].replace("_", " "))
         if not source:
             continue
         rest = column[len(source) + 1:]
@@ -556,15 +641,20 @@ def level_labels(columns: list[str], nivel: dict, labels: dict[str, str]) -> dic
         rest = rest[:-8] if per_thousand else rest
         if "_pct_" in rest:
             measure, category = rest.split("_pct_", 1)
-            text = f"% de {measure.replace('_', ' ')}: {category.replace('_', ' ')}"
+            text = t("nivel.rotulo.percentual_de", idioma, dado_medida=measure.replace("_", " "),
+                     dado_categoria=category.replace("_", " "))
         elif rest == "registros":
-            text = "Registros"
+            text = t("nivel.rotulo.registros", idioma)
         else:
             text = labels.get(column[:-8] if per_thousand else column, rest.replace("_", " "))
             text = re.sub(r"\s*\([^)]*\)$", "", text)
         if per_thousand:
-            text += " " + per_thousand_words(str(denominator.get("coluna") or "denominador"))
-        out[column] = f"{text} ({source})"
+            # O " " entre o rotulo e a palavra de "por mil" sai do catalogo (`lista.espaco`), e nao
+            # do sitio: separador escrito aqui e pontuacao do produto fora do catalogo.
+            text = mensagens.render(mensagens.juncao(
+                [text, por_mil(str(denominator.get("coluna") or "denominador"))],
+                separador=CHAVE_DO_ESPACO), idioma)
+        out[column] = t("nivel.rotulo.com_fonte", idioma, dado_texto=text, dado_fonte=source)
     return out
 
 
@@ -656,16 +746,30 @@ def _within_sql(measures: list[tuple[str, str]], uf: str, names: dict[str, str])
     return f"SELECT * FROM ({parts}) WHERE geral IS NOT NULL AND isfinite(geral) ORDER BY abs(geral) DESC, par LIMIT {WITHIN_PAIRS}"
 
 
-def within_reading(rho: float, within: float | None) -> str:
-    """Frase curta comparando a relacao geral com a de dentro da UF."""
+def dentro_da_uf(rho: float, within: float | None) -> dict:
+    """A ESPECIFICACAO da frase que compara a relacao geral com a de dentro da UF.
+
+    Quatro ramos, um por chave: sem lugares suficientes, a relacao praticamente some, ela enfraquece
+    ou ela continua. A regra de escolha e estatistica e fica aqui; o texto mora no catalogo.
+    """
     if within is None:
-        return "Não há lugares suficientes por UF para comparar dentro do mesmo estado."
-    number = _comma(within)
+        return mensagens.especificacao("nivel.o_que.dentro_da_uf.sem_lugares")
     if abs(within) < 0.15 or (within * rho < 0 and abs(within) < 0.3):
-        return f"Dentro da mesma UF a relação praticamente some ({number}): ela vem sobretudo da diferença entre estados."
-    if abs(within) < abs(rho) * 0.6:
-        return f"Dentro da mesma UF a relação enfraquece ({number}): parte dela é diferença entre estados."
-    return f"Dentro da mesma UF a relação continua ({number}): não é só diferença entre estados."
+        chave = "nivel.o_que.dentro_da_uf.some"
+    elif abs(within) < abs(rho) * 0.6:
+        chave = "nivel.o_que.dentro_da_uf.enfraquece"
+    else:
+        chave = "nivel.o_que.dentro_da_uf.continua"
+    return mensagens.especificacao(chave, num_dentro=_comma(within))
+
+
+def within_reading(rho: float, within: float | None) -> str:
+    """A mesma frase JA EM TEXTO, em portugues. Veja `dentro_da_uf`, que e a especificacao dela.
+
+    SEM PARAMETRO DE IDIOMA, pelo mesmo motivo de `per_thousand_words`: quem precisa da frase no
+    idioma de quem le e `level_reading`, e ela compoe a especificacao direto.
+    """
+    return mensagens.render(dentro_da_uf(rho, within), mensagens.IDIOMA_PADRAO)
 
 
 def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = None) -> list[dict]:
@@ -687,7 +791,12 @@ def level_panels(profile: dict, nivel: dict, labels: dict[str, str] | None = Non
     cross = _cross_sql(measures, level_labels([c["nome"] for c in profile["detalhe_colunas"]], nivel, labels or {}))
     if cross:
         panels.append({"id": "v_correlacao", "titulo": f"O que anda junto entre as fontes: correlação de Spearman por {words} (-1 a 1)", "tipo": "barra", "sql": cross,
-                       "visual": {"y": "correlacao", "rotulos": True, "legenda": LEVEL_CAVEAT}})
+                       # A legenda e TEXTO DE PAINEL GRAVADO (classe (v) do pseudo-idioma, declarada
+                       # fora do recorte ate a PR que migrar a superficie de painel). Ela sai do
+                       # catalogo em portugues, que e o que estava gravado antes.
+                       "visual": {"y": "correlacao", "rotulos": True,
+                                  "legenda": mensagens.render(limite_de_pessoas(),
+                                                              mensagens.IDIOMA_PADRAO)}})
     label = f"{name}_nome" if f"{name}_nome" in columns else name
     uf = f"{name}_uf" if f"{name}_uf" in columns else None
     within = _within_sql(measures, uf, level_labels([c["nome"] for c in profile["detalhe_colunas"]], nivel, labels or {})) if uf and cross else None
@@ -717,6 +826,11 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
     """Focos e conclusoes a partir das relacoes entre fontes. Compara lugares, nunca pessoas."""
     from .correlacao import strength
     from .insights import _group_difference, _item
+    # A FORCA DA CORRELACAO JA TEM CHAVE: `negocio.forca.*`, com a tabela palavra -> codigo pinada nos
+    # dois sentidos por `tests/test_catalogo_do_resumo.py`. Importar `_forca` e usar UMA fonte; montar
+    # a chave aqui de novo seriam duas tabelas para a mesma escolha. O import e LOCAL, como os dois
+    # acima: `negocio` nao importa `nivel`, e manter o import dentro do corpo mantem assim.
+    from .negocio import _forca
     measures = choose_measures(profile, nivel)
     cross = _cross_sql(measures)
     rows = con.execute(cross).fetchall() if cross else []
@@ -735,23 +849,45 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
         if per_pair[sources] > 2:
             continue
         number = _comma(rho)
-        sense = "sobem juntas" if rho > 0 else "andam em sentidos opostos"
-        why = f"Em {count} lugares cobertos pelas duas fontes, {left} e {right} {sense}: correlação {strength(rho)} de {number}. {LEVEL_CAVEAT}"
+        sentido = "juntas" if rho > 0 else "opostos"
+        forca = _forca(strength(rho))
+        lugares = mensagens.numero(count, 0, milhar=False)
+        titulo = mensagens.especificacao("nivel.conclusao.titulo", dado_esquerda=left,
+                                        dado_direita=right, cod_sentido=sentido)
+        # O TEXTO DO FOCO CONTINUA GRAVADO EM PORTUGUES, sem irmao `mensagens`: o foco e do RELATORIO
+        # COMPLETO (ele nao chega ao resumo -- medido no plano do passo 7) e a superficie dele esta
+        # declarada fora deste passo. A chave existe mesmo assim porque a frase CITA o limite da
+        # leitura, que deixou de ser constante de modulo; sem ela, a prosa voltaria para o sitio.
+        why = mensagens.render(mensagens.especificacao(
+            "nivel.foco.correlacao", num_lugares=lugares, dado_esquerda=left, dado_direita=right,
+            cod_sentido=sentido, msg_forca=forca, num_rho=number,
+            msg_limite=limite_de_pessoas()), mensagens.IDIOMA_PADRAO)
         sql = (f"WITH a AS (SELECT {_q(left)}::DOUBLE x, {_q(right)}::DOUBLE y FROM {VIEW_NAME} WHERE {_q(left)} IS NOT NULL AND {_q(right)} IS NOT NULL), "
                "f AS (SELECT x, y, ntile(10) OVER (ORDER BY x) AS d FROM a) SELECT round(avg(x), 2) AS faixa, round(avg(y), 2) AS media FROM f GROUP BY d ORDER BY d")
-        focus.append(_item("correlacao", [left, right], f"{left} e {right} {sense}", why, min(100, abs(rho) * 110),
+        focus.append(_item("correlacao", [left, right],
+                           mensagens.render(titulo, mensagens.IDIOMA_PADRAO), why,
+                           min(100, abs(rho) * 110),
                            [{"titulo": f"Média de {right} por faixa de {left}", "tipo": "linha", "sql": sql}]))
         if len(conclusions) < 3 and abs(rho) >= 0.3 and per_pair[sources] == 1:
-            control = ""
+            # AS SENTENCAS DO `o_que`, EM LISTA, juntadas por `lista.espaco`. Ate `0def2ee` elas eram
+            # concatenadas com " " escrito no sitio, em tres pontos diferentes do corpo; a ORDEM
+            # entregue era base, intervalo, dentro da UF, robustez, e e essa a ordem desta lista.
+            partes = [mensagens.especificacao("nivel.o_que.base", num_lugares=lugares,
+                                              msg_forca=forca, num_rho=number)]
+            dentro = None
             if uf_column:
                 try:
                     within = con.execute(_within_pair(left, right, uf_column, "")).fetchone()[2]
                 except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
                     within = None
-                control = " " + within_reading(rho, within)
+                dentro = dentro_da_uf(rho, within)
             interval = est.spearman_ci(rho, count)
             if interval:
-                control = f" Intervalo de 95%: de {_comma(interval[0])} a {_comma(interval[1])}." + control
+                partes.append(mensagens.especificacao("nivel.o_que.intervalo",
+                                                      num_de=_comma(interval[0]),
+                                                      num_ate=_comma(interval[1])))
+            if dentro is not None:
+                partes.append(dentro)
             # Robustez: lugares com poucos registros tem medias e taxas instaveis, que podem criar ou esconder a relacao.
             names = {c["nome"] for c in profile["detalhe_colunas"]}
             counts = [f"{origin.get(side, '')}_registros" for side in (left, right)]
@@ -765,14 +901,38 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
                 except Exception:  # A mensagem do motor pode citar valores e nao e repassada.
                     solid, places = None, 0
                 if solid is not None and places >= 30 and places < count:
-                    verdict = "a relação se mantém" if abs(solid) >= abs(rho) * 0.6 and solid * rho > 0 else "a relação enfraquece: parte dela vem de lugares pequenos, de médias instáveis"
-                    control += f" Só com os {places} lugares com {MIN_RANK_RECORDS} registros ou mais em cada fonte, a correlação é {_comma(solid)}: {verdict}."
+                    partes.append(mensagens.especificacao(
+                        "nivel.o_que.robustez",
+                        num_lugares=mensagens.numero(places, 0, milhar=False),
+                        num_minimo=mensagens.numero(MIN_RANK_RECORDS, 0, milhar=False),
+                        num_solido=_comma(solid),
+                        msg_veredito=mensagens.especificacao(
+                            "nivel.robustez.mantem"
+                            if abs(solid) >= abs(rho) * 0.6 and solid * rho > 0
+                            else "nivel.robustez.enfraquece")))
+            # O PAR (chave, args) DE CADA CAMPO, gravado como irmao `mensagens`, e o texto em
+            # portugues ao lado -- o mesmo desenho de `negocio._finding`. O texto continua gravado de
+            # proposito: analise criada antes desta versao nao tem o irmao, e `service._readable`
+            # renderiza do irmao quando ele existe e usa o gravado quando nao existe.
+            textos = {
+                "titulo": titulo,
+                "o_que": mensagens.juncao(partes, separador=CHAVE_DO_ESPACO),
+                "por_que": mensagens.especificacao("nivel.conclusao.por_que", dado_campo=words),
+                "acao": mensagens.especificacao("nivel.conclusao.acao"),
+                "limite": limite_de_pessoas(),
+            }
+            # A ordem das chaves e a de `0def2ee` (`id`, os cinco campos, `impacto`, `painel`), com
+            # `mensagens` por ultimo como em `negocio._finding`: ela entra no JSON gravado e no
+            # `sha256` do dossie.
             conclusions.append({
-                "id": f"nivel_{len(conclusions)}", "titulo": f"{left} e {right} {sense}",
-                "o_que": f"Nos {count} lugares que as duas fontes cobrem, a correlação de Spearman é {strength(rho)} ({number}).{control}",
-                "por_que": f"As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por {words}. Mostra onde vale investigar primeiro.",
-                "acao": "Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.",
-                "impacto": round(min(100, abs(rho) * 100)), "painel": "v_correlacao", "limite": LEVEL_CAVEAT})
+                "id": f"nivel_{len(conclusions)}",
+                "titulo": mensagens.render(textos["titulo"], mensagens.IDIOMA_PADRAO),
+                "o_que": mensagens.render(textos["o_que"], mensagens.IDIOMA_PADRAO),
+                "por_que": mensagens.render(textos["por_que"], mensagens.IDIOMA_PADRAO),
+                "acao": mensagens.render(textos["acao"], mensagens.IDIOMA_PADRAO),
+                "impacto": round(min(100, abs(rho) * 100)), "painel": "v_correlacao",
+                "limite": mensagens.render(textos["limite"], mensagens.IDIOMA_PADRAO),
+                "mensagens": textos})
     uf_name = f"{snake_case(str(nivel.get('nome') or 'chave'))}_uf"
     uf = next((c for c in profile["detalhe_colunas"] if c["nome"] == uf_name), None)
     metrics = {c["nome"]: c for c in profile["detalhe_colunas"]}
@@ -787,4 +947,6 @@ def level_reading(con, profile: dict, nivel: dict) -> tuple[list[dict], list[dic
     focus.sort(key=lambda item: (-item["relevancia"], item["id"]))
     return focus[:12], conclusions
 
-__all__ = ["NORMALIZERS", "choose_measures", "is_level", "key_sql", "level_labels", "level_panels", "level_reading", "open_level", "preview_level", "size_note"]
+__all__ = ["NORMALIZERS", "aviso_de_tamanho", "choose_measures", "is_level", "key_sql", "level_labels",
+           "level_panels", "level_reading", "limite_de_pessoas", "open_level", "preview_level",
+           "size_note"]

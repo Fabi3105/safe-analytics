@@ -37,9 +37,10 @@ from safe_analytics import formato
 RAIZ = Path(__file__).resolve().parents[1]
 
 # Os entregaveis do golden, DERIVADOS das bases: cada base diz quais documentos entram, e por que,
-# em `golden.BASES`. Sao vinte e seis -- as tres primeiras bases dao relatorio, dossie e resumo, a
-# quarta e a quinta dao relatorio e resumo (o dossie da quarta tem empate de ordenacao e o da quinta
-# nao acrescenta alcance, os dois declarados la com o motivo).
+# em `golden.BASES`. Sao TRINTA -- as tres primeiras bases dao relatorio, dossie e resumo, e a quarta,
+# a quinta e a sexta dao relatorio e resumo (o dossie da quarta tem empate de ordenacao, o da quinta
+# nao acrescenta alcance e o da sexta repetiria texto de nivel ja comparado pelos outros dois; os tres
+# declarados la com o motivo medido).
 #
 # O RESUMO EXECUTIVO entrou aqui nesta rodada, e e a correcao do furo que a auditoria da PR #13 mediu:
 # `montar_documentos` gerava so `"relatorio"`, entao os catorze entregaveis do golden nao incluiam um
@@ -56,7 +57,7 @@ ENTREGAVEIS = tuple(f"{base.nome}-{documento}.{formato_}"
 # golden sem nada ficar vermelho se este numero nao existir: `documentos` e dado da base, e tirar
 # `"resumo"` de uma delas encolheria `ENTREGAVEIS` em silencio -- que foi exatamente como o resumo
 # ficou de fora por dois passos.
-RESUMOS_NO_GOLDEN = 10
+RESUMOS_NO_GOLDEN = 12
 
 # ------------------------------------------------------------------------------------------------
 # PISO 1: contagem minima de nos, por entregavel.
@@ -82,6 +83,11 @@ PISOS = {
     "pequena-resumo.docx": 14, "pequena-resumo.pdf": 20,
     "negocio-resumo.docx": 38, "negocio-resumo.pdf": 60,
     "categorias-resumo.docx": 45, "categorias-resumo.pdf": 66,
+    # A SEXTA BASE (analise por campo comum). Medido nesta rodada: 120/167 itens no relatorio e 40/72
+    # no resumo. Os pisos seguem a mesma folga das outras (~60% do medido): eles medem COLAPSO da
+    # leitura, nao variacao.
+    "nivel-relatorio.docx": 100, "nivel-relatorio.pdf": 140,
+    "nivel-resumo.docx": 25, "nivel-resumo.pdf": 45,
 }
 
 # ------------------------------------------------------------------------------------------------
@@ -565,6 +571,16 @@ FORA_DO_PINO_DE_ERA = {
         "agora prende o resumo daqui para a frente.")
        for base in ("vendas", "qualidade", "pequena", "negocio", "categorias")
        for formato_ in ("docx", "pdf")},
+    **{f"nivel-{documento}.{formato_}": (
+        "a sexta base entrou no passo 7, e ela e a unica `tipo: cruzamento` do golden: ate aqui nenhum "
+        "entregavel comparado passava por `nivel.level_reading`, `nivel.size_note`, "
+        "`nivel.within_reading` nem `nivel.level_labels`. Ela nao existia em 8a9a209, entao nao ha "
+        "digesto para comparar, e inventar um a partir deste head mediria este head contra ele mesmo. "
+        "O que prende o portugues de nivel contra a forma ANTERIOR a migracao do passo 7 e a grade "
+        "verbatim de tests/test_frases_do_nivel.py, mais este golden, gravado ANTES de nivel.py "
+        "passar a construir especificacao.")
+       for documento in ("relatorio", "resumo")
+       for formato_ in ("docx", "pdf")},
     **{f"categorias-relatorio.{formato_}": (
         "a quinta base entrou na PR #13, para alcancar os dois sitios de juncao que nenhuma das "
         "quatro imprime. Ela nao existia em 8a9a209, entao nao ha o que comparar; o antes/depois "
@@ -586,7 +602,7 @@ def _sem_pino_de_era(nomes) -> list[str]:
 
 # Quantos entregaveis cada metade da particao cobre, por IGUALDADE. Sem os numeros, a particao fecharia
 # igual com uma das metades vazia.
-PARTICAO_DO_PINO_DE_ERA = {"com_digesto": 14, "declarados_fora": 12}
+PARTICAO_DO_PINO_DE_ERA = {"com_digesto": 14, "declarados_fora": 16}
 
 
 def test_todo_entregavel_esta_no_pino_de_era_ou_declarado_fora():
@@ -836,8 +852,8 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
-    "formas_no_inventario": 42,   # tests/formato_sitios.py, derivado por `ast`
-    "formas_alcancadas": 24,      # medido pelo rastreio desta fixture, com as cinco bases
+    "formas_no_inventario": 41,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_alcancadas": 24,      # medido pelo rastreio desta fixture, com as seis bases
 }
 
 # O ALCANCE CAIU DE 26 PARA 24 NO PASSO 7, E A QUEDA E DO INSTRUMENTO E NAO DO DOCUMENTO. As duas
@@ -871,6 +887,16 @@ FORMAS_SEM_CASAS_LITERAIS = {
 #   com o passo 6 (catalogo):     25 de 41
 #   com a quinta base e o resumo: 26 de 41
 #   com o passo 7 (numero por especificacao): 24 de 42 -- veja FORMAS_SEM_CASAS_LITERAIS
+#   com a sexta base (analise por nivel):      25 de 42
+#   com nivel.py no catalogo (esta PR):        24 de 41 -- a MESMA migracao de camada da PR #18:
+#     `nivel._comma` devolve especificacao e quem escreve o numero e `mensagens._render_numero`, que
+#     ja esta no inventario e ja esta declarado em FORMAS_SEM_CASAS_LITERAIS como alcancado. O
+#     documento exercita a forma; o que saiu do inventario foi o SITIO, nao a escrita.
+# A forma que a SEXTA base acrescentou esta MEDIDA, e nao suposta: o rastreio foi rodado com as cinco
+# bases e com as seis, e a diferenca entre os dois conjuntos de formas alcancadas e exatamente uma --
+#   ('src/safe_analytics/nivel.py', '_comma', 'numero', '2', 'nao', '1')
+# o coeficiente de correlacao da analise por nivel (duas casas, sem agrupamento, com minimo de uma
+# casa), que nenhuma das cinco bases `tipo: arquivo` chegava a exercitar.
 # A forma que ENTROU com esta rodada esta medida, e nao suposta -- a diferenca entre os dois conjuntos
 # de formas alcancadas, rodado nos dois heads, e exatamente uma:
 #   ('src/safe_analytics/negocio.py', '_pct', 'percentual', 'digits=1', 'sim', '-')

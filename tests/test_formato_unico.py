@@ -705,11 +705,12 @@ def test_as_duas_implementacoes_do_modulo_existem_e_so_elas_ficam_fora():
 PARTICAO_MEDIDA = {
     # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais eram os doze arquivos novos de
     # golden (os dez resumos executivos e os dois entregaveis da quinta base) e o roteiro do oraculo
-    # de saida da tela. O 211o entrou nesta PR: `tests/test_regeneracao_do_resumo.py`, o eixo da
-    # regeneracao sob a versao nova das regras de negocio.
-    "universo": 211,   # git ls-files, tudo que esta versionado
+    # de saida da tela. 211 na PR #18 (`tests/test_regeneracao_do_resumo.py`). Os CINCO desta PR sao
+    # os quatro goldens da sexta base (a analise por campo comum) mais `tests/test_frases_do_nivel.py`,
+    # a grade verbatim dela -- os cinco entram em FORA_DA_VARREDURA, nas familias que ja existiam.
+    "universo": 216,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 129,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 134,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -736,12 +737,13 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 60, "sim",
+    ("tests/*.py", 61, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
-     "de falsificacao escritas dentro. Nao vai para o cliente. O 60o entrou nesta PR: "
-     "`tests/test_regeneracao_do_resumo.py`, que REGERA uma analise na forma anterior e compara o "
-     "resumo byte a byte -- ele chama `formato` de proposito, pela conversao de volta a forma antiga.",
+     "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou nesta PR: "
+     "`tests/test_frases_do_nivel.py`, a grade verbatim da analise por nivel -- ela carrega o numero "
+     "formatado em portugues DENTRO das frases congeladas, que e exatamente o que ela existe para "
+     "prender.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
@@ -757,10 +759,11 @@ FORA_DA_VARREDURA = (
      "carrega convencao de locale nenhuma, e nao poderia -- o parser rejeita formatacao embutida, e e "
      "esse o aceite (i) do passo 6.",
      "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato"),
-    ("tests/golden/*.txt", 26, "sim",
-     "o golden dos vinte e seis entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
+    ("tests/golden/*.txt", 30, "sim",
+     "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
-     "quando os dez resumos executivos e os dois entregaveis da quinta base entraram.",
+     "quando os dez resumos executivos e os dois entregaveis da quinta base entraram; os quatro "
+     "ultimos sao os da sexta base, a analise por campo comum, nesta PR.",
      "nao sai: o golden e feito do texto que se quer prender"),
     ("frontend/prova/*.mjs", 1, "nao",
      "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "
@@ -1134,10 +1137,13 @@ SITIOS_SEM_MILHAR = {
     "evidence.py": 4,
     "ficha.py": 1,
     "joins.py": 1,
-    "nivel.py": 2,
+    # 2 -> 1 na PR A2: `nivel._comma` deixou de chamar `formato.numero` (ele devolve ESPECIFICACAO, e
+    # a escolha de agrupamento foi junto, para a linha de `ESPECIFICACOES_SEM_MILHAR` logo abaixo). O
+    # que sobra em `nivel.py` e o `preview_level`, que formata o percentual da previa da tela.
+    "nivel.py": 1,
     "report.py": 7,
 }
-TOTAL_SEM_MILHAR = 21
+TOTAL_SEM_MILHAR = 20
 
 # As ESPECIFICACOES que gravam "este numero nao agrupa", medidas. Cada uma reproduz uma forma de
 # 5754e46 que escrevia o numero com `str()` ou com f-string sem agrupamento:
@@ -1145,9 +1151,15 @@ TOTAL_SEM_MILHAR = 21
 #               incompletos (`{period['linhas_excluidas']}`, `{len(...)}`) e o ANO do rotulo de mes;
 #   report.py:  o ANO das duas pontas da janela do periodo;
 #   sigilo.py:  o minimo de grupo e o total de linhas ocultadas da nota de protecao (`{minimum}` e
-#               `{total}` na forma antiga).
-ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "report.py": 2, "sigilo.py": 2}
-TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 8
+#               `{total}` na forma antiga);
+#   nivel.py:   as QUATRO da analise por nivel, que entraram na PR A2 -- `_comma` (o coeficiente, que
+#               reproduz `str(round(v, 2))`, sem agrupamento e com uma casa no minimo) e as tres
+#               contagens de lugares do `o_que` (`{count}`, `{places}` e `{MIN_RANK_RECORDS}`, que
+#               eram `str(int)` na forma antiga). As DUAS linhas se movem juntas: a de cima perdeu um
+#               sitio de FORMATACAO e esta ganhou quatro de ESPECIFICACAO, e a unidade de cada uma
+#               esta escrita no nome.
+ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "nivel.py": 4, "report.py": 2, "sigilo.py": 2}
+TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 12
 
 
 def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dict[str, int]:
@@ -1237,7 +1249,9 @@ def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
             if any(palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant)
                    and palavra.value.value is False for palavra in no.keywords):
                 por_nome += 1
-    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 29, (
+    # 29 -> 32 na PR A2: a analise por nivel ganhou quatro especificacoes sem agrupamento e perdeu um
+    # sitio de formatacao, e o saldo por NOME de funcao e +3.
+    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 32, (
         f"a contagem por NOME de funcao deu {por_nome} e as duas familias somam "
         f"{TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}. Se elas nao fecham, ha uma terceira "
         "familia (outro modulo com uma funcao de mesmo nome) que ninguem declarou."

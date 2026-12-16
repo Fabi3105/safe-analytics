@@ -35,6 +35,7 @@ from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemp
 
 from . import formato
 from . import mensagens
+from . import nivel as modulo_nivel
 from . import sigilo
 from .mensagens import t
 from .acompanhamento import change, target_status, target_text, value_of
@@ -769,8 +770,17 @@ def _summary_items(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple
             # `nome` AUSENTE cai no texto do catalogo; `nome` vazio continua vazio, como em 5754e46
             # (`nivel.get("nome", "campo comum")` so devolve o padrao quando a chave nao existe).
             dado_campo=(nivel["nome"] if "nome" in nivel else t("resumo.base.campo_comum", idioma)),
-            dado_apelidos=", ".join(f["apelido"] for f in nivel.get("fontes", [])),
-            dado_aviso=doc["aviso_nivel"])))
+            # OS APELIDOS SAO JUNTADOS POR CHAVE DE CATALOGO (`lista.separador`), e nao por `", "`
+            # escrito aqui. Ate `0def2ee` este era o ultimo sitio de juncao declarado do recorte, e a
+            # declaracao dizia que ele sairia "no passo 7, junto com a decisao do dono sobre a analise
+            # por nivel; a condicao e `nivel.py` passar a construir especificacao". E esta PR.
+            msg_apelidos=mensagens.render(
+                mensagens.juncao([f["apelido"] for f in nivel.get("fontes", [])]), idioma),
+            # E O AVISO DE TAMANHO VEM DO CATALOGO, nao do campo GRAVADO. `doc["aviso_nivel"]` continua
+            # no cofre (a tela o le) e continua sendo a CONDICAO desta linha existir, mas o texto
+            # impresso e reconstruido da MESMA funcao que o gravou -- uma fonte so para a escolha de
+            # "nome do campo ou a palavra padrao", que e o que `nivel.aviso_de_tamanho` decide.
+            msg_aviso=mensagens.render(modulo_nivel.aviso_de_tamanho(nivel), idioma))))
     if doc.get("sigilo"):
         # A nota de sigilo JA VEM RENDERIZADA, e desde o passo 7 ela vem do catalogo: quem a escreve e
         # `sigilo.protect_view`, com o idioma que o servico passa, porque e la que o total de linhas
