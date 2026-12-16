@@ -420,15 +420,31 @@ FORMAS_DE_NUMERO = ("numero", "percentual")
 def _numero_puro(valor):
     """O valor como numero do PYTHON, e nao do motor de calculo. `bool` e texto estouram.
 
-    POR QUE A CONVERSAO EXISTE: a especificacao vai para o JSON do cofre, e metade dos valores chega
-    de `scipy`/`statistics` como `numpy.float64` e de consultas como `numpy.int64`. `numpy.float64` e
-    subclasse de `float` e passaria no `json`; `numpy.int64` NAO e subclasse de `int` e estouraria na
-    gravacao -- calado ate a primeira analise com aquele ramo. Antes do passo 7 isso nao acontecia
-    porque o numero virava string antes de ser gravado.
+    POR QUE A CONVERSAO EXISTE, pelo mecanismo MEDIDO -- a primeira versao deste docstring narrava
+    outro, e a auditoria da PR #18 o corrigiu. Ela dizia que `numpy.int64` "estouraria na gravacao,
+    calado ate a primeira analise com aquele ramo". NAO estouraria: `vault.write_json` serializa com
+    `json.dumps(..., default=str)`, entao um `numpy.int64` seria gravado CALADO COMO STRING
+    (`{"numero": "1400"}`), e o estouro so viria na LEITURA, em `_render_numero`, que recusa valor que
+    nao e numero. O passo errado do caminho estava escrito; a conversao continua necessaria e correta,
+    e agora pelo motivo certo: ela e o que impede uma analise de ser gravada num estado que so quebra
+    quando alguem for abrir o documento.
+
+    `numpy.float64` nao tem esse problema -- e subclasse de `float` e o `json` o escreve como numero --,
+    e e o tipo que de fato chega: medido na geracao do golden, 157 chamadas, `int` 133, `float` 19 e
+    `numpy.float64` 5.
 
     `bool` estoura porque `True` e `1` para toda aritmetica do Python, e um indicador que virasse
     `True` por acidente imprimiria `1` com cara de numero certo. Texto estoura porque `float("12")`
     funciona: aceitar string transformaria "numero entra como numero" numa frase.
+
+    LACUNA DECLARADA, com o numero e a condicao de saida: a guarda de booleano conhece o `bool` DO
+    PYTHON e mais nada. `numpy.bool_` nao e subclasse dele e atravessa, virando `1.0`. Isso e
+    propriedade da CONFIGURACAO desta guarda (`isinstance(valor, (bool, str, bytes))`), e nao do
+    objeto: nenhum caminho do produto entrega booleano aqui hoje -- medido nos dois angulos, 270 sitios
+    construtores sem nenhum argumento sintaticamente booleano e 157 chamadas na geracao do golden sem
+    nenhum tipo booleano. A condicao de saida e um sitio construtor passar expressao booleana, e ela
+    ACENDE: `tests/test_catalogo_do_resumo.py::test_a_guarda_de_booleano_so_conhece_o_bool_do_python`
+    reprova nomeando o sitio no dia em que o primeiro aparecer.
     """
     if isinstance(valor, (bool, str, bytes)):
         raise ValueError(f"Especificação de número com valor que não é número: {valor!r}")

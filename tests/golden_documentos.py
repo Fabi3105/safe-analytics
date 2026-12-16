@@ -346,31 +346,49 @@ BASES = (
 )
 
 
-def montar_documentos(raiz: Path) -> dict[str, Path]:
-    """Gera os quatro entregaveis para cada base. Devolve {nome do golden: arquivo no disco}.
+def construir_analise(raiz: Path, base: "Base"):
+    """A analise de UMA base do golden, pelo caminho do produto. Devolve `(service, id, pasta)`.
+
+    POR QUE ISTO E UMA FUNCAO, e nao o corpo do laco de `montar_documentos`: desde o passo 7 ha DOIS
+    consumidores desta construcao -- o golden, que compara os entregaveis dela com os bytes gravados, e
+    a testemunha de regeneracao, que precisa da MESMA analise para poder comparar o documento regerado
+    com o golden COMMITADO. Dois caminhos de construcao, ainda que iguais no dia em que sao escritos,
+    deixariam a testemunha comparar o documento de uma analise com o golden de outra -- e ai ela
+    reprovaria por diferenca de construcao, nao de regeneracao, e a pessoa seguinte afrouxaria a
+    comparacao em vez de consertar a duplicacao.
 
     O relogio tem de estar congelado ANTES desta chamada: a hora entra no documento.
     """
     from safe_analytics.service import Service
     from safe_analytics.vault import Vault
 
+    pasta = raiz / base.nome
+    pasta.mkdir(parents=True, exist_ok=True)
+    service = Service(pasta / "drive" / "workspace")
+    service.vault = Vault.create(service.workspace, FRASE)
+    if base.identificacao:
+        service.save_identity(dict(base.identificacao))
+    fonte = base.construir(pasta / "base.csv")
+    doc = service.create(base.nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)}, base.mascaras)
+    if doc.get("focos"):
+        service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
+    for pergunta in base.perguntas:
+        # A pergunta salva e o que leva o tamanho de efeito ao relatorio: `report._evidence_line`
+        # so e chamado para investigacao guardada com `no_relatorio`.
+        service.ask(doc["id"], pergunta)
+    service.generate_dossier(doc["id"])
+    return service, doc["id"], pasta
+
+
+def montar_documentos(raiz: Path) -> dict[str, Path]:
+    """Gera os quatro entregaveis para cada base. Devolve {nome do golden: arquivo no disco}.
+
+    O relogio tem de estar congelado ANTES desta chamada: a hora entra no documento.
+    """
     arquivos: dict[str, Path] = {}
     for base in BASES:
-        pasta = raiz / base.nome
-        pasta.mkdir(parents=True, exist_ok=True)
-        service = Service(pasta / "drive" / "workspace")
-        service.vault = Vault.create(service.workspace, FRASE)
-        if base.identificacao:
-            service.save_identity(dict(base.identificacao))
-        fonte = base.construir(pasta / "base.csv")
-        doc = service.create(base.nome.capitalize(), {"tipo": "arquivo", "caminho": str(fonte)}, base.mascaras)
-        if doc.get("focos"):
-            service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
-        for pergunta in base.perguntas:
-            # A pergunta salva e o que leva o tamanho de efeito ao relatorio: `report._evidence_line`
-            # so e chamado para investigacao guardada com `no_relatorio`.
-            service.ask(doc["id"], pergunta)
-        service.generate_dossier(doc["id"])
+        service, analise, pasta = construir_analise(raiz, base)
+        doc = {"id": analise}
         destino = pasta / "saida"
         destino.mkdir()
         for formato in ("docx", "pdf"):

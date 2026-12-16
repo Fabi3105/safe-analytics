@@ -12,9 +12,35 @@ provas diferentes e so a segunda toca a decisao do dono:
     Ler o gravado velho nao diz nada sobre o que sai dessa reescrita.
 
 A DECISAO DO DONO E QUE DOSSIE GRAVADO NAO SE REESCREVE. Entao a reescrita tem de ser invisivel no
-que o cliente ja recebeu: a analise na forma anterior, regerada sob a versao nova, tem de render o
-MESMO resumo, byte a byte, nos dois formatos. Se um pedaco mudar, esta prova reprova NOMEANDO o no,
-o formato e os dois textos.
+que o cliente ja recebeu.
+
+================================================================================================
+O CONSERTO DA RODADA 1 DA AUDITORIA DA PR #18: A ANCORA SAI DO GIT, E NAO DO CODIGO DE HOJE
+================================================================================================
+
+A PRIMEIRA VERSAO DESTA TESTEMUNHA PASSAVA A VAZIO, e a auditoria mediu em que classe. Ela montava o
+lado "forma de `81b789b`" chamando `_achatar`, que renderiza a especificacao com o MESMO
+`mensagens.render` que o teste depois exercita -- entao o byte a byte comparava DOIS CAMINHOS DE
+LEITURA no mesmo head, a string sintetizada contra a especificacao renderizada, e os dois passavam pelo
+mesmo escritor de numero. Defeito no escritor entrava nos dois lados e se cancelava: com a porta da
+especificacao desrespeitando o `milhar` gravado (`2024` virando `2.024`), com as `casas` erradas, e ate
+com a convencao do proprio portugues derivando, ela ficava VERDE.
+
+E A MESMA CLASSE QUE JA CUSTOU UMA RODADA NA PR #11: prova certificando o comportamento NOVO como se
+fosse o antigo. Testemunha que passa a vazio e pior que testemunha nenhuma, porque e citada como prova.
+
+ENTAO O LADO ANTIGO DA COMPARACAO VEM DE BYTES COMMITADOS, lidos do blob do git em `81b789b` -- nunca
+de nada que o codigo de hoje sintetize. O golden dos entregaveis e a UNICA ancora a `81b789b` que o
+projeto tem, e e ela que entra aqui: a analise e construida pelo MESMO caminho do golden
+(`golden.construir_analise`, uma funcao so para os dois consumidores), posta na forma de `81b789b`,
+REGERADA, e o resumo que sai e comparado com o `.txt` que `81b789b` commitou. Nenhum caminho da
+comparacao passa duas vezes pelo mesmo render.
+
+MEDIDO ANTES DE CONSERTAR: nenhuma outra testemunha da suite exercita um cofre na versao 8 lido sob a
+versao 9. `BUSINESS_VERSION` so e mencionado neste arquivo; o golden constroi tudo do zero, ja na
+versao corrente; e a fixture de `0.22` (`tests/fixtures/dossie_0_22_0.json`) e um DOSSIE DE AUDITORIA,
+sem `negocio` e sem `conclusoes` -- medido pelas chaves de topo dela. Entao este caminho nao tem
+nenhuma outra prova, e a testemunha e consertada em vez de removida.
 
 O QUE ELA NAO E. Ela nao mede o texto EM INGLES -- o ingles e a PR C, e `IDIOMAS_DISPONIVEIS`
 continua `("pt-BR",)` ate la. Ela mede que a mudanca de FORMA do que e gravado nao vazou para o texto
@@ -25,12 +51,37 @@ Base sintetica, gerada pelo proprio teste, relogio congelado, em pasta descartav
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
 
 import golden_documentos as golden
 from safe_analytics import mensagens, negocio
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+# O COMMIT QUE E A ANCORA: aquele cujo golden e o estado "antes" de todo o passo 7. Escrito aqui
+# porque e o que o teste AFIRMA -- a prova e sobre AQUELE commit, e nao sobre "o anterior", que muda
+# de significado a cada rebase.
+#
+# ELE NAO E A BASE DA PR, e a distincao importa: a base se move (a PR #15 entrou na `main` entre a
+# auditoria e esta rodada), e o intervalo do portao de segredo acompanha. O golden, nao: a PR #15 nao
+# tocou nenhum dos 26 arquivos, e por isso o estado "antes" do passo 7 continua sendo este commit.
+# `test_a_ancora_e_o_golden_commitado_e_nao_o_arquivo_do_disco` mede as duas coisas -- que o commit
+# e alcancavel a partir do head, e que o blob dele bate com o disco de hoje.
+COMMIT_DA_ANCORA = "81b789b"
+
+# A BASE DO GOLDEN que esta testemunha regenera, e por que ela. MEDIDO pelo pseudo-idioma com convencao
+# distinta: o resumo de `negocio` e o unico dos cinco que imprime numero gravado COM separador de
+# milhar (`2.214,4`, a inclinacao de Theil-Sen) -- os outros quatro so trazem numero de uma a duas
+# casas, em que o agrupamento nem aparece. Como o defeito que esta prova tem de pegar e justamente o
+# escritor de numero desrespeitando o `milhar` gravado, a base sensivel e esta.
+#
+# UMA BASE, E NAO AS CINCO, com o custo medido: cada base do golden leva de 30 a 60 segundos para
+# construir, e a regeneracao dobra isso. As outras quatro acrescentariam tempo sem acrescentar classe
+# de numero -- e quem cobre as cinco byte a byte e o proprio golden, que o diff desta PR nao toca.
+BASE_DA_ANCORA = "negocio"
 
 # A versao que o `negocio` da FIXTURE declara. E `BUSINESS_VERSION - 1` de proposito, e nao um numero
 # escrito: e assim que ela continua sendo "uma analise gravada pela regra ANTERIOR" em qualquer
@@ -40,13 +91,41 @@ from safe_analytics import mensagens, negocio
 VERSAO_GRAVADA = negocio.BUSINESS_VERSION - 1
 
 # A FORMA DO NUMERO dentro dos `args` GRAVADOS, depois da regeneracao. ESTA LINHA E A INVERSAO: o
-# commit anterior desta PR declarava `"string"` -- o numero era gravado ja formatado em portugues
-# (`"2.214,4"`) -- e ficava verde na `main`. Agora a regeneracao grava ESPECIFICACAO, e e por isso que
-# a igualdade byte a byte abaixo passou a medir alguma coisa: ela compara um resumo lido pela porta de
-# tras (string gravada) com um resumo lido da forma nova, e os dois tem de sair identicos.
+# primeiro commit desta PR declarava `"string"` -- o numero era gravado ja formatado em portugues
+# (`"2.214,4"`) -- e ficava verde na `main`.
 FORMA_DO_NUMERO_GRAVADO = "especificacao"
 
 CAMPOS = ("titulo", "o_que", "por_que", "acao", "limite")
+
+
+def _base_do_golden() -> golden.Base:
+    """A `Base` do golden que esta testemunha usa, buscada por nome na tabela do golden.
+
+    Por nome e nao por indice: base nova na frente da tabela trocaria a base desta prova em silencio.
+    """
+    achada = next((base for base in golden.BASES if base.nome == BASE_DA_ANCORA), None)
+    assert achada is not None, (
+        f"a base {BASE_DA_ANCORA!r} saiu da tabela do golden; esta testemunha perdeu a ancora"
+    )
+    assert "resumo" in achada.documentos, (
+        f"a base {BASE_DA_ANCORA!r} deixou de ter o resumo entre os entregaveis do golden"
+    )
+    return achada
+
+
+def _golden_commitado(nome: str) -> list[str]:
+    """A sequencia de texto do golden COMO ELA FOI COMMITADA na ancora, lida do blob do git.
+
+    NAO e `golden.ler`, e a diferenca e o conserto desta rodada: `golden.ler` abre o arquivo no DISCO,
+    isto e, na arvore de hoje. Aqui a leitura e do OBJETO do git naquele commit -- bytes que ninguem
+    nesta arvore pode ter produzido. Se alguem regravar o golden no disco, esta prova continua medindo
+    contra o commit, e a divergencia aparece.
+    """
+    bruto = subprocess.run(
+        ["git", "-C", str(RAIZ), "show", f"{COMMIT_DA_ANCORA}:tests/golden/{nome}.txt"],
+        check=True, capture_output=True).stdout.decode("utf-8")
+    linhas = golden.QUEBRA_DE_LINHA.split(bruto)
+    return linhas[:-1] if linhas and linhas[-1] == "" else linhas
 
 
 def _forma_do_numero(valor) -> str:
@@ -95,37 +174,43 @@ def _resumo(service, analysis_id: str, destino: Path, marca: str) -> dict[str, l
     return saida
 
 
-@pytest.fixture
-def analise_na_forma_anterior(tmp_path, monkeypatch):
-    """Uma analise cujo `negocio` esta na forma GRAVADA pela regra anterior, pronta para regenerar.
+@pytest.fixture(scope="module")
+def regenerada(tmp_path_factory):
+    """A analise do golden posta na forma de `81b789b`, REGERADA, com o resumo que saiu disso.
 
     Duas coisas a fazem "anterior", e as duas sao necessarias:
 
       1. `negocio["versao"]` e `BUSINESS_VERSION - 1`, que e o que faz `service._execute` considerar a
          leitura DESATUALIZADA e chamar `_update_business` na proxima atualizacao;
-      2. toda folha `num_*` dos `args` esta na forma de `81b789b` -- STRING ja formatada em portugues
-         --, convertida pela renderizacao em `pt-BR` do que estiver gravado. Enquanto o numero for
-         gravado como string, a conversao e identidade e nao muda nada; depois do conserto, ela desfaz
-         a especificacao e devolve o cofre ao estado de `81b789b`.
+      2. toda folha `num_*` dos `args` esta na forma de `81b789b` -- STRING ja formatada em portugues.
 
-    A base e sintetica e a pasta e descartavel.
+    A construcao e a do GOLDEN (`golden.construir_analise`), e nao uma montagem propria: so assim o
+    resumo que sai daqui pode ser comparado com o `.txt` que `81b789b` commitou.
+
+    Cara: de modulo. A base e sintetica e a pasta e descartavel.
     """
-    from safe_analytics.service import Service
-    from safe_analytics.vault import Vault
+    from _pytest.monkeypatch import MonkeyPatch
 
-    golden.congelar(monkeypatch)
-    service = Service(tmp_path / "drive" / "workspace")
-    service.vault = Vault.create(service.workspace, golden.FRASE)
-    fonte = golden.base_negocio(tmp_path / "base.csv")
-    doc = service.create("Negocio", {"tipo": "arquivo", "caminho": str(fonte)}, {})
-    interno = service._load(doc["id"])
-    convertidas = _reescrever_na_forma_anterior(interno)
-    interno["negocio"]["versao"] = VERSAO_GRAVADA
-    service._save(interno)
+    patch = MonkeyPatch()
+    raiz = tmp_path_factory.mktemp("regeneracao")
+    golden.congelar(patch)
+    service, analise, pasta = golden.construir_analise(raiz, _base_do_golden())
     try:
-        yield service, doc["id"], tmp_path, convertidas
+        interno = service._load(analise)
+        convertidas = _reescrever_na_forma_anterior(interno)
+        interno["negocio"]["versao"] = VERSAO_GRAVADA
+        service._save(interno)
+        antes_doc = service._load(analise)
+
+        service.refresh(analise)
+
+        depois_doc = service._load(analise)
+        saida = _resumo(service, analise, pasta / "regerado", "regerado")
+        yield {"antes": antes_doc, "depois": depois_doc, "resumo": saida,
+               "convertidas": convertidas}
     finally:
         service.shutdown()
+        patch.undo()
 
 
 def _reescrever_na_forma_anterior(doc: dict) -> int:
@@ -147,9 +232,13 @@ def _achatar(spec) -> int:
     """Troca cada folha `num_*` que for ESPECIFICACAO pelo texto dela em `pt-BR`, no lugar.
 
     A deteccao e pela ESTRUTURA e nao por uma constante do modulo: especificacao de mensagem tem
-    `chave`, juncao tem `itens`, e o que nao tem nenhum dos dois e numero. Assim esta funcao atravessa
-    o commit que cria a forma nova sem precisar ser reescrita junto -- antes dele ela nao acha nada e
-    e identidade, que e exatamente o estado que a caracterizacao afirma.
+    `chave`, juncao tem `itens`, e o que nao tem nenhum dos dois e numero.
+
+    ESTA FUNCAO MONTA O ESTADO DE ENTRADA, E NAO O LADO ANTIGO DA COMPARACAO -- e essa distincao e o
+    conserto da rodada 1. Ela chama `mensagens.render`, entao o que ela produz carrega qualquer defeito
+    que o escritor de numero tenha; por isso ela NAO pode ser a referencia de nada. A referencia e o
+    blob do git (`_golden_commitado`). O que ela produz e so o cofre na forma antiga, que a regeneracao
+    vai reescrever de qualquer maneira -- e a guarda de premissa conta quantas folhas ela desfez.
     """
     convertidas = 0
     if isinstance(spec, dict) and "itens" in spec:
@@ -170,85 +259,125 @@ def _achatar(spec) -> int:
     return convertidas
 
 
-def test_a_fixture_esta_mesmo_na_forma_anterior(analise_na_forma_anterior):
+def test_a_ancora_e_o_golden_commitado_e_nao_o_arquivo_do_disco():
+    """GUARDA DE PREMISSA DA ANCORA: o blob tem de existir e tem de ter conteudo de documento.
+
+    Motivo esperado, se falhar: o commit da ancora nao e mais alcancavel (branch recriada, historico
+    reescrito) ou o nome do golden mudou. Nos dois casos a comparacao abaixo nao estaria medindo contra
+    `81b789b` coisa nenhuma, e precisa parar em vez de passar.
+
+    E O BLOB TEM DE BATER COM O DISCO, nesta arvore: a PR nao regrava golden nenhum, e esse e o aceite
+    (b). Se um dia regravar, a igualdade aqui reprova NOMEANDO -- e e essa a diferenca entre ler do
+    commit e ler do disco.
+    """
+    # A ANCORA TEM DE SER ALCANCAVEL a partir do head. Sem isto, um rebase sobre historico reescrito
+    # deixaria `git show` falhar -- o que reprovaria, mas por erro de processo -- ou, pior, resolveria
+    # para outro objeto. Aqui a ancestralidade e afirmada em voz alta, pelo proprio git.
+    ancestral = subprocess.run(
+        ["git", "-C", str(RAIZ), "merge-base", "--is-ancestor", COMMIT_DA_ANCORA, "HEAD"])
+    assert ancestral.returncode == 0, (
+        f"{COMMIT_DA_ANCORA} nao e ancestral do head: a ancora desta prova nao esta no historico desta "
+        "branch, e a comparacao abaixo nao mede o estado anterior ao passo 7."
+    )
+    for formato_ in ("docx", "pdf"):
+        nome = f"{BASE_DA_ANCORA}-resumo.{formato_}"
+        do_commit = _golden_commitado(nome)
+        assert len(do_commit) >= 40, (
+            f"{nome}: o golden commitado em {COMMIT_DA_ANCORA} tem {len(do_commit)} linha(s); abaixo "
+            "disso o documento ou o extrator colapsou, e a comparacao concordaria com quase tudo"
+        )
+        assert any("Resumo executivo" in linha for linha in do_commit), (
+            f"{nome}: o golden commitado nao tem o titulo do resumo; ele nao e o que esta prova pensa"
+        )
+        assert do_commit == golden.ler(nome), (
+            f"{nome}: o golden do DISCO divergiu do commitado em {COMMIT_DA_ANCORA}. Esta PR nao "
+            "regrava golden; se a regravacao foi intencional, ela e mudanca em portugues e tem de "
+            "estar no corpo da PR."
+        )
+
+
+def test_a_fixture_esta_mesmo_na_forma_anterior(regenerada):
     """GUARDA DE PREMISSA, e ela vem primeiro: fixture que nao esta na forma anterior prova nada.
 
     Motivo esperado, se falhar: ou a conversao parou de achar o numero gravado, ou `negocio` deixou de
     carregar o campo `versao`. Nos dois casos a prova seguinte ficaria verde por nao haver o que
     regenerar -- que e a forma mais barata de uma prova de regeneracao mentir.
     """
-    service, analysis_id, _raiz, convertidas = analise_na_forma_anterior
-    doc = service._load(analysis_id)
+    doc = regenerada["antes"]
     assert doc["negocio"]["versao"] == VERSAO_GRAVADA != negocio.BUSINESS_VERSION, (
         "a fixture nao esta marcada como gravada pela regra anterior"
     )
     # A CONVERSAO FEZ ALGUMA COISA. Enquanto o produto gravava string, ela era identidade e este
-    # numero era zero -- era o estado que a caracterizacao do commit anterior afirmava. Com o conserto
-    # dentro, ela desfaz a especificacao de verdade, e zero aqui significaria que a fixture nao esta na
-    # forma anterior coisa nenhuma: ela seria uma analise ATUAL, e a prova seguinte ficaria verde sem
-    # comparar forma nenhuma.
-    assert convertidas >= 8, (
-        f"a conversao para a forma de 81b789b desfez {convertidas} especificacao(oes) de numero. Com "
-        "o numero gravado como especificacao, ela tem de desfazer todas -- se ela desfaz zero, ou o "
-        "produto voltou a gravar string, ou a conversao parou de achar."
+    # numero era zero. Zero aqui significaria que a fixture nao esta na forma anterior coisa nenhuma:
+    # ela seria uma analise ATUAL, e a prova seguinte ficaria verde sem comparar forma nenhuma.
+    assert regenerada["convertidas"] >= 8, (
+        f"a conversao para a forma de {COMMIT_DA_ANCORA} desfez {regenerada['convertidas']} "
+        "especificacao(oes) de numero. Com o numero gravado como especificacao, ela tem de desfazer "
+        "todas -- se desfaz zero, ou o produto voltou a gravar string, ou a conversao parou de achar."
     )
     folhas = _folhas_de_numero(doc)
     assert len(folhas) >= 8, (
-        f"so {len(folhas)} folha(s) `num_*` gravada(s) na fixture; a base sintetica deixou de levar "
+        f"so {len(folhas)} folha(s) `num_*` gravada(s) na fixture; a base do golden deixou de levar "
         "conclusao numerica, e a prova de regeneracao nao teria o que comparar"
     )
     fora = [(onde, nome, valor) for onde, nome, valor in folhas if not isinstance(valor, str)]
-    assert not fora, f"folha(s) `num_*` que nao voltaram a forma de 81b789b: {fora[:5]}"
+    assert not fora, f"folha(s) `num_*` que nao voltaram a forma de {COMMIT_DA_ANCORA}: {fora[:5]}"
 
 
-def test_a_regeneracao_sob_a_versao_nova_nao_muda_um_byte_do_resumo(analise_na_forma_anterior):
-    """O EIXO: analise na forma anterior, REGERADA, com o resumo byte a byte igual ao de antes.
+def test_a_regeneracao_aconteceu_e_a_versao_dos_dados_nao_subiu(regenerada):
+    """GUARDA DE PREMISSA: sem regeneracao, a igualdade abaixo seria igualdade de nada.
 
-    Motivo esperado, se falhar: a regra nova escreve texto diferente da antiga para o mesmo dado. O
-    erro aponta o formato, a posicao do no e os dois textos -- e e ai que se decide se a mudanca foi
-    intencional (e vai para a secao "Mudancas em portugues" do corpo da PR) ou se e regressao.
+    Motivo esperado, se falhar: `_execute` parou de enxergar a leitura como desatualizada, ou passou a
+    regravar o resultado. A versao dos DADOS aparece no resumo, dentro de `resumo.hash_da_fonte`, entao
+    uma versao nova mudaria um no por motivo do INSTRUMENTO e nao do produto.
     """
-    service, analysis_id, raiz, _convertidas = analise_na_forma_anterior
-    antes_doc = service._load(analysis_id)
-    antes_texto = _texto_gravado(antes_doc)
-    antes = _resumo(service, analysis_id, raiz / "antes", "antes")
-
-    service.refresh(analysis_id)
-
-    depois_doc = service._load(analysis_id)
-    depois = _resumo(service, analysis_id, raiz / "depois", "depois")
-
-    # A REGENERACAO ACONTECEU DE FATO: sem isto a igualdade abaixo seria igualdade de nada.
-    assert depois_doc["negocio"]["versao"] == negocio.BUSINESS_VERSION, (
-        f"`negocio` continuou na versao {depois_doc['negocio']['versao']}: a atualizacao nao "
-        "regenerou a leitura, e esta prova nao mediu regeneracao nenhuma"
+    antes, depois = regenerada["antes"], regenerada["depois"]
+    assert depois["negocio"]["versao"] == negocio.BUSINESS_VERSION, (
+        f"`negocio` continuou na versao {depois['negocio']['versao']}: a atualizacao nao regenerou a "
+        "leitura, e esta prova nao mediu regeneracao nenhuma"
     )
-    # E A VERSAO DOS DADOS NAO SUBIU. Ela aparece no resumo, dentro de `resumo.hash_da_fonte`, entao
-    # uma versao nova mudaria um no por motivo do INSTRUMENTO e nao do produto. Com os mesmos dados e
-    # os mesmos paineis, `_execute` nao regrava o resultado -- e e isto que se afirma aqui, em vez de
-    # se supor.
-    assert depois_doc["resultado"]["versao"] == antes_doc["resultado"]["versao"], (
+    assert depois["resultado"]["versao"] == antes["resultado"]["versao"], (
         "a versao dos dados subiu na atualizacao; a comparacao passaria a ter um no diferente por "
         "construcao, e a prova precisaria de outro desenho"
     )
 
-    for formato_ in ("docx", "pdf"):
-        anteriores, atuais = antes[formato_], depois[formato_]
-        assert len(anteriores) == len(atuais), (
-            f"resumo.{formato_}: o resumo regerado tem {len(atuais)} no(s) e o anterior tem "
-            f"{len(anteriores)}"
-        )
-        diferentes = [(posicao, a, b) for posicao, (a, b) in enumerate(zip(anteriores, atuais))
-                      if a != b]
-        assert not diferentes, (
-            f"resumo.{formato_}: a regeneracao mudou {len(diferentes)} no(s) do resumo:\n"
-            + "".join(f"  no {posicao}:\n    antes : {a!r}\n    depois: {b!r}\n"
-                      for posicao, a, b in diferentes[:10])
-        )
 
-    # E O TEXTO GRAVADO tambem e byte a byte: ele e o que a porta de tras entrega a uma analise sem
-    # irmao, e mudar o texto gravado mudaria o resumo de quem nao regenerar.
-    depois_texto = _texto_gravado(depois_doc)
+@pytest.mark.parametrize("formato_", ("docx", "pdf"))
+def test_o_resumo_regerado_e_identico_ao_golden_commitado_na_ancora(regenerada, formato_):
+    """O EIXO: a analise na forma anterior, REGERADA, contra os BYTES QUE `81b789b` COMMITOU.
+
+    Um lado vem do git; o outro, do produto de hoje. Nenhum caminho passa duas vezes pelo mesmo
+    render, e por isso defeito no escritor de numero nao se cancela: ele aparece como no diferente.
+
+    Motivo esperado, se falhar: ou a regra nova escreve texto diferente da antiga para o mesmo dado, ou
+    o escritor de numero deixou de honrar o que esta gravado (o `milhar`, as `casas`, a convencao). O
+    erro aponta a posicao do no e os dois textos -- e e ai que se decide se a mudanca foi intencional (e
+    vai para a secao "Mudancas em portugues" do corpo da PR) ou se e regressao.
+    """
+    esperado = _golden_commitado(f"{BASE_DA_ANCORA}-resumo.{formato_}")
+    atual = regenerada["resumo"][formato_]
+    assert len(esperado) == len(atual), (
+        f"resumo.{formato_}: o resumo regerado tem {len(atual)} no(s) e o golden de "
+        f"{COMMIT_DA_ANCORA} tem {len(esperado)}"
+    )
+    diferentes = [(posicao, a, b) for posicao, (a, b) in enumerate(zip(esperado, atual)) if a != b]
+    assert not diferentes, (
+        f"resumo.{formato_}: a regeneracao sob a versao nova mudou {len(diferentes)} no(s) em relacao "
+        f"ao golden commitado em {COMMIT_DA_ANCORA}:\n"
+        + "".join(f"  no {posicao}:\n    {COMMIT_DA_ANCORA}: {a!r}\n    regerado : {b!r}\n"
+                  for posicao, a, b in diferentes[:10])
+    )
+
+
+def test_o_texto_gravado_nao_muda_na_regeneracao(regenerada):
+    """O texto GRAVADO tambem e byte a byte: ele e o que a porta de tras entrega a quem nao regenerar.
+
+    Motivo esperado, se falhar: a regra nova grava texto diferente da antiga. Isso nao chega ao
+    documento de quem regenerou -- o eixo acima cobre esse --, mas chega ao de quem abrir a analise sem
+    atualizar.
+    """
+    antes_texto = _texto_gravado(regenerada["antes"])
+    depois_texto = _texto_gravado(regenerada["depois"])
     assert set(antes_texto) == set(depois_texto), (
         f"as conclusoes mudaram de conjunto:\n  so antes: {sorted(set(antes_texto) - set(depois_texto))}"
         f"\n  so depois: {sorted(set(depois_texto) - set(antes_texto))}"
@@ -262,19 +391,17 @@ def test_a_regeneracao_sob_a_versao_nova_nao_muda_um_byte_do_resumo(analise_na_f
     )
 
 
-def test_a_forma_do_numero_gravado_depois_de_regenerar_e_a_declarada(analise_na_forma_anterior):
+def test_a_forma_do_numero_gravado_depois_de_regenerar_e_a_declarada(regenerada):
     """CARACTERIZACAO: que forma o numero gravado tem DEPOIS da regeneracao.
 
-    Esta e a linha que INVERTE no commit que conserta: hoje `string`, depois `especificacao`. Sem ela,
-    a prova de igualdade acima poderia estar verde porque a regeneracao reescreveu exatamente a mesma
+    Esta e a linha que INVERTEU no commit que consertou: antes `string`, agora `especificacao`. Sem
+    ela, a igualdade acima poderia estar verde porque a regeneracao reescreveu exatamente a mesma
     coisa -- e ai ela nao diria nada sobre a decisao do dono.
 
-    Motivo esperado, se falhar: a forma do numero gravado mudou. Se foi o conserto, inverta a
+    Motivo esperado, se falhar: a forma do numero gravado mudou. Se foi um conserto, inverta a
     declaracao `FORMA_DO_NUMERO_GRAVADO` no mesmo commit.
     """
-    service, analysis_id, _raiz, _convertidas = analise_na_forma_anterior
-    service.refresh(analysis_id)
-    folhas = _folhas_de_numero(service._load(analysis_id))
+    folhas = _folhas_de_numero(regenerada["depois"])
     assert folhas, "a analise regerada nao tem folha `num_*` nenhuma"
     formas = {_forma_do_numero(valor) for _onde, _nome, valor in folhas}
     assert formas == {FORMA_DO_NUMERO_GRAVADO}, (

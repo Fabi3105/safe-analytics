@@ -1591,3 +1591,214 @@ def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida
     assert str(1400) == "1400"
     assert formato.numero(1400, 0, milhar=False, idioma="en-US") == "1,400"
     assert formato.numero(1400, 0, milhar=False) == "1400", "o conserto nao muda o portugues"
+
+
+# ================================================================================================
+# A LACUNA DA GUARDA DE BOOLEANO: declarada com numero e com condicao de saida que ACENDE
+#
+# ACHADO DA RODADA 1 DA AUDITORIA DA PR #18: `numpy.bool_` atravessa a guarda de booleano de
+# `mensagens._numero_puro` e vira `1.0`. Ele nao e subclasse do `bool` do Python, e a guarda testa
+# `isinstance(valor, (bool, str, bytes))` -- entao ela conhece o booleano do Python e mais nada. E
+# justamente a variante `numpy` do tipo que o proprio docstring da funcao diz estar protegendo.
+#
+# DE QUE ELA E PROPRIEDADE: da CONFIGURACAO da guarda, e nao do objeto. O objeto nao entrega booleano
+# ali -- medido nos dois angulos abaixo --, e e por isso que ela e lacuna declarada e nao conserto
+# desta PR: booleano virando especificacao numerica num documento entregue e dano direto, mas nao ha
+# hoje porta por onde ele entre.
+#
+# E A DECLARACAO ACENDE, em vez de esperar que alguem a leia: a condicao de saida e DERIVADA do fonte.
+# No dia em que um sitio construtor passar expressao booleana, este caso reprova nomeando o sitio e a
+# decisao que ele obriga.
+ALCANCE_DA_GUARDA_DE_BOOLEANO = {
+    # Medido por `ast` sobre o pacote: toda chamada a `negocio._num`/`_pct` e a
+    # `mensagens.numero`/`percentual`, pela FORMA SINTATICA do primeiro argumento.
+    #
+    # 269 e nao 270: a primeira medida que fiz contava tambem o `numero(...)` por NOME NU de
+    # `formato.py:214`, que e `percentual` delegando a `numero` DENTRO do modulo de formato. Aquilo nao
+    # constroi especificacao nenhuma -- e a implementacao do proprio formatador --, e conta-lo seria
+    # contagem certa sobre o conjunto errado.
+    "sitios_construtores": 269,
+    # Medido instrumentando as duas construtoras durante a geracao dos 26 entregaveis do golden.
+    "chamadas_na_geracao_do_golden": 157,
+    "tipos_que_chegaram": 3,  # int, float e numpy.float64 -- nenhum booleano, e nenhum numpy.int64
+}
+
+FORMAS_BOOLEANAS = (ast.Compare, ast.BoolOp)
+
+
+def _sitios_construtores() -> list[tuple[str, int, str, bool]]:
+    """Toda chamada que CONSTROI especificacao numerica, com a forma do primeiro argumento.
+
+    `negocio._num`/`_pct` (pelo nome nu, que e como elas sao chamadas dentro do modulo) e
+    `mensagens.numero`/`percentual` (pelo receptor). O quarto campo diz se o argumento e
+    sintaticamente booleano -- comparacao, operacao logica, ou o literal `True`/`False`.
+    """
+    achados: list[tuple[str, int, str, bool]] = []
+    for caminho in sorted(PACOTE.glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call) or not no.args:
+                continue
+            if isinstance(no.func, ast.Attribute):
+                if not (isinstance(no.func.value, ast.Name) and no.func.value.id == "mensagens"
+                        and no.func.attr in ("numero", "percentual")):
+                    continue
+            elif isinstance(no.func, ast.Name):
+                if no.func.id not in ("_num", "_pct"):
+                    continue
+            else:
+                continue
+            primeiro = no.args[0]
+            booleano = isinstance(primeiro, FORMAS_BOOLEANAS) or (
+                isinstance(primeiro, ast.Constant) and isinstance(primeiro.value, bool))
+            achados.append((caminho.name, no.lineno, type(primeiro).__name__, booleano))
+    return achados
+
+
+def test_a_guarda_de_booleano_so_conhece_o_bool_do_python():
+    """A LACUNA, afirmada por valor, e a condicao de saida dela, derivada do fonte.
+
+    Motivo esperado, se falhar na PRIMEIRA parte: alguem fechou a guarda (bom -- tire a lacuna daqui e
+    ponha o caso na bateria de `_numero_puro`), ou `numpy` mudou a relacao de tipos.
+
+    Motivo esperado, se falhar na SEGUNDA: um sitio construtor passou a receber expressao BOOLEANA, e
+    ai a lacuna deixou de ser latente. A decisao que isso obriga esta escrita na mensagem: fechar a
+    guarda por `dtype.kind == "b"` (que pega `numpy.bool_` sem importar `numpy` no produto) ANTES de
+    aquele sitio ir para producao, porque booleano virando `1,0` num documento entregue tem a mesma
+    cara de numero certo.
+    """
+    import numpy as np
+
+    # 1. A LACUNA EXISTE, afirmada por valor nos dois sentidos.
+    with pytest.raises(ValueError, match="nao e numero|não é número"):
+        mensagens.numero(True, 0)
+    assert mensagens.numero(np.bool_(True), 0) == {"numero": 1.0, "casas": 0}, (
+        "a guarda passou a recusar `numpy.bool_`. Se foi conserto, esta lacuna SAI daqui e vira caso "
+        "na bateria de `_numero_puro`."
+    )
+    assert not isinstance(np.bool_(True), bool), (
+        "`numpy.bool_` virou subclasse de `bool`; a lacuna se fechou sozinha e a declaracao mente"
+    )
+
+    # 2. O ALCANCE, medido, e o pino que ACENDE.
+    #
+    # A ORDEM AQUI E MEDIDA, e nao gosto. Na primeira versao o pino EXATO do universo vinha antes, e a
+    # bateria mostrou o preco: com uma cena de sitio booleano plantada, o teste reprovava por "o
+    # universo mudou: 270 != 269" -- certo, mas pela mensagem errada, escondendo a decisao que o sitio
+    # novo obriga. Agora a ordem e: piso de cegueira, DEPOIS a acusacao que nomeia a decisao, e so
+    # entao o pino do tamanho.
+    sitios = _sitios_construtores()
+    assert len({arquivo for arquivo, _l, _f, _b in sitios}) >= 2, (
+        "a derivacao de sitios construtores achou menos de dois arquivos; ela pode ter parado de achar"
+    )
+    booleanos = [(arquivo, linha, forma) for arquivo, linha, forma, eh in sitios if eh]
+    assert not booleanos, (
+        "sitio(s) construtor(es) de especificacao numerica recebendo expressao BOOLEANA:\n"
+        + "".join(f"  {arquivo}:{linha} ({forma})\n" for arquivo, linha, forma in booleanos)
+        + "A guarda de `_numero_puro` recusa o `bool` do Python e NAO recusa `numpy.bool_`, que vira "
+          "`1.0` e imprime `1` no documento com cara de numero certo. ANTES de este sitio entrar, "
+          "feche a guarda -- `getattr(getattr(valor, 'dtype', None), 'kind', '') == 'b'` pega a "
+          "familia inteira sem importar `numpy` no produto."
+    )
+    assert len(sitios) == ALCANCE_DA_GUARDA_DE_BOOLEANO["sitios_construtores"], (
+        f"o universo de sitios construtores mudou: medido {len(sitios)}, declarado "
+        f"{ALCANCE_DA_GUARDA_DE_BOOLEANO['sitios_construtores']}"
+    )
+
+
+# ================================================================================================
+# A GUARDA QUE ACENDE NA CHEGADA DO `en-US`: o ano nao agrupa, e a convencao do idioma agrupa
+#
+# ACHADO DA RODADA 1 DA AUDITORIA DA PR #18, medido e HOJE INALCANCAVEL. `num_ano` e gravado como
+# `numero(int(ano), 0, milhar=False)` em tres sitios, com a razao escrita no proprio sitio: "2.024 nao
+# e ano em lingua nenhuma". `Convencao.agrupa_sempre` -- a porta unica da decisao do dono de
+# 2026-12-15 -- anula exatamente isso em `en-US`, e o ano sairia `2,024`.
+#
+# A PORTA ESTA CERTA PARA TODOS OS OUTROS SITIOS `milhar=False`: contagens e a variacao `+14.774,7%`
+# viram `+14,774.7%` em ingles, que e a convencao correta. O ANO E A UNICA EXCECAO, e e a que o
+# comentario do sitio proibe.
+#
+# NENHUMA TESTEMUNHA DE DOCUMENTO PODE VER ISSO HOJE, e por dois motivos medidos: nao existe
+# `en-US.json`, e o pseudo-idioma -- o unico instrumento que renderiza documento inteiro numa convencao
+# nao portuguesa -- declara `agrupa_sempre=False` de proposito, com justificativa escrita. Entao o ramo
+# verdadeiro de `agrupa_sempre` nao tem cena em documento nenhum, e a tabela unitaria de
+# `tests/test_formato.py` o FIXA COMO CORRETO.
+#
+# ENTAO A GUARDA ACENDE NA CHEGADA, em vez de ser nota que ninguem le: ela afirma que o catalogo
+# `en-US` AINDA NAO EXISTE. No dia em que alguem acrescentar o arquivo, a suite fica VERMELHA e a
+# mensagem nomeia a decisao que tem de ser tomada -- em vez de o produto entregar `2,024` calado.
+#
+# SEM `xfail`, pelo motivo de sempre: o CI entrega o JUnit a `scripts/trava_ci.py`, que reprova
+# QUALQUER `<skipped>`, e o pytest grava `xfail` como `<skipped type="pytest.xfail">`.
+IDIOMA_QUE_FALTA = "en-US"
+SITIOS_DO_ANO = 3  # medido por `ast`: negocio._month e as duas pontas de report._janela_do_periodo
+
+
+def _sitios_do_ano() -> list[tuple[str, int, str]]:
+    """Todo argumento `num_ano` do pacote, com a expressao que o constroi. Derivado, nunca listado."""
+    achados: list[tuple[str, int, str]] = []
+    for caminho in sorted(PACOTE.glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call):
+                continue
+            for palavra in no.keywords:
+                if palavra.arg == "num_ano":
+                    achados.append((caminho.name, no.lineno, ast.unparse(palavra.value)))
+    return achados
+
+
+def test_quando_o_catalogo_en_us_chegar_o_ano_nao_pode_agrupar():
+    """GUARDA DE CHEGADA: ela e verde so enquanto `en-US` nao existe, e e isso que ela afirma.
+
+    Motivo esperado, se falhar: alguem acrescentou `catalogo/en-US.json`. ENTAO A DECISAO E AGORA, e
+    ela esta escrita na mensagem: o ano NAO agrupa, mesmo com a convencao do idioma agrupando. O
+    conserto e dar ao ano uma forma que a convencao nao alcance -- `casas=0` com o valor ja em texto,
+    ou um campo proprio na especificacao -- e NAO tirar `agrupa_sempre`, que esta certo para os outros
+    vinte sitios.
+
+    A contradicao e afirmada POR VALOR, e nao narrada: as duas linhas de `formato.numero` abaixo
+    mostram o ano saindo certo em portugues e errado em ingles com a MESMA especificacao gravada.
+    """
+    pasta = mensagens.PASTA_DOS_CATALOGOS
+    arquivo = pasta / f"{IDIOMA_QUE_FALTA}.json"
+
+    # 1. A CONTRADICAO, por valor, com a especificacao que os tres sitios gravam.
+    do_ano = mensagens.numero(2024, 0, milhar=False)
+    assert mensagens.render(do_ano, "pt-BR") == "2024", "o ano deixou de sair certo em portugues"
+    assert mensagens.render(do_ano, IDIOMA_QUE_FALTA) == "2,024", (
+        "o ano parou de agrupar em `en-US`. Se alguem consertou, esta guarda SAI daqui: ela existe "
+        "para obrigar a decisao, e a decisao foi tomada."
+    )
+    assert formato.CONVENCOES[IDIOMA_QUE_FALTA].agrupa_sempre is True
+
+    # 2. OS TRES SITIOS, derivados, e todos com `milhar=False`.
+    sitios = _sitios_do_ano()
+    assert len(sitios) == SITIOS_DO_ANO, (
+        f"os sitios que gravam o ano mudaram: medido {len(sitios)}, declarado {SITIOS_DO_ANO}.\n"
+        + "".join(f"  {arquivo_}:{linha}  {expressao}\n" for arquivo_, linha, expressao in sitios)
+    )
+    sem_milhar = [s for s in sitios if "milhar=False" in s[2]]
+    assert len(sem_milhar) == SITIOS_DO_ANO, (
+        f"so {len(sem_milhar)} dos {len(sitios)} sitios do ano gravam `milhar=False`; a contradicao "
+        "mudou de forma e esta guarda precisa ser remedida"
+    )
+
+    # 3. A GUARDA DE CHEGADA. Enquanto o catalogo nao existe, nada disso alcanca documento nenhum.
+    assert IDIOMA_QUE_FALTA not in mensagens.CATALOGOS, (
+        f"o catalogo `{IDIOMA_QUE_FALTA}` entrou em `CATALOGOS` e esta guarda acendeu. DECIDA AGORA: "
+        "o ano NAO agrupa, mesmo com a convencao do idioma agrupando. Os tres sitios gravam "
+        "`numero(int(ano), 0, milhar=False)` com a razao escrita no proprio sitio (`2.024` nao e ano "
+        "em lingua nenhuma), e `Convencao.agrupa_sempre` anula isso em `en-US`, entregando `2,024`. "
+        "Nenhuma testemunha de documento ve: o pseudo-idioma declara `agrupa_sempre=False`. Conserte o "
+        "ANO, nao a convencao."
+    )
+    assert not arquivo.exists(), (
+        f"o arquivo `catalogo/{IDIOMA_QUE_FALTA}.json` existe e esta guarda acendeu. Mesma decisao da "
+        "assercao acima: o ano nao agrupa, e o conserto e no ano."
+    )
+    # E O PISO DE CEGUEIRA: a pasta tem de existir e ter catalogo dentro, senao a ausencia do `en-US`
+    # seria a ausencia de tudo, e a guarda passaria por um motivo que nao e o dela.
+    assert (pasta / f"{mensagens.IDIOMA_PADRAO}.json").exists(), (
+        "o catalogo do portugues sumiu da pasta; esta guarda estaria verde por a pasta estar vazia"
+    )
