@@ -430,21 +430,29 @@ def _numero_puro(valor):
     quando alguem for abrir o documento.
 
     `numpy.float64` nao tem esse problema -- e subclasse de `float` e o `json` o escreve como numero --,
-    e e o tipo que de fato chega: medido na geracao do golden, 157 chamadas, `int` 133, `float` 19 e
-    `numpy.float64` 5.
+    e e o tipo que de fato chega de `scipy`/`statistics`.
 
     `bool` estoura porque `True` e `1` para toda aritmetica do Python, e um indicador que virasse
     `True` por acidente imprimiria `1` com cara de numero certo. Texto estoura porque `float("12")`
     funciona: aceitar string transformaria "numero entra como numero" numa frase.
 
-    LACUNA DECLARADA, com o numero e a condicao de saida: a guarda de booleano conhece o `bool` DO
-    PYTHON e mais nada. `numpy.bool_` nao e subclasse dele e atravessa, virando `1.0`. Isso e
-    propriedade da CONFIGURACAO desta guarda (`isinstance(valor, (bool, str, bytes))`), e nao do
-    objeto: nenhum caminho do produto entrega booleano aqui hoje -- medido nos dois angulos, 270 sitios
-    construtores sem nenhum argumento sintaticamente booleano e 157 chamadas na geracao do golden sem
-    nenhum tipo booleano. A condicao de saida e um sitio construtor passar expressao booleana, e ela
-    ACENDE: `tests/test_catalogo_do_resumo.py::test_a_guarda_de_booleano_so_conhece_o_bool_do_python`
-    reprova nomeando o sitio no dia em que o primeiro aparecer.
+    LACUNA DECLARADA, com a condicao de saida: a guarda de booleano conhece o `bool` DO PYTHON e mais
+    nada. `numpy.bool_` nao e subclasse dele e atravessa, virando `1.0`. Isso e propriedade da
+    CONFIGURACAO desta guarda (`isinstance(valor, (bool, str, bytes))`), e nao do objeto: nenhum
+    caminho do produto entrega booleano aqui hoje.
+
+    O TAMANHO DESSE "NENHUM" NAO MORA AQUI, e isso e conserto da rodada 2 da auditoria da PR #18.
+    Este docstring citava dois numeros como medidos -- os sitios construtores e as chamadas na geracao
+    do golden --, e nenhum dos dois tinha instrumento que o re-medisse; um deles ainda divergia da
+    tabela do teste por descrever outro conjunto. Numero escrito a mao apresentado como medido, em
+    fonte de repositorio publico, envelhece calado: e a classe que ja custou caro aqui (a contagem do
+    README, as capturas do tutorial, as chaves do catalogo).
+
+    Quem guarda o tamanho e quem o re-mede:
+    `tests/test_catalogo_do_resumo.py::test_a_guarda_de_booleano_so_conhece_o_bool_do_python`, com os
+    dois conjuntos pinados lado a lado e cada um com a sua unidade -- as chamadas a auxiliar de numero
+    e, dentro delas, as que de fato CONSTROEM especificacao. E a condicao de saida ACENDE la: no dia em
+    que um sitio construtor passar expressao booleana, o caso reprova nomeando o sitio e a decisao.
     """
     if isinstance(valor, (bool, str, bytes)):
         raise ValueError(f"Especificação de número com valor que não é número: {valor!r}")

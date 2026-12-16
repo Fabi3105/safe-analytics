@@ -1609,33 +1609,93 @@ def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida
 # E A DECLARACAO ACENDE, em vez de esperar que alguem a leia: a condicao de saida e DERIVADA do fonte.
 # No dia em que um sitio construtor passar expressao booleana, este caso reprova nomeando o sitio e a
 # decisao que ele obriga.
+# CADA NUMERO AQUI DIZ DE QUE CONJUNTO ELE E, E CADA UM TEM INSTRUMENTO QUE O RE-MEDE. A rodada 2 da
+# auditoria achou que dois tercos desta tabela eram numero escrito a mao apresentado como medido:
+# `chamadas_na_geracao_do_golden` (157) e `tipos_que_chegaram` (3) nao eram afirmados em lugar nenhum.
+# Os dois SAIRAM daqui, porque re-deriva-los exige gerar os 26 entregaveis do golden DENTRO do teste --
+# caro demais para um pino -- e numero sem instrumento envelhece calado. Eles reaparecem como observacao
+# DATADA no fim deste bloco, dizendo em que arvore foram medidos: numero que diz de que arvore saiu nao
+# envelhece; numero em texto vivo envelhece.
+#
+# E O NUMERO QUE FICOU MUDOU DE VALOR porque ele nomeava o conjunto errado -- achado da mesma rodada,
+# medido aqui. A varredura contava toda chamada a `_num`/`_pct` por nome nu e chamava o resultado de
+# "sitios construtores". Medido: `perguntas._num`, `insights._num` e os dois modulos que importam o de
+# `perguntas` devolvem TEXTO, e nunca tocam a guarda de booleano. Os dois conjuntos ficam declarados
+# lado a lado, cada um com a sua unidade, porque os dois sao verdade sobre coisas diferentes.
 ALCANCE_DA_GUARDA_DE_BOOLEANO = {
-    # Medido por `ast` sobre o pacote: toda chamada a `negocio._num`/`_pct` e a
-    # `mensagens.numero`/`percentual`, pela FORMA SINTATICA do primeiro argumento.
-    #
-    # 269 e nao 270: a primeira medida que fiz contava tambem o `numero(...)` por NOME NU de
-    # `formato.py:214`, que e `percentual` delegando a `numero` DENTRO do modulo de formato. Aquilo nao
-    # constroi especificacao nenhuma -- e a implementacao do proprio formatador --, e conta-lo seria
-    # contagem certa sobre o conjunto errado.
-    "sitios_construtores": 269,
-    # Medido instrumentando as duas construtoras durante a geracao dos 26 entregaveis do golden.
-    "chamadas_na_geracao_do_golden": 157,
-    "tipos_que_chegaram": 3,  # int, float e numpy.float64 -- nenhum booleano, e nenhum numpy.int64
+    # UNIDADE: chamada a `_num`/`_pct` por nome nu, mais `mensagens.numero`/`percentual` pelo receptor.
+    # Inclui as auxiliares que devolvem TEXTO. E o universo que a varredura varre.
+    "chamadas_a_auxiliar_de_numero": 269,
+    # UNIDADE: so as que CONSTROEM especificacao, resolvidas pelo corpo da auxiliar de cada modulo.
+    # E o universo que a guarda de booleano de fato alcanca -- `negocio`, `report` e `sigilo`.
+    "sitios_construtores": 63,
 }
+
+# OBSERVACAO DATADA, e nao medida viva: o que chegou as construtoras durante a geracao dos 26
+# entregaveis do golden, medido na arvore de `a0e6eb8` -- 157 chamadas, tres tipos (`int` 133, `float`
+# 19 e `numpy.float64` 5), nenhum booleano e nenhum `numpy.int64`. Nao ha pino sobre estes numeros, de
+# proposito: re-deriva-los exige gerar o golden inteiro dentro do teste. Quem precisar deles de novo
+# remede e troca o sha; quem ler sabe de que arvore eles sao.
+OBSERVADO_EM = "a0e6eb8"
 
 FORMAS_BOOLEANAS = (ast.Compare, ast.BoolOp)
 
 
-def _sitios_construtores() -> list[tuple[str, int, str, bool]]:
-    """Toda chamada que CONSTROI especificacao numerica, com a forma do primeiro argumento.
+def _auxiliares_que_constroem(arvore: ast.Module) -> set[str]:
+    """Quais `_num`/`_pct` que ESTE modulo define constroem especificacao, e nao texto.
 
-    `negocio._num`/`_pct` (pelo nome nu, que e como elas sao chamadas dentro do modulo) e
-    `mensagens.numero`/`percentual` (pelo receptor). O quarto campo diz se o argumento e
-    sintaticamente booleano -- comparacao, operacao logica, ou o literal `True`/`False`.
+    A resolucao e pelo CORPO da definicao: a auxiliar constroi especificacao quando ela chama
+    `mensagens.numero`/`percentual`. `negocio._num` chama; `perguntas._num` e `insights._num` chamam
+    `formato.numero` e devolvem TEXTO. O nome e o mesmo nos tres.
     """
-    achados: list[tuple[str, int, str, bool]] = []
-    for caminho in sorted(PACOTE.glob("*.py")):
-        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+    achados: set[str] = set()
+    for no in arvore.body:
+        if not isinstance(no, ast.FunctionDef) or no.name not in ("_num", "_pct"):
+            continue
+        for filho in ast.walk(no):
+            if (isinstance(filho, ast.Call) and isinstance(filho.func, ast.Attribute)
+                    and isinstance(filho.func.value, ast.Name) and filho.func.value.id == "mensagens"
+                    and filho.func.attr in ("numero", "percentual")):
+                achados.add(no.name)
+    return achados
+
+
+def _origem_das_auxiliares(arvore: ast.Module) -> dict[str, str]:
+    """De que modulo cada `_num`/`_pct` IMPORTADO vem. `amostra` e `ciencia` importam o de `perguntas`."""
+    origem: dict[str, str] = {}
+    for no in ast.walk(arvore):
+        if isinstance(no, ast.ImportFrom) and no.module:
+            for alias in no.names:
+                if alias.name in ("_num", "_pct"):
+                    origem[alias.asname or alias.name] = no.module.lstrip(".") + ".py"
+    return origem
+
+
+def _chamadas_a_auxiliar_de_numero() -> list[tuple[str, int, str, bool, bool]]:
+    """Toda chamada a uma auxiliar de numero do pacote, com a forma do primeiro argumento.
+
+    DOIS CONJUNTOS SAEM DAQUI, e a diferenca entre eles e o achado da rodada 2 da auditoria:
+
+      - o LARGO: toda chamada a `_num`/`_pct` por nome nu, mais `mensagens.numero`/`percentual` pelo
+        receptor. E o que esta varredura enxergava, e ela chamava isso de "sitios construtores";
+      - o ESTREITO: so as que CONSTROEM especificacao, resolvidas pelo corpo da auxiliar que cada
+        modulo define ou importa.
+
+    Medido: o largo tem muito mais do que o estreito, porque `perguntas._num`, `insights._num` e os
+    dois modulos que importam o de `perguntas` devolvem TEXTO -- eles nunca tocam a guarda de booleano
+    de `mensagens._numero_puro`. Chamar o largo de "construtores" era nomear um conjunto pelo nome de
+    outro: contagem certa sobre o conjunto errado, de novo, e desta vez dentro do proprio numero que a
+    rodada anterior declarou como vivo.
+
+    O quinto campo diz se a chamada constroi especificacao; o quarto, se o primeiro argumento e
+    sintaticamente booleano (comparacao, operacao logica, ou o literal `True`/`False`).
+    """
+    arvores = {caminho.name: ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+               for caminho in sorted(PACOTE.glob("*.py"))}
+    constroem = {nome: _auxiliares_que_constroem(arvore) for nome, arvore in arvores.items()}
+    achados: list[tuple[str, int, str, bool, bool]] = []
+    for nome, arvore in arvores.items():
+        origem = _origem_das_auxiliares(arvore)
         for no in ast.walk(arvore):
             if not isinstance(no, ast.Call) or not no.args:
                 continue
@@ -1643,16 +1703,23 @@ def _sitios_construtores() -> list[tuple[str, int, str, bool]]:
                 if not (isinstance(no.func.value, ast.Name) and no.func.value.id == "mensagens"
                         and no.func.attr in ("numero", "percentual")):
                     continue
-            elif isinstance(no.func, ast.Name):
-                if no.func.id not in ("_num", "_pct"):
-                    continue
+                constroi = True
+            elif isinstance(no.func, ast.Name) and no.func.id in ("_num", "_pct"):
+                dono = origem.get(no.func.id, nome)
+                constroi = no.func.id in constroem.get(dono, set())
             else:
                 continue
             primeiro = no.args[0]
             booleano = isinstance(primeiro, FORMAS_BOOLEANAS) or (
                 isinstance(primeiro, ast.Constant) and isinstance(primeiro.value, bool))
-            achados.append((caminho.name, no.lineno, type(primeiro).__name__, booleano))
+            achados.append((nome, no.lineno, type(primeiro).__name__, booleano, constroi))
     return achados
+
+
+def _sitios_construtores() -> list[tuple[str, int, str, bool]]:
+    """So as chamadas que CONSTROEM especificacao numerica. O universo da guarda de booleano."""
+    return [(nome, linha, forma, booleano)
+            for nome, linha, forma, booleano, constroi in _chamadas_a_auxiliar_de_numero() if constroi]
 
 
 def test_a_guarda_de_booleano_so_conhece_o_bool_do_python():
@@ -1683,10 +1750,16 @@ def test_a_guarda_de_booleano_so_conhece_o_bool_do_python():
     # 2. O ALCANCE, medido, e o pino que ACENDE.
     #
     # A ORDEM AQUI E MEDIDA, e nao gosto. Na primeira versao o pino EXATO do universo vinha antes, e a
-    # bateria mostrou o preco: com uma cena de sitio booleano plantada, o teste reprovava por "o
-    # universo mudou: 270 != 269" -- certo, mas pela mensagem errada, escondendo a decisao que o sitio
-    # novo obriga. Agora a ordem e: piso de cegueira, DEPOIS a acusacao que nomeia a decisao, e so
-    # entao o pino do tamanho.
+    # bateria mostrou o preco: com uma cena de sitio booleano plantada, o teste reprovava dizendo que o
+    # TAMANHO do universo tinha mudado -- certo, e pela mensagem errada, escondendo a decisao que o
+    # sitio novo obriga. Agora a ordem e: piso de cegueira, DEPOIS a acusacao que nomeia a decisao, e
+    # so entao o pino do tamanho.
+    #
+    # A versao anterior deste comentario citava os dois valores daquele reprovado ("270 != 269"), e a
+    # varredura da rodada 2 os pegou: o pino mudou de conjunto desde entao, e os dois numeros deixaram
+    # de descrever o que a frase dizia que descreviam. Comentario que narra numero de uma medida
+    # passada envelhece junto com ela -- a licao aqui e a ORDEM, e ela nao precisa de numero nenhum.
+    todas = _chamadas_a_auxiliar_de_numero()
     sitios = _sitios_construtores()
     assert len({arquivo for arquivo, _l, _f, _b in sitios}) >= 2, (
         "a derivacao de sitios construtores achou menos de dois arquivos; ela pode ter parado de achar"
@@ -1700,9 +1773,23 @@ def test_a_guarda_de_booleano_so_conhece_o_bool_do_python():
           "feche a guarda -- `getattr(getattr(valor, 'dtype', None), 'kind', '') == 'b'` pega a "
           "familia inteira sem importar `numpy` no produto."
     )
-    assert len(sitios) == ALCANCE_DA_GUARDA_DE_BOOLEANO["sitios_construtores"], (
-        f"o universo de sitios construtores mudou: medido {len(sitios)}, declarado "
-        f"{ALCANCE_DA_GUARDA_DE_BOOLEANO['sitios_construtores']}"
+    # OS DOIS CONJUNTOS, cada um pinado com a SUA unidade. Pinar so o estreito deixaria a varredura
+    # encolher em silencio; pinar so o largo era o defeito que esta rodada consertou.
+    medido = {
+        "chamadas_a_auxiliar_de_numero": len(todas),
+        "sitios_construtores": len(sitios),
+    }
+    assert medido == ALCANCE_DA_GUARDA_DE_BOOLEANO, (
+        f"o alcance da guarda mudou: medido {medido}, declarado {ALCANCE_DA_GUARDA_DE_BOOLEANO}.\n"
+        "Se um `_num`/`_pct` passou a construir especificacao (ou deixou de construir), o conjunto "
+        "ESTREITO muda e a guarda de booleano passa a alcancar outra coisa -- diga qual no corpo da PR."
+    )
+    # E A DIFERENCA ENTRE OS DOIS NAO E ZERO: se ela fosse, os dois numeros descreveriam o mesmo
+    # conjunto e um deles seria peso morto -- e a distincao que esta rodada pagou para medir teria
+    # sumido sem ninguem ver.
+    assert medido["chamadas_a_auxiliar_de_numero"] > medido["sitios_construtores"], (
+        "os dois conjuntos ficaram do mesmo tamanho: ou toda auxiliar de numero passou a construir "
+        "especificacao, ou a resolucao pelo corpo da auxiliar parou de discriminar"
     )
 
 
@@ -1797,8 +1884,17 @@ def test_quando_o_catalogo_en_us_chegar_o_ano_nao_pode_agrupar():
         f"o arquivo `catalogo/{IDIOMA_QUE_FALTA}.json` existe e esta guarda acendeu. Mesma decisao da "
         "assercao acima: o ano nao agrupa, e o conserto e no ano."
     )
-    # E O PISO DE CEGUEIRA: a pasta tem de existir e ter catalogo dentro, senao a ausencia do `en-US`
-    # seria a ausencia de tudo, e a guarda passaria por um motivo que nao e o dela.
-    assert (pasta / f"{mensagens.IDIOMA_PADRAO}.json").exists(), (
-        "o catalogo do portugues sumiu da pasta; esta guarda estaria verde por a pasta estar vazia"
-    )
+    # O PISO DE CEGUEIRA QUE ESTAVA AQUI SAIU, por ser INALCANCAVEL -- achado da rodada 2 da auditoria.
+    #
+    # Ele afirmava que o catalogo do portugues tem de existir, "senao a ausencia do `en-US` seria a
+    # ausencia de tudo". A afirmacao esta certa e a assercao nunca podia disparar: medido numa copia
+    # descartavel fora do repositorio, sem `catalogo/pt-BR.json` o PRODUTO nem importa --
+    # `report.py` monta `DEFAULT_THEME` no corpo do modulo chamando `t("resumo.tema.titulo")`, e
+    # `mensagens.t` cai em `CATALOGOS[IDIOMA_PADRAO]`, que estoura `KeyError`. `import
+    # safe_analytics.report` sozinho ja estoura; a suite inteira para na COLETA, com 42 modulos de teste
+    # em erro, antes de qualquer assercao rodar.
+    #
+    # Entao a protecao real nao e uma assercao -- e a propria importacao, e ela vem ANTES. Afirmacao que
+    # nao pode disparar e pior que ausencia, porque parece cobertura: quem lesse o piso acreditaria que
+    # a pasta vazia esta vigiada por este caso, quando quem a vigia e o fato de nada carregar sem ela.
+    # Por isso aqui fica o que protege, dito e medido, e nao uma assercao de enfeite.

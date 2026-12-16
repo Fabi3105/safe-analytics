@@ -72,15 +72,41 @@ RAIZ = Path(__file__).resolve().parents[1]
 # e alcancavel a partir do head, e que o blob dele bate com o disco de hoje.
 COMMIT_DA_ANCORA = "81b789b"
 
-# A BASE DO GOLDEN que esta testemunha regenera, e por que ela. MEDIDO pelo pseudo-idioma com convencao
-# distinta: o resumo de `negocio` e o unico dos cinco que imprime numero gravado COM separador de
-# milhar (`2.214,4`, a inclinacao de Theil-Sen) -- os outros quatro so trazem numero de uma a duas
-# casas, em que o agrupamento nem aparece. Como o defeito que esta prova tem de pegar e justamente o
-# escritor de numero desrespeitando o `milhar` gravado, a base sensivel e esta.
+# A BASE DO GOLDEN que esta testemunha regenera, e por que ela.
+#
+# A SENSIBILIDADE AO `milhar` GRAVADO TEM DUAS DIRECOES, e a versao anterior deste comentario so media
+# uma -- achado da rodada 2 da auditoria. As duas acendem dentro desta mesma testemunha; o que mudou e
+# o que se pode concluir delas sobre a ESCOLHA DA BASE. Medido por mim na arvore de `a0e6eb8`,
+# corrompendo `mensagens._render_numero` em memoria e comparando o resumo de cada base com o golden
+# commitado na ancora. A UNIDADE E O NO DIVERGENTE, somando `.docx` e `.pdf`:
+#
+#   LIGANDO o agrupamento onde o gravado diz que NAO agrupa -- acende o ANO dos rotulos de periodo
+#   (`2024` virando `2.024`), que e a direcao que o cabecalho deste arquivo usa como exemplo:
+#       vendas 6, qualidade 6, pequena 4, negocio 6, categorias 7.
+#   Acende nas CINCO bases, entao esta direcao NAO distingue base nenhuma.
+#
+#   DESLIGANDO o agrupamento onde o gravado diz que agrupa -- acende numero gravado que cruza o
+#   milhar:
+#       vendas 2 (a contagem de registros da correlacao, `1.200`), negocio 2 (a inclinacao de
+#       Theil-Sen, `2.214,4`), qualidade 0, pequena 0, categorias 0.
+#
+# ENTAO A ESCOLHA NAO SE SUSTENTA POR EXCLUSIVIDADE EM DIRECAO NENHUMA, e dizer o contrario seria
+# repetir aqui a classe de defeito que esta rodada veio consertar. A direcao do ano acende em cinco; a
+# direcao do agrupamento acende em DUAS -- `vendas` tambem pega uma corrupcao que desligue o
+# agrupamento. O que sustenta `negocio` e mais estreito e esta dito como tal: ela carrega o numero
+# gravado de MAIOR magnitude no regime em que o agrupamento aparece, e e a base que o golden ganhou
+# justamente para alcancar esse regime. `vendas` serviria; `negocio` e a que o historico do projeto ja
+# nomeia para este regime.
+#
+# A UNIDADE IMPORTA, e esta e a segunda licao da rodada: contando OCORRENCIAS DE ANO em vez de NOS, a
+# mesma medida da 12, 12, 8, 12 e 12 -- um no de periodo carrega dois anos. Os dois conjuntos de
+# numeros sao verdade sobre coisas diferentes, e nenhum deles vale sem a unidade ao lado.
 #
 # UMA BASE, E NAO AS CINCO, com o custo medido: cada base do golden leva de 30 a 60 segundos para
-# construir, e a regeneracao dobra isso. As outras quatro acrescentariam tempo sem acrescentar classe
-# de numero -- e quem cobre as cinco byte a byte e o proprio golden, que o diff desta PR nao toca.
+# construir, e a regeneracao dobra isso. Quem cobre as cinco byte a byte e o proprio golden, que o diff
+# desta PR nao toca -- e ele prende uma ERA (digesto escrito dentro do teste), nao a ORIGEM que esta
+# testemunha prende (bytes lidos do blob). Cobertura nao se soma por uniao de nos acesos: o que se
+# sobrepoe numa cena e a CENA, nao a PROPRIEDADE, e por isso nenhum outro eixo substitui este.
 BASE_DA_ANCORA = "negocio"
 
 # A versao que o `negocio` da FIXTURE declara. E `BUSINESS_VERSION - 1` de proposito, e nao um numero
