@@ -246,6 +246,8 @@
     "enum.faixa.baixa": "Baixa",
     "enum.faixa.insuficiente": "Insuficiente",
     "enum.nao_reconhecido.com_texto": "{dado_texto} (valor gravado não reconhecido)",
-    "enum.nao_reconhecido.sem_texto": "(valor gravado não reconhecido)"
+    "enum.nao_reconhecido.sem_texto": "(valor gravado não reconhecido)",
+
+    "sigilo.nota": "Proteção de grupos pequenos: números de grupos com menos de {num_minimo} registros foram ocultados ({num_total} {n_total, plural, one{linha} other{linhas}} em todos os painéis)."
   }
 }

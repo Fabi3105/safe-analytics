@@ -704,7 +704,8 @@ def test_os_args_gravados_nao_carregam_portugues(chave):
     Os prefixos sao a regra, e ela e total:
 
       `n_`    numero CRU, usado so como seletor de plural -- nunca impresso;
-      `num_`  numero JA FORMATADO por `formato`, como string;
+      `num_`  ESPECIFICACAO numerica (`mensagens.numero`/`percentual`): valor mais casas, sem
+              convencao de idioma nenhuma dentro. String com digito REPROVA;
       `cod_`  codigo: minuscula, sem acento e sem espaco;
       `data_` data ISO (`AAAA-MM` ou `AAAA-MM-DD`);
       `dado_` texto que vem do DADO do cliente ou da humanizacao de um nome de coluna;
@@ -735,10 +736,31 @@ def _args_fora_da_regra(nome: str, valor) -> str:
         return "" if isinstance(valor, (int, float)) and not isinstance(valor, bool) \
             else "prefixo `n_` e para numero CRU de seletor de plural"
     if nome.startswith("num_"):
-        if not isinstance(valor, str):
-            return "prefixo `num_` e para numero JA FORMATADO, como string"
-        return "" if re.fullmatch(r"[+-]?[\d.,]+%?( p\.p\.)?|[+-]?[\d.,]+", valor) \
-            else "prefixo `num_` so aceita numero formatado"
+        # A REGRA INVERTEU NO PASSO 7, e a inversao e o conserto. Ate `81b789b` ela ACEITAVA string
+        # ("numero JA FORMATADO por `formato`") e so recusava prosa -- entao ela estava certa sobre a
+        # FONTE do numero e cega sobre o IDIOMA dele: `"2.214,4"` e portugues gravado no cofre, e
+        # nenhum idioma de saida o alcanca. Agora a unica forma aceita e a especificacao, e string
+        # com digito reprova.
+        from safe_analytics import mensagens as _mensagens
+
+        if isinstance(valor, str):
+            return ("prefixo `num_` nao aceita mais string: numero formatado grava a convencao do "
+                    "idioma de quem gravou dentro do cofre, e nenhum idioma de saida o alcanca. Use "
+                    "`mensagens.numero`/`mensagens.percentual`.")
+        if not _mensagens.e_numero(valor):
+            return "prefixo `num_` e para ESPECIFICACAO numerica (`numero` ou `percentual` mais `casas`)"
+        if "casas" not in valor or not isinstance(valor["casas"], int) or isinstance(valor["casas"], bool):
+            return "especificacao numerica sem `casas` inteiro"
+        forma = next(f for f in _mensagens.FORMAS_DE_NUMERO if f in valor)
+        bruto = valor[forma]
+        if isinstance(bruto, bool) or not isinstance(bruto, (int, float)):
+            return "o valor da especificacao numerica tem de ser numero"
+        # E nada alem dos campos da forma: campo novo no dicionario gravado seria convencao entrando
+        # por uma porta que ninguem declarou.
+        extras = set(valor) - {forma, "casas", "milhar", "minimo"}
+        if extras:
+            return f"campo(s) nao declarado(s) na especificacao numerica: {sorted(extras)}"
+        return ""
     if nome.startswith("cod_"):
         if not isinstance(valor, str):
             return "prefixo `cod_` e para codigo em texto"
@@ -763,6 +785,8 @@ def test_a_regra_dos_args_reprova_prosa_em_portugues():
     Sem este caso, (P4) poderia estar verde por a regra aceitar tudo -- e regra que aceita tudo nao e
     regra. As cenas sao sinteticas.
     """
+    from safe_analytics import mensagens
+
     assert _args_fora_da_regra("texto", "As vendas subiram"), "prefixo desconhecido tem de reprovar"
     assert _args_fora_da_regra("cod_estado", "Em Alta"), "codigo com maiuscula e espaco tem de reprovar"
     assert _args_fora_da_regra("cod_estado", "situação"), "codigo com acento tem de reprovar"
@@ -770,9 +794,28 @@ def test_a_regra_dos_args_reprova_prosa_em_portugues():
     assert _args_fora_da_regra("num_taxa", 12), "numero cru em `num_` tem de reprovar"
     assert _args_fora_da_regra("n_itens", "2"), "texto em `n_` tem de reprovar"
     assert _args_fora_da_regra("data_inicio", "janeiro"), "data por extenso tem de reprovar"
+    # A INVERSAO DO PASSO 7, nos dois sentidos. O que a regra ANTIGA aceitava -- numero ja formatado
+    # em portugues -- passa a reprovar, e o motivo tem de citar a convencao, nao o formato:
+    for formatado in ("19,7%", "-0,0", "1.234,56", "2.214,4", "12"):
+        motivo = _args_fora_da_regra("num_taxa", formatado)
+        assert motivo, f"string formatada {formatado!r} tinha de reprovar"
+        assert "idioma" in motivo, f"o motivo nao diz por que: {motivo!r}"
+    # E especificacao malformada tambem reprova, cada forma pelo seu motivo.
+    assert _args_fora_da_regra("num_taxa", {"numero": 1.0}), "especificacao sem `casas` tem de reprovar"
+    assert _args_fora_da_regra("num_taxa", {"numero": 1.0, "casas": "2"}), "`casas` em texto tem de reprovar"
+    assert _args_fora_da_regra("num_taxa", {"numero": "1,0", "casas": 2}), "valor em texto tem de reprovar"
+    assert _args_fora_da_regra("num_taxa", {"casas": 2}), "especificacao sem forma tem de reprovar"
+    assert _args_fora_da_regra("num_taxa", {"numero": 1.0, "percentual": 1.0, "casas": 2}), (
+        "especificacao com DUAS formas tem de reprovar: ela nao diz qual funcao escreve o valor"
+    )
+    assert _args_fora_da_regra("num_taxa", {"numero": 1.0, "casas": 2, "idioma": "pt-BR"}), (
+        "campo nao declarado na especificacao tem de reprovar -- seria convencao entrando por fora"
+    )
     # E a regra ACEITA o que tem de aceitar, senao ela gritaria no legitimo e seria desligada.
-    assert not _args_fora_da_regra("num_taxa", "19,7%")
-    assert not _args_fora_da_regra("num_variacao", "-0,0")
+    assert not _args_fora_da_regra("num_taxa", mensagens.percentual(19.7, 1))
+    assert not _args_fora_da_regra("num_variacao", mensagens.numero(-0.0, 1))
+    assert not _args_fora_da_regra("num_total", mensagens.numero(1400, 0, milhar=False))
+    assert not _args_fora_da_regra("num_valor", mensagens.numero(1.5, 2, minimo=1))
     assert not _args_fora_da_regra("cod_estado", "parou")
     assert not _args_fora_da_regra("n_total", 4)
     assert not _args_fora_da_regra("dado_tema", "atraso")

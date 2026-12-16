@@ -40,7 +40,15 @@ LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|dev
 # nao tem os irmaos e continua abrindo pelo texto gravado (`service._texto_da_conclusao`); na proxima
 # atualizacao ela regenera `negocio` e ganha os irmaos sozinha. O TEXTO EM PORTUGUES E O MESMO, e e
 # `tests/test_frases_do_resumo.py` que afirma isso frase por frase.
-BUSINESS_VERSION = 8
+#
+# 9 = passo 7 do i18n: o numero de um `args` gravado deixou de ser string formatada em portugues e
+# passou a ser ESPECIFICACAO (valor mais casas), escrita por `formato` no idioma da renderizacao.
+# Analise gravada na versao 8 continua abrindo pelo que esta la -- `mensagens.render` aceita string
+# onde espera especificacao, que e a mesma porta de tras das conclusoes sem irmao -- e na proxima
+# atualizacao ela regenera `negocio` e ganha a forma nova sozinha. O TEXTO EM PORTUGUES E O MESMO, e
+# sao `tests/test_frases_do_resumo.py` (frase por frase) e `tests/test_regeneracao_do_resumo.py` (a
+# analise na forma anterior, REGERADA, com o resumo byte a byte) que o afirmam.
+BUSINESS_VERSION = 9
 SELLER_CAPTION = ("Vendedores ordenados do que mais vende para o que menos vende. Cada barra mostra quanto do total vem daquela faixa: "
                   "se os 10% maiores fazem a maior parte, o resultado depende de poucos.")
 # O simbolo aparece antes dos valores no painel e no relatorio. A ordem e a da lista na tela.
@@ -111,13 +119,40 @@ def _lit(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def _num(value: float, digits: int = 0) -> str:
+def _num(value: float, digits: int = 0) -> dict:
+    """O numero de um `args` GRAVADO, como ESPECIFICACAO -- nunca como texto ja formatado.
+
+    O PASSO 7 INVERTEU ESTA FUNCAO. Ate `81b789b` ela devolvia `formato.numero(value, digits)`, SEM
+    idioma, e a string pronta ia para dentro de `mensagens[campo].args.num_*`, no cofre. Isso gravava
+    o portugues no numero: nenhum idioma de saida o alcancava, e regerar nao consertava, porque
+    `_update_business` gravava igual. Agora o que vai para o cofre e o valor e as casas, e quem
+    escreve o numero e `formato`, no idioma da renderizacao (`mensagens.render`).
+
+    QUEM PRECISA DE TEXTO CHAMA `_num_texto`. Dois sitios deste modulo precisam -- o sufixo do painel
+    de nota (`build_panels`) e o aviso de papel (`role_warnings`) --, e os dois escrevem TEXTO GRAVADO
+    que nao passa por mensagem nenhuma. Sao duas funcoes e nao uma com dois comportamentos: uma `_num`
+    que devolvesse texto ou especificacao conforme o chamador seria a porta de tras desta PR.
+    """
+    return mensagens.numero(value, digits)
+
+
+def _num_texto(value: float, digits: int = 0) -> str:
+    """O numero em TEXTO, em portugues, para os dois campos GRAVADOS que nao passam por mensagem.
+
+    O sufixo do painel de nota (`de 5`) e texto de painel, classe (v) do pseudo-idioma, declarada fora
+    do recorte; o aviso de papel vai para `negocio["avisos_papeis"]`, que tambem esta fora. Os dois
+    continuam em portugues ate a PR que migrar aquelas superficies -- e a forma deles e a de 5754e46,
+    com caso de equivalencia proprio em `tests/test_equivalencia_por_sitio.py`.
+    """
     return formato.numero(value, digits)
 
 
-def _pct(value: float, digits: int = 1) -> str:
-    """O valor ja chega em pontos percentuais aqui, diferente de `insights._pct`."""
-    return formato.percentual(value, digits)
+def _pct(value: float, digits: int = 1) -> dict:
+    """O percentual de um `args` GRAVADO, como especificacao. Veja `_num`.
+
+    O valor ja chega em pontos percentuais aqui, diferente de `insights._pct`.
+    """
+    return mensagens.percentual(value, digits)
 
 
 # As tres unidades da notacao larga, por CODIGO. O texto delas mora no catalogo
@@ -153,7 +188,10 @@ def _month(text: str) -> dict:
     return mensagens.especificacao(
         "periodo.rotulo_do_mes",
         msg_mes=mensagens.especificacao(f"periodo.mes.{text[5:7]}"),
-        num_ano=text[:4])
+        # O ANO E NUMERO SEM AGRUPAMENTO, e isso vale em qualquer idioma: `2.024` nao e ano em
+        # lingua nenhuma. A forma de 5754e46 era `{text[:4]}`, e `numero(n, 0, milhar=False)` a
+        # reproduz caractere por caractere.
+        num_ano=mensagens.numero(int(text[:4]), 0, milhar=False))
 
 
 def _month_texto(text: str) -> str:
@@ -481,7 +519,9 @@ def build_panels(roles: dict, context: dict, labels: dict | None = None, currenc
     if roles.get("nota"):
         stats = next((c["estatisticas"] for c in (profile or {}).get("detalhe_colunas", []) if c["nome"] == roles["nota"]), {})
         top = stats.get("max")
-        scale = f"de {_num(top)}" if isinstance(top, (int, float)) and top in (5, 10, 100) else ""
+        # TEXTO, e nao especificacao: isto vira o `sufixo` GRAVADO do painel, que nao passa por
+        # mensagem nenhuma (classe (v) do pseudo-idioma, declarada fora do recorte).
+        scale = f"de {_num_texto(top)}" if isinstance(top, (int, float)) and top in (5, 10, 100) else ""
         score = _q(roles["nota"])
         panels.append(indicator("nota", "Nota média", lambda where: f"SELECT round(avg({score}), 2) AS valor, {mean_margin(score)} AS margem FROM {VIEW_NAME} WHERE {where}",
                                 suffix=scale, caption="Média das avaliações dadas pelos clientes.", margin=True))
@@ -802,9 +842,12 @@ def _categories(con, roles: dict, context: dict) -> dict | None:
     medida = "vendas" if roles.get("valor") else "registros"
     return _finding("categorias", {
         "titulo": _m("negocio.categorias.titulo", cod_medida=medida),
-        # `num_total` e `str(len(rows))` e nao `_num(...)`: a forma de 5754e46 era `{len(rows)}`,
-        # sem agrupamento de milhar. Declarado em tests/test_catalogo_do_resumo.py.
-        "o_que": _m("negocio.categorias.o_que", num_total=str(len(rows)),
+        # `num_total` nao usa `_num(...)` (que agrupa): a forma de 5754e46 era `{len(rows)}`, SEM
+        # agrupamento de milhar. Ate 81b789b isso era `str(len(rows))`, uma string com digito dentro
+        # de um `args` gravado; agora e a especificacao `numero(n, 0, milhar=False)`, que escreve o
+        # mesmo texto em portugues e, em ingles, agrupa pela convencao do idioma -- a decisao do dono
+        # de 2026-12-15 passa por `Convencao.agrupa_sempre`, dentro de `formato`.
+        "o_que": _m("negocio.categorias.o_que", num_total=mensagens.numero(len(rows), 0, milhar=False),
                     num_participacao=_pct(share), cod_medida=medida, msg_lideres=lideres),
         "por_que": _m("negocio.categorias.por_que"),
         "acao": _m("negocio.categorias.acao"),
@@ -1055,7 +1098,8 @@ def role_warnings(con, profile: dict, roles: dict, context: dict | None = None) 
         excluded = period["meses_excluidos"]
         shown = ", ".join(_month_texto(item) for item in excluded[:4]) + (f" e mais {len(excluded) - 4}" if len(excluded) > 4 else "")
         reason = "fora do período escolhido" if period.get("manual") else "incompletos ou com volume residual"
-        add("data_evento", "atencao", f"{_num(period['linhas_excluidas'])} registros de {len(excluded)} meses ficaram fora das conclusões, por estarem {reason}: {shown}.")
+        # TEXTO: `avisos_papeis` e campo gravado que nao passa por mensagem (fora do recorte).
+        add("data_evento", "atencao", f"{_num_texto(period['linhas_excluidas'])} registros de {len(excluded)} meses ficaram fora das conclusões, por estarem {reason}: {shown}.")
     if period and period.get("meses_sem_dados"):
         empty = period["meses_sem_dados"]
         add("data_evento", "critico", f"O período escolhido tem {len(empty)} meses sem nenhum dado ({_month_texto(empty[0])} a {_month_texto(empty[-1])}). "
@@ -1125,15 +1169,17 @@ def build_business(con, profile: dict, roles: dict, labels: dict | None = None, 
     # `negocio["limites_mensagens"]`, ao lado da lista de texto -- analise gravada antes deste passo
     # nao tem o irmao, e `service._readable` usa o texto gravado nesse caso.
     #
-    # `num_registros` e `num_meses` saem com `str()` e nao com `formato.inteiro`: a forma de 5754e46
-    # era `{period['linhas_excluidas']}` e `{len(...)}`, sem agrupamento. Passar por `formato`
-    # mudaria `1000` para `1.000` num limite entregue, e esta PR nao muda portugues.
+    # `num_registros` e `num_meses` NAO agrupam: a forma de 5754e46 era `{period['linhas_excluidas']}`
+    # e `{len(...)}`, e agrupar mudaria `1000` para `1.000` num limite entregue. Ate 81b789b eles saiam
+    # com `str()` -- string com digito dentro de um `args` gravado --, e agora saem como especificacao
+    # `numero(n, 0, milhar=False)`: mesmo texto em portugues, e o agrupamento do ingles entra pela
+    # convencao do idioma, em `formato`, sem este sitio mudar.
     especificacoes: list[dict] = []
     period = context["periodo"]
     if period and period["meses_excluidos"]:
         especificacoes.append(_m("negocio.limite.meses_incompletos",
-                                 num_registros=str(period["linhas_excluidas"]),
-                                 num_meses=str(len(period["meses_excluidos"]))))
+                                 num_registros=mensagens.numero(period["linhas_excluidas"], 0, milhar=False),
+                                 num_meses=mensagens.numero(len(period["meses_excluidos"]), 0, milhar=False)))
     if context["perdidos"]:
         especificacoes.append(_m("negocio.limite.perdidos"))
     if any(name.endswith("_principal") for name in roles.values()):

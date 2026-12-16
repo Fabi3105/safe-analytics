@@ -10,7 +10,7 @@ TRES ACEITES do passo 6 vivem aqui, e os tres sao sobre CAMINHO e nao sobre text
       os onze pontos de entrada.
 
       O PLANO PEDIA "toda chamada traz `xx` e nenhuma traz o padrao", e MEDIDO isso nao e alcancavel
-      dentro do recorte declarado: a geracao de um relatorio completo faz 544 chamadas ao modulo de
+      dentro do recorte declarado: a geracao de um relatorio completo faz 554 chamadas ao modulo de
       formato, e 491 delas saem de sitios que o PROPRIO plano poe fora do recorte -- rotulo de eixo
       desenhado dentro do PNG, celula de tabela do relatorio completo e o numero do dossie. Exigir
       `xx` em todas elas seria migrar o relatorio completo e o dossie nesta PR, que e o passo 8.
@@ -312,7 +312,9 @@ def _pontos(service, analise_id: str, destino: Path) -> tuple[Ponto, ...]:
 #
 # O ACEITE (a) DO PLANO DIZ "toda chamada anotada traz `xx` e NENHUMA traz o padrao". Medido, isso NAO
 # e alcancavel dentro do recorte declarado, e a medida esta aqui: a geracao de um relatorio completo
-# faz 544 chamadas ao modulo de formato, e 491 delas saem de sitios que o plano poe EXPLICITAMENTE
+# faz 554 chamadas ao modulo de formato (544 ate 81b789b: as dez a mais sao o numero das conclusoes,
+# que o passo 7 passou a escrever NA LEITURA em vez de na gravacao), e 491 delas saem de sitios que o
+# plano poe EXPLICITAMENTE
 # fora do recorte -- `report._compact` (rotulo de eixo DESENHADO dentro do PNG), `report._fmt` de
 # celula de tabela do relatorio completo, `report._evidence_line`, `report._quality_rows` e
 # `audit_report.num` (a superficie do dossie). Exigir `xx` em todas elas seria migrar o relatorio
@@ -332,9 +334,18 @@ def _pontos(service, analise_id: str, destino: Path) -> tuple[Ponto, ...]:
 # Quantas chamadas anotadas cada ponto de entrada faz, MEDIDO e pinado por igualdade. O piso vem
 # antes: ponto que nao faz chamada nenhuma nao prova que o parametro chegou -- ele prova que ninguem
 # olhou.
+#
+# AS CONTAGENS SUBIRAM NO PASSO 7, e a subida e a MUDANCA DE CAMADA, nao ruido: ate `81b789b` o numero
+# das conclusoes era formatado UMA vez, na GRAVACAO da analise (`negocio._num`/`_pct`, fora de qualquer
+# ponto de entrada), e o que os pontos liam era a string pronta. Agora o cofre guarda a especificacao e
+# o numero e escrito NA LEITURA, por `mensagens._render_numero`, a cada entregavel -- entao cada ponto
+# que renderiza conclusao passou a chamar `formato` mais vezes, COM o idioma da analise.
+# Medido: +10 no relatorio completo (1 e 2), +10 no resumo PDF (3), +12 no resumo DOCX (4), +8 no
+# painel HTML (8), +8 no pacote Power BI (9) e +8 no pacote de SQL (11). Os pontos do dossie (5 e 6) e
+# do CSV (7) nao mudaram, porque eles nao imprimem conclusao de negocio.
 CHAMADAS_POR_PONTO = {
-    "1": 544, "2": 544, "3": 183, "4": 200, "5": 229, "6": 229, "7": 3, "8": 28, "9": 31,
-    "10": 0, "11": 29,
+    "1": 554, "2": 554, "3": 193, "4": 212, "5": 229, "6": 229, "7": 3, "8": 36, "9": 39,
+    "10": 0, "11": 37,
 }
 
 # Os sitios que ainda chamam `formato` com o idioma PADRAO, por (chamador, funcao), com a contagem

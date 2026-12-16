@@ -399,13 +399,26 @@ SITIOS.update({
         antigo=lambda v: _tres_trocas(v * 100, 1) + "%", atual=lambda v: insights._pct(v),
         grade=tuple(v for v in GRADE if abs(v) <= 1000), destino=ARTEFATO,
         nota="percentual do texto de sugestao; recebe FRACAO e multiplica por cem na chamada"),
-    ("src/safe_analytics/negocio.py", "_num"): Sitio(
-        antigo=lambda v: _tres_trocas(v, 0), atual=lambda v: negocio._num(v), grade=GRADE,
-        destino=ARTEFATO, nota="numero dos indicadores de negocio. O padrao de 0 casas esta VIVO: "
-                               "15 chamadas o usam"),
-    ("src/safe_analytics/negocio.py", "_pct"): Sitio(
-        antigo=lambda v: _tres_trocas(v, 1) + "%", atual=lambda v: negocio._pct(v), grade=GRADE,
-        destino=ARTEFATO, nota="percentual dos indicadores de negocio; recebe PONTOS PERCENTUAIS"),
+    # ---- negocio.py e mensagens.py: A MIGRACAO DE CAMADA DO PASSO 7.
+    #
+    # Ate `81b789b`, `negocio._num` e `negocio._pct` devolviam TEXTO e tinham caso aqui. Agora eles
+    # devolvem ESPECIFICACAO, e quem escreve o numero e `mensagens._render_numero`, na leitura, com o
+    # idioma da analise. Os dois casos abaixo sao os mesmos dois de antes, movidos para onde a
+    # formatacao foi: o `atual` atravessa o CAMINHO INTEIRO (a especificacao que `negocio` grava mais
+    # a renderizacao que `mensagens` faz), que e o que o cliente recebe.
+    ("src/safe_analytics/negocio.py", "_num_texto"): Sitio(
+        antigo=lambda v: _tres_trocas(v, 0), atual=lambda v: negocio._num_texto(v), grade=GRADE,
+        destino=ARTEFATO, nota="numero dos DOIS campos gravados de negocio que nao passam por "
+                               "mensagem: o sufixo do painel de nota e o aviso de papel. A forma e a "
+                               "de `negocio._num` ate 81b789b, com o mesmo padrao de 0 casas"),
+    ("src/safe_analytics/mensagens.py", "_render_numero"): Sitio(
+        antigo=lambda v: _tres_trocas(v, 0),
+        atual=lambda v: mensagens.render(negocio._num(v), mensagens.IDIOMA_PADRAO), grade=GRADE,
+        destino=ARTEFATO,
+        nota="o numero das conclusoes de negocio, pelo caminho inteiro: `negocio._num` grava a "
+             "especificacao e `mensagens._render_numero` a escreve. A forma de `percentual` do mesmo "
+             "sitio tem prova por valor em tests/test_catalogo_do_resumo.py::"
+             "test_a_especificacao_de_numero_honra_casas_milhar_e_minimo"),
     ("src/safe_analytics/perguntas.py", "_num"): Sitio(
         antigo=lambda v: _tres_trocas(float(v), 2), atual=lambda v: perguntas._num(v), grade=GRADE,
         destino=ARTEFATO, nota="numero das respostas de pergunta. O padrao de 2 casas esta MORTO: "
@@ -720,6 +733,55 @@ DOMINIO_LIMITADO = {
                 "entao o agrupamento de milhar nunca aparece neste sitio"),
 }
 
+# A TERCEIRA CLASSE, do passo 7: O AGRUPAMENTO NAO ESTA NO FONTE.
+#
+# `mensagens._render_numero` passa `milhar=milhar`, e `milhar` vem da ESPECIFICACAO gravada no cofre.
+# A varredura de `formato_sitios.py` so sabe ler LITERAL: argumento que nao e `True` escrito vira
+# `nao`, e por isso este sitio aparece como "sem agrupamento" sem nunca ter decidido nada. Isso e
+# limite da CONFIGURACAO DO INSTRUMENTO -- a coluna `milhar` de `_sitio`, que le constante e nada mais
+# -- e nao propriedade do sitio.
+#
+# Nem piso nem teto descrevem o caso: o sitio escreve o numero com agrupamento ou sem ele conforme o
+# que foi gravado, e as duas saidas sao corretas. O que prende o comportamento e prova POR VALOR,
+# nomeada abaixo, e a classificacao aqui so existe para a particao continuar total e para a leitura
+# errada da coluna ficar escrita em voz alta.
+AGRUPAMENTO_DINAMICO = {
+    ("src/safe_analytics/mensagens.py", "_render_numero"):
+        "o agrupamento vem de `spec.get(\"milhar\", True)`, isto e, da especificacao gravada -- nao do "
+        "fonte. A coluna `milhar` da varredura le `nao` porque o argumento nao e constante. O "
+        "comportamento esta preso por valor em tests/test_catalogo_do_resumo.py::"
+        "test_a_especificacao_de_numero_honra_casas_milhar_e_minimo, nas duas direcoes",
+}
+
+
+@pytest.mark.parametrize("chave", sorted(AGRUPAMENTO_DINAMICO),
+                         ids=lambda c: f"{c[0].split('/')[-1]}:{c[1]}")
+def test_o_sitio_de_agrupamento_dinamico_nao_tem_o_argumento_no_fonte(chave):
+    """A classificacao e DERIVADA, e nao aceita pela palavra: o argumento tem de ser nao-constante.
+
+    Sem isto, "o agrupamento vem da especificacao" seria uma desculpa que qualquer sitio poderia dar
+    para sair do piso de cegueira da grade. Aqui o fonte e lido por `ast`: se alguem escrever
+    `milhar=False` literal neste sitio, a declaracao deixa de valer e este caso reprova.
+    """
+    import ast
+
+    arquivo, dono = chave
+    raiz = Path(__file__).resolve().parents[1]
+    arvore = ast.parse((raiz / arquivo).read_text(encoding="utf-8"), filename=arquivo)
+    alvos = [no for no in ast.walk(arvore)
+             if isinstance(no, ast.FunctionDef) and no.name == dono]
+    assert alvos, f"{arquivo}:{dono} nao existe mais no fonte"
+    constantes = [no.lineno for alvo in alvos for no in ast.walk(alvo)
+                  if isinstance(no, ast.Call)
+                  for palavra in no.keywords
+                  if palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant)]
+    assert not constantes, (
+        f"{arquivo}:{dono} passou a escrever `milhar` CONSTANTE nas linhas {constantes}. A "
+        "classificacao de agrupamento dinamico deixou de descrever o sitio: ou ele volta a ser "
+        "dinamico, ou entra em PISO_DE_AGRUPAMENTO/DOMINIO_LIMITADO."
+    )
+    assert len(AGRUPAMENTO_DINAMICO[chave]) > 60, f"{chave}: motivo curto demais"
+
 
 @pytest.mark.parametrize("chave", sorted(PISO_DE_AGRUPAMENTO),
                          ids=lambda c: f"{c[0].split('/')[-1]}:{c[1]}")
@@ -772,7 +834,7 @@ def test_todo_sitio_sem_agrupamento_esta_numa_das_duas_classes():
 
     com_milhar_desligado = {(arquivo, dono) for arquivo, dono, _funcao, _casas, milhar, _minimo
                             in FORMAS_DECLARADAS if milhar == "nao"}
-    classificados = set(PISO_DE_AGRUPAMENTO) | set(DOMINIO_LIMITADO)
+    classificados = set(PISO_DE_AGRUPAMENTO) | set(DOMINIO_LIMITADO) | set(AGRUPAMENTO_DINAMICO)
     faltando = sorted(com_milhar_desligado - classificados - set(SEM_CASO))
     assert not faltando, (
         f"sitio(s) com `milhar=False` no fonte e sem piso de cegueira de grade: {faltando}. Ou ele e "
@@ -784,6 +846,9 @@ def test_todo_sitio_sem_agrupamento_esta_numa_das_duas_classes():
         "agrupamento foi ligado de proposito, isso e mudanca de comportamento e precisa de decisao."
     )
     assert not (set(PISO_DE_AGRUPAMENTO) & set(DOMINIO_LIMITADO)), "sitio nas duas classes"
+    assert not (set(AGRUPAMENTO_DINAMICO) & (set(PISO_DE_AGRUPAMENTO) | set(DOMINIO_LIMITADO))), (
+        "sitio classificado como dinamico E com piso ou teto"
+    )
 
 
 # ------------------------------------------------------------------------------------------------

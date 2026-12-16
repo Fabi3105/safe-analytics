@@ -124,12 +124,11 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 59,
+    ("tests/*.py", 60,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
-     "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 54o entrou "
-     "nesta rodada: tests/test_capturas_do_tutorial.py, o inventario declarado das capturas do "
-     "tutorial, que e a unica guarda possivel sobre `.png` -- portao nenhum deste repositorio "
-     "enxerga pixel.",
+     "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 60o entrou "
+     "nesta PR: tests/test_regeneracao_do_resumo.py, o eixo da regeneracao sob a versao nova das "
+     "regras de negocio.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/golden/*.txt", 26,
      "o golden dos vinte e seis entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando os "
@@ -1228,11 +1227,12 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 # medido E o escrito. Eles sao os numeros que a prosa narra; arquivo novo no repositorio muda um
 # deles, e atualizar a linha e o passo que mantem a prosa e o medido no mesmo lugar.
 PARTICAO_MEDIDA = {
-    # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais sao os doze arquivos novos de
-    # golden e o roteiro do oraculo de saida da tela.
-    "universo": 210,   # git ls-files, tudo que esta versionado
+    # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais eram os doze arquivos novos de
+    # golden e o roteiro do oraculo de saida da tela. O 211o entrou nesta PR:
+    # tests/test_regeneracao_do_resumo.py.
+    "universo": 211,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 126,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 127,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos

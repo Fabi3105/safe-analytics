@@ -35,6 +35,7 @@ from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemp
 
 from . import formato
 from . import mensagens
+from . import sigilo
 from .mensagens import t
 from .acompanhamento import change, target_status, target_text, value_of
 from .analysis import chart_series, clean_visual, donut_slices, is_number, resolve_chart
@@ -204,8 +205,17 @@ def small_note(count: int, idioma: str = formato.IDIOMA_PADRAO) -> str:
 
     `num_quantidade` e `num_minimo` saem com `str()` e NAO por `formato.inteiro`: a forma de 5754e46
     era `f"{count} ..."`, sem agrupamento de milhar, e passar por `formato` mudaria `1000` para
-    `1.000` num aviso entregue. Declarado em tests/test_catalogo_do_resumo.py, com condicao de saida
-    no passo 7 (o lote que decide os `(s)` e o `grupo tem`/`grupos têm`).
+    `1.000` num aviso entregue.
+
+    A CONDICAO DE SAIDA MUDOU NO PASSO 7, porque a antiga ja venceu: ela dizia "o lote que decide os
+    `(s)` e o `grupo tem`/`grupos têm`", e esse lote FOI decidido em 2026-12-15 -- as duas formas
+    ficam. O que sobra e outra coisa: `str()` nao agrupa em idioma nenhum, entao a convencao de
+    `en-US` (`Convencao.agrupa_sempre`) NAO alcanca este argumento, porque ele nao passa por
+    `formato`. Isso e furo de SAIDA EM INGLES, declarado com contagem em
+    `tests/test_catalogo_do_resumo.py::ARGUMENTOS_VIVOS_COM_STR` (onze argumentos, todos em
+    `report.py`), e sai na PR C, onde existe resumo em ingles para medir o efeito. O conserto de cada
+    um sera `formato.numero(n, 0, milhar=False, idioma=idioma)`, que em portugues escreve exatamente
+    este texto.
     """
     if not count:
         return ""
@@ -762,9 +772,11 @@ def _summary_items(doc: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple
             dado_apelidos=", ".join(f["apelido"] for f in nivel.get("fontes", [])),
             dado_aviso=doc["aviso_nivel"])))
     if doc.get("sigilo"):
-        # A nota de sigilo e texto de `sigilo.py`, FORA do recorte do passo 6: ela entra como linha
-        # pronta, e esta declarada como furo em tests/test_catalogo_do_resumo.py.
-        itens.append(("sigilo.nota", doc["sigilo"]["nota"]))
+        # A nota de sigilo JA VEM RENDERIZADA, e desde o passo 7 ela vem do catalogo: quem a escreve e
+        # `sigilo.protect_view`, com o idioma que o servico passa, porque e la que o total de linhas
+        # ocultadas e contado. Aqui ela entra como linha pronta -- a chave fica ao lado so para
+        # `_brief_lines` poder escolher linha por CHAVE, e nao por prefixo de texto em portugues.
+        itens.append((sigilo.CHAVE_DA_NOTA, doc["sigilo"]["nota"]))
     return itens
 
 
@@ -796,14 +808,19 @@ def _janela_do_periodo(period: dict) -> dict:
     ano, mes = int(str(period["fim"])[:4]), int(str(period["fim"])[5:7])
     ano, mes = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
     fim = f"{ano:04d}-{mes:02d}"
-    mes_do_inicio = mensagens.especificacao("periodo.rotulo_do_mes", num_ano=inicio[:4],
-                                            msg_mes=mensagens.especificacao(f"periodo.mes.{inicio[5:7]}"))
+    # O ANO SAI POR ESPECIFICACAO DE NUMERO, igual ao de `negocio._month`: a chave e a mesma, e duas
+    # formas de `num_ano` na mesma chave seriam duas regras na mesma superficie. `milhar=False` porque
+    # `2.024` nao e ano em lingua nenhuma.
+    mes_do_inicio = mensagens.especificacao(
+        "periodo.rotulo_do_mes", num_ano=mensagens.numero(int(inicio[:4]), 0, milhar=False),
+        msg_mes=mensagens.especificacao(f"periodo.mes.{inicio[5:7]}"))
     if inicio == fim:
         return mes_do_inicio
     return mensagens.especificacao(
         "periodo.janela", msg_inicio=mes_do_inicio,
-        msg_fim=mensagens.especificacao("periodo.rotulo_do_mes", num_ano=fim[:4],
-                                        msg_mes=mensagens.especificacao(f"periodo.mes.{fim[5:7]}")))
+        msg_fim=mensagens.especificacao(
+            "periodo.rotulo_do_mes", num_ano=mensagens.numero(int(fim[:4]), 0, milhar=False),
+            msg_mes=mensagens.especificacao(f"periodo.mes.{fim[5:7]}")))
 
 
 NOTES_HEAD = ["Quando", "Decisão", "Sobre", "Justificativa"]

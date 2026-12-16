@@ -24,13 +24,22 @@
 export const IDIOMA_PADRAO = "pt-BR";
 
 // `carimbo` e o carimbo TECNICO, que nao e `data_hora`: o documento imprime `2026-12-31 23:45:07 UTC`,
-// e `data_hora` em pt-BR daria `31/12/2026 23:45`. Igual nos dois idiomas, e isso e PROVISORIO E
-// DECLARADO -- "o carimbo UTC se localiza em en-US?" esta no lote de decisoes do passo 7.
+// e `data_hora` em pt-BR daria `31/12/2026 23:45`. IGUAL NOS DOIS IDIOMAS POR DECISAO DO DONO, de
+// 2026-12-15 (ate 81b789b o campo estava declarado como provisorio): carimbo tecnico segue ISO, porque o
+// `UTC` escrito ao lado ja diz que nao e hora local e porque assim ele continua ordenavel como texto.
+//
+// `agrupa_sempre` e O AGRUPAMENTO DE MILHAR COMO CONVENCAO DE IDIOMA, da mesma decisao. Vinte e um
+// sitios do produto em Python passam `milhar: false` porque a forma antiga deles nunca agrupava, e em
+// ingles isso entregaria `1234.5` dentro de frase inglesa. `numero` faz `milhar || modo.agrupa_sempre`:
+// nenhum sitio muda, o portugues fica identico e o ingles agrupa em toda parte. Nenhuma chamada da
+// TELA passa `milhar` hoje -- medido --, entao aqui ela nao muda texto nenhum; o campo nasce nos dois
+// runtimes de proposito, pelo mesmo motivo que `carimbo_utc` nasceu: campo que existe de um lado so
+// fica invisivel ate alguem medir, e foi assim que o `milhar` de `percentual` durou dois passos.
 export const CONVENCOES = {
-  "pt-BR": { milhar: ".", decimal: ",", data: "%d/%m/%Y", data_hora: "%d/%m/%Y %H:%M", carimbo: "%Y-%m-%d %H:%M:%S", csv_separador: ";", csv_decimal: ",", csv_bom: true },
+  "pt-BR": { milhar: ".", decimal: ",", data: "%d/%m/%Y", data_hora: "%d/%m/%Y %H:%M", carimbo: "%Y-%m-%d %H:%M:%S", csv_separador: ";", csv_decimal: ",", csv_bom: true, agrupa_sempre: false },
   // Relogio de 24 horas tambem em en-US: `%I:%M %p` imprimiria "PM", que e texto de interface em
   // ingles. So a ordem da data muda aqui.
-  "en-US": { milhar: ",", decimal: ".", data: "%m/%d/%Y", data_hora: "%m/%d/%Y %H:%M", carimbo: "%Y-%m-%d %H:%M:%S", csv_separador: ",", csv_decimal: ".", csv_bom: true },
+  "en-US": { milhar: ",", decimal: ".", data: "%m/%d/%Y", data_hora: "%m/%d/%Y %H:%M", carimbo: "%Y-%m-%d %H:%M:%S", csv_separador: ",", csv_decimal: ".", csv_bom: true, agrupa_sempre: true },
 };
 
 // Idioma desconhecido estoura em vez de cair no padrao: cair no padrao mostraria numero em portugues
@@ -62,11 +71,16 @@ const formatador = (idioma, minimas, maximas, milhar) => {
  * `casas` e quantas casas arredondar; `minimo` e quantas sobram depois de tirar zero a direita, e
  * por padrao e `casas` (nao tira nenhum). Os dois existem porque o produto tinha tres politicas de
  * arredondamento medidas, e junta-las numa so mudaria numero na tela -- veja o gemeo em Python.
+ *
+ * `milhar: false` diz que AQUELE SITIO nao agrupa, e a convencao do idioma tem a ultima palavra
+ * (`agrupa_sempre`): em pt-BR ela e falsa e o sitio manda; em en-US ela e verdadeira e o numero agrupa
+ * mesmo assim. Mesma regra do gemeo em Python, e `tests/test_formato.py` compara os dois motores numa
+ * tabela cruzada que inclui `milhar: false` nos dois idiomas.
  */
 export const numero = (valor, casas = 2, { milhar = true, minimo = null, idioma = IDIOMA_PADRAO } = {}) => {
-  convencao(idioma);
+  const modo = convencao(idioma);
   const minimas = minimo === null || minimo > casas ? casas : minimo;
-  return formatador(idioma, minimas, casas, milhar).format(valor);
+  return formatador(idioma, minimas, casas, milhar || modo.agrupa_sempre).format(valor);
 };
 
 /** Inteiro com separador de milhar e nenhuma casa decimal: 97.905 em pt-BR. */

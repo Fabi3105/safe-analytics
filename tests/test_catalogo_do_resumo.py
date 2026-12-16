@@ -230,8 +230,11 @@ def classe(literal: rec.Literal) -> str:
 # OS PINOS. Medidos em 5754e46 mais esta PR, por IGUALDADE -- nunca piso.
 # ------------------------------------------------------------------------------------------------
 RECORTE_MEDIDO = {
-    "modulos": 4,
-    "nomes": 51,                 # funcoes e constantes declaradas em RECORTE
+    # 4 -> 5 no passo 7: `sigilo.py` entrou com `protect_view` e com a constante que guarda a chave da
+    # nota de protecao de grupos pequenos. Ate `81b789b` essa nota era f-string em portugues fora do
+    # catalogo, e o plano do passo 6 a declarava como furo da classe (iv).
+    "modulos": 5,
+    "nomes": 53,                 # funcoes e constantes declaradas em RECORTE
     "funcoes_de_conclusao": 12,  # derivadas: as que chamam `_finding`
     "chamadas_de_conclusao": 15, # tres delas chamam duas vezes
     "fecho_do_relatorio": 37,    # derivado de build_pdf/build_docx dentro de report.py
@@ -240,7 +243,8 @@ RECORTE_MEDIDO = {
 # Os numeros do PLANO eram teto e orientacao: ele cita "119 + 246 literais" por um criterio de
 # contagem diferente (constante `str` fora de docstring com duas palavras ou acento). Este e o
 # criterio de (P2) -- TODO literal com ao menos uma letra, f-string incluida -- e o numero e o medido.
-LITERAIS_MEDIDOS = 997
+# 997 ate o passo 6; 1012 com `sigilo.protect_view` e a constante dela no recorte.
+LITERAIS_MEDIDOS = 1012
 
 
 def _por_classe() -> dict[str, int]:
@@ -251,11 +255,13 @@ def _por_classe() -> dict[str, int]:
 
 
 CLASSES_MEDIDAS = {
-    # 180 antes desta rodada; os tres a mais sao as chaves novas da juncao por catalogo
-    # (negocio.categorias.lider, resumo.credito.parte e resumo.credito.separador).
-    CHAVE: 183,
+    # 180 na PR #13; os tres a mais eram as chaves novas da juncao por catalogo
+    # (negocio.categorias.lider, resumo.credito.parte e resumo.credito.separador). 184 no passo 7, com
+    # `sigilo.nota`. E TECNICO sobe 14 com os identificadores do corpo de `protect_view` ("resultado",
+    # "paineis", "minimo", "ocultadas"...), que sao chave de dicionario e nao texto de leitor.
+    CHAVE: 184,
     VALOR: 43,
-    TECNICO: 608,
+    TECNICO: 622,
     SQL: 75,
     ESTILO: 41,
     MARCACAO: 6,
@@ -492,6 +498,96 @@ def test_toda_chave_referenciada_existe_no_catalogo():
         )
 
 
+# O TAMANHO DO CATALOGO, por prefixo de primeiro nivel e por total, PINADO POR IGUALDADE.
+#
+# O numero 214 circulava em prosa -- no plano do passo 7 e no corpo da PR #13 -- e nenhuma prova o
+# sustentava: chave que entrasse ou saisse nao reprovava em lugar nenhum. Numero narrado sem nada que
+# o sustente e a classe de defeito que esta serie ja pagou cinco vezes, e o marcador do README e a
+# cicatriz dela. Entao ele vira pino, por prefixo (para "214 continua 214" nao esconder uma chave que
+# trocou de familia) e por total.
+CHAVES_POR_PREFIXO = {"enum": 31, "lista": 3, "negocio": 116, "periodo": 14, "resumo": 50,
+                      # A chave que o passo 7 acrescentou: a nota de protecao de grupos pequenos, que
+                      # ate `81b789b` era f-string em portugues dentro de `sigilo.py`.
+                      "sigilo": 1}
+CHAVES_MEDIDAS = 215
+
+
+def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
+    """Chave que entra ou sai reprova NOMEANDO a familia, e nao so o total.
+
+    Motivo esperado, se falhar: o catalogo cresceu ou encolheu. Se foi de proposito, atualize os dois
+    pinos no mesmo commit e diga no corpo da PR qual superficie entrou -- e o mesmo contrato do
+    marcador do README.
+
+    POR PREFIXO E NAO SO POR TOTAL, e a diferenca e medida: um total fecha por acidente quando uma
+    chave sai de uma familia e outra entra em outra. Foi exatamente assim que a contagem de
+    `FORA_DA_VARREDURA` fechou em 102 com uma entrada errada, em `tests/test_formato_unico.py`.
+    """
+    medido: dict[str, int] = {}
+    for chave in CHAVES:
+        prefixo = chave.partition(".")[0]
+        medido[prefixo] = medido.get(prefixo, 0) + 1
+    assert medido == CHAVES_POR_PREFIXO, (
+        f"o catalogo mudou de tamanho por familia: medido {medido}, declarado {CHAVES_POR_PREFIXO}"
+    )
+    assert len(CHAVES) == CHAVES_MEDIDAS == sum(CHAVES_POR_PREFIXO.values()), (
+        f"{len(CHAVES)} chaves no catalogo e esta declarado {CHAVES_MEDIDAS} "
+        f"(soma dos prefixos: {sum(CHAVES_POR_PREFIXO.values())})"
+    )
+
+
+# ------------------------------------------------------------------------------------------------
+# (k) AS FORMAS COM PARENTESES: a outra nao-mudanca deliberada do passo 7.
+#
+# `regra(s) ativa(s)` e `coluna(s)` sao as duas unicas chaves do catalogo que escrevem o plural entre
+# parenteses em vez de usar a regra de plural da gramatica. A gramatica TEM `plural`, e por isso a
+# vontade de "consertar" essas duas e permanente. O dono decidiu em 2026-12-15 que elas FICAM: a forma
+# com parenteses e a que o produto entrega desde antes do catalogo, e troca-la mudaria portugues
+# entregue -- que e o que nenhuma PR desta serie faz.
+# ------------------------------------------------------------------------------------------------
+CHAVES_COM_PARENTESES = {"resumo.base.correcoes", "resumo.protecao.por_coluna"}
+PARENTESES = re.compile(r"\w+\(s\)")
+
+
+def test_as_formas_com_parenteses_sao_decisao_nos_dois_idiomas():
+    """DECISAO DO DONO, 2026-12-15, NAO-MUDANCA DELIBERADA: as duas chaves ficam com `(s)`.
+
+    O conjunto e pinado POR IGUALDADE nos dois sentidos: chave nova com `(s)` reprova (alguem escreveu
+    uma forma com parenteses onde cabia plural de verdade) e chave que perdeu o `(s)` reprova tambem
+    (alguem "consertou" uma das duas e mudou o portugues entregue).
+
+    E NENHUMA DAS DUAS USA `plural`: se usasse, o parentese seria decoracao em cima de uma regra que ja
+    escolhe a palavra, e a frase sairia com as duas coisas.
+
+    Vale para TODO catalogo que existir -- hoje so `pt-BR`; quando `en-US` entrar, a mesma prova cobra
+    `rule(s)` e `column(s)` nas mesmas duas chaves, sem `plural`.
+
+    Motivo esperado, se falhar: alguem trocou uma das duas por plural real, ou acrescentou uma forma
+    com parenteses nova sem decidir.
+    """
+    for idioma, catalogo in sorted(mensagens.CATALOGOS.items()):
+        achadas = {chave for chave, texto in catalogo.mensagens.items() if PARENTESES.search(texto)}
+        assert achadas == CHAVES_COM_PARENTESES, (
+            f"{idioma}: as chaves com forma `(s)` mudaram.\n"
+            f"  so no catalogo: {sorted(achadas - CHAVES_COM_PARENTESES)}\n"
+            f"  so na decisao: {sorted(CHAVES_COM_PARENTESES - achadas)}"
+        )
+        assert len(achadas) == 2, f"{idioma}: o conjunto esta pinado em 2 e mediu {len(achadas)}"
+        for chave in sorted(achadas):
+            assert "plural" not in catalogo.mensagens[chave], (
+                f"{idioma}:{chave} usa `plural` E forma com parenteses ao mesmo tempo"
+            )
+    # E a gramatica CONTINUA tendo plural de verdade, usado por quem precisa dele: a decisao e sobre
+    # estas duas chaves, nao sobre a regra. Sem isto, "nao usa plural" passaria verde num catalogo que
+    # tivesse perdido o plural inteiro. Sao DUAS chaves com plural desde o passo 7: a segunda e
+    # `sigilo.nota`, que escolhe entre `linha` e `linhas` -- e ela nasceu ja com plural de verdade,
+    # porque a forma antiga dela ja era um `if total == 1` e nao um parentese.
+    com_plural = {chave for chave, texto in CATALOGO.mensagens.items() if "plural" in texto}
+    assert com_plural == {"resumo.grupos_pequenos.aviso", "sigilo.nota"}, (
+        f"as chaves com plural de verdade mudaram: {sorted(com_plural)}"
+    )
+
+
 def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
     """O OUTRO SENTIDO: chave que ninguem usa e peso morto, e peso morto esconde chave errada.
 
@@ -537,7 +633,10 @@ def test_nenhuma_chave_renderizada_deixa_marca_de_gabarito():
     for chave, texto in sorted(CATALOGO.mensagens.items()):
         nos = mensagens.analisar(texto)
         args = _argumentos_sinteticos(nos)
-        saida = mensagens.t(chave, mensagens.IDIOMA_PADRAO, **args)
+        # POR `render` E NAO POR `t`, desde o passo 7: os argumentos sinteticos de `num_` sao
+        # ESPECIFICACAO, que e a forma que o cofre guarda, e quem a resolve e `render`. Passa-los a
+        # `t` mediria a forma que o produto nao grava mais.
+        saida = mensagens.render(mensagens.especificacao(chave, **args), mensagens.IDIOMA_PADRAO)
         if "{" in saida or "}" in saida:
             vazando.append((chave, saida, "chave de gabarito no texto"))
         if re.search(r"\b[a-z_]+\.[a-z_]+\.[a-z_0-9]+\b", saida):
@@ -552,7 +651,10 @@ def _argumentos_sinteticos(nos: list) -> dict:
         if nome.startswith("n_"):
             args[nome] = 2
         elif nome.startswith("num_"):
-            args[nome] = "1.234,56"
+            # ESPECIFICACAO, e nao string: e a forma que o passo 7 grava. O valor escolhido passa do
+            # milhar de proposito -- abaixo de 999,95 o agrupamento nem aparece, e um gabarito vazado
+            # num numero pequeno passaria despercebido.
+            args[nome] = mensagens.numero(1234.56, 2)
         elif nome.startswith("cod_"):
             args[nome] = "outro_codigo_qualquer"
         elif nome.startswith("data_"):
@@ -756,6 +858,85 @@ def test_o_parser_rejeita_formatacao_embutida_nas_duas_direcoes():
         assert not re.search(r"\{[A-Za-z_][A-Za-z0-9_]*:[^{}]*\}", texto), (
             f"{chave}: parece ter formato de f-string")
         assert "[:19]" not in texto and "replace(" not in texto, f"{chave}: parece formatar data"
+
+
+def test_a_especificacao_de_numero_honra_casas_milhar_e_minimo():
+    """A ESPECIFICACAO DE NUMERO, por VALOR, nas duas direcoes de cada parametro.
+
+    POR QUE ESTA PROVA EXISTE AQUI, e ela e nomeada de dois outros arquivos. O inventario de
+    `tests/formato_sitios.py` registra a forma de cada chamada ao modulo de formato lendo o FONTE, e a
+    coluna `milhar` dele so sabe ler literal: em `mensagens._render_numero` o argumento vem da
+    especificacao gravada, entao a coluna diz `nao` sem o sitio ter decidido nada. Limite da
+    CONFIGURACAO do instrumento, declarado em `tests/test_equivalencia_por_sitio.py`
+    (`AGRUPAMENTO_DINAMICO`) e em `tests/test_golden_documentos.py` (`FORMAS_SEM_CASAS_LITERAIS`), e o
+    que a coluna nao consegue descrever fica preso aqui, por valor.
+
+    Motivo esperado, se falhar: `_render_numero` parou de repassar um dos tres parametros. Seria
+    silencioso -- o numero continuaria saindo, com outra cara.
+    """
+    # `casas`: as duas direcoes.
+    assert mensagens.render(mensagens.numero(1234.5, 1)) == "1.234,5"
+    assert mensagens.render(mensagens.numero(1234.5, 3)) == "1.234,500"
+    # `milhar`: as duas direcoes, no regime em que ele muda o texto.
+    assert mensagens.render(mensagens.numero(1234.5, 1, milhar=False)) == "1234,5"
+    assert mensagens.render(mensagens.numero(1234.5, 1, milhar=True)) == "1.234,5"
+    # `minimo`: as duas direcoes (a casa decimal cai ou nao).
+    assert mensagens.render(mensagens.numero(2.0, 2, minimo=0)) == "2"
+    assert mensagens.render(mensagens.numero(2.0, 2, minimo=1)) == "2,0"
+    assert mensagens.render(mensagens.numero(2.0, 2)) == "2,00"
+    # E o percentual, a outra forma, com os mesmos tres parametros.
+    assert mensagens.render(mensagens.percentual(1234.5, 1)) == "1.234,5%"
+    assert mensagens.render(mensagens.percentual(1234.5, 1, milhar=False)) == "1234,5%"
+    assert mensagens.render(mensagens.percentual(42.0, 2)) == "42,00%"
+    # A ESPECIFICACAO NAO CARREGA CONVENCAO: o mesmo dicionario, outro idioma, outro texto.
+    spec = mensagens.numero(1234.5, 1)
+    assert mensagens.render(spec, "pt-BR") == "1.234,5"
+    assert mensagens.render(spec, "en-US") == "1,234.5"
+    assert set(spec) == {"numero", "casas"}, (
+        f"a especificacao guardou mais do que valor e casas: {spec!r}. Campo a mais e convencao "
+        "entrando por uma porta que ninguem declarou."
+    )
+
+
+def test_a_especificacao_de_numero_recusa_o_que_nao_e_numero():
+    """A PROPRIEDADE DO INSTRUMENTO: especificacao que aceita tudo nao e especificacao.
+
+    `bool` estoura porque `True` e `1` para toda aritmetica do Python, e um indicador que virasse
+    `True` por acidente imprimiria `1` com cara de numero certo. Texto estoura porque `float("12")`
+    funciona: aceitar string transformaria "numero entra como numero" numa frase, e seria a volta
+    exata do defeito que esta PR conserta.
+    """
+    for ruim in (True, False, "12", "1,5", b"12", None, [1]):
+        with pytest.raises((ValueError, TypeError)):
+            mensagens.numero(ruim, 2)
+        with pytest.raises((ValueError, TypeError)):
+            mensagens.percentual(ruim, 1)
+    # E `numpy` nao estoura: metade dos valores chega de `scipy`/`statistics`, e `numpy.int64` nao e
+    # subclasse de `int` -- sem a conversao, a gravacao no cofre quebraria so na analise que tivesse
+    # aquele ramo.
+    import numpy as np
+
+    assert mensagens.numero(np.float64(1234.5), 1)["numero"] == 1234.5
+    assert isinstance(mensagens.numero(np.float64(1234.5), 1)["numero"], float)
+    assert mensagens.numero(np.int64(1400), 0)["numero"] == 1400
+    assert isinstance(mensagens.numero(np.int64(1400), 0)["numero"], int)
+    # O que vai para o cofre tem de passar por `json`: este e o teste que a gravacao faria.
+    json.dumps(mensagens.numero(np.float64(1234.5), 1))
+    json.dumps(mensagens.numero(np.int64(1400), 0))
+
+
+def test_a_especificacao_de_numero_nunca_chega_a_t_sem_ser_resolvida():
+    """`t` recebe TEXTO; especificacao que chegue ate la estoura em vez de virar `str(dict)`.
+
+    Sem este estouro, um `{'numero': 1234.5, 'casas': 1}` que escapasse da resolucao sairia impresso
+    no documento do cliente como o proprio dicionario -- com chave, valor e chaves. Cena sintetica.
+    """
+    with pytest.raises(ValueError, match="especificação"):
+        mensagens.t("resumo.base.colunas", mensagens.IDIOMA_PADRAO,
+                    num_quantidade=mensagens.numero(12, 0))
+    # E pelo caminho certo ela se resolve.
+    assert mensagens.render(mensagens.especificacao(
+        "resumo.base.colunas", num_quantidade=mensagens.numero(12, 0))) == "Colunas: 12"
 
 
 def test_numero_cru_num_argumento_de_texto_estoura():
@@ -1319,3 +1500,401 @@ def test_o_dado_par_da_correlacao_nao_e_a_mesma_classe_e_a_medida_diz_por_que():
         "`correlacao.py` entrou no recorte: entao o rotulo do par passou a ser desta PR, e o motivo "
         "declarado acima nao vale mais."
     )
+
+
+# ================================================================================================
+# O FURO QUE A PORTA DE `agrupa_sempre` NAO ALCANCA: `num_*` vivo montado com `str()`
+#
+# A decisao do dono de 2026-12-15 poe o agrupamento de milhar na CONVENCAO DO IDIOMA, e o mecanismo e
+# uma porta so -- `Convencao.agrupa_sempre`, honrada DENTRO de `formato.numero`. Quem nao passa por
+# `formato` nao e alcancado por ela, e isso esta MEDIDO: onze argumentos `num_*` de `report.py` sao
+# montados com `str(...)` e entregues direto a `t(...)`, na renderizacao.
+#
+# ELES NAO SAO O ESCOPO DESTA PR, e dizer isso e parte da medida. O que esta PR conserta e o numero
+# GRAVADO -- aquele que carrega a convencao de quem gravou para dentro do cofre, onde nenhum idioma de
+# saida o alcanca. Estes onze sao numero VIVO: eles saem na renderizacao, no idioma da analise, e o
+# unico defeito deles e nao agrupar o milhar em ingles. E defeito de SAIDA EM INGLES, e a superficie
+# que o mede e a da PR C (o anti-vazamento sobre os resumos em `en-US`), que nem existe ainda.
+#
+# ENTAO ELES FICAM DECLARADOS, com contagem exata, forma e condicao de saida -- e nao como prosa: a
+# condicao de saida que `report.small_note` carregava desde o passo 6 dizia "passo 7, o lote que decide
+# os `(s)` e o `grupo tem`/`grupos tem`", e esse lote JA FOI DECIDIDO (as duas formas ficam). Promessa
+# que sobrevive a decisao que ela esperava e promessa que ninguem mais vai cobrar.
+#
+# DOS ONZE, TRES PODEM PASSAR DE MIL na pratica, e a diferenca importa para quem for consertar: a
+# contagem de grupos pequenos (`small_note`), os apontamentos de qualidade e, marginalmente, o numero
+# de colunas. Os outros oito sao numero de pagina, numero de conclusao, versao dos dados, meses do
+# periodo, regras ativas do analista e o `MIN_GROUP` (constante, 30) -- nenhum deles chega a mil num
+# documento que alguem leia.
+ARGUMENTOS_VIVOS_COM_STR = {
+    "report.py": 11,
+}
+SAIDA_DOS_ARGUMENTOS_VIVOS = (
+    "PR C do passo 7, junto com o anti-vazamento do ingles: so la existe resumo em `en-US` para medir "
+    "o efeito, e o conserto de cada um e `formato.numero(n, 0, milhar=False, idioma=idioma)`, que em "
+    "portugues escreve exatamente o mesmo texto de hoje e em ingles agrupa pela convencao"
+)
+
+
+def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str]]]:
+    """Todo `num_*=str(...)` passado a uma chamada de mensagem, por arquivo. Derivado por `ast`.
+
+    A unidade e o ARGUMENTO e nao a linha: `report.small_note` monta dois (`num_quantidade` e
+    `num_minimo`) na mesma chamada, e contar linha diria um.
+    """
+    achados: dict[str, list[tuple[int, str]]] = {}
+    for caminho in sorted(PACOTE.glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call):
+                continue
+            chamada = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
+            if chamada not in CHAMADAS_DE_MENSAGEM:
+                continue
+            for palavra in no.keywords:
+                if not (palavra.arg or "").startswith("num_"):
+                    continue
+                valor = palavra.value
+                if isinstance(valor, ast.Call) and isinstance(valor.func, ast.Name) \
+                        and valor.func.id == "str":
+                    achados.setdefault(caminho.name, []).append((no.lineno, palavra.arg))
+    return achados
+
+
+def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida():
+    """Furo com nome e sem numero e a forma que "declarado" assume quando ninguem mede.
+
+    Motivo esperado, se falhar: um `num_*` novo passou a ser montado com `str(...)`, ou um dos onze
+    foi consertado. Consertado e bom -- a contagem desce e a linha desce junto. Novo e divida nova, e
+    ela tem de ser dita: em ingles aquele numero nao vai agrupar.
+
+    E A DIRECAO QUE IMPORTA MAIS: nenhum argumento `num_*` GRAVADO pode entrar nesta lista. O gravado
+    e o que esta PR conserta, e ele tem regra propria em (P4) -- string com digito reprova la. Aqui so
+    cabe numero VIVO, montado na renderizacao, e por isso a varredura e sobre chamadas de mensagem no
+    pacote inteiro e nao sobre o recorte.
+    """
+    medido = {arquivo: len(itens) for arquivo, itens in _argumentos_vivos_com_str().items()}
+    assert medido == ARGUMENTOS_VIVOS_COM_STR, (
+        f"os argumentos vivos montados com `str()` mudaram: medido {medido}, declarado "
+        f"{ARGUMENTOS_VIVOS_COM_STR}.\n{SAIDA_DOS_ARGUMENTOS_VIVOS}"
+    )
+    assert len(SAIDA_DOS_ARGUMENTOS_VIVOS) > 60
+    # E NENHUM DELES ESTA EM `negocio.py`: o modulo que GRAVA `args` no cofre nao pode ter nenhum, e e
+    # (P4) quem cobra isso por caso. Aqui a afirmacao e sobre o universo, para a declaracao nao virar
+    # abrigo do defeito que a PR conserta.
+    assert "negocio.py" not in medido, (
+        "um `num_*` de `negocio.py` voltou a ser montado com `str()`. `negocio.py` grava `args` no "
+        "cofre: string com digito ali e portugues gravado, e isso e o defeito que esta PR conserta."
+    )
+    # E O MECANISMO NAO OS ALCANCA, afirmado por valor em vez de narrado: `str(1400)` nao agrupa em
+    # idioma nenhum, e `formato.numero(1400, 0, milhar=False, idioma="en-US")` agrupa.
+    assert str(1400) == "1400"
+    assert formato.numero(1400, 0, milhar=False, idioma="en-US") == "1,400"
+    assert formato.numero(1400, 0, milhar=False) == "1400", "o conserto nao muda o portugues"
+
+
+# ================================================================================================
+# A LACUNA DA GUARDA DE BOOLEANO: declarada com numero e com condicao de saida que ACENDE
+#
+# ACHADO DA RODADA 1 DA AUDITORIA DA PR #18: `numpy.bool_` atravessa a guarda de booleano de
+# `mensagens._numero_puro` e vira `1.0`. Ele nao e subclasse do `bool` do Python, e a guarda testa
+# `isinstance(valor, (bool, str, bytes))` -- entao ela conhece o booleano do Python e mais nada. E
+# justamente a variante `numpy` do tipo que o proprio docstring da funcao diz estar protegendo.
+#
+# DE QUE ELA E PROPRIEDADE: da CONFIGURACAO da guarda, e nao do objeto. O objeto nao entrega booleano
+# ali -- medido nos dois angulos abaixo --, e e por isso que ela e lacuna declarada e nao conserto
+# desta PR: booleano virando especificacao numerica num documento entregue e dano direto, mas nao ha
+# hoje porta por onde ele entre.
+#
+# E A DECLARACAO ACENDE, em vez de esperar que alguem a leia: a condicao de saida e DERIVADA do fonte.
+# No dia em que um sitio construtor passar expressao booleana, este caso reprova nomeando o sitio e a
+# decisao que ele obriga.
+# CADA NUMERO AQUI DIZ DE QUE CONJUNTO ELE E, E CADA UM TEM INSTRUMENTO QUE O RE-MEDE. A rodada 2 da
+# auditoria achou que dois tercos desta tabela eram numero escrito a mao apresentado como medido:
+# `chamadas_na_geracao_do_golden` (157) e `tipos_que_chegaram` (3) nao eram afirmados em lugar nenhum.
+# Os dois SAIRAM daqui, porque re-deriva-los exige gerar os 26 entregaveis do golden DENTRO do teste --
+# caro demais para um pino -- e numero sem instrumento envelhece calado. Eles reaparecem como observacao
+# DATADA no fim deste bloco, dizendo em que arvore foram medidos: numero que diz de que arvore saiu nao
+# envelhece; numero em texto vivo envelhece.
+#
+# E O NUMERO QUE FICOU MUDOU DE VALOR porque ele nomeava o conjunto errado -- achado da mesma rodada,
+# medido aqui. A varredura contava toda chamada a `_num`/`_pct` por nome nu e chamava o resultado de
+# "sitios construtores". Medido: `perguntas._num`, `insights._num` e os dois modulos que importam o de
+# `perguntas` devolvem TEXTO, e nunca tocam a guarda de booleano. Os dois conjuntos ficam declarados
+# lado a lado, cada um com a sua unidade, porque os dois sao verdade sobre coisas diferentes.
+ALCANCE_DA_GUARDA_DE_BOOLEANO = {
+    # UNIDADE: chamada a `_num`/`_pct` por nome nu, mais `mensagens.numero`/`percentual` pelo receptor.
+    # Inclui as auxiliares que devolvem TEXTO. E o universo que a varredura varre.
+    "chamadas_a_auxiliar_de_numero": 269,
+    # UNIDADE: so as que CONSTROEM especificacao, resolvidas pelo corpo da auxiliar de cada modulo.
+    # E o universo que a guarda de booleano de fato alcanca -- `negocio`, `report` e `sigilo`.
+    "sitios_construtores": 63,
+}
+
+# OBSERVACAO DATADA, e nao medida viva: o que chegou as construtoras durante a geracao dos 26
+# entregaveis do golden, medido na arvore de `a0e6eb8` -- 157 chamadas, tres tipos (`int` 133, `float`
+# 19 e `numpy.float64` 5), nenhum booleano e nenhum `numpy.int64`. Nao ha pino sobre estes numeros, de
+# proposito: re-deriva-los exige gerar o golden inteiro dentro do teste. Quem precisar deles de novo
+# remede e troca o sha; quem ler sabe de que arvore eles sao.
+OBSERVADO_EM = "a0e6eb8"
+
+FORMAS_BOOLEANAS = (ast.Compare, ast.BoolOp)
+
+
+def _auxiliares_que_constroem(arvore: ast.Module) -> set[str]:
+    """Quais `_num`/`_pct` que ESTE modulo define constroem especificacao, e nao texto.
+
+    A resolucao e pelo CORPO da definicao: a auxiliar constroi especificacao quando ela chama
+    `mensagens.numero`/`percentual`. `negocio._num` chama; `perguntas._num` e `insights._num` chamam
+    `formato.numero` e devolvem TEXTO. O nome e o mesmo nos tres.
+    """
+    achados: set[str] = set()
+    for no in arvore.body:
+        if not isinstance(no, ast.FunctionDef) or no.name not in ("_num", "_pct"):
+            continue
+        for filho in ast.walk(no):
+            if (isinstance(filho, ast.Call) and isinstance(filho.func, ast.Attribute)
+                    and isinstance(filho.func.value, ast.Name) and filho.func.value.id == "mensagens"
+                    and filho.func.attr in ("numero", "percentual")):
+                achados.add(no.name)
+    return achados
+
+
+def _origem_das_auxiliares(arvore: ast.Module) -> dict[str, str]:
+    """De que modulo cada `_num`/`_pct` IMPORTADO vem. `amostra` e `ciencia` importam o de `perguntas`."""
+    origem: dict[str, str] = {}
+    for no in ast.walk(arvore):
+        if isinstance(no, ast.ImportFrom) and no.module:
+            for alias in no.names:
+                if alias.name in ("_num", "_pct"):
+                    origem[alias.asname or alias.name] = no.module.lstrip(".") + ".py"
+    return origem
+
+
+def _chamadas_a_auxiliar_de_numero() -> list[tuple[str, int, str, bool, bool]]:
+    """Toda chamada a uma auxiliar de numero do pacote, com a forma do primeiro argumento.
+
+    DOIS CONJUNTOS SAEM DAQUI, e a diferenca entre eles e o achado da rodada 2 da auditoria:
+
+      - o LARGO: toda chamada a `_num`/`_pct` por nome nu, mais `mensagens.numero`/`percentual` pelo
+        receptor. E o que esta varredura enxergava, e ela chamava isso de "sitios construtores";
+      - o ESTREITO: so as que CONSTROEM especificacao, resolvidas pelo corpo da auxiliar que cada
+        modulo define ou importa.
+
+    Medido: o largo tem muito mais do que o estreito, porque `perguntas._num`, `insights._num` e os
+    dois modulos que importam o de `perguntas` devolvem TEXTO -- eles nunca tocam a guarda de booleano
+    de `mensagens._numero_puro`. Chamar o largo de "construtores" era nomear um conjunto pelo nome de
+    outro: contagem certa sobre o conjunto errado, de novo, e desta vez dentro do proprio numero que a
+    rodada anterior declarou como vivo.
+
+    O quinto campo diz se a chamada constroi especificacao; o quarto, se o primeiro argumento e
+    sintaticamente booleano (comparacao, operacao logica, ou o literal `True`/`False`).
+    """
+    arvores = {caminho.name: ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+               for caminho in sorted(PACOTE.glob("*.py"))}
+    constroem = {nome: _auxiliares_que_constroem(arvore) for nome, arvore in arvores.items()}
+    achados: list[tuple[str, int, str, bool, bool]] = []
+    for nome, arvore in arvores.items():
+        origem = _origem_das_auxiliares(arvore)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call) or not no.args:
+                continue
+            if isinstance(no.func, ast.Attribute):
+                if not (isinstance(no.func.value, ast.Name) and no.func.value.id == "mensagens"
+                        and no.func.attr in ("numero", "percentual")):
+                    continue
+                constroi = True
+            elif isinstance(no.func, ast.Name) and no.func.id in ("_num", "_pct"):
+                dono = origem.get(no.func.id, nome)
+                constroi = no.func.id in constroem.get(dono, set())
+            else:
+                continue
+            primeiro = no.args[0]
+            booleano = isinstance(primeiro, FORMAS_BOOLEANAS) or (
+                isinstance(primeiro, ast.Constant) and isinstance(primeiro.value, bool))
+            achados.append((nome, no.lineno, type(primeiro).__name__, booleano, constroi))
+    return achados
+
+
+def _sitios_construtores() -> list[tuple[str, int, str, bool]]:
+    """So as chamadas que CONSTROEM especificacao numerica. O universo da guarda de booleano."""
+    return [(nome, linha, forma, booleano)
+            for nome, linha, forma, booleano, constroi in _chamadas_a_auxiliar_de_numero() if constroi]
+
+
+def test_a_guarda_de_booleano_so_conhece_o_bool_do_python():
+    """A LACUNA, afirmada por valor, e a condicao de saida dela, derivada do fonte.
+
+    Motivo esperado, se falhar na PRIMEIRA parte: alguem fechou a guarda (bom -- tire a lacuna daqui e
+    ponha o caso na bateria de `_numero_puro`), ou `numpy` mudou a relacao de tipos.
+
+    Motivo esperado, se falhar na SEGUNDA: um sitio construtor passou a receber expressao BOOLEANA, e
+    ai a lacuna deixou de ser latente. A decisao que isso obriga esta escrita na mensagem: fechar a
+    guarda por `dtype.kind == "b"` (que pega `numpy.bool_` sem importar `numpy` no produto) ANTES de
+    aquele sitio ir para producao, porque booleano virando `1,0` num documento entregue tem a mesma
+    cara de numero certo.
+    """
+    import numpy as np
+
+    # 1. A LACUNA EXISTE, afirmada por valor nos dois sentidos.
+    with pytest.raises(ValueError, match="nao e numero|não é número"):
+        mensagens.numero(True, 0)
+    assert mensagens.numero(np.bool_(True), 0) == {"numero": 1.0, "casas": 0}, (
+        "a guarda passou a recusar `numpy.bool_`. Se foi conserto, esta lacuna SAI daqui e vira caso "
+        "na bateria de `_numero_puro`."
+    )
+    assert not isinstance(np.bool_(True), bool), (
+        "`numpy.bool_` virou subclasse de `bool`; a lacuna se fechou sozinha e a declaracao mente"
+    )
+
+    # 2. O ALCANCE, medido, e o pino que ACENDE.
+    #
+    # A ORDEM AQUI E MEDIDA, e nao gosto. Na primeira versao o pino EXATO do universo vinha antes, e a
+    # bateria mostrou o preco: com uma cena de sitio booleano plantada, o teste reprovava dizendo que o
+    # TAMANHO do universo tinha mudado -- certo, e pela mensagem errada, escondendo a decisao que o
+    # sitio novo obriga. Agora a ordem e: piso de cegueira, DEPOIS a acusacao que nomeia a decisao, e
+    # so entao o pino do tamanho.
+    #
+    # A versao anterior deste comentario citava os dois valores daquele reprovado ("270 != 269"), e a
+    # varredura da rodada 2 os pegou: o pino mudou de conjunto desde entao, e os dois numeros deixaram
+    # de descrever o que a frase dizia que descreviam. Comentario que narra numero de uma medida
+    # passada envelhece junto com ela -- a licao aqui e a ORDEM, e ela nao precisa de numero nenhum.
+    todas = _chamadas_a_auxiliar_de_numero()
+    sitios = _sitios_construtores()
+    assert len({arquivo for arquivo, _l, _f, _b in sitios}) >= 2, (
+        "a derivacao de sitios construtores achou menos de dois arquivos; ela pode ter parado de achar"
+    )
+    booleanos = [(arquivo, linha, forma) for arquivo, linha, forma, eh in sitios if eh]
+    assert not booleanos, (
+        "sitio(s) construtor(es) de especificacao numerica recebendo expressao BOOLEANA:\n"
+        + "".join(f"  {arquivo}:{linha} ({forma})\n" for arquivo, linha, forma in booleanos)
+        + "A guarda de `_numero_puro` recusa o `bool` do Python e NAO recusa `numpy.bool_`, que vira "
+          "`1.0` e imprime `1` no documento com cara de numero certo. ANTES de este sitio entrar, "
+          "feche a guarda -- `getattr(getattr(valor, 'dtype', None), 'kind', '') == 'b'` pega a "
+          "familia inteira sem importar `numpy` no produto."
+    )
+    # OS DOIS CONJUNTOS, cada um pinado com a SUA unidade. Pinar so o estreito deixaria a varredura
+    # encolher em silencio; pinar so o largo era o defeito que esta rodada consertou.
+    medido = {
+        "chamadas_a_auxiliar_de_numero": len(todas),
+        "sitios_construtores": len(sitios),
+    }
+    assert medido == ALCANCE_DA_GUARDA_DE_BOOLEANO, (
+        f"o alcance da guarda mudou: medido {medido}, declarado {ALCANCE_DA_GUARDA_DE_BOOLEANO}.\n"
+        "Se um `_num`/`_pct` passou a construir especificacao (ou deixou de construir), o conjunto "
+        "ESTREITO muda e a guarda de booleano passa a alcancar outra coisa -- diga qual no corpo da PR."
+    )
+    # E A DIFERENCA ENTRE OS DOIS NAO E ZERO: se ela fosse, os dois numeros descreveriam o mesmo
+    # conjunto e um deles seria peso morto -- e a distincao que esta rodada pagou para medir teria
+    # sumido sem ninguem ver.
+    assert medido["chamadas_a_auxiliar_de_numero"] > medido["sitios_construtores"], (
+        "os dois conjuntos ficaram do mesmo tamanho: ou toda auxiliar de numero passou a construir "
+        "especificacao, ou a resolucao pelo corpo da auxiliar parou de discriminar"
+    )
+
+
+# ================================================================================================
+# A GUARDA QUE ACENDE NA CHEGADA DO `en-US`: o ano nao agrupa, e a convencao do idioma agrupa
+#
+# ACHADO DA RODADA 1 DA AUDITORIA DA PR #18, medido e HOJE INALCANCAVEL. `num_ano` e gravado como
+# `numero(int(ano), 0, milhar=False)` em tres sitios, com a razao escrita no proprio sitio: "2.024 nao
+# e ano em lingua nenhuma". `Convencao.agrupa_sempre` -- a porta unica da decisao do dono de
+# 2026-12-15 -- anula exatamente isso em `en-US`, e o ano sairia `2,024`.
+#
+# A PORTA ESTA CERTA PARA TODOS OS OUTROS SITIOS `milhar=False`: contagens e a variacao `+14.774,7%`
+# viram `+14,774.7%` em ingles, que e a convencao correta. O ANO E A UNICA EXCECAO, e e a que o
+# comentario do sitio proibe.
+#
+# NENHUMA TESTEMUNHA DE DOCUMENTO PODE VER ISSO HOJE, e por dois motivos medidos: nao existe
+# `en-US.json`, e o pseudo-idioma -- o unico instrumento que renderiza documento inteiro numa convencao
+# nao portuguesa -- declara `agrupa_sempre=False` de proposito, com justificativa escrita. Entao o ramo
+# verdadeiro de `agrupa_sempre` nao tem cena em documento nenhum, e a tabela unitaria de
+# `tests/test_formato.py` o FIXA COMO CORRETO.
+#
+# ENTAO A GUARDA ACENDE NA CHEGADA, em vez de ser nota que ninguem le: ela afirma que o catalogo
+# `en-US` AINDA NAO EXISTE. No dia em que alguem acrescentar o arquivo, a suite fica VERMELHA e a
+# mensagem nomeia a decisao que tem de ser tomada -- em vez de o produto entregar `2,024` calado.
+#
+# SEM `xfail`, pelo motivo de sempre: o CI entrega o JUnit a `scripts/trava_ci.py`, que reprova
+# QUALQUER `<skipped>`, e o pytest grava `xfail` como `<skipped type="pytest.xfail">`.
+IDIOMA_QUE_FALTA = "en-US"
+SITIOS_DO_ANO = 3  # medido por `ast`: negocio._month e as duas pontas de report._janela_do_periodo
+
+
+def _sitios_do_ano() -> list[tuple[str, int, str]]:
+    """Todo argumento `num_ano` do pacote, com a expressao que o constroi. Derivado, nunca listado."""
+    achados: list[tuple[str, int, str]] = []
+    for caminho in sorted(PACOTE.glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call):
+                continue
+            for palavra in no.keywords:
+                if palavra.arg == "num_ano":
+                    achados.append((caminho.name, no.lineno, ast.unparse(palavra.value)))
+    return achados
+
+
+def test_quando_o_catalogo_en_us_chegar_o_ano_nao_pode_agrupar():
+    """GUARDA DE CHEGADA: ela e verde so enquanto `en-US` nao existe, e e isso que ela afirma.
+
+    Motivo esperado, se falhar: alguem acrescentou `catalogo/en-US.json`. ENTAO A DECISAO E AGORA, e
+    ela esta escrita na mensagem: o ano NAO agrupa, mesmo com a convencao do idioma agrupando. O
+    conserto e dar ao ano uma forma que a convencao nao alcance -- `casas=0` com o valor ja em texto,
+    ou um campo proprio na especificacao -- e NAO tirar `agrupa_sempre`, que esta certo para os outros
+    vinte sitios.
+
+    A contradicao e afirmada POR VALOR, e nao narrada: as duas linhas de `formato.numero` abaixo
+    mostram o ano saindo certo em portugues e errado em ingles com a MESMA especificacao gravada.
+    """
+    pasta = mensagens.PASTA_DOS_CATALOGOS
+    arquivo = pasta / f"{IDIOMA_QUE_FALTA}.json"
+
+    # 1. A CONTRADICAO, por valor, com a especificacao que os tres sitios gravam.
+    do_ano = mensagens.numero(2024, 0, milhar=False)
+    assert mensagens.render(do_ano, "pt-BR") == "2024", "o ano deixou de sair certo em portugues"
+    assert mensagens.render(do_ano, IDIOMA_QUE_FALTA) == "2,024", (
+        "o ano parou de agrupar em `en-US`. Se alguem consertou, esta guarda SAI daqui: ela existe "
+        "para obrigar a decisao, e a decisao foi tomada."
+    )
+    assert formato.CONVENCOES[IDIOMA_QUE_FALTA].agrupa_sempre is True
+
+    # 2. OS TRES SITIOS, derivados, e todos com `milhar=False`.
+    sitios = _sitios_do_ano()
+    assert len(sitios) == SITIOS_DO_ANO, (
+        f"os sitios que gravam o ano mudaram: medido {len(sitios)}, declarado {SITIOS_DO_ANO}.\n"
+        + "".join(f"  {arquivo_}:{linha}  {expressao}\n" for arquivo_, linha, expressao in sitios)
+    )
+    sem_milhar = [s for s in sitios if "milhar=False" in s[2]]
+    assert len(sem_milhar) == SITIOS_DO_ANO, (
+        f"so {len(sem_milhar)} dos {len(sitios)} sitios do ano gravam `milhar=False`; a contradicao "
+        "mudou de forma e esta guarda precisa ser remedida"
+    )
+
+    # 3. A GUARDA DE CHEGADA. Enquanto o catalogo nao existe, nada disso alcanca documento nenhum.
+    assert IDIOMA_QUE_FALTA not in mensagens.CATALOGOS, (
+        f"o catalogo `{IDIOMA_QUE_FALTA}` entrou em `CATALOGOS` e esta guarda acendeu. DECIDA AGORA: "
+        "o ano NAO agrupa, mesmo com a convencao do idioma agrupando. Os tres sitios gravam "
+        "`numero(int(ano), 0, milhar=False)` com a razao escrita no proprio sitio (`2.024` nao e ano "
+        "em lingua nenhuma), e `Convencao.agrupa_sempre` anula isso em `en-US`, entregando `2,024`. "
+        "Nenhuma testemunha de documento ve: o pseudo-idioma declara `agrupa_sempre=False`. Conserte o "
+        "ANO, nao a convencao."
+    )
+    assert not arquivo.exists(), (
+        f"o arquivo `catalogo/{IDIOMA_QUE_FALTA}.json` existe e esta guarda acendeu. Mesma decisao da "
+        "assercao acima: o ano nao agrupa, e o conserto e no ano."
+    )
+    # O PISO DE CEGUEIRA QUE ESTAVA AQUI SAIU, por ser INALCANCAVEL -- achado da rodada 2 da auditoria.
+    #
+    # Ele afirmava que o catalogo do portugues tem de existir, "senao a ausencia do `en-US` seria a
+    # ausencia de tudo". A afirmacao esta certa e a assercao nunca podia disparar: medido numa copia
+    # descartavel fora do repositorio, sem `catalogo/pt-BR.json` o PRODUTO nem importa --
+    # `report.py` monta `DEFAULT_THEME` no corpo do modulo chamando `t("resumo.tema.titulo")`, e
+    # `mensagens.t` cai em `CATALOGOS[IDIOMA_PADRAO]`, que estoura `KeyError`. `import
+    # safe_analytics.report` sozinho ja estoura; a suite inteira para na COLETA, com 42 modulos de teste
+    # em erro, antes de qualquer assercao rodar.
+    #
+    # Entao a protecao real nao e uma assercao -- e a propria importacao, e ela vem ANTES. Afirmacao que
+    # nao pode disparar e pior que ausencia, porque parece cobertura: quem lesse o piso acreditaria que
+    # a pasta vazia esta vigiada por este caso, quando quem a vigia e o fato de nada carregar sem ela.
+    # Por isso aqui fica o que protege, dito e medido, e nao uma assercao de enfeite.

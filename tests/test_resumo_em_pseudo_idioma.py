@@ -19,8 +19,8 @@ A PARTICAO, classe por classe:
 
   (i)    veio do CATALOGO: o que sobra do no depois de tirar os envelopes `[xx: ... ]` e os valores
          dos argumentos e vazio;
-  (ii)   NUMERO, PERCENTUAL, DATA ou CARIMBO, pelas expressoes derivadas das convencoes de `formato`
-         -- regex montada a partir de `CONVENCOES`, nao escrita a mao;
+  (ii)   NUMERO, PERCENTUAL, DATA ou CARIMBO ESCRITO NA RENDERIZACAO, pela expressao derivada da
+         convencao do PSEUDO-IDIOMA -- regex montada a partir da `Convencao`, nao escrita a mao;
   (iii-a) DADO CRU DO CLIENTE: nome de coluna como esta no arquivo, valor como esta na base, nome da
          analise. Construido a partir de `doc["fonte"]`, do perfil e da base sintetica -- NUNCA a
          partir de `view["rotulos"]`, que e texto do produto e nao dado;
@@ -32,7 +32,15 @@ A PARTICAO, classe por classe:
   (iv)   DECLARADO: texto exato, contagem, motivo e condicao de saida;
   (v)    TEXTO DE PAINEL GRAVADO: titulo, legenda, unidade e janela de comparacao de painel, que
          `negocio.build_panels` e `indicadores.windows` escrevem e o cofre guarda. ESTA CLASSE E O
-         ACHADO DESTA PR, e ela nao estava no plano -- veja o bloco que a declara, com a medida.
+         ACHADO DA PR #13, e ela nao estava no plano -- veja o bloco que a declara, com a medida.
+
+E UMA RECUSA, que nao e classe e por isso vem depois: PEDACO COM NUMERO NA CONVENCAO DO PORTUGUES sai
+de `classificar` SEM CLASSE NENHUMA, e (P1) reprova nomeando o entregavel. Numero com separador de
+`pt-BR` dentro de um resumo renderizado em `xx` so pode ter sido formatado na GRAVACAO, e nenhum
+idioma de saida o alcanca -- era o defeito que o passo 7 consertou. A recusa fica aqui porque TIRAR a
+classe nao bastaria: medido, a expressao de (ii) casa com digito solto e engoliria `2.214,4` em
+pedacos, deixando a recaida invisivel. A excecao e dado do cliente com a mesma cara, conferida contra
+os valores da base e nao contra a forma.
 
 E O ALCANCE DE (P1) E PUBLICADO COMO NUMERO EXATO, nao como promessa: `sys.setprofile` mede quantas
 funcoes do recorte executaram durante a geracao com `xx`, e o numero e pinado por igualdade. Medido:
@@ -151,13 +159,50 @@ class Geracao(NamedTuple):
     valores: set[str]
 
 
-def _registrar_pseudo(monkeypatch) -> None:
-    """Poe `xx` nas duas tabelas: a convencao de formato e o catalogo de mensagens.
+# A CONVENCAO DO PSEUDO-IDIOMA, e ela e DISTINTA da do portugues de proposito.
+#
+# ATE A PR #13 ELA ERA COPIA do `pt-BR`, com a justificativa de que "o pseudo-idioma existe para medir
+# TEXTO, e mudar o separador de milhar junto misturaria duas perguntas numa prova so". A justificativa
+# estava errada, e o preco dela esta medido: `negocio._num`/`_pct` formatam o numero SEM idioma e
+# gravam a string pronta (`"1.234,5"`, `"42,0%"`) dentro de `mensagens[campo].args.num_*`, no cofre.
+# Com a convencao copiada, numero gravado em portugues e numero escrito no idioma da renderizacao tem
+# a MESMA cara, e (P1) nao consegue distinguir os dois -- entao um resumo em ingles imprimiria
+# "1.234,5" no meio de frase inglesa e esta prova passaria verde.
+#
+# Com separador distinto, numero gravado em portugues aparece NU no artefato em `xx`, e e a classe
+# `ii-pt` abaixo que o conta. O `carimbo` fica IGUAL ao do portugues: ele e carimbo tecnico em ISO
+# (decisao do dono de 2026-12-15), e muda-lo aqui mediria outra coisa.
+CONVENCAO_DO_PSEUDO = formato.Convencao(
+    milhar="_", decimal="'", data="%Y.%m.%d", data_hora="%Y.%m.%d %H:%M",
+    carimbo="%Y-%m-%d %H:%M:%S", csv_separador=";", csv_decimal="'", csv_bom=True,
+    # O pseudo-idioma NAO agrupa sempre, e isso e escolha do instrumento: ele existe para medir TEXTO,
+    # e o agrupamento por convencao de idioma tem prova propria (`tests/test_formato.py`, nos dois
+    # runtimes). Com `agrupa_sempre=True` aqui, os sitios com `milhar=False` passariam a agrupar no
+    # artefato em `xx` e a comparacao de (ii) mediria duas mudancas de uma vez.
+    #
+    # O campo e OBRIGATORIO: `Convencao` nao tem padrao, de proposito, para que idioma novo tenha de
+    # dizer o que faz. Este `False` e a resposta do pseudo-idioma, escrita em voz alta.
+    agrupa_sempre=False)
 
-    A convencao e COPIA da de `pt-BR`: o pseudo-idioma existe para medir TEXTO, e mudar o separador
-    de milhar junto misturaria duas perguntas numa prova so.
+
+def test_a_convencao_do_pseudo_idioma_nao_colide_com_a_do_portugues():
+    """PISO DE CEGUEIRA da classe `ii-pt`: separador repetido deixaria as duas convencoes iguais.
+
+    Motivo esperado, se falhar: alguem igualou um dos separadores do pseudo-idioma ao do portugues. A
+    partir dai numero gravado em portugues passaria por numero escrito no idioma da renderizacao, e a
+    prova do numero gravado voltaria a nao medir nada -- calada.
     """
-    monkeypatch.setitem(formato.CONVENCOES, PSEUDO, formato.CONVENCOES[mensagens.IDIOMA_PADRAO])
+    portugues = formato.CONVENCOES[mensagens.IDIOMA_PADRAO]
+    assert CONVENCAO_DO_PSEUDO.milhar != portugues.milhar
+    assert CONVENCAO_DO_PSEUDO.decimal != portugues.decimal
+    assert {CONVENCAO_DO_PSEUDO.milhar, CONVENCAO_DO_PSEUDO.decimal} & {portugues.milhar, portugues.decimal} == set()
+    # E o carimbo tecnico CONTINUA igual, por decisao do dono: veja `tests/test_formato.py`.
+    assert CONVENCAO_DO_PSEUDO.carimbo == portugues.carimbo
+
+
+def _registrar_pseudo(monkeypatch) -> None:
+    """Poe `xx` nas duas tabelas: a convencao de formato e o catalogo de mensagens."""
+    monkeypatch.setitem(formato.CONVENCOES, PSEUDO, CONVENCAO_DO_PSEUDO)
     monkeypatch.setitem(mensagens.CATALOGOS, PSEUDO, catalogo_pseudo())
 
 
@@ -229,18 +274,22 @@ def em_portugues(tmp_path_factory):
 # AS CLASSES DE (P1)
 # ================================================================================================
 
-def _expressao_de_numero() -> re.Pattern:
-    """A expressao que reconhece numero, percentual, data e carimbo, DERIVADA das convencoes.
+def _expressao_de_numero(modo: formato.Convencao) -> re.Pattern:
+    """A expressao que reconhece numero, percentual, data e carimbo, DERIVADA de UMA convencao.
 
     Escrita a mao, ela descreveria o que quem a escreveu lembrou; derivada, ela acompanha a convencao.
-    O separador de milhar e o decimal saem de `formato.CONVENCOES`, e as formas de data saem dos
+    O separador de milhar e o decimal saem da `Convencao` recebida, e as formas de data saem dos
     PROPRIOS padroes (`%d/%m/%Y`, `%Y-%m-%d %H:%M:%S`), traduzidos para digitos.
+
+    O PARAMETRO E O CONSERTO DESTA RODADA. Antes ela lia `CONVENCOES[pt-BR]` por dentro, e por isso so
+    sabia descrever uma convencao. Com o pseudo-idioma usando separador PROPRIO sao duas perguntas
+    diferentes -- "este numero foi escrito no idioma da renderizacao?" e "este numero veio GRAVADO em
+    portugues?" --, e cada uma precisa da expressao da SUA convencao.
 
     O `%` NAO E CARACTERE ESPECIAL de expressao regular, entao `re.escape` nao o escapa -- a primeira
     versao disto trocava `\\%d` por `\\d{2}` e nunca casava com nada, e TODA data do documento caia
     fora da classe de numero. Guarda que nao casa com nada reprova no legitimo.
     """
-    modo = formato.CONVENCOES[mensagens.IDIOMA_PADRAO]
     milhar, decimal = re.escape(modo.milhar), re.escape(modo.decimal)
     # DUAS formas, e as duas existem no documento: com agrupamento (`1.400,00`) e SEM (`+14774,7`,
     # que sai de `report._change_cell`, onde a forma antiga nunca agrupava). Exigir o agrupamento
@@ -256,20 +305,36 @@ def _expressao_de_numero() -> re.Pattern:
     return re.compile(rf"^(?:{'|'.join(datas)}|{numero}%?|{numero} p\.p\.)$")
 
 
-NUMERO = _expressao_de_numero()
+# A expressao do IDIOMA DA RENDERIZACAO (classe (ii)) e a do PORTUGUES GRAVADO (classe `ii-pt`).
+NUMERO = _expressao_de_numero(CONVENCAO_DO_PSEUDO)
+NUMERO_EM_PORTUGUES = _expressao_de_numero(formato.CONVENCOES[mensagens.IDIOMA_PADRAO])
 
 
 def test_a_expressao_de_numero_casa_com_as_formas_do_documento():
-    """PISO DE CEGUEIRA da classe (ii): expressao que nao casa com nada reprova no legitimo.
+    """PISO DE CEGUEIRA de (ii) e de `ii-pt`: expressao que nao casa com nada reprova no legitimo.
 
     Motivo esperado, se falhar: a derivacao da expressao a partir das convencoes quebrou. Era o
     estado dela na primeira versao -- `re.escape` nao escapa `%`, e a substituicao nunca acontecia.
+
+    AS DUAS DIRECOES IMPORTAM. Cada expressao tem de casar com as formas da SUA convencao, e nenhuma
+    das duas pode casar com o numero da OUTRA quando ele tem separador -- senao (ii) e `ii-pt` deixam
+    de discriminar, e a prova do numero gravado volta a nao medir nada.
     """
     for texto in ("31/12/2026", "31/12/2026 23:45", "2026-12-31 23:45:07", "1.234,56", "-0,0",
                   "19,7%", "+14774,7%", "-10,6 p.p.", "2"):
-        assert NUMERO.match(texto), f"a expressao de numero nao casa com {texto!r}"
+        assert NUMERO_EM_PORTUGUES.match(texto), f"a expressao do portugues nao casa com {texto!r}"
+    for texto in ("2026.12.31", "2026.12.31 23:45", "2026-12-31 23:45:07", "1_234'56", "-0'0",
+                  "19'7%", "+14774'7%", "-10'6 p.p.", "2"):
+        assert NUMERO.match(texto), f"a expressao do pseudo-idioma nao casa com {texto!r}"
     for texto in ("As vendas", "jan/2024", "Norte", ""):
         assert not NUMERO.match(texto), f"a expressao de numero casou com {texto!r}, que nao e numero"
+        assert not NUMERO_EM_PORTUGUES.match(texto), f"a expressao do portugues casou com {texto!r}"
+    # Numero SEM separador nenhum (`2`) casa com as duas de proposito: ele E o mesmo texto nas duas
+    # convencoes, e nao ha o que discriminar. Com separador, cada uma recusa a forma da outra.
+    for texto in ("1.234,56", "19,7%", "-10,6 p.p."):
+        assert not NUMERO.match(texto), f"a expressao do pseudo-idioma casou com o portugues {texto!r}"
+    for texto in ("1_234'56", "19'7%", "-10'6 p.p."):
+        assert not NUMERO_EM_PORTUGUES.match(texto), f"a expressao do portugues casou com {texto!r}"
 
 # A soma das 64 casas de um `sha256`, mais a versao dos dados: os dois aparecem no resumo dentro de
 # `resumo.hash_da_fonte`, que E do catalogo -- entao eles chegam aqui como SOBRA do no, e nao como no.
@@ -345,13 +410,40 @@ def _rotulos_do_produto(colunas: list[str]) -> set[str]:
     return nomes
 
 
-# O que a classe (ii) reconhece DENTRO de um pedaco, e nao so como pedaco inteiro: uma celula de
-# indicador e `1.400,00 pedidos` -- numero mais unidade GRAVADA do painel, tudo num no so.
+# O que as classes (ii) e `ii-pt` reconhecem DENTRO de um pedaco, e nao so como pedaco inteiro: uma
+# celula de indicador e `1_400'00 pedidos` -- numero mais unidade GRAVADA do painel, tudo num no so.
+#
+# DERIVADAS DA CONVENCAO, igual as de pedaco inteiro, e pelo mesmo motivo: escritas a mao elas
+# descreveriam o separador que quem as escreveu lembrou. A versao anterior tinha `\.\d{3}` e `,\d+`
+# literais, e por isso nao sabia enxergar nenhuma convencao alem da do portugues.
 #
 # O `sha256` VEM PRIMEIRO na alternancia: ele comeca com digitos, e a forma de numero casaria com os
 # dois primeiros e deixaria 62 caracteres hexadecimais para tras, que viram "texto sem classe".
-NUMERO_INTERNO = re.compile(
-    r"[0-9a-f]{64}|[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|[+-]?\d+(?:,\d+)?%?")
+def _expressao_interna(modo: formato.Convencao) -> re.Pattern:
+    milhar, decimal = re.escape(modo.milhar), re.escape(modo.decimal)
+    return re.compile(rf"[0-9a-f]{{64}}|[+-]?\d{{1,3}}(?:{milhar}\d{{3}})+(?:{decimal}\d+)?"
+                      rf"|[+-]?\d+(?:{decimal}\d+)?%?")
+
+
+NUMERO_INTERNO = _expressao_interna(CONVENCAO_DO_PSEUDO)
+
+
+def _expressao_so_desta_convencao(modo: formato.Convencao) -> re.Pattern:
+    """Numero que SO esta convencao escreve: o que carrega um separador DELA.
+
+    Numero sem separador nenhum (`2`, `1400`) e o mesmo texto em qualquer convencao, e por isso ele
+    NAO entra aqui -- incluir seria dizer que `2` prova a origem de alguma coisa. O que prova origem e
+    o separador: `1.234,5` so sai de `pt-BR`, `1_234'5` so sai do pseudo-idioma.
+    """
+    milhar, decimal = re.escape(modo.milhar), re.escape(modo.decimal)
+    return re.compile(rf"[+-]?\d{{1,3}}(?:{milhar}\d{{3}})+(?:{decimal}\d+)?"
+                      rf"|[+-]?\d+{decimal}\d+")
+
+
+# A ASSINATURA DO NUMERO GRAVADO EM PORTUGUES. E ela que da nome a classe `ii-pt`: um numero com
+# separador de `pt-BR` dentro de um resumo renderizado em `xx` nao foi escrito na renderizacao -- ele
+# veio PRONTO do cofre, e nenhum idioma de saida o alcanca.
+NUMERO_GRAVADO_EM_PORTUGUES = _expressao_so_desta_convencao(formato.CONVENCOES[mensagens.IDIOMA_PADRAO])
 
 # Tamanho minimo de um pedaco para ele poder ser reconhecido como PARTE de um texto mais longo (a
 # linha que o PDF quebrou no meio). Abaixo disso, "ser parte de" deixaria de discriminar: a letra `A`
@@ -398,6 +490,23 @@ def classificar(sobra: str, geracao: Geracao, painel: set[str], rotulos_produto:
     tirar(SOBRAS_DECLARADAS, "iv")
     tirar([geracao.doc["nome"], *geracao.colunas], "iii-a")
     tirar(rotulos_produto, "iii-b")
+    # NUMERO GRAVADO EM PORTUGUES NAO TEM CLASSE, e esta RECUSA e o conserto desta PR.
+    #
+    # O commit anterior tinha aqui a classe `ii-pt`, que ACEITAVA o numero com separador de `pt-BR` e o
+    # contava -- era a caracterizacao do defeito. Com o defeito consertado, a tentacao e simplesmente
+    # TIRAR a classe e dizer que a recaida "vira no sem classe". MEDIDO, isso e falso: a expressao de
+    # (ii) tambem casa com digito solto, entao ela comeria `2`, `214` e `4` de `2.214,4` e deixaria
+    # `. ,` para tras -- sem alfanumerico, o pedaco passaria por (ii) e a recaida ficaria INVISIVEL.
+    #
+    # Entao a classe nao sai: ela inverte de sinal. Pedaco que carrega numero da convencao do portugues
+    # sai de `classificar` SEM CLASSE NENHUMA, e e (P1) quem reprova, nomeando entregavel e texto.
+    #
+    # A excecao e DADO DO CLIENTE: um valor da base pode ter a mesma cara (`12.345` como codigo), e
+    # acusa-lo seria reprovar no legitimo. A conferencia e contra os valores da base sintetica, e nao
+    # uma regra sobre a forma -- `tirar(geracao.valores, ...)` so roda depois, de proposito.
+    for casado in NUMERO_GRAVADO_EM_PORTUGUES.findall(resto):
+        if not any(casado in str(valor) for valor in geracao.valores):
+            return ""
     if NUMERO_INTERNO.search(resto):
         resto = NUMERO_INTERNO.sub(" ", resto)
         classes.append("ii")
@@ -568,6 +677,148 @@ def test_o_tamanho_do_furo_de_texto_de_painel_e_pinado_por_igualdade(em_pseudo):
     assert len(SAIDA_DO_PAINEL) > 60
 
 
+# ------------------------------------------------------------------------------------------------
+# O NUMERO GRAVADO EM PORTUGUES, DEPOIS DO CONSERTO: nenhum.
+#
+# ESTA E A INVERSAO. O commit anterior desta PR afirmava o contrario, com a contagem por entregavel
+# medida (vendas 8, qualidade 7, pequena 1, negocio 4, categorias 5, nos dois formatos: 50 pedacos), e
+# ficava verde na `main` -- `negocio._num`/`_pct` chamavam `formato.numero(value, digits)` SEM idioma e
+# gravavam a string pronta (`"2.214,4"`, `"75,7%"`) dentro de `mensagens[campo].args.num_*`, no cofre.
+#
+# A MEDIDA TINHA DIVERGIDO DO PLANO, e a divergencia vai no corpo da PR: o plano dizia que o defeito
+# chegava ao resumo "das bases com conclusao numerica (`negocio`, `categorias`)"; medido, ele chegava
+# as CINCO bases do golden, nos dois formatos.
+#
+# AGORA O NUMERO SAI DA ESPECIFICACAO, escrito por `formato` no idioma da renderizacao, e a contagem e
+# ZERO. A classe `ii-pt` saiu de `classificar` junto: numero com separador de `pt-BR` dentro de um
+# resumo em `xx` nao tem mais classe nenhuma, e por isso a recaida reprova duas vezes -- aqui, pela
+# contagem, e em (P1), como no sem classe.
+NUMERO_GRAVADO_MEDIDO = {
+    "vendas": {"docx": 0, "pdf": 0},
+    "qualidade": {"docx": 0, "pdf": 0},
+    "pequena": {"docx": 0, "pdf": 0},
+    "negocio": {"docx": 0, "pdf": 0},
+    "categorias": {"docx": 0, "pdf": 0},
+}
+
+
+def test_nenhum_numero_do_resumo_em_pseudo_idioma_vem_gravado_em_portugues(em_pseudo):
+    """O ACEITE (c1): numero algum do resumo em `xx` carrega separador de `pt-BR`.
+
+    Numero com separador do portugues dentro de um resumo renderizado em outro idioma so pode ter uma
+    origem: ele foi formatado na GRAVACAO, e nenhum idioma de saida o alcanca. Aqui ele e procurado no
+    artefato inteiro, pedaco por pedaco, e tem de nao existir.
+
+    Motivo esperado, se falhar: um sitio voltou a gravar numero ja formatado dentro de `args`, ou um
+    campo gravado novo (fora do catalogo) passou a chegar ao resumo com numero em portugues dentro.
+    """
+    achados = []
+    for nome, geracao in sorted(em_pseudo.items()):
+        for formato_, nos in sorted(geracao.nos.items()):
+            for sobra in sobras(nos):
+                for casado in NUMERO_GRAVADO_EM_PORTUGUES.findall(sobra):
+                    achados.append(f"  {nome}-resumo.{formato_}: {casado!r} em {sobra!r}")
+    assert not achados, (
+        f"{len(achados)} numero(s) com separador de `pt-BR` num resumo renderizado em `xx`:\n"
+        + "\n".join(achados[:20])
+        + "\n\nEle foi formatado na GRAVACAO, e nenhum idioma de saida o alcanca. O numero de um "
+          "`args` gravado tem de ser especificacao (`mensagens.numero`/`percentual`)."
+    )
+    # E a contagem POR ENTREGAVEL fica pinada por igualdade, para a prova nao virar "nao achei nada"
+    # quando a geracao colapsar: o piso de nos e a particao total rodam ao lado, nos outros casos.
+    medido = {nome: {formato_: sum(1 for sobra in sobras(nos)
+                                   if NUMERO_GRAVADO_EM_PORTUGUES.search(sobra))
+                     for formato_, nos in sorted(geracao.nos.items())}
+              for nome, geracao in sorted(em_pseudo.items())}
+    assert medido == NUMERO_GRAVADO_MEDIDO, (
+        f"a contagem por entregavel mudou: medido {medido}, declarado {NUMERO_GRAVADO_MEDIDO}"
+    )
+
+
+def test_a_recaida_do_numero_gravado_fica_sem_classe_e_p1_reprova(em_pseudo):
+    """A OUTRA METADE DA INVERSAO, e ela foi MEDIDA e nao suposta.
+
+    A primeira tentativa desta prova dizia que bastava TIRAR a classe `ii-pt` para a recaida virar no
+    sem classe. Medido, isso era falso: a expressao de (ii) tambem casa com digito solto, entao ela
+    comia `2`, `214` e `4` de `2.214,4` e deixava `. ,` -- sem alfanumerico, o pedaco passava por (ii)
+    e a recaida ficava invisivel. A classe nao saiu: ela INVERTEU DE SINAL, e e isso que se mede aqui.
+
+    As cenas sao sinteticas e passam pela MESMA funcao que (P1) usa -- bateria com regra propria prova
+    o comportamento de uma guarda que nao existe em producao.
+    """
+    qualquer = em_pseudo["negocio"]
+    painel = _texto_de_painel(qualquer.doc)
+    rotulos_produto = _rotulos_do_produto(qualquer.colunas)
+    for plantado in ("2.214,4", "75,7%", "1.234,56", "inclinação de 2.214,4 ao mês"):
+        assert not classificar(plantado, qualquer, painel, rotulos_produto), (
+            f"a cena {plantado!r} tem classe. Numero gravado em portugues precisa cair FORA de toda "
+            "classe, senao (P1) nao reprova na recaida."
+        )
+    # E o controle da outra direcao: o MESMO numero na convencao da renderizacao TEM classe (ii), e o
+    # numero sem separador nenhum tambem -- senao a recusa reprovaria no legitimo.
+    for legitimo in ("2_214'4", "75'7%", "1_234'56", "1400", "2026-12-31 23:45:07"):
+        # "esta em (ii)" e nao "e so (ii)": o `%` tambem e sufixo GRAVADO de painel nesta base, entao
+        # `75'7%` sai como `v+ii`. Exigir igualdade mediria a base, e nao a classe.
+        assert "ii" in classificar(legitimo, qualquer, painel, rotulos_produto).split("+"), (
+            f"{legitimo!r} e numero escrito na renderizacao e devia cair em (ii)"
+        )
+    # E DADO DO CLIENTE com a mesma cara continua passando: a recusa confere contra os valores da base,
+    # e nao contra a forma. Sem esta excecao, um codigo como `12.345` na base reprovaria no legitimo.
+    valor_do_cliente = next((valor for valor in qualquer.valores
+                             if NUMERO_GRAVADO_EM_PORTUGUES.fullmatch(str(valor))), None)
+    cena = Geracao(qualquer.nos, qualquer.doc, qualquer.colunas, qualquer.valores | {"12.345"})
+    assert classificar("12.345", cena, painel, rotulos_produto), (
+        "valor da base com cara de numero em portugues tem de continuar COM classe; a recusa confere "
+        "contra os valores da base, e nao contra a forma"
+    )
+    assert not classificar("12.345", qualquer, painel, rotulos_produto), (
+        "o MESMO texto, sem estar na base, tem de ficar sem classe -- senao a recusa nao discrimina "
+        "origem nenhuma e a excecao de dado do cliente seria uma porta aberta"
+    )
+    assert valor_do_cliente is None, (
+        f"a base sintetica passou a ter um valor com a forma do portugues ({valor_do_cliente!r}); a "
+        "contagem de zero acima deixou de ser so sobre numero gravado"
+    )
+
+
+def test_a_classe_do_numero_gravado_pega_a_cena_sintetica_e_poupa_a_do_pseudo_idioma():
+    """A PROPRIEDADE DO INSTRUMENTO, nos dois sentidos, com cena sintetica em memoria.
+
+    Sem isto, `ii-pt` poderia estar verde por casar com qualquer numero -- e ai a contagem acima nao
+    distinguiria numero gravado de numero escrito na renderizacao, que e a unica coisa que ela mede.
+
+    As cenas sao sinteticas e nao tocam arquivo nenhum.
+    """
+    for texto in ("2.214,4", "75,7%", "-0,0", "553,37", "1.200", "-10,6 p.p."):
+        assert NUMERO_GRAVADO_EM_PORTUGUES.search(texto), (
+            f"{texto!r} e numero escrito na convencao do portugues e a classe nao o viu"
+        )
+    for texto in ("2_214'4", "75'7%", "-0'0", "1_200", "2026-12-31 23:45:07", "1400", "Norte"):
+        assert not NUMERO_GRAVADO_EM_PORTUGUES.search(texto), (
+            f"{texto!r} nao e numero da convencao do portugues e a classe o acusou"
+        )
+
+
+def test_o_numero_gravado_nao_aparece_no_caminho_em_portugues(em_portugues):
+    """CONTROLE POSITIVO DA OUTRA DIRECAO: em `pt-BR` o numero gravado E o numero certo.
+
+    O defeito nao e o numero: e a ORIGEM dele. O MESMO resumo renderizado em portugues tem de ter
+    numero em portugues, e e isso que esta prova afirma -- se nao tivesse, a classe `ii-pt` estaria
+    medindo um defeito do INSTRUMENTO (extrator ou geracao que colapsou) e nao do produto.
+
+    Aqui nao se classifica pedaco: em `pt-BR` nao ha envelope `[xx: ... ]`, entao `sobras` devolve o
+    documento inteiro e TODA frase do catalogo viria "sem classe". A particao so faz sentido no
+    pseudo-idioma, e e por isso que ela mora la.
+    """
+    for nome, geracao in sorted(em_portugues.items()):
+        for formato_, nos in sorted(geracao.nos.items()):
+            texto = "\n".join(nos)
+            assert NUMERO_GRAVADO_EM_PORTUGUES.search(texto), (
+                f"{nome}-resumo.{formato_}: nenhum numero em portugues no resumo em portugues; o "
+                "extrator ou a geracao colapsou"
+            )
+
+
 def test_o_mesmo_caminho_em_portugues_da_o_texto_do_golden(em_portugues):
     """CONTROLE POSITIVO DA OUTRA DIRECAO: com `pt-BR`, o resumo sai no portugues de sempre.
 
@@ -624,8 +875,14 @@ ALCANCE_DO_PSEUDO = {
     # CHEGOU AO ARTEFATO. Os dois numeros sao diferentes de proposito e a diferenca e o achado:
     # `build_business` chama as doze regras dentro de `try`, entao as doze executam -- e so TRES
     # produzem conclusao nas quatro bases do golden.
-    "funcoes_do_recorte": 51,
-    "funcoes_alcancadas": 31,
+    # 51 -> 53 no passo 7: `sigilo.protect_view` e a constante da chave dela entraram no recorte.
+    "funcoes_do_recorte": 53,
+    # 31 -> 32 no passo 7: `sigilo.protect_view` entrou no recorte e o rastreio o ve, porque o servico
+    # o CHAMA em toda geracao. O alcance aqui e de CHAMADA: nenhuma base do golden liga o minimo de
+    # grupo (`minimo_celula`), entao `protect_view` devolve a copia de exibicao na primeira linha e a
+    # nota de protecao NAO chega a entregavel nenhum destas cinco bases. Quem prende o texto dela e
+    # `tests/test_grupos_pequenos.py`, que liga a protecao e le o documento.
+    "funcoes_alcancadas": 32,
     "conclusoes_no_recorte": 12,
     # 3 ate a rodada 1 da auditoria da PR #13. A quinta base do golden (`categorias`) entrou para
     # alcancar os dois sitios de juncao, e ela trouxe `_categories` junto: o alcance de (P1) subiu de
