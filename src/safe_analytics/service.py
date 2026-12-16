@@ -679,7 +679,7 @@ class Service:
     def _labels(doc: dict) -> dict[str, str]:
         columns = [c["nome"] for c in ((doc.get("resultado") or {}).get("perfil") or {}).get("detalhe_colunas", [])]
         sources = [table["apelido"] for table in doc["fonte"].get("tabelas") or []]
-        labels = labels_for(columns, sources, None)
+        labels = labels_for(columns, sources, None, mensagens.idioma_da_analise(doc))
         if is_level(doc["fonte"]):
             # O IDIOMA CHEGA POR PARAMETRO, lido UMA vez de `doc["idioma"]`: o rotulo da analise por
             # nivel e montado na LEITURA (ele nao e campo gravado), entao ele acompanha o idioma de

@@ -721,6 +721,7 @@ def test_toda_sobra_declarada_tem_contagem_exata_motivo_e_saida(em_pseudo):
     for nome, geracao in sorted(em_pseudo.items()):
         painel = _texto_de_painel(geracao.doc)
         rotulos_produto = _rotulos_do_produto(geracao)
+        _exigir_instrumento_de_iii_b(nome, geracao, rotulos_produto)
         medido[nome] = {formato_: sum(1 for sobra in sobras(nos)
                                       if "iv" in classificar(sobra, geracao, painel,
                                                              rotulos_produto).split("+"))
@@ -737,6 +738,67 @@ def test_toda_sobra_declarada_tem_contagem_exata_motivo_e_saida(em_pseudo):
     for texto, item in sorted(SOBRAS_DECLARADAS.items()):
         assert len(item.motivo) > 60, f"{texto!r}: motivo curto demais"
         assert len(item.saida) > 20, f"{texto!r}: sem condicao de saida escrita"
+
+
+# ------------------------------------------------------------------------------------------------
+# A CLASSE (iii-b), PINADA POR IGUALDADE -- o aceite (d) da PR do rotulo por idioma.
+#
+# ATE AQUELA PR a classe (iii-b) tinha NOME e nao tinha NUMERO: `classificar` a devolvia, e nenhuma
+# prova dizia quantos pedacos caiam nela. Furo com nome e sem numero e a forma que "declarado" assume
+# quando ninguem mede -- e o mesmo motivo do pino do texto de painel, logo acima.
+#
+# O QUE ELA E DEPOIS DA MIGRACAO, e isto e MEDIDO e diverge do que o plano previa. O plano dizia que
+# (iii-b) "encolhe de proposito: o que vinha de `friendly_name` passa a vir do catalogo e vira (i); o
+# residuo e so token desconhecido e rotulo autoral". Medido nas cinco bases do golden, o residuo NAO
+# e so isso e NAO encolheu nestes entregaveis: as colunas destas bases quase nao tocam `PHRASES` nem
+# `PORTUGUESE` -- os rotulos delas vem da porta FINAL de `_word` (token que nenhuma tabela conhece,
+# devolvido como esta) e de `UPPER` (sigla, que e gaveta NEUTRA e por desenho nao vai ao catalogo).
+# Essas duas portas nao sao catalogo e continuam, certissimas, em (iii-b).
+#
+# O NUMERO E PEQUENO, E A CAUSA E A ORDEM DE `classificar` -- nao a raridade do rotulo. A segunda
+# chance roda painel, depois declarado, depois rotulo do produto, e so entao vem a reducao por
+# subtracao: um pedaco que seja parte de um titulo de painel sai como (v) ANTES de chegar a (iii-b), e
+# quase todo rotulo que aparece no resumo aparece dentro de um titulo de painel. Entao (iii-b) conta o
+# que e rotulo humanizado E MAIS NADA, que sao quatro pedacos nos dez entregaveis.
+#
+# A GUARDA DE VACUIDADE VEM JUNTO, e ela e necessaria justamente por o numero ser pequeno: com tres
+# bases em zero, a comparacao concordaria com um `_rotulos_do_produto` VAZIO -- e ai o pino estaria
+# medindo a ausencia do instrumento, nao o tamanho da classe.
+ROTULO_DO_PRODUTO_MEDIDO = {
+    "vendas": {"docx": 1, "pdf": 1},
+    "qualidade": {"docx": 1, "pdf": 1},
+    "pequena": {"docx": 0, "pdf": 0},
+    "negocio": {"docx": 0, "pdf": 0},
+    "categorias": {"docx": 0, "pdf": 0},
+}
+
+
+def test_o_tamanho_da_classe_do_rotulo_humanizado_e_pinado_por_igualdade(em_pseudo):
+    """(d) DO ACEITE DA PR B: (iii-b) ganha NUMERO, por entregavel e por igualdade.
+
+    Motivo esperado, se falhar: a humanizacao de nome de coluna passou a produzir mais (ou menos)
+    pedacos no artefato. Caiu porque alguem migrou uma porta de `rotulos.py` para o catalogo -- e ai
+    o numero cai e a gaveta daquele item muda no inventario. Subiu, e ha rotulo novo chegando ao
+    resumo que ninguem previu.
+    """
+    medido = {}
+    for nome, geracao in sorted(em_pseudo.items()):
+        painel = _texto_de_painel(geracao.doc)
+        rotulos_produto = _rotulos_do_produto(geracao.colunas)
+        # A GUARDA DE VACUIDADE, por base: conjunto de rotulos vazio faria toda a contagem abaixo dar
+        # zero, e tres das cinco bases ja medem zero de verdade -- a comparacao passaria.
+        assert len(rotulos_produto) >= len(geracao.colunas), (
+            f"{nome}: `_rotulos_do_produto` devolveu {len(rotulos_produto)} nome(s) para "
+            f"{len(geracao.colunas)} coluna(s); com o conjunto cego a contagem de (iii-b) e zero por "
+            "defeito do instrumento, e nao por tamanho da classe"
+        )
+        medido[nome] = {formato_: sum(1 for sobra in sobras(nos)
+                                      if "iii-b" in classificar(sobra, geracao, painel,
+                                                                rotulos_produto).split("+"))
+                        for formato_, nos in sorted(geracao.nos.items())}
+    assert medido == ROTULO_DO_PRODUTO_MEDIDO, (
+        f"a classe (iii-b) mudou de tamanho: medido {medido}, declarado {ROTULO_DO_PRODUTO_MEDIDO}"
+    )
 
 
 def test_o_tamanho_do_furo_de_texto_de_painel_e_pinado_por_igualdade(em_pseudo):

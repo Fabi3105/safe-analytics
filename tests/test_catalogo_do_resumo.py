@@ -292,9 +292,15 @@ CLASSES_MEDIDAS = {
     # chaves novas de `nivel.*` mais `lista.espaco`), TECNICO sobe 94 e SQL 36 com os identificadores
     # e os pedacos de consulta de `choose_measures`, `_cross_sql` e `_within_pair`, e DECLARADO sobe 2
     # com as duas metades do titulo do painel de apoio do foco.
+    #
+    # A PR DO ROTULO DE COLUNA POR IDIOMA remediu as sete DE NOVO, sobre esta arvore, e tambem nao
+    # somou nenhuma: o que ela move e a fronteira entre `VALOR_OU_COINCIDENCIA` e `TECNICO`, pelo
+    # motivo medido que esta escrito na definicao da classe -- quinze literais `"valor"` do recorte
+    # passaram a COINCIDIR com o valor de `rotulos.palavra.vl` e `rotulos.palavra.vlr`, e `classe()`
+    # confere `VALORES` antes de `_tecnico`.
     CHAVE: 212,
-    VALOR: 43,
-    TECNICO: 716,
+    VALOR: 58,
+    TECNICO: 701,
     SQL: 111,
     ESTILO: 41,
     MARCACAO: 6,
@@ -587,9 +593,20 @@ def test_toda_chave_referenciada_existe_no_catalogo():
 CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "negocio": 116, "nivel": 27, "periodo": 14, "resumo": 50,
                       # A chave que o passo 7 acrescentou: a nota de protecao de grupos pequenos, que
                       # ate `81b789b` era f-string em portugues dentro de `sigilo.py`.
-                      "sigilo": 1}
-# 215 ate `0def2ee`; 243 com as 27 chaves de `nivel.*` e `lista.espaco`, acrescentadas na PR A2.
-CHAVES_MEDIDAS = 243
+                      "sigilo": 1,
+                      # A FAMILIA QUE A PR DO ROTULO DE COLUNA POR IDIOMA ACRESCENTOU: o texto de
+                      # `rotulos.py`, que era a ultima superficie do resumo com portugues escrito
+                      # dentro do codigo. 87 = 50 nomes de coluna (`PHRASES`) + 30 palavras
+                      # (`PORTUGUESE`) + 4 molduras + 3 preposicoes. As duas ultimas familias nao
+                      # estavam no plano, que modelava o modulo como "token -> palavra" e nao viu a
+                      # maquina de concordancia; o inventario das gavetas em
+                      # `tests/test_rotulos_por_idioma.py` tem a medida de cada item com a unidade e o
+                      # instrumento ao lado.
+                      "rotulos": 87}
+# 215 ate `0def2ee`; 243 com as 27 chaves de `nivel.*` e `lista.espaco`, acrescentadas na PR A2; 330
+# com as 87 de `rotulos.*`. O total NAO e escrito a mao: a asercao o confere contra a soma das
+# familias E contra `len(CHAVES)`, que sai do arquivo de catalogo.
+CHAVES_MEDIDAS = 330
 
 
 def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
@@ -687,6 +704,10 @@ def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
                                "sem unidade e a que junta numero e unidade"),
         "enum.": (31, "os vinte e nove pares (enum, codigo) mais as duas formas do aviso de valor "
                       "nao reconhecido, montados por `f\"enum.{enum}.{codigo}\"`"),
+        "rotulos.coluna.": (50, "os cinquenta nomes de coluna de `rotulos.PHRASES`, montados por "
+                                "`f\"{PREFIXO_DA_COLUNA}{name}\"` em `rotulos._base`"),
+        "rotulos.palavra.": (30, "as trinta palavras acentuadas de `rotulos.PORTUGUESE`, montadas "
+                                 "por `f\"{PREFIXO_DA_PALAVRA}{token}\"` em `rotulos._word`"),
     }
     citadas = rec.chaves_citadas()
     de_familia = {chave for chave in CHAVES if any(chave.startswith(p) for p in familias)}
