@@ -124,11 +124,13 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 61,
+    ("tests/*.py", 62,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
-     "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou "
-     "nesta PR: tests/test_frases_do_nivel.py, a grade verbatim da analise por nivel -- ela e feita de "
-     "frase congelada, que e exatamente o material que esta guarda nao pode varrer.",
+     "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
+     "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
+     "frase congelada, que e exatamente o material que esta guarda nao pode varrer. O 62o entrou na PR "
+     "do rotulo de coluna por idioma: tests/test_rotulos_por_idioma.py, que congela o portugues e o "
+     "ingles de cada rotulo num literal -- ele e feito de rotulo, que e o motivo da familia estar aqui.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/golden/*.txt", 30,
      "o golden dos TRINTA entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando os dez "
@@ -1230,12 +1232,14 @@ def test_mutacao_da_guarda_do_canario_por_sufixo():
 PARTICAO_MEDIDA = {
     # 196 antes da rodada 1 da auditoria da PR #13; os treze a mais eram os doze arquivos novos de
     # golden e o roteiro do oraculo de saida da tela. 211 na PR #18
-    # (tests/test_regeneracao_do_resumo.py). Os CINCO desta PR sao os quatro goldens da sexta base (a
-    # analise por campo comum) mais tests/test_frases_do_nivel.py, a grade verbatim dela -- os cinco
-    # entram no FURO, nas familias que ja existiam (tests/*.py e tests/golden/*.txt).
-    "universo": 216,   # git ls-files, tudo que esta versionado
+    # (tests/test_regeneracao_do_resumo.py). Os CINCO da PR da analise por nivel sao os quatro goldens
+    # da sexta base (a analise por campo comum) mais tests/test_frases_do_nivel.py, a grade verbatim
+    # dela. O 217o entrou na PR do rotulo de coluna por idioma: tests/test_rotulos_por_idioma.py. Os
+    # numeros abaixo NAO sao a soma de 216 com um -- eles saem da enumeracao derivada que o caso
+    # compara, refeita sobre esta arvore.
+    "universo": 217,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 132,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 133,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos
