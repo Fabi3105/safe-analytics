@@ -108,11 +108,13 @@ FURO_DECLARADO = (
      "deliberadamente so em portugues nesta rodada, com 13 imagens de tela em portugues, e varre-lo "
      "exigiria decidir agora o que fazer com o tutorial traduzido.",
      "passo 7: quando a traducao da interface entrar, o tutorial e traduzido junto e entra varrido"),
-    ("scripts/*.py", 11,
+    ("scripts/*.py", 12,
      "nao e entregue ao cliente: ferramenta de desenvolvimento e de verificacao. Hoje sem nenhum "
      "rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa. O 11o entrou na rodada 7: "
      "`pastas_locais.py`, que resolve pasta local por argumento ou variavel de ambiente para nenhum "
-     "caminho de maquina morar em arquivo versionado.",
+     "caminho de maquina morar em arquivo versionado. O 12o entrou na PR C: `revisao_do_catalogo.py`, "
+     "que e FEITO de rotulo e de frase -- ele existe para pôr o texto dos dois catalogos lado a lado "
+     "na tela do dono, e varre-lo acusaria exatamente o material que ele tem de mostrar.",
      "sem previsao: scripts nao vao para o cliente, e o caminho que cobre isto e a revisao de codigo"),
     ("frontend/e2e/jornada.mjs", 1,
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
@@ -1245,12 +1247,13 @@ PARTICAO_MEDIDA = {
     # compara, refeita sobre esta arvore.
     # O 218o entrou na PR D: tests/test_texto_de_painel_por_idioma.py, a grade congelada do texto de
     # painel. O 219o entrou na PR do ANO: tests/test_ano_nao_agrupa.py, a testemunha de documento do
-    # ano. O 220o entrou no commit 1 da PR C: tests/test_vazamento_de_portugues.py, o anti-vazamento
-    # de portugues no ingles. Os numeros abaixo NAO sao a soma de 219 com um -- eles saem da
+    # ano. Os DOIS da PR C sao tests/test_vazamento_de_portugues.py (o anti-vazamento de portugues no
+    # ingles, commit 1) e scripts/revisao_do_catalogo.py (a pagina que o dono abre para revisar o
+    # catalogo ingles frase a frase). Os numeros abaixo NAO sao a soma de 219 com dois -- eles saem da
     # enumeracao derivada que o caso compara, refeita sobre esta arvore.
-    "universo": 220,   # git ls-files, tudo que esta versionado
+    "universo": 221,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 136,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 137,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos

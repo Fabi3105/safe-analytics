@@ -713,13 +713,14 @@ PARTICAO_MEDIDA = {
     # eles saem da enumeracao derivada que o caso compara, refeita sobre esta arvore.
     # O 218o entrou na PR D: `tests/test_texto_de_painel_por_idioma.py`, a grade congelada do texto de
     # painel. O 219o entrou na PR do ANO: `tests/test_ano_nao_agrupa.py`, a testemunha de documento do
-    # ano num pseudo-idioma que agrupa sempre. O 220o entrou no commit 1 da PR C:
-    # `tests/test_vazamento_de_portugues.py`, o anti-vazamento de portugues no ingles. Os numeros
-    # abaixo NAO sao a soma de 219 com um -- eles saem da enumeracao derivada que o caso compara,
-    # refeita sobre esta arvore.
-    "universo": 220,   # git ls-files, tudo que esta versionado
+    # ano num pseudo-idioma que agrupa sempre. Os DOIS da PR C sao
+    # `tests/test_vazamento_de_portugues.py` (o anti-vazamento de portugues no ingles, commit 1) e
+    # `scripts/revisao_do_catalogo.py` (a pagina que o dono abre para revisar o catalogo ingles frase
+    # a frase). Os numeros abaixo NAO sao a soma de 219 com dois -- eles saem da enumeracao derivada
+    # que o caso compara, refeita sobre esta arvore.
+    "universo": 221,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 138,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 139,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -737,10 +738,13 @@ FORA_DA_VARREDURA = (
      "o mesmo modulo do lado da interface, pelo mesmo motivo e com a mesma guarda. Ele carrega o "
      "`Intl.NumberFormat` que formata o numero da tela.",
      "nao sai: mesmo motivo"),
-    ("scripts/*.py", 11, "sim",
+    ("scripts/*.py", 12, "sim",
      "ferramenta de desenvolvimento e de verificacao, nao entregue ao cliente. CARREGA convencao de "
      "proposito: `gerar_exemplo.py` escreve o CSV de demonstracao na convencao de LEITURA do produto e "
-     "`teste_desempenho.py` imprime medicao no terminal do desenvolvedor.",
+     "`teste_desempenho.py` imprime medicao no terminal do desenvolvedor. O 12o entrou na PR C: "
+     "`revisao_do_catalogo.py`, que carrega as DUAS convencoes lado a lado de proposito -- a pagina de "
+     "revisao mostra o mesmo valor escrito em portugues e em ingles, e e essa diferenca que o dono "
+     "precisa ver para conferir a frase.",
      "sem previsao: script nao vai para o cliente, e o caminho que cobre isto e a revisao de codigo"),
     ("scripts/teste_sandbox.ps1", 1, "nao",
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
