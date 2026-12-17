@@ -772,11 +772,26 @@ def _args_fora_da_regra(nome: str, valor) -> str:
             else "prefixo `data_` e para data ISO"
     if nome.startswith("dado_"):
         return "" if isinstance(valor, str) else "prefixo `dado_` e para texto"
+    if nome.startswith("col_"):
+        # O PREFIXO QUE A PR D DO PASSO 7 ACRESCENTOU. O valor e o NOME CRU da coluna, nunca o rotulo
+        # humanizado: o rotulo depende do idioma e de `rotulos_personalizados`, e grava-lo congelaria o
+        # portugues de quem gravou dentro do `args` -- o mesmo defeito que o numero formatado tinha ate
+        # `0def2ee`. Quem o resolve e `mensagens.render`, com o dicionario de rotulos ja no idioma.
+        #
+        # ESTA METADE DA REGRA E A FORMA. A outra metade -- a coluna EXISTIR no perfil da analise -- e
+        # cobrada por `tests/test_texto_de_painel_por_idioma.py`, que e onde ha perfil. Atribuir a uma
+        # das duas a suficiencia da outra seria confundir instrumento, que ja foi achado de auditoria.
+        if not isinstance(valor, str):
+            return "prefixo `col_` e para o nome de uma coluna, em texto"
+        if any(ord(c) > 127 for c in unicodedata.normalize("NFD", valor)):
+            return "nome de coluna deste produto nao tem acento (`cleaning.snake_case` o remove)"
+        return ("" if re.fullmatch(r"[a-z0-9_]+", valor)
+                else "nome de coluna so tem minuscula, digito e `_`")
     if nome.startswith("msg_"):
         return "prefixo `msg_` so recebe outra especificacao, e esta chegou como folha"
-    return (f"prefixo desconhecido: `{nome}` nao comeca com `n_`, `num_`, `cod_`, `data_`, `dado_` "
-            "nem `msg_`. Prefixo novo e porta de tras: ele deixaria prosa em portugues entrar num "
-            "`args` gravado sem nenhuma regra olhando.")
+    return (f"prefixo desconhecido: `{nome}` nao comeca com `n_`, `num_`, `cod_`, `data_`, `dado_`, "
+            "`col_` nem `msg_`. Prefixo novo e porta de tras: ele deixaria prosa em portugues entrar "
+            "num `args` gravado sem nenhuma regra olhando.")
 
 
 def test_a_regra_dos_args_reprova_prosa_em_portugues():
@@ -794,6 +809,12 @@ def test_a_regra_dos_args_reprova_prosa_em_portugues():
     assert _args_fora_da_regra("num_taxa", 12), "numero cru em `num_` tem de reprovar"
     assert _args_fora_da_regra("n_itens", "2"), "texto em `n_` tem de reprovar"
     assert _args_fora_da_regra("data_inicio", "janeiro"), "data por extenso tem de reprovar"
+    # O PREFIXO DA PR D, nos dois sentidos: nome cru de coluna passa; rotulo humanizado reprova, que e
+    # exatamente o erro que ele existe para pegar.
+    assert not _args_fora_da_regra("col_valor", "valor_venda"), "nome cru de coluna tem de passar"
+    assert _args_fora_da_regra("col_valor", "Valor de venda"), "rotulo humanizado tem de reprovar"
+    assert _args_fora_da_regra("col_valor", "preço"), "nome com acento tem de reprovar"
+    assert _args_fora_da_regra("col_valor", 12), "numero em `col_` tem de reprovar"
     # A INVERSAO DO PASSO 7, nos dois sentidos. O que a regra ANTIGA aceitava -- numero ja formatado
     # em portugues -- passa a reprovar, e o motivo tem de citar a convencao, nao o formato:
     for formatado in ("19,7%", "-0,0", "1.234,56", "2.214,4", "12"):

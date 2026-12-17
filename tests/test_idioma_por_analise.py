@@ -343,9 +343,15 @@ def _pontos(service, analise_id: str, destino: Path) -> tuple[Ponto, ...]:
 # Medido: +10 no relatorio completo (1 e 2), +10 no resumo PDF (3), +12 no resumo DOCX (4), +8 no
 # painel HTML (8), +8 no pacote Power BI (9) e +8 no pacote de SQL (11). Os pontos do dossie (5 e 6) e
 # do CSV (7) nao mudaram, porque eles nao imprimem conclusao de negocio.
+# A PR D DO PASSO 7 remediu a tabela inteira, e NENHUM numero foi somado ao anterior. A causa do salto
+# e de INSTRUMENTO e de produto ao mesmo tempo, e as duas estao medidas: `service._readable` passou a
+# renderizar o irmao `mensagens` de cada painel, entao o rastreio do idioma alcanca agora toda chamada
+# de `mensagens.render` que a leitura de painel faz -- e sao 23 paineis por analise nas bases com
+# indicador. Os pontos que nao leem painel (5, 6, 7 e 10) ficaram onde estavam, e e isso que mostra que
+# o salto nao e ruido: ele esta exatamente nos pontos que abrem analise.
 CHAMADAS_POR_PONTO = {
-    "1": 554, "2": 554, "3": 193, "4": 212, "5": 229, "6": 229, "7": 3, "8": 36, "9": 39,
-    "10": 0, "11": 37,
+    "1": 644, "2": 644, "3": 283, "4": 302, "5": 229, "6": 229, "7": 3, "8": 126, "9": 129,
+    "10": 0, "11": 127,
 }
 
 # Os sitios que ainda chamam `formato` com o idioma PADRAO, por (chamador, funcao), com a contagem

@@ -710,9 +710,12 @@ PARTICAO_MEDIDA = {
     # `tests/test_frases_do_nivel.py`, a grade verbatim dela. O 217o entrou na PR do rotulo de coluna
     # por idioma: `tests/test_rotulos_por_idioma.py`. Os numeros abaixo NAO sao a soma de 216 com um --
     # eles saem da enumeracao derivada que o caso compara, refeita sobre esta arvore.
-    "universo": 217,   # git ls-files, tudo que esta versionado
+    # O 218o entrou na PR D: `tests/test_texto_de_painel_por_idioma.py`, a grade congelada do texto de
+    # painel. Os numeros abaixo NAO sao a soma de 217 com um -- eles saem da enumeracao derivada que o
+    # caso compara, refeita sobre esta arvore.
+    "universo": 218,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 135,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 136,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -739,14 +742,17 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 62, "sim",
+    ("tests/*.py", 63, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
      "`tests/test_frases_do_nivel.py`, a grade verbatim dela -- ela carrega o numero formatado em "
      "portugues DENTRO das frases congeladas, que e exatamente o que ela existe para prender. O 62o "
      "entrou na PR do rotulo de coluna por idioma: `tests/test_rotulos_por_idioma.py`, que nao carrega "
-     "convencao de numero nenhuma e fica aqui pela mesma regra de familia dos outros sessenta e um.",
+     "convencao de numero nenhuma e fica aqui pela mesma regra de familia dos outros sessenta e um. O "
+     "63o entrou na PR D: `tests/test_texto_de_painel_por_idioma.py`, a grade congelada do texto de "
+     "painel -- ela carrega o numero formatado em portugues DENTRO das folhas congeladas, pelo mesmo "
+     "motivo da grade do nivel.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
@@ -1161,8 +1167,15 @@ TOTAL_SEM_MILHAR = 20
 #               eram `str(int)` na forma antiga). As DUAS linhas se movem juntas: a de cima perdeu um
 #               sitio de FORMATACAO e esta ganhou quatro de ESPECIFICACAO, e a unidade de cada uma
 #               esta escrita no nome.
-ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 4, "nivel.py": 4, "report.py": 2, "sigilo.py": 2}
-TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 12
+#   A PR D ACRESCENTOU QUATRO, e cada um pelo mesmo motivo de sempre -- numero que nao e grandeza e
+#               nao agrupa: `indicadores.py` ganhou UM (o ANO da janela da comparacao, pela mesma forma
+#               de `negocio._month`); `negocio.py` subiu de 4 para 6 (a ESCALA da nota, que era
+#               `f"de {_num_texto(top)}"` gravado, e o HORIZONTE da projecao, que era
+#               `{projecao.HORIZON}` dentro da f-string do titulo); `nivel.py` subiu de 4 para 5 (o
+#               MINIMO de registros do ranking, que era `{MIN_RANK_RECORDS}` dentro do titulo).
+ESPECIFICACOES_SEM_MILHAR = {"indicadores.py": 1, "negocio.py": 6, "nivel.py": 5, "report.py": 2,
+                             "sigilo.py": 2}
+TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 16
 
 
 def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dict[str, int]:
@@ -1254,7 +1267,10 @@ def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
                 por_nome += 1
     # 29 -> 32 na PR A2: a analise por nivel ganhou quatro especificacoes sem agrupamento e perdeu um
     # sitio de formatacao, e o saldo por NOME de funcao e +3.
-    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 32, (
+    # 32 -> 36 na PR D: as quatro especificacoes novas (o ano da janela, a escala da nota, o horizonte
+    # da projecao e o minimo do ranking de nivel). Nenhum sitio de FORMATACAO se moveu, entao o saldo
+    # por nome e exatamente +4.
+    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 36, (
         f"a contagem por NOME de funcao deu {por_nome} e as duas familias somam "
         f"{TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}. Se elas nao fecham, ha uma terceira "
         "familia (outro modulo com uma funcao de mesmo nome) que ninguem declarou."

@@ -297,6 +297,111 @@ def _acrescentar_texto(dossie: dict, idioma: str) -> None:
             item[campo_do_rotulo + SUFIXO_DO_TEXTO] = para_documento(item, enum, idioma)
 
 
+# Os campos do irmao `mensagens` de um painel, na ordem em que `negocio._panel` os grava.
+CAMPOS_DO_IRMAO_DO_PAINEL = ("titulo", "legenda", "comparacao", "sufixo")
+
+
+def _como_o_gravado(renderizado: str, gravado: str) -> str:
+    """O texto renderizado cortado NO MESMO PONTO em que o gravado foi cortado -- e so nesse caso.
+
+    POR QUE ISTO EXISTE, e o defeito foi MEDIDO no CI e nao imaginado. `analysis.clean_visual` TRUNCA
+    cada campo de `visual` no limite de `UNIT_KEYS` (a legenda, em 200 caracteres), e uma legenda do
+    catalogo passa desse limite: `painel.projecao.legenda_sazonal` tem 234. Para um painel cujo gravado
+    foi truncado, renderizar o irmao inteiro faria o documento imprimir MAIS texto do que `62c7703`
+    imprimia -- mudanca de portugues entrando por uma porta que nenhuma grade de titulo olharia.
+
+    E POR QUE O CORTE E CONDICIONAL, que e a parte que custou uma rodada de CI: a primeira versao
+    cortava SEMPRE no limite de `analysis.UNIT_KEYS`. Medido no CI, isso quebrou o INSTRUMENTO: no
+    pseudo-idioma o texto renderizado e mais LONGO que o portugues (cada segmento ganha o envelope
+    `[xx: ... ]`), entao o corte caia no meio de um envelope, o `]` sumia, e a remocao do envelope
+    passava a engolir o texto seguinte -- cinco pedacos a menos por base em (P1), nas duas bases com
+    indicador. O corte agora so acontece quando o gravado e DE FATO um prefixo mais curto do
+    renderizado, que e a assinatura de "este campo foi truncado". Em qualquer outro idioma o texto
+    renderizado nao e prefixo do portugues, e nada e cortado.
+    """
+    if len(gravado) < len(renderizado) and renderizado.startswith(gravado):
+        return renderizado[:len(gravado)]
+    # FORA DESSE CASO, NADA E CORTADO, e a ausencia e deliberada. O limite de `UNIT_KEYS` e contrato do
+    # valor GRAVADO -- e `clean_visual` quem o aplica, no que entra no cofre --, e nao da copia de
+    # exibicao, que e efemera. Cortar aqui "por garantia" e exatamente o que quebrou o instrumento de
+    # (P1).
+    return renderizado
+
+
+def _irmao_de_painel(irmao) -> dict:
+    """O irmao `mensagens` de um painel, saneado por RENDERIZABILIDADE -- nunca por existencia de chave.
+
+    POR QUE ELE PRECISA DE SANEAMENTO. `_validated_panels` roda sobre DUAS origens: o painel que o
+    produto construiu (`negocio.build_panels`, `nivel.level_panels`) e o painel que chega pela API --
+    `create` com `paineis` e `update_panels`, que `PUT /api/analises/{id}/paineis` expoe. Deixar o irmao
+    passar cru da API poria no cofre uma especificacao que ninguem do produto escreveu, e a leitura a
+    renderizaria; descarta-lo sempre apagava o irmao de TODO painel de analise com foco escolhido,
+    porque `choose_focus` reconstroi o painel por aqui.
+
+    E POR QUE A CONFERENCIA E DE RENDERIZABILIDADE, que e o conserto da auditoria da PR #21. A primeira
+    versao conferia so se as CHAVES EXISTIAM no catalogo, e isso fechava a porta pela metade -- com a
+    metade aberta GRAVANDO. Medido ponta a ponta pelo caminho da API: especificacao com chave existente
+    e `args` INCOMPLETOS passava pelo saneamento, era GRAVADA no cofre, e o `ValueError` de argumento
+    faltando so estourava DEPOIS do `_save`; dali em diante TODA LEITURA daquela analise estourava o
+    mesmo erro, e a recuperacao exigia outro `update_panels` com lista limpa -- que a tela nao alcanca,
+    porque ela nao consegue carregar a analise para montar a lista. A regressao era inerte em `62c7703`
+    (o `_validated_panels` de la montava o item sem `mensagens`, entao a entrada era descartada por
+    construcao); foi a propria funcao de conserto que abriu a superficie.
+
+    ENTAO ESPECIFICACAO QUE NAO RENDERIZA VAI PARA O MESMO DESTINO DA CHAVE INEXISTENTE: e descartada,
+    e o painel cai na porta de tras (sem irmao, vale o texto gravado). Renderizar tambem PROVA que toda
+    chave existe -- chave ausente estoura `KeyError` --, entao a conferencia de existencia nao sumiu:
+    ela virou caso particular desta.
+
+    E A CONFERENCIA ACONTECE ANTES DO `_save`, por construcao e nao por ordem feliz: `_validated_panels`
+    e chamado FORA do bloco que carrega e grava o documento, em `update_panels` e em `create`. Estado
+    invalido nao chega ao cofre por caminho nenhum.
+
+    O VALOR DE `col_*` TAMBEM E CONFERIDO, pela FORMA de nome de coluna (`mensagens.e_nome_de_coluna`).
+    Sem isso, `col_*` vindo da API carregaria QUALQUER texto e `_argumento_renderizado` o resolveria
+    para dentro do titulo renderizado.
+
+    O QUE A FORMA ACEITA, dito pelo que a medida sustenta e nao pelo que seria conveniente: ela aceita
+    `[a-z0-9_]+`, e isso inclui DIGITO PURO (`123456789`) e `snake_case` qualquer (`cpf_12345678900`,
+    `nome_da_pessoa_zz`) -- formas que PODEM carregar dado de pessoa. A versao anterior desta
+    declaracao dizia que o que passa "nao e texto de cliente"; isso esta ERRADO, e foi medido na
+    reconferencia da PR #21: os tres exemplos acima passam o saneamento e chegam ao titulo renderizado.
+    A forma so recusa o que tem espaco, acento ou maiuscula.
+
+    ENTAO O QUE PROTEGE NAO E A FORMA SER INOCENTE, E SIM QUEM CHAMA JA CONTROLAR O CAMPO. Quem manda
+    `col_*` pela API e quem ja manda `titulo` pela mesma chamada: ele pode escrever o que quiser no
+    titulo DIRETAMENTE, sem irmao nenhum. A capacidade que o `col_*` acrescenta e, portanto, ZERO -- ele
+    nao abre caminho que o chamador nao tivesse. O papel da forma e outro e mais modesto: ela mantem o
+    `args` gravado dentro da classe que (P4) cobra (nome tecnico, nunca prosa), para o cofre nao
+    guardar portugues fora do catalogo.
+
+    LACUNA DECLARADA, com motivo e condicao de saida: um valor com a FORMA de nome de coluna e que nao
+    exista no perfil daquela analise PASSA por aqui. A conferencia contra o perfil nao cabe neste ponto
+    porque `_validated_panels` roda tambem em `create`, antes de existir perfil. Quem cobra a existencia
+    no perfil e
+    `tests/test_texto_de_painel_por_idioma.py::test_o_col_so_carrega_nome_de_coluna_que_existe_no_perfil`,
+    sobre o painel do PRODUTO. A condicao de saida: no dia em que o saneamento receber o documento (e
+    portanto o perfil), a conferencia de existencia entra aqui e a lacuna fecha.
+    """
+    if not isinstance(irmao, dict):
+        return {}
+    limpo: dict[str, dict] = {}
+    for campo in CAMPOS_DO_IRMAO_DO_PAINEL:
+        spec = irmao.get(campo)
+        if not isinstance(spec, dict):
+            continue
+        if any(not mensagens.e_nome_de_coluna(valor)
+               for nome, valor in mensagens.folhas_da_especificacao(spec)
+               if nome.startswith(mensagens.PREFIXO_DE_COLUNA)):
+            continue
+        try:
+            mensagens.render(spec, mensagens.IDIOMA_PADRAO)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+        limpo[campo] = spec
+    return limpo
+
+
 class Service:
     # Leitura do relogio monotonico, trocavel so para o teste fixar o avanco entre duas
     # leituras: no Windows a resolucao de time.monotonic() e de ~15,6 ms, e duas leituras
@@ -698,7 +803,9 @@ class Service:
         view = {**doc, "rotulos": labels, "rotulos_personalizados": doc.get("rotulos_personalizados") or {}}
         texts = doc.get("textos") or {}
         version = (doc.get("resultado") or {}).get("versao")
-        view["paineis"] = [cls._own_panel_text({**panel, "titulo": relabel(panel["titulo"], labels)}, (texts.get("painel") or {}).get(panel["id"]), version) for panel in doc["paineis"]]
+        idioma_do_painel = mensagens.idioma_da_analise(doc)
+        view["paineis"] = [cls._painel_lido(panel, labels, idioma_do_painel, texts, version)
+                           for panel in doc["paineis"]]
         view["paineis"] = group_sections(view["paineis"])
         names = valores.merged(doc.get("rotulos_valores"))
         if names and doc.get("resultado"):
@@ -727,6 +834,166 @@ class Service:
                                "limites": cls._limites_da_analise(doc["negocio"], idioma)}
             view["conclusoes_retiradas"] = [{"id": item["id"], "titulo": item["titulo"], "painel": item.get("painel")} for item in items if item["id"] in hidden]
         return view
+
+    @classmethod
+    def _painel_lido(cls, panel: dict, labels: dict[str, str], idioma: str, texts: dict,
+                     version) -> dict:
+        """O painel COMO A TELA O RECEBE: renderizado do irmao e com o texto do analista por cima.
+
+        E METODO, e nao duas linhas repetidas em cada sitio, porque a ATUALIZACAO precisa da MESMA
+        leitura: `update_panels` e `update_visual` comparam o que a tela devolveu com o que a tela
+        recebeu, para distinguir ECO de edicao de verdade (veja `_sem_eco_do_irmao`). Duas montagens
+        da mesma leitura, ainda que iguais no dia em que sao escritas, fariam a comparacao medir contra
+        um texto que a tela nunca viu.
+        """
+        return cls._own_panel_text(cls._texto_do_painel(panel, labels, idioma),
+                                   ((texts or {}).get("painel") or {}).get(panel["id"]), version)
+
+    @classmethod
+    def _sem_eco_do_irmao(cls, recebido: dict, gravado: dict, labels: dict[str, str], idioma: str,
+                          texts: dict, version, campos: tuple[str, ...] | None = None) -> dict:
+        """O painel que a tela devolveu, com os campos DO IRMAO repostos do que esta GRAVADO.
+
+        O DEFEITO QUE ISTO FECHA, medido ponta a ponta na auditoria da PR #21. A tela recebe o painel
+        JA RENDERIZADO (`_painel_lido`) e devolve a mesma lista; `_validated_panels` gravava o que
+        recebeu. Com isso:
+
+          - o TEXTO GRAVADO virava o texto RENDERIZADO. Medido na base `negocio`, ida-e-volta real:
+            em `pt-BR`, 0 de 11 titulos mudaram (renderizado e gravado coincidem); em idioma NAO
+            portugues, 11 de 11. "O gravado nao muda de valor" -- a promessa central da PR D -- era
+            verdadeira so por haver um idioma so, e a premissa cairia na PR que ligasse o segundo.
+          - o IRMAO SUMIA, porque a tela nao o manda de volta. Medido na mesma ida-e-volta, em
+            QUALQUER idioma: 11 paineis com irmao antes, 0 depois. O painel voltava ao portugues
+            congelado ate a proxima regeneracao, calado.
+
+        A REGRA, e ela vale em qualquer idioma: o campo que o irmao possui nao se grava do que o
+        cliente mandou. Ele e REPOSTO do gravado quando o que chegou e o ECO da leitura -- isto e,
+        quando o cliente devolveu exatamente o que recebeu. Quando o cliente mandou OUTRA COISA, isso e
+        edicao de verdade: o valor novo vale, e o irmao daquele campo SAI, porque o texto deixou de ser
+        derivado do catalogo e passou a ser autoral.
+
+        EM PORTUGUES NADA MUDA, e isso e o que torna a regra segura: a leitura e o gravado coincidem,
+        entao repor o gravado devolve o valor identico, e uma renomeacao continua diferindo da leitura
+        e continua sendo aceita. Quem afirma isso sao o golden dos trinta entregaveis e a grade
+        congelada; quem afirma o idioma nao portugues e
+        `tests/test_texto_de_painel_por_idioma.py::test_a_ida_e_volta_pela_tela_nao_reescreve_o_gravado`.
+
+        ================================================================================================
+        AS DUAS PREMISSAS DESTE CORTE, escritas porque elas sao CONSEQUENCIA CONHECIDA e nao surpresa
+        ================================================================================================
+
+        O corte compara o que chegou com a leitura RECALCULADA AGORA. Se algo que entra nessa leitura
+        mudar entre a tela ler e a tela devolver, a comparacao nao reconhece o eco, trata o valor como
+        edicao e SOLTA o irmao daquele campo. As duas formas disso acontecer foram MEDIDAS na
+        reconferencia da PR #21:
+
+          1. O IDIOMA DA ANALISE TROCADO NO INTERVALO. A leitura sai num idioma e volta comparada com
+             outro: NENHUM campo e reconhecido, e todo painel com irmao perde o irmao -- quantos sao
+             esta pinado em
+             `tests/test_texto_de_painel_por_idioma.py::PAINEIS_COM_IRMAO_NA_IDA_E_VOLTA`, e nao
+             repetido aqui. INALCANCAVEL HOJE, e isto e medido e nao suposto:
+             `mensagens.CAMPO_DO_IDIOMA` so e escrito
+             em `create` (um unico sitio no modulo) e NAO HA endpoint que o troque -- `/api/idiomas` so
+             lista. O dia em que houver seletor de idioma, esta premissa cai, e o conserto natural e o
+             mesmo de sempre: a comparacao passa a ser contra a leitura NO IDIOMA EM QUE A TELA LEU, e
+             nao no idioma de agora.
+          2. O ROTULO DE COLUNA RENOMEADO NO INTERVALO (`update_labels`). So o campo que cita aquele
+             rotulo deixa de ser reconhecido -- os outros continuam sendo eco, porque a leitura deles
+             nao mudou. ALCANCAVEL HOJE, sem mudanca de texto entregue, e ele se cura sozinho: a proxima
+             regeneracao devolve o irmao, porque `_update_business` reconstroi os paineis `n_*`.
+
+        O DANO DAS DUAS E MINUSCULO e o segundo se cura sozinho -- o mecanismo NAO muda por causa
+        delas. O que elas nao podiam continuar sendo e CALADAS: foi exatamente essa classe -- afirmacao
+        verdadeira so enquanto uma premissa vale, com a premissa nao escrita -- que bloqueou esta PR.
+
+        ================================================================================================
+        O QUE ESTE CORTE CUSTOU, declarado: a analise JA ENVENENADA perdeu o caminho de volta
+        ================================================================================================
+
+        Esta funcao RENDERIZA o irmao gravado para montar a leitura. Entao, se o cofre ja tiver um irmao
+        malformado, `update_panels` estoura junto com a leitura -- e era justamente por `update_panels`
+        que, no head anterior ao conserto de `_irmao_de_painel`, uma analise envenenada se recuperava.
+        Medido na reconferencia, com o cofre envenenado A MAO: `get` estoura, `update_panels` com lista
+        limpa estoura tambem, e o irmao malformado continua la.
+
+        RAIO DE POPULACAO: ZERO, e e por isso que nada foi consertado aqui. Depois do conserto de
+        `_irmao_de_painel`, NENHUM caminho de escrita admite irmao malformado -- o saneamento o descarta
+        antes do `_save`, e ele roda nos tres caminhos que gravam painel (`create`, `update_panels` e
+        `choose_focus`). O estado que perdeu a recuperacao so existe se alguem escrever no cofre por
+        fora do produto.
+
+        CONDICAO DE SAIDA, e ela e a razao de esta declaracao existir: no dia em que QUALQUER caminho de
+        escrita voltar a admitir irmao malformado -- um saneamento afrouxado, um sitio novo que grave
+        painel sem passar por `_validated_panels`, uma migracao de cofre --, a recuperacao por
+        `update_panels` tem de voltar junto. Armadilha latente sem condicao de saida escrita e a forma
+        que "declarado" assume quando ninguem vai reler.
+        """
+        irmao = gravado.get("mensagens") or {}
+        if not irmao:
+            return recebido
+        # OS CAMPOS ARBITRADOS, e por que eles sao parametro. `update_panels` recebe o painel INTEIRO
+        # da tela e arbitra os quatro; `update_visual` recebe so `visual`, e o `titulo` que chega com
+        # ele e o GRAVADO (a tela nao o mandou) -- arbitrar o titulo ali o trataria como edicao e
+        # soltaria o irmao dele a cada troca de tipo de grafico. Quem sabe o que a tela mandou e o
+        # sitio, entao o sitio diz.
+        arbitrados = CAMPOS_DO_IRMAO_DO_PAINEL if campos is None else campos
+        lido = cls._painel_lido(gravado, labels, idioma, texts, version)
+        saida = dict(recebido)
+        mantido: dict[str, dict] = {campo: spec for campo, spec in irmao.items()
+                                    if campo not in arbitrados}
+        if "titulo" in irmao and "titulo" in arbitrados:
+            if recebido.get("titulo") == lido.get("titulo"):
+                saida["titulo"] = gravado["titulo"]
+                mantido["titulo"] = irmao["titulo"]
+        visual_recebido = dict(saida.get("visual") or {})
+        visual_gravado = gravado.get("visual") or {}
+        visual_lido = lido.get("visual") or {}
+        for campo in CAMPOS_DO_IRMAO_DO_PAINEL[1:]:
+            if campo not in irmao or campo not in arbitrados:
+                continue
+            if visual_recebido.get(campo) == visual_lido.get(campo):
+                if campo in visual_gravado:
+                    visual_recebido[campo] = visual_gravado[campo]
+                else:
+                    visual_recebido.pop(campo, None)
+                mantido[campo] = irmao[campo]
+        if visual_recebido:
+            saida["visual"] = visual_recebido
+        elif "visual" in saida:
+            saida.pop("visual")
+        if mantido:
+            saida["mensagens"] = mantido
+        return saida
+
+    @staticmethod
+    def _texto_do_painel(panel: dict, labels: dict[str, str], idioma: str) -> dict:
+        """O painel como o leitor o ve: o irmao `mensagens` renderizado no idioma da analise.
+
+        ESTA E A PORTA DE TRAS DA PR D, e ela e obrigatoria pelo mesmo motivo da das conclusoes:
+        painel gravado antes desta versao nao tem o irmao, e renderizar so do irmao deixaria o titulo
+        vazio -- a tabela de indicadores abriria sem o nome dos indicadores. Entao: com irmao, o texto
+        vem do catalogo, no idioma da analise; sem irmao, vale o portugues que esta gravado.
+
+        A ORDEM E A DITADA: `col_*` resolve PRIMEIRO, dentro de `mensagens.render`, com o dicionario
+        de rotulos JA no idioma; so entao `relabel` passa sobre o titulo. Resolvido antes, `relabel`
+        nao tem nome tecnico para procurar -- e por isso ele nao precisa saber idioma nenhum. O que
+        ele ainda faz, e que importa, e o colapso de "Mediana de média de" e a caixa da primeira
+        letra, que sao regras sobre a FRASE e nao sobre o rotulo.
+
+        `prefixo` fica intocado: ele e a MOEDA, e moeda e simbolo, nao texto.
+        """
+        irmao = panel.get("mensagens") or {}
+        titulo = (mensagens.render(irmao["titulo"], idioma, rotulos=labels) if irmao.get("titulo")
+                  else panel["titulo"])
+        lido = {**panel, "titulo": relabel(titulo, labels)}
+        visual = panel.get("visual") or {}
+        renderizados = {campo: _como_o_gravado(mensagens.render(irmao[campo], idioma, rotulos=labels),
+                                               visual[campo])
+                        for campo in ("legenda", "comparacao", "sufixo")
+                        if irmao.get(campo) and visual.get(campo)}
+        if renderizados:
+            lido["visual"] = {**visual, **renderizados}
+        return lido
 
     @staticmethod
     def _texto_da_conclusao(item: dict, campo: str, idioma: str):
@@ -1414,7 +1681,8 @@ class Service:
             # Sem indicadores de vendas, o painel padrao entra antes dos graficos que sustentam as conclusoes.
             own = [panel for panel in doc["paineis"] if not panel["id"].startswith("n_")]
             if not own and not doc.get("padrao_criado") and not _business_kpis(doc["paineis"]):
-                standard = level_panels(profile, doc["fonte"]["nivel"], labels) if level else default_panels(profile, doc.get("periodo_padrao"), labels)
+                standard = (level_panels(profile, doc["fonte"]["nivel"], labels, mensagens.idioma_da_analise(doc))
+                            if level else default_panels(profile, doc.get("periodo_padrao"), labels))
                 doc["paineis"] = standard + doc["paineis"]
                 doc["padrao_criado"] = True
             if doc.get("paineis_modelo"):
@@ -1954,6 +2222,7 @@ class Service:
 
     @staticmethod
     def _validated_panels(paineis: list[dict]) -> list[dict]:
+        """Painel saneado para o cofre. Veja `_irmao_de_painel` para o irmao `mensagens`."""
         clean = []
         seen = set()
         for panel in paineis:
@@ -1967,6 +2236,9 @@ class Service:
             item = {"id": panel_id, "titulo": str(panel.get("titulo") or "Sem título")[:120], "tipo": panel["tipo"], "sql": str(panel["sql"])}
             if panel.get("visual"):
                 item["visual"] = clean_visual(panel["visual"])
+            irmao = _irmao_de_painel(panel.get("mensagens"))
+            if irmao:
+                item["mensagens"] = irmao
             clean.append(item)
         if not clean:
             raise ValueError("Mantenha ao menos um painel.")
@@ -1999,10 +2271,46 @@ class Service:
             kept = {panel["id"] for panel in clean}
             own = (doc.get("textos") or {}).get("painel") or {}
             stored = {panel["id"]: panel for panel in doc["paineis"]}
+            # O ECO DA TELA NAO GRAVA. A lista que chega aqui e a que a tela RECEBEU renderizada, e
+            # grava-la reescreveria o campo gravado com o texto do idioma da analise -- e apagaria o
+            # irmao, que a tela nao devolve. `_sem_eco_do_irmao` repoe os dois. Isto vem ANTES de
+            # `own`, de `edited` e de qualquer outro uso de `panel["titulo"]`: o sincronismo do titulo
+            # do analista copia esse mesmo valor, e copiar o eco levaria o texto renderizado para
+            # dentro do texto AUTORAL.
+            labels_do_painel = self._labels(doc)
+            idioma_do_painel = mensagens.idioma_da_analise(doc)
+            textos_do_painel = doc.get("textos") or {}
+            versao_do_painel = (doc.get("resultado") or {}).get("versao")
+            # O TITULO QUE A TELA MANDOU, guardado ANTES da reposicao, e e ele que o sincronismo do
+            # texto do analista usa -- nunca o reposto. Medido: com o reposto, uma ida-e-volta sem
+            # edicao nenhuma sobrescrevia o titulo AUTORAL com o texto da regra, porque a reposicao
+            # devolve o gravado e o sincronismo copiava esse valor para dentro de `textos.painel`.
+            recebidos = {panel["id"]: panel.get("titulo") for panel in clean}
+            # O `else panel` E A PORTA EM QUE GRAVADO E ESPECIFICACAO PODEM DEIXAR DE CORRESPONDER, e
+            # ela esta declarada aqui porque a reconferencia da PR #21 procurou essa divergencia na
+            # porta ERRADA. Ela nao esta em `update_visual` -- medido: ele nao tem parametro `titulo` e
+            # `clean_visual` descarta a chave --, e sim no painel NOVO e no painel SEM IRMAO GRAVADO:
+            # sem contraparte no cofre, nao ha o que repor, entao o `titulo` e o irmao que chegam valem
+            # os dois, e nada exige que um renderize o outro.
+            #
+            # MEDIDO: painel novo com titulo proprio e irmao de outra chave grava os dois, e a LEITURA
+            # mostra o do irmao -- o campo gravado fica com o texto do cliente e o leitor ve outra coisa.
+            #
+            # NADA A CONSERTAR, e o motivo e que a divergencia e AUTOINFLIGIDA: quem a produz e o mesmo
+            # chamador que ja escolhe o titulo, e ele a faz consigo mesmo. O painel do PRODUTO nao cai
+            # nela, porque `negocio._panel` e `nivel._painel_de_nivel` derivam o texto gravado da
+            # propria especificacao -- e e isso que
+            # `tests/test_texto_de_painel_por_idioma.py::test_todo_painel_das_superficies_migradas_tem_irmao_mensagens`
+            # afirma folha por folha. A condicao de saida: se um dia o painel da API passar a ser lido
+            # como se fosse do produto (por exemplo, entrando na grade), a correspondencia tem de ser
+            # exigida aqui.
+            clean = [self._sem_eco_do_irmao(panel, stored[panel["id"]], labels_do_painel,
+                                            idioma_do_painel, textos_do_painel, versao_do_painel)
+                     if panel["id"] in stored else panel for panel in clean]
             for panel in clean:
                 # O editor de SQL tambem muda o titulo: se ha um titulo proprio, ele acompanha a mudanca.
                 if own.get(panel["id"], {}).get("titulo"):
-                    own[panel["id"]]["titulo"] = panel["titulo"]
+                    own[panel["id"]]["titulo"] = recebidos[panel["id"]]
                 # A legenda propria vem da tela; a guardada no painel continua a da regra.
                 if "legenda" in own.get(panel["id"], {}) and panel["id"] in stored:
                     self._keep_rule_caption(panel, stored[panel["id"]])
@@ -2075,6 +2383,16 @@ class Service:
             if panel["tipo"] == "indicador":
                 raise ValueError("Indicadores não têm tipo de gráfico.")
             cleaned = clean_visual(visual)
+            # O ECO DA TELA NAO GRAVA, pelo mesmo motivo de `update_panels`: `visual` chega com a
+            # legenda, a janela e a unidade JA RENDERIZADAS, e grava-las trocaria o campo gravado pelo
+            # texto do idioma da analise. A reposicao e a mesma funcao, para nao haver duas regras.
+            sem_eco = self._sem_eco_do_irmao({**panel, "visual": cleaned}, panel, self._labels(doc),
+                                             mensagens.idioma_da_analise(doc),
+                                             doc.get("textos") or {},
+                                             (doc.get("resultado") or {}).get("versao"),
+                                             campos=CAMPOS_DO_IRMAO_DO_PAINEL[1:])
+            cleaned = sem_eco.get("visual") or {}
+            irmao_do_painel = sem_eco.get("mensagens") or {}
             # A forma especial vem da analise que gerou o painel. A tela nao a troca.
             cleaned.pop("forma", None)
             if (panel.get("visual") or {}).get("forma"):
@@ -2086,6 +2404,13 @@ class Service:
                 raise ValueError("Este tipo de gráfico não é compatível com os dados do painel.")
             panel["tipo"] = tipo
             panel["visual"] = cleaned
+            # O IRMAO ACOMPANHA: campo de `visual` que a tela EDITOU (nao ecoou) perde o irmao, senao o
+            # gravado e o irmao passariam a discordar e a leitura imprimiria o do catalogo por cima do
+            # que o analista escreveu.
+            if irmao_do_painel:
+                panel["mensagens"] = irmao_do_painel
+            else:
+                panel.pop("mensagens", None)
             self._save(doc)
             shown = self._own_panel_text(panel, ((doc.get("textos") or {}).get("painel") or {}).get(panel_id), None)
         return {"id": panel_id, "tipo": tipo, "visual": shown.get("visual") or {}}
@@ -2099,7 +2424,8 @@ class Service:
             available = {item["id"]: item for item in doc.get("focos", [])}
             if set(ids) - set(available):
                 raise ValueError("Ponto de foco inválido.")
-            standard = (level_panels(doc["resultado"]["perfil"], doc["fonte"]["nivel"], self._labels(doc)) if is_level(doc["fonte"])
+            standard = (level_panels(doc["resultado"]["perfil"], doc["fonte"]["nivel"], self._labels(doc),
+                                     mensagens.idioma_da_analise(doc)) if is_level(doc["fonte"])
                         else default_panels(doc["resultado"]["perfil"], doc.get("periodo_padrao"), self._labels(doc)))
             standard_ids = {panel["id"] for panel in standard}
             if _business_kpis(doc["paineis"]):

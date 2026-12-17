@@ -265,7 +265,11 @@ PADRAO_VIVO = {
     # passaram a chamar `_num_texto`, porque `_num` agora devolve ESPECIFICACAO. O padrao de 0 casas
     # continua vivo nos dois lados, e por isso os dois aparecem nesta tabela.
     ("negocio.py", "_num"): 12,
-    ("negocio.py", "_num_texto"): 2,
+    # 2 -> 1 na PR D: o sufixo do painel de nota ("de 5") virou chave de catalogo
+    # (`painel.unidade.escala`) com o numero como ESPECIFICACAO, entao ele nao passa mais por
+    # `_num_texto`. O que sobra e o aviso de papel, que e do relatorio completo e esta fora do recorte
+    # deste passo.
+    ("negocio.py", "_num_texto"): 1,
     ("evidence.py", "_br"): 9,
     ("audit_report.py", "num"): 75,
 }

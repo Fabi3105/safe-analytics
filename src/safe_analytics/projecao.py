@@ -100,3 +100,10 @@ def seasonal_sql(date_column: str, measure: str, where: str, half: list[float]) 
             "SELECT strftime(mes, '%Y-%m') AS periodo, round(total, 2) AS realizado, "
             "CASE WHEN mes = (SELECT u FROM l) THEN round(total, 2) END AS projecao, CAST(NULL AS DOUBLE) AS minimo, CAST(NULL AS DOUBLE) AS maximo FROM x "
             "UNION ALL SELECT periodo, NULL, round(greatest(y, 0), 2), round(greatest(y - e, 0), 2), round(greatest(y + e, 0), 2) FROM p ORDER BY 1")
+
+# AS DUAS FORMAS DE CADA LEGENDA DE PAINEL, desde a PR D do passo 7: a constante continua
+# congelada em portugues (ela e o texto GRAVADO de quem nao regenerar) e a CHAVE e de onde a
+# renderizacao por idioma a tira. As duas sao conferidas uma contra a outra por igualdade em
+# `tests/test_catalogo_do_resumo.py`.
+CHAVE_DA_LEGENDA = "painel.projecao.legenda"
+CHAVE_DA_LEGENDA_SAZONAL = "painel.projecao.legenda_sazonal"
