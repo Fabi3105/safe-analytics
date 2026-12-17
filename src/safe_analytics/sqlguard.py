@@ -80,6 +80,17 @@ BLOCKED_FUNCTIONS = ("read_", "scan_", "sniff_", "parquet_", "glob", "getenv", "
 # (`aws_`, `azure_`, `google_ml`, `dbms_cloud`) ou nomes de funcao de servidor --, entao aplicar a
 # uniao nao cria falso positivo. `prefixos_gerenciados` devolve a uniao para QUALQUER dialeto,
 # inclusive `None`, e `tests/test_plataforma.py` mede isso em vez de confiar nesta prosa.
+#
+# UMA ASSIMETRIA QUE A UNIAO CRIA, dita para nao enganar quem le a lista por fornecedor. O bloco do
+# `mysql` traz `aws_` -- prefixo de FAMILIA, porque no Aurora MySQL o esquema vira sublinhado dentro
+# do nome simples --, e na uniao ele cobre TODO esquema `aws_*`, inclusive os sete que o bloco do
+# `postgres` lista um a um. Esses sete continuam escritos la porque e neles que mora a FONTE, que e o
+# que torna a lista conferivel. Azure e Google NAO tem prefixo de familia: `azure_` e `google_` so
+# estao cobertos pelos esquemas nomeados, entao extensao `azure_*` nova passa ate alguem acrescentar
+# a entrada. Isso NAO e descuido disfarcado de desenho: e a mesma finitude declarada acima, e esta
+# escrita aqui para que ninguem leia a cobertura da Azure como se fosse a da AWS. Ampliar para
+# `azure_` e `google_` e decisao do dono, nao deste arquivo: ela barraria por familia sem fonte por
+# entrada, que e justamente a disciplina que esta tabela existe para manter.
 # ------------------------------------------------------------------------------------------------
 
 FUNCOES_GERENCIADAS: dict[str, tuple[str, ...]] = {
