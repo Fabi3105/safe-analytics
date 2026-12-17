@@ -260,7 +260,9 @@ def _analisar_chave(texto: str, pos: int) -> tuple[object, int]:
         raise ErroDeGramatica(f"falta o ramo 'other' em {texto!r}")
     if palavra == "plural" and set(ramos) - {"one", "other"}:
         raise ErroDeGramatica(
-            f"plural em pt-BR tem só 'one' e 'other' (a regra do projeto, não a do CLDR): {texto!r}"
+            f"plural neste projeto tem só 'one' e 'other' (a regra do projeto, não a do CLDR): "
+            f"{texto!r}. Idioma que precise de 'few', 'many' ou 'zero' reprova AQUI, na leitura do "
+            "catálogo, e não na escolha do ramo -- veja `REGRAS_DE_PLURAL`."
         )
     return (_Plural(nome, ramos) if palavra == "plural" else _Selecao(nome, ramos)), pos
 
@@ -273,13 +275,61 @@ def analisar(texto: str) -> list:
     return nos
 
 
-def _plural_pt_br(valor) -> str:
-    """A regra do PROJETO, nao a do CLDR: `one` so quando o valor e exatamente 1.
+class RegraDePlural(NamedTuple):
+    """Quais valores caem no ramo `one`. COMPORTAMENTO, nunca texto -- como `rotulos.Gramatica`."""
 
-    O CLDR trata `0` e `1` como `one` em pt-BR. O produto de hoje escreve "0 itens" e "1 item", e
-    esta PR nao muda portugues: a regra aqui reproduz o `if n == 1` que o repositorio ja tinha.
+    # O conjunto e DADO e nao codigo de proposito: a diferenca entre as regras que cabem nos dois
+    # ramos que o parser aceita e exatamente QUAIS valores sao `one`. `fr-FR`, por exemplo, poe `0`
+    # e `1` no `one`; `pt-BR` e `en-US` poem so `1`.
+    valores_de_one: frozenset
+
+
+# A REGRA DE PLURAL, POR IDIOMA. Tabela de modulo, como `formato.CONVENCOES` e `rotulos.GRAMATICAS`.
+#
+# POR QUE ELA EXISTE, ja que as duas entradas sao IGUAIS. A regra do projeto (`one` so quando o valor
+# e exatamente 1) COINCIDE com a do ingles, entao nenhuma frase muda e nenhum golden se regrava --
+# medido, e e por isso que `en-US` entra aqui com o mesmo conjunto. O que esta tabela conserta nao e
+# comportamento, e SILENCIO: ate ela, o ramo de plural era escolhido por uma funcao chamada
+# `_plural_pt_br` que `_render` chamava INCONDICIONALMENTE, ignorando o `idioma` que ela ja recebia
+# e usava dois ramos acima para `formato.inteiro(..., idioma=idioma)`. Nada dizia que o ramo de
+# plural nao depende do idioma, e o proximo idioma cuja regra fosse diferente receberia ramificacao
+# portuguesa CALADO -- a classe de defeito que esta serie acabou de pagar caro em `rotulos.py`.
+#
+# O QUE FICA LOUD E O QUE FICARIA CALADO, medido nos dois runtimes:
+#
+#   - idioma que precisa de MAIS ramos (`ru`, `pl`, `ar`, com `few`/`many`/`zero`) nao chega aqui: o
+#     parser RECUSA o ramo na leitura do catalogo, nos dois runtimes, e a recusa tem canario proprio
+#     nos vetores ("plural com ramo few"). Esse caso ja era alto antes desta tabela.
+#   - idioma com os MESMOS dois ramos e FRONTEIRA diferente (`fr-FR`, que escreve `one` para `0` e
+#     para `1`) e o unico que ficaria em silencio, porque o parser aceita o catalogo inteiro e so a
+#     escolha do ramo erra. E ele que esta tabela pega, e o pino de `IDIOMAS_COM_REGRA_DE_PLURAL`
+#     contra `IDIOMAS_DISPONIVEIS` e quem o pega.
+REGRAS_DE_PLURAL = {
+    "pt-BR": RegraDePlural(valores_de_one=frozenset({1})),
+    "en-US": RegraDePlural(valores_de_one=frozenset({1})),
+}
+
+# OS IDIOMAS COM REGRA DE PLURAL, PINADOS POR IGUALDADE no inventario. Mesma forma de
+# `rotulos.IDIOMAS_COM_GRAMATICA`, e pelo mesmo motivo: a queda de `regra_de_plural()` e SILENCIOSA
+# de proposito (o pseudo-idioma `xx` dos testes vive dela), entao o conjunto e pinado para que idioma
+# de VERDADE sem regra fique vermelho enquanto o pseudo-idioma continua caindo por desenho.
+IDIOMAS_COM_REGRA_DE_PLURAL = frozenset(REGRAS_DE_PLURAL)
+
+
+def regra_de_plural(idioma: str = IDIOMA_PADRAO) -> RegraDePlural:
+    """A regra de plural de um idioma. Idioma sem regra cai no portugues -- e isso e declarado.
+
+    A queda existe para o PSEUDO-IDIOMA dos testes, que mede TEXTO e nao gramatica: sem ela, `xx`
+    tomaria um caminho de escolha de ramo que nenhum idioma do produto toma. Para idioma de VERDADE
+    a queda e proibida, e quem a proibe e o pino de `IDIOMAS_COM_REGRA_DE_PLURAL` contra
+    `IDIOMAS_DISPONIVEIS`.
     """
-    return "one" if valor == 1 else "other"
+    return REGRAS_DE_PLURAL.get(idioma, REGRAS_DE_PLURAL[IDIOMA_PADRAO])
+
+
+def _ramo_de_plural(valor, idioma: str) -> str:
+    """O ramo de plural de um valor NESTE idioma. Antes desta funcao, o idioma nao era consultado."""
+    return "one" if valor in regra_de_plural(idioma).valores_de_one else "other"
 
 
 def _render(nos: list, args: dict, idioma: str, chave: str) -> str:
@@ -295,7 +345,7 @@ def _render(nos: list, args: dict, idioma: str, chave: str) -> str:
             bruto = args.get(no.nome)
             if not isinstance(bruto, (int, float)) or isinstance(bruto, bool):
                 raise ValueError(f"{chave}: o argumento {no.nome!r} de plural tem de ser número")
-            ramo = _plural_pt_br(bruto)
+            ramo = _ramo_de_plural(bruto, idioma)
             partes.append(_render(no.ramos.get(ramo) or no.ramos["other"], args, idioma, chave))
         elif isinstance(no, _Selecao):
             codigo = str(_valor(no.nome, args, chave))

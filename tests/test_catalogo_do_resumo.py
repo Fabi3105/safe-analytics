@@ -50,6 +50,12 @@ VETORES = Path(__file__).resolve().parent / "fixtures" / "mensagens_vetores.json
 MODULO_JS = (RAIZ / "frontend" / "src" / "mensagens.js").as_posix()
 FORMATO_JS = (RAIZ / "frontend" / "src" / "formato.js").as_posix()
 
+# O NOME DO IDIOMA INGLES, escrito uma vez. Ele nao esta em `IDIOMAS_DISPONIVEIS` enquanto o
+# `en-US.json` nao existir, e as tabelas de COMPORTAMENTO por idioma (`REGRAS_DE_PLURAL`,
+# `rotulos.GRAMATICAS`, `formato.CONVENCOES`) o conhecem antes disso -- e por isso que cada uma tem
+# pino proprio contra `IDIOMAS_DISPONIVEIS`.
+INGLES = "en-US"
+
 CATALOGO = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
 CHAVES = frozenset(CATALOGO.mensagens)
 VALORES = frozenset(CATALOGO.mensagens.values())
@@ -940,6 +946,95 @@ def test_os_vetores_cobrem_as_quatro_formas_e_os_canarios():
         "os canarios nao cobrem a rejeicao de `number` e de `date`, que e a regra que mantem a "
         "formatacao dentro do modulo de formato"
     )
+    # E A BATERIA EXERCITA OS DOIS IDIOMAS no ramo de plural, nos quatro valores de cada um.
+    # Sem este piso, a tabela de `REGRAS_DE_PLURAL` existiria sem nenhum vetor passando por ela.
+    por_idioma: dict[str, set] = {}
+    for caso in vetores["validos"]:
+        if "plural" in caso["texto"]:
+            idioma = caso.get("idioma", mensagens.IDIOMA_PADRAO)
+            por_idioma.setdefault(idioma, set()).add(
+                next(iter(caso["args"].values())) if caso["args"] else None)
+    assert set(mensagens.REGRAS_DE_PLURAL) <= set(por_idioma), (
+        f"idioma(s) de `REGRAS_DE_PLURAL` sem vetor de plural: "
+        f"{sorted(set(mensagens.REGRAS_DE_PLURAL) - set(por_idioma))}"
+    )
+    for idioma in mensagens.REGRAS_DE_PLURAL:
+        assert {0, 1, 2, 5} <= por_idioma[idioma], (
+            f"{idioma}: os vetores de plural nao cobrem n em 0, 1, 2 e 5; e na FRONTEIRA que a regra "
+            f"de um idioma difere da de outro, e so ela distingue as regras que cabem nos dois ramos"
+        )
+
+
+# ================================================================================================
+# A REGRA DE PLURAL POR IDIOMA
+# ================================================================================================
+
+def test_o_ramo_de_plural_consulta_o_idioma_e_nao_a_regra_do_portugues():
+    """O ACHADO QUE ESTE COMMIT CONSERTA, afirmado pelo comportamento e nao pela forma do codigo.
+
+    Ate aqui o ramo de plural saia de `_plural_pt_br(valor)`, chamada por `_render`
+    INCONDICIONALMENTE: o `idioma` estava no mesmo corpo, usado dois ramos acima para
+    `formato.inteiro(..., idioma=idioma)`, e o ramo de plural nao o consultava. Nada ficava
+    vermelho, porque a regra do projeto COINCIDE com a do ingles -- o defeito era SILENCIO, nao
+    comportamento, e por isso ele precisa de um caso que afirme a consulta.
+
+    A CENA E SINTETICA: um idioma de mentira cuja regra poe `0` e `1` no `one`, como o frances. Se
+    o ramo nao consultasse o idioma, ele responderia `other` para `0` e a cena ficaria vermelha.
+
+    Motivo esperado, se falhar: alguem voltou a escolher o ramo por uma regra fixa.
+    """
+    texto = "{n, plural, one{um} other{muitos}}"
+    assert [mensagens.renderizar(texto, "pt-BR", n=n) for n in (0, 1, 2)] == ["muitos", "um", "muitos"]
+    assert [mensagens.renderizar(texto, INGLES, n=n) for n in (0, 1, 2)] == ["muitos", "um", "muitos"]
+    frances = mensagens.RegraDePlural(valores_de_one=frozenset({0, 1}))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(mensagens.REGRAS_DE_PLURAL, "zz-ZZ", frances)
+        assert [mensagens.renderizar(texto, "zz-ZZ", n=n) for n in (0, 1, 2)] == ["um", "um", "muitos"], (
+            "o ramo de plural nao consultou a regra do idioma: com ele cego, o proximo idioma cuja "
+            "fronteira seja diferente da portuguesa recebe ramificacao portuguesa em silencio"
+        )
+
+
+def test_o_conjunto_de_idiomas_com_regra_de_plural_e_pinado_por_igualdade():
+    """A QUEDA DE `regra_de_plural()` E SILENCIOSA, entao o conjunto dela e pinado.
+
+    Mesma forma de `rotulos.IDIOMAS_COM_GRAMATICA`, e pelo mesmo motivo: a queda existe para o
+    pseudo-idioma `xx`, que mede TEXTO e nao gramatica, e para idioma de VERDADE ela e furo. Com o
+    pino, idioma real sem regra fica vermelho aqui; `xx` continua caindo por DESENHO.
+
+    Motivo esperado, se falhar: `REGRAS_DE_PLURAL` ganhou ou perdeu idioma, ou um idioma entrou em
+    `IDIOMAS_DISPONIVEIS` sem regra declarada.
+    """
+    assert mensagens.IDIOMAS_COM_REGRA_DE_PLURAL == frozenset({mensagens.IDIOMA_PADRAO, INGLES}), (
+        f"os idiomas com regra de plural mudaram: {sorted(mensagens.IDIOMAS_COM_REGRA_DE_PLURAL)}"
+    )
+    assert mensagens.IDIOMAS_COM_REGRA_DE_PLURAL == frozenset(mensagens.REGRAS_DE_PLURAL)
+    sem_regra = sorted(set(mensagens.IDIOMAS_DISPONIVEIS) - mensagens.IDIOMAS_COM_REGRA_DE_PLURAL)
+    assert not sem_regra, (
+        f"idioma(s) disponivel(eis) sem regra de plural declarada: {sem_regra}. Eles cairiam na "
+        "regra portuguesa em silencio, e o ramo sairia escolhido pela fronteira errada."
+    )
+    # E A QUEDA CONTINUA VALENDO para quem nao e idioma do produto: e dela que o pseudo-idioma vive.
+    assert mensagens.regra_de_plural("xx") == mensagens.REGRAS_DE_PLURAL[mensagens.IDIOMA_PADRAO]
+    assert mensagens.regra_de_plural() == mensagens.REGRAS_DE_PLURAL[mensagens.IDIOMA_PADRAO]
+
+
+def test_o_parser_recusa_ramo_de_plural_fora_dos_dois_nos_dois_runtimes():
+    """O QUE FICA ALTO: idioma que precisa de `few`/`many`/`zero` reprova na LEITURA do catalogo.
+
+    Esta e a outra metade da resposta sobre o ramo de plural, e ela ja valia antes da tabela: a
+    recusa do parser e o que impede `ru`, `pl` e `ar` de entrarem em silencio. A tabela trata do
+    caso que o parser NAO pega -- mesmos dois ramos, fronteira diferente. Os dois escritos juntos
+    para ninguem contar com a tabela onde quem protege e o parser, nem o contrario.
+
+    Motivo esperado, se falhar: o parser passou a aceitar ramo do CLDR. O canario `plural com ramo
+    few` dos vetores roda a mesma recusa nos dois runtimes.
+    """
+    for ramo in ("few", "many", "zero", "two"):
+        with pytest.raises(mensagens.ErroDeGramatica, match="one"):
+            mensagens.analisar("{n, plural, one{a} %s{b} other{c}}" % ramo)
+    # E `select` continua aceitando qualquer codigo: a restricao e de PLURAL, e so dela.
+    assert mensagens.renderizar("{x, select, few{a} other{c}}", x="few") == "a"
 
 
 def test_os_vetores_da_gramatica_valem_em_python():
@@ -948,7 +1043,8 @@ def test_os_vetores_da_gramatica_valem_em_python():
     maus = []
     for caso in vetores["validos"]:
         try:
-            saida = mensagens.renderizar(caso["texto"], mensagens.IDIOMA_PADRAO, **caso["args"])
+            saida = mensagens.renderizar(caso["texto"], caso.get("idioma", mensagens.IDIOMA_PADRAO),
+                                         **caso["args"])
         except Exception as erro:  # noqa: BLE001
             maus.append(f"  {caso['nome']}: estourou {erro!r}")
             continue
@@ -982,7 +1078,7 @@ def test_os_vetores_da_gramatica_valem_nos_dois_runtimes(tmp_path):
         "const maus = [];\n"
         "for (const caso of v.validos) {\n"
         "  let saida;\n"
-        '  try { saida = m.renderizar(caso.texto, "pt-BR", caso.args); }\n'
+        '  try { saida = m.renderizar(caso.texto, caso.idioma || "pt-BR", caso.args); }\n'
         '  catch (e) { maus.push(caso.nome + ": estourou " + String(e)); continue; }\n'
         '  if (saida !== caso.esperado) maus.push(caso.nome + ": esperado " + JSON.stringify(caso.esperado) + ", saiu " + JSON.stringify(saida));\n'
         "}\n"

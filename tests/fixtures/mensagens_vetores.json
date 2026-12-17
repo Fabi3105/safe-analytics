@@ -1,5 +1,5 @@
 {
-  "sobre": "Vetores da gramatica do catalogo de mensagens. Rodam em Python e no node, texto por texto. Nenhum dado real: todo argumento e sintetico.",
+  "sobre": "Vetores da gramatica do catalogo de mensagens. Rodam em Python e no node, texto por texto. Nenhum dado real: todo argumento e sintetico. O campo `idioma` e OPCIONAL e vale `pt-BR` quando ausente; os vetores que o trazem sao os de PLURAL POR IDIOMA, que existem porque o ramo de plural passou a consultar o idioma (veja `mensagens.REGRAS_DE_PLURAL`).",
   "validos": [
     {"nome": "texto puro", "texto": "Resumo executivo", "args": {}, "esperado": "Resumo executivo"},
     {"nome": "um argumento", "texto": "Colunas: {num_quantidade}", "args": {"num_quantidade": "12"}, "esperado": "Colunas: 12"},
@@ -30,7 +30,17 @@
     {"nome": "acento e aspa curva passam", "texto": "“tema” é citado", "args": {}, "esperado": "“tema” é citado"},
     {"nome": "argumento com texto vazio", "texto": "a{dado_x}b", "args": {"dado_x": ""}, "esperado": "ab"},
     {"nome": "espaco depois da virgula do tipo", "texto": "{cod_x,  select, a{A} other{B}}", "args": {"cod_x": "a"}, "esperado": "A"},
-    {"nome": "sem espaco depois da virgula do tipo", "texto": "{cod_x,select, a{A} other{B}}", "args": {"cod_x": "a"}, "esperado": "A"}
+    {"nome": "sem espaco depois da virgula do tipo", "texto": "{cod_x,select, a{A} other{B}}", "args": {"cod_x": "a"}, "esperado": "A"},
+    {"nome": "plural com 0 em pt-BR", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 0}, "idioma": "pt-BR", "esperado": "vários itens"},
+    {"nome": "plural com 1 em pt-BR", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 1}, "idioma": "pt-BR", "esperado": "1 item"},
+    {"nome": "plural com 2 em pt-BR", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 2}, "idioma": "pt-BR", "esperado": "vários itens"},
+    {"nome": "plural com 5 em pt-BR", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 5}, "idioma": "pt-BR", "esperado": "vários itens"},
+    {"nome": "plural com 0 em en-US", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 0}, "idioma": "en-US", "esperado": "vários itens"},
+    {"nome": "plural com 1 em en-US", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 1}, "idioma": "en-US", "esperado": "1 item"},
+    {"nome": "plural com 2 em en-US", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 2}, "idioma": "en-US", "esperado": "vários itens"},
+    {"nome": "plural com 5 em en-US", "texto": "{n_itens, plural, one{1 item} other{vários itens}}", "args": {"n_itens": 5}, "idioma": "en-US", "esperado": "vários itens"},
+    {"nome": "contagem no ramo de plural em pt-BR", "texto": "{n_itens, plural, one{# item} other{# itens}}", "args": {"n_itens": 1234}, "idioma": "pt-BR", "esperado": "1.234 itens"},
+    {"nome": "contagem no ramo de plural em en-US", "texto": "{n_itens, plural, one{# item} other{# itens}}", "args": {"n_itens": 1234}, "idioma": "en-US", "esperado": "1,234 itens"}
   ],
   "canarios": [
     {"nome": "number nao existe", "texto": "{x, number}", "motivo": "formatacao de numero mora em formato, e so la"},
