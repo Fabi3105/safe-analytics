@@ -124,7 +124,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 64,
+    ("tests/*.py", 65,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -134,7 +134,9 @@ FURO_DECLARADO = (
      "63o entrou na PR D: tests/test_texto_de_painel_por_idioma.py, que congela o titulo e a legenda de "
      "cada painel -- e titulo de painel carrega rotulo de coluna dentro, pelo mesmo motivo. O 64o "
      "entrou na PR do ANO: tests/test_ano_nao_agrupa.py, e ele fica aqui pela regra de familia -- o "
-     "que ele congela e numero (as duas formas do ano), e nao rotulo nenhum.",
+     "que ele congela e numero (as duas formas do ano), e nao rotulo nenhum. O 65o entrou no commit 1 "
+     "da PR C: tests/test_vazamento_de_portugues.py, que e feito dos SEGMENTOS do catalogo portugues "
+     "-- rotulo de coluna incluido -- porque e isso que ele procura dentro do ingles.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/golden/*.txt", 30,
      "o golden dos TRINTA entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando os dez "
@@ -1243,11 +1245,12 @@ PARTICAO_MEDIDA = {
     # compara, refeita sobre esta arvore.
     # O 218o entrou na PR D: tests/test_texto_de_painel_por_idioma.py, a grade congelada do texto de
     # painel. O 219o entrou na PR do ANO: tests/test_ano_nao_agrupa.py, a testemunha de documento do
-    # ano. Os numeros abaixo NAO sao a soma de 218 com um -- eles saem da enumeracao derivada que o
-    # caso compara, refeita sobre esta arvore.
-    "universo": 219,   # git ls-files, tudo que esta versionado
+    # ano. O 220o entrou no commit 1 da PR C: tests/test_vazamento_de_portugues.py, o anti-vazamento
+    # de portugues no ingles. Os numeros abaixo NAO sao a soma de 219 com um -- eles saem da
+    # enumeracao derivada que o caso compara, refeita sobre esta arvore.
+    "universo": 220,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 135,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 136,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos
