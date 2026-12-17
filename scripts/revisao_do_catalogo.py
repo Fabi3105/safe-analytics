@@ -8,7 +8,8 @@ HUMANA antes de virar golden, e esta página é o que ele abre.
 
 O QUE A PÁGINA É. Um arquivo HTML local, sozinho, sem rede e sem script de fora -- a varredura
 `_externos` de `tests/test_sigilo.py` aplicada a ele tem de dar vazio, e é por isso que não há
-`<link>`, `<img src=//...>` nem `fetch`. O estilo e o JavaScript são inline. Nenhum dado real: os
+`<link>`, `<img src=//...>` nem `fetch`. O estilo e o JavaScript são inline, e as imagens das páginas
+são `data:` embutido -- há imagem na página, e nenhuma dela vem de fora. Nenhum dado real: os
 exemplos saem das bases sintéticas do golden e dos argumentos sintéticos deste arquivo.
 
 O QUE ELA MOSTRA, por chave:
@@ -26,11 +27,21 @@ E, abaixo da tabela, o TEXTO INTEIRO de cada resumo executivo gerado em inglês,
 mesmo resumo em português, na ordem em que o documento imprime. É para o dono ler a página inteira
 e não só a frase: uma frase pode estar certa sozinha e errada ao lado da anterior.
 
-POR QUE TEXTO E NÃO IMAGEM DA PÁGINA DO PDF. O plano pedia imagem de cada página. Este repositório
-não tem rasterizador de PDF e não ganha dependência por causa de revisão (a mesma regra que mantém
-`pypdf` fora): o extrator de texto do golden é biblioteca padrão e lê os dois formatos. Então a
-página mostra a SEQUÊNCIA DE TEXTO extraída do `.docx`, que é a mesma sequência que o golden
-compara byte a byte -- declarado aqui para ninguém contar com o que não existe.
+E TAMBÉM A IMAGEM DE CADA PÁGINA DO PDF, lado a lado, inglês à esquerda e português à direita. São
+19 pares e 38 imagens nas seis bases, embutidas como `data:` e não como requisição. O texto extraído
+cobre a frase e a ordem; a imagem cobre o que só aparece com a página inteira diante do olho — fluxo
+de uma seção para a outra, a mesma palavra repetida em parágrafos vizinhos, registro que muda do
+título para a legenda.
+
+**ESTE PARÁGRAFO ESTAVA ERRADO** até a rodada 1 da auditoria: ele dizia "POR QUE TEXTO E NÃO IMAGEM"
+e afirmava que o repositório não tem rasterizador — e o mesmo arquivo, no mesmo head, rasteriza e
+embute. Ficou da versão anterior a as folhas entrarem. A varredura que a auditoria pediu achou mais
+duas ocorrências da mesma afirmação envelhecida neste arquivo, e as três estão corrigidas abaixo.
+
+O RASTERIZADOR CONTINUA FORA DO `pyproject.toml`, e isso não mudou: a regra que mantém `pypdf` fora
+vale, porque esta página não é teste nem produto. Quem gera instala `pypdfium2` no próprio ambiente;
+sem ele a página sai com a tabela e os textos e SEM as imagens, dizendo na própria página que faltam.
+Veja `paginas_renderizadas`.
 
 COMO O DONO DEVOLVE CORREÇÃO. Cada caixa é editável; o botão "exportar correções" baixa
 `correcoes-en-US.json` com `{chave: texto}` SÓ do que mudou, montado pelo JavaScript da própria
@@ -41,8 +52,11 @@ USO:
 
     python scripts/revisao_do_catalogo.py --en <catalogo en-US.json> --saida <arquivo .html>
 
-`--en` existe porque a página precisa ser gerada ANTES de o catálogo inglês entrar no repositório:
-é a revisão que decide se ele entra. Sem `--en`, o script usa o catálogo da pasta do produto.
+`--en` nasceu porque a página precisava ser gerada ANTES de o catálogo inglês entrar no repositório
+— era a revisão que decidia se ele entrava. **Essa razão venceu**: o dono aprovou e o `en-US.json`
+está na árvore, então o uso normal é SEM `--en`, lendo o catálogo da pasta do produto. A opção fica
+para o próximo idioma, que vai passar pela mesma porta, e para regerar a página a partir de um
+catálogo candidato sem tocar no que está entregue.
 """
 
 from __future__ import annotations
@@ -556,7 +570,7 @@ def paginas_renderizadas(catalogo_en: mensagens.Catalogo) -> tuple[dict, list[st
 
 
 # ------------------------------------------------------------------------------------------------
-# A PAGINA. Sem rede, sem script de fora, sem imagem de fora.
+# A PAGINA. Sem rede, sem script de fora -- e com as imagens das paginas EMBUTIDAS em `data:`.
 # ------------------------------------------------------------------------------------------------
 
 ESTILO = """

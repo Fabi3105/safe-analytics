@@ -1,12 +1,20 @@
 """(AV1) e (AV2): o resumo em ingles sem portugues dentro, com CONTROLE POSITIVO.
 
-ESTE COMMIT SO TRAZ O INSTRUMENTO E OS CONTROLES. O lado ingles -- a varredura dos resumos
-`en-US` -- entra junto com `catalogo/en-US.json`, e nao aqui: um teste que varresse o ingles antes
-de o ingles existir ou ficaria pulado (e `scripts/trava_ci.py` reprova pulado) ou passaria sobre
-conjunto vazio, que e a vacuidade que esta serie ja pagou caro. O que da para provar HOJE, e o que
-este arquivo prova, e que o instrumento ENXERGA PORTUGUES ONDE ELE ESTA. Prova de deteccao vem
-antes de prova de ausencia; sem ela, "zero segmentos em ingles" e indistinguivel de "o instrumento
-nao le nada".
+O ARQUIVO TEM DUAS METADES, e elas nasceram em commits diferentes de proposito. A PRIMEIRA e o
+INSTRUMENTO mais os controles positivos sobre o portugues -- prova de que a busca ENXERGA --, e ela
+veio antes porque era tudo o que dava para provar enquanto o ingles nao existia: um teste que
+varresse o ingles antes dele ou ficaria pulado (e `scripts/trava_ci.py` reprova pulado) ou passaria
+sobre conjunto vazio, que e a vacuidade que esta serie ja pagou caro. A SEGUNDA, no fim do arquivo,
+e a varredura do ingles propriamente dita, que entrou com o `catalogo/en-US.json`.
+
+Prova de deteccao vem antes de prova de ausencia; sem ela, "zero segmentos em ingles" e
+indistinguivel de "o instrumento nao le nada". E e por isso que as duas metades continuam aqui: a
+segunda so significa alguma coisa porque a primeira mede.
+
+ESTE PARAGRAFO FOI CORRIGIDO NA RODADA 1 DA AUDITORIA. Ate ela, ele dizia que o lado ingles "entra
+junto com o catalogo, e NAO AQUI" -- e o lado ingles ja estava aqui, no mesmo arquivo, no mesmo
+head. Frase que descreve um arquivo que mudou embaixo dela e a mesma classe de defeito que o item 4
+da auditoria achou no gerador da pagina de revisao, e foi varrida nos dois.
 
 POR QUE DOIS INSTRUMENTOS, e nao so um. Dos 397 valores do `pt-BR.json`, uma parte grande nao tem
 marcador nenhum de portugues -- "Indicador", "Valor", "Meta", "jan", "Registros analisados:
@@ -92,11 +100,24 @@ def expressao_do_segmento(segmento: str) -> re.Pattern:
     Sem isto, AV1 ficaria verde sobre um PDF inteiro em portugues, que e a forma mais cara de
     cegueira, porque o PDF e o que o cliente mais abre.
 
-    FRONTEIRA DE PALAVRA, e ela e MEDIDA e nao precaucao. Sem ela, a varredura sobre os doze
-    entregaveis INGLESES acusava SETE segmentos, e QUATRO eram o segmento portugues aparecendo
-    DENTRO de uma palavra inglesa legitima: `mar` em "margin", `out` em "about", `set` dentro de
-    outra palavra, e `Categoria` dentro de um rotulo maior. Com a fronteira sobram TRES, e os
-    tres tem explicacao DERIVADA -- veja `homografos_do_ingles` e `rotulos_humanizados`.
+    FRONTEIRA DE PALAVRA, e ela e MEDIDA e nao precaucao -- veja
+    `test_a_fronteira_de_palavra_tira_o_que_esta_declarado`, que REMEDE o numero e EXERCE cada
+    exemplo. Sem ela, a varredura sobre os doze entregaveis INGLESES acusa SETE segmentos distintos,
+    e QUATRO deles sao o segmento portugues aparecendo DENTRO de uma palavra inglesa legitima. Com a
+    fronteira sobram TRES, e os tres tem explicacao DERIVADA -- veja `homografos_do_ingles` e
+    `rotulos_humanizados`.
+
+    OS QUATRO, com o lugar EXATO em que cada um casava, medido sobre o golden e nao lembrado:
+
+      `mar`        dentro de "sum<mar>y", em "Executive summary"
+      `out`        dentro de "with<out>", em "even without a straight line"
+      `set`        dentro de "Data<set>", em "Dataset analyzed"
+      `Categoria`  dentro de "Categorias", que e o NOME DA ANALISE -- dado autoral, nem texto do
+                   produto nem rotulo de coluna
+
+    DOIS DESSES EXEMPLOS ESTAVAM ERRADOS ate a rodada 1 da auditoria: diziam `mar` em "margin" e
+    `out` em "about". Nenhuma das duas palavras aparece no lugar onde o segmento de fato casa, e nada
+    remedia exemplo escrito em docstring -- por isso o caso abaixo passou a exercer os quatro.
 
     Acusar substring dentro de palavra faz a guarda reprovar o ingles CORRETO, e guarda que
     reprova o certo acaba desligada em vez de consertada.
@@ -806,18 +827,26 @@ def test_segmento_portugues_plantado_no_catalogo_ingles_deixa_a_varredura_vermel
 #
 # A PARTICAO, sobre as 397 chaves do catalogo:
 #
-#   368  DISTINGUIVEIS -- tem ao menos um segmento literal de 3+ letras que o ingles nao contem.
-#    29  CEGAS PARA (AV1) -- nao produzem segmento literal de 3+ letras nenhum. Nao e coincidencia de
-#        texto: e por CONSTRUCAO, porque o valor delas e so argumento, pontuacao ou palavra curta
-#        (`de`, `da`, `do`, `UF`, `p.p.`).
-#     1  dessas 29 ainda e alcancada por (AV2), o instrumento de marcador: `nivel.rotulo.percentual_de`
+#   365  DISTINGUIVEIS -- tem ao menos um segmento literal de 3+ letras QUE O INGLES NAO CONTEM.
+#    32  CEGAS PARA (AV1) -- a varredura por segmento nao tem o que comparar nelas.
+#     1  dessas 32 ainda e alcancada por (AV2), o instrumento de marcador: `nivel.rotulo.percentual_de`
 #        tem ` de ` no portugues e ` of ` no ingles.
-#    28  RESIDUO -- nem (AV1) nem (AV2) alcancam. E este o ponto cego, e ele se parte em dois:
+#    31  RESIDUO -- nem (AV1) nem (AV2) alcancam. E este o ponto cego, e ele se parte em TRES:
 #          20  sao IDENTICAS nos dois idiomas, e por isso NAO HA O QUE DETECTAR: o valor delas e
 #              argumento e pontuacao (`{dado_categoria}`, `, `, `{num_valor} {msg_unidade}`). Chave
 #              identica nos dois catalogos nao pode vazar portugues -- ela nao tem portugues.
-#           8  DIFEREM entre os idiomas e sao curtas demais para a regra das tres letras. ESTAS SAO O
-#              PONTO CEGO DE VERDADE, e estao nomeadas uma a uma em `CEGAS_POR_SEREM_CURTAS`.
+#           8  DIFEREM e sao CURTAS DEMAIS para a regra das tres letras (`CEGAS_POR_SEREM_CURTAS`).
+#           3  DIFEREM e sao ABSOLVIDAS PELO HOMOGRAFO: tem segmento de 3+ letras, mas o unico
+#              segmento delas e palavra que o ingles aprovado tambem escreve (`CEGAS_POR_HOMOGRAFO`).
+#
+#        AS ONZE -- 8 + 3 -- SAO O PONTO CEGO DE VERDADE.
+#
+# O CRITERIO DOS DISTINGUIVEIS MUDOU NA RODADA 1 DA AUDITORIA, e a mudanca e o item que mais importa
+# dela. Ele media "tem segmento de 3+ letras" e o nome dele prometia "tem segmento que o ingles nao
+# contem" -- as duas coisas diferem em TRES chaves, cujo unico segmento a exclusao de homografo
+# absolve. O numero dizia 368 distinguiveis e 8 de ponto cego; medido pelo que o nome promete, sao
+# 365 e 11. PONTO CEGO SUBDECLARADO E PIOR QUE PONTO CEGO NENHUM, porque convida a confiar na
+# diferenca -- e o ponto cego foi justamente a parte desta PR que se elogiou.
 #
 # CONDICAO DE SAIDA, para as oito: elas sairiam do ponto cego se a regra das tres letras caisse -- e
 # ela nao cai, porque segmento de uma ou duas letras casa dentro de palavra inglesa legitima e a
@@ -826,6 +855,10 @@ def test_segmento_portugues_plantado_no_catalogo_ingles_deixa_a_varredura_vermel
 # idiomas e exigir que difira onde o catalogo difere. Isso e trabalho proprio e nao entra nesta PR.
 # ================================================================================================
 
+# AS CHAVES QUE A VARREDURA NAO ENXERGA, por DOIS motivos diferentes. Antes havia um so, e por isso o
+# ponto cego estava SUBDECLARADO -- veja o bloco acima.
+
+# (i) CURTAS DEMAIS: nao produzem segmento de 3+ letras nenhum.
 CEGAS_POR_SEREM_CURTAS = {
     "lista.e": "` e ` contra ` and `: uma letra",
     "nivel.rotulo.uf": "`UF` contra `State (UF)`: duas letras, e o ingles contem a sigla",
@@ -837,14 +870,114 @@ CEGAS_POR_SEREM_CURTAS = {
     "rotulos.preposicao.do": "`do` contra `of`: duas letras",
 }
 
+# (ii) ABSOLVIDAS PELO HOMOGRAFO: produzem segmento de 3+ letras, e o UNICO segmento delas e palavra
+# que o ingles aprovado tambem escreve -- entao a exclusao de homografo o perdoa e a chave fica
+# invisivel. Estas TRES eram contadas como distinguiveis ate a auditoria: o numero media "tem
+# segmento", e o nome dele prometia "tem segmento que o ingles nao contem".
+#
+# E O PRECO DA EXCLUSAO DE HOMOGRAFO, dito onde ele aparece: ela existe para a varredura nao reprovar
+# o ingles correto (`data` e palavra nos dois idiomas), e o troco e nao conseguir falar destas tres.
+# O troco e menor que o custo de nao ter a exclusao -- guarda que reprova o certo acaba desligada --,
+# mas ele e um troco e nao um zero.
+CEGAS_POR_HOMOGRAFO = {
+    "periodo.mes.10": "`out` contra `Oct`: `out` e palavra inglesa (a preposicao), e o ingles "
+                      "aprovado a escreve -- entao a exclusao de homografo absolve o unico segmento "
+                      "desta chave",
+    "rotulos.palavra.dt": "`data` contra `date`: `data` e palavra portuguesa (dia) E inglesa (dado), "
+                          "e o ingles aprovado escreve `data version` -- mesma absolvicao",
+    "painel.unidade.pedidos": "`pedidos` contra `orders`: `pedidos` e NOME DE RAMO de `select` dentro "
+                              "do texto ingles (`cod_unidade, select, pedidos{...}`), entao ele "
+                              "aparece no catalogo ingles e a exclusao o absolve",
+}
+
 PARTICAO_DA_CEGUEIRA = {
-    "distinguiveis": 368,
-    "cegas_para_av1": 29,
+    "distinguiveis": 365,
+    "cegas_para_av1": 32,
     "alcancadas_por_av2": 1,
-    "residuo": 28,
+    "residuo": 31,
     "residuo_identico_nos_dois_idiomas": 20,
     "residuo_curto_demais": 8,
+    "residuo_absolvido_por_homografo": 3,
 }
+
+
+# O QUE A FRONTEIRA DE PALAVRA TIRA, por segmento distinto na uniao dos doze entregaveis ingleses.
+#
+# O NUMERO DIZ QUANTO A FRONTEIRA TRABALHA. Se ele cair a zero, a fronteira deixou de servir para
+# alguma coisa e vale perguntar por que ela continua la; se ele crescer, o ingles ganhou palavra nova
+# que contem segmento portugues dentro. Nos dois casos e noticia, e por isso ele e pinado.
+#
+# A UNIDADE E "SEGMENTO DISTINTO NA UNIAO DOS DOZE", e ela esta escrita porque o numero MUDA COM A
+# UNIDADE -- medido: por soma por arquivo da 64 contra 28 (tira 36), e com a regra das tres letras
+# afrouxada para uma ou duas letras a fronteira tira SEIS em vez de quatro. O numero abaixo e o da
+# unidade que a varredura de fato usa.
+FRONTEIRA_SEM = 7
+FRONTEIRA_COM = 3
+
+# Os quatro que a fronteira tira, com a palavra inglesa DENTRO DA QUAL cada um casava. O caso exerce
+# cada par: o segmento tem de casar sem fronteira e NAO casar com ela, dentro daquela palavra.
+TIRADOS_PELA_FRONTEIRA = {
+    "mar": "summary",
+    "out": "without",
+    "set": "Dataset",
+    "Categoria": "Categorias",
+}
+
+
+def _expressao_sem_fronteira(segmento: str) -> re.Pattern:
+    """A expressao do segmento SEM a fronteira de palavra. So o caso abaixo a usa."""
+    corpo = r"\s+".join(re.escape(parte) for parte in segmento.split())
+    if segmento[:1].isspace():
+        corpo = r"\s" + corpo
+    if segmento[-1:].isspace():
+        corpo = corpo + r"\s"
+    return re.compile(corpo)
+
+
+def test_a_fronteira_de_palavra_tira_o_que_esta_declarado():
+    """O numero da fronteira REMEDIDO, e cada exemplo EXERCIDO -- nao lembrado.
+
+    O docstring de `expressao_do_segmento` cita quatro exemplos. Ate a rodada 1 da auditoria eles
+    eram so prosa, e DOIS ESTAVAM ERRADOS: diziam `mar` em "margin" e `out` em "about", e o segmento
+    casa em "summary" e em "without". Exemplo em docstring nao tem quem o remeca; este caso tem.
+
+    Motivo esperado, se falhar: o texto ingles mudou e um dos quatro deixou de casar (o numero cai),
+    ou ganhou palavra nova que contem segmento portugues dentro (o numero sobe). Os dois sao noticia.
+    """
+    sem_fronteira: set[str] = set()
+    com_fronteira: set[str] = set()
+    for nome in entregaveis_em_ingles():
+        texto = texto_do_golden(nome)
+        sem_fronteira |= {normalizar(segmento) for segmento in SEGMENTOS_PT
+                          if _expressao_sem_fronteira(segmento).search(texto)}
+        com_fronteira |= {normalizar(segmento) for segmento in SEGMENTOS_PT
+                          if expressao_do_segmento(segmento).search(texto)}
+    assert len(sem_fronteira) == FRONTEIRA_SEM, (
+        f"sem a fronteira a varredura acusa {len(sem_fronteira)} segmento(s) distinto(s) "
+        f"({sorted(sem_fronteira)}) e o declarado e {FRONTEIRA_SEM}"
+    )
+    assert len(com_fronteira) == FRONTEIRA_COM, (
+        f"com a fronteira a varredura acusa {len(com_fronteira)} segmento(s) distinto(s) "
+        f"({sorted(com_fronteira)}) e o declarado e {FRONTEIRA_COM}"
+    )
+    # E O CONJUNTO TIRADO E O DECLARADO, por CONTEUDO e nao so por tamanho.
+    assert sorted(sem_fronteira - com_fronteira) == sorted(TIRADOS_PELA_FRONTEIRA), (
+        f"a fronteira tira {sorted(sem_fronteira - com_fronteira)} e o declarado e "
+        f"{sorted(TIRADOS_PELA_FRONTEIRA)}"
+    )
+    # E CADA EXEMPLO E EXERCIDO: o segmento casa dentro daquela palavra SEM a fronteira, e nao casa
+    # COM ela. E isto que impede o exemplo de envelhecer errado dentro do docstring.
+    for segmento, palavra in TIRADOS_PELA_FRONTEIRA.items():
+        assert _expressao_sem_fronteira(segmento).search(palavra), (
+            f"o exemplo diz que {segmento!r} casa dentro de {palavra!r} e ele NAO casa"
+        )
+        assert not expressao_do_segmento(segmento).search(palavra), (
+            f"o exemplo diz que a fronteira impede {segmento!r} dentro de {palavra!r}, e ela nao impede"
+        )
+        # E a palavra do exemplo esta MESMO no texto ingles entregue, em algum dos doze.
+        assert any(palavra in texto_do_golden(nome) for nome in entregaveis_em_ingles()), (
+            f"a palavra {palavra!r} do exemplo nao aparece em entregavel ingles nenhum"
+        )
 
 
 def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
@@ -858,11 +991,19 @@ def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
     """
     portugues = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens
     ingles = mensagens.CATALOGOS[INGLES].mensagens
+    homografos = homografos_do_ingles()
     medido = {"distinguiveis": 0, "cegas_para_av1": 0, "alcancadas_por_av2": 0, "residuo": 0,
-              "residuo_identico_nos_dois_idiomas": 0, "residuo_curto_demais": 0}
-    curtas = []
+              "residuo_identico_nos_dois_idiomas": 0, "residuo_curto_demais": 0,
+              "residuo_absolvido_por_homografo": 0}
+    curtas, absolvidas = [], []
     for chave, texto in portugues.items():
-        if segmentos_do_texto(texto):
+        segmentos = segmentos_do_texto(texto)
+        # O CRITERIO E "TEM SEGMENTO QUE O INGLES NAO CONTEM", e nao "tem segmento". A diferenca e o
+        # achado A2 da auditoria: contar so a existencia do segmento punha TRES chaves na coluna de
+        # distinguiveis cujo unico segmento a exclusao de homografo absolve -- a varredura nao fala
+        # delas, e o numero dizia que falava.
+        distinguiveis = {normalizar(segmento) for segmento in segmentos} - homografos
+        if distinguiveis:
             medido["distinguiveis"] += 1
             continue
         medido["cegas_para_av1"] += 1
@@ -873,6 +1014,9 @@ def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
         medido["residuo"] += 1
         if texto == ingles[chave]:
             medido["residuo_identico_nos_dois_idiomas"] += 1
+        elif segmentos:
+            medido["residuo_absolvido_por_homografo"] += 1
+            absolvidas.append(chave)
         else:
             medido["residuo_curto_demais"] += 1
             curtas.append(chave)
@@ -885,12 +1029,25 @@ def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
     assert medido["distinguiveis"] + medido["cegas_para_av1"] == len(portugues)
     assert medido["alcancadas_por_av2"] + medido["residuo"] == medido["cegas_para_av1"]
     assert (medido["residuo_identico_nos_dois_idiomas"] + medido["residuo_curto_demais"]
-            == medido["residuo"])
-    # E AS OITO SAO NOMEADAS, nao so contadas: numero sem nome nao diz de que ele e feito.
+            + medido["residuo_absolvido_por_homografo"] == medido["residuo"])
+    # E AS ONZE SAO NOMEADAS, nao so contadas, cada uma na gaveta do SEU motivo: numero sem nome nao
+    # diz de que ele e feito, e gaveta sem motivo nao diz por que a varredura nao fala daquela chave.
     assert sorted(curtas) == sorted(CEGAS_POR_SEREM_CURTAS), (
         f"as chaves curtas medidas sao {sorted(curtas)} e as declaradas sao "
         f"{sorted(CEGAS_POR_SEREM_CURTAS)}"
     )
-    for chave, motivo in CEGAS_POR_SEREM_CURTAS.items():
-        assert chave in portugues, f"{chave} declarada e fora do catalogo"
-        assert len(motivo) > 20, f"{chave}: motivo curto demais"
+    assert sorted(absolvidas) == sorted(CEGAS_POR_HOMOGRAFO), (
+        f"as chaves absolvidas pelo homografo medidas sao {sorted(absolvidas)} e as declaradas sao "
+        f"{sorted(CEGAS_POR_HOMOGRAFO)}"
+    )
+    for gaveta in (CEGAS_POR_SEREM_CURTAS, CEGAS_POR_HOMOGRAFO):
+        for chave, motivo in gaveta.items():
+            assert chave in portugues, f"{chave} declarada e fora do catalogo"
+            assert len(motivo) > 20, f"{chave}: motivo curto demais"
+    # E AS DUAS GAVETAS NAO SE CRUZAM: chave em ambas seria contada duas vezes e a soma fecharia
+    # errado sem ninguem ver.
+    assert not set(CEGAS_POR_SEREM_CURTAS) & set(CEGAS_POR_HOMOGRAFO)
+    # O PONTO CEGO INTEIRO, numa conta so: as chaves de que a varredura nao fala E que DIFEREM entre
+    # os idiomas. E este o numero que o relatorio cita, e ele e a soma das duas gavetas.
+    assert (len(CEGAS_POR_SEREM_CURTAS) + len(CEGAS_POR_HOMOGRAFO)
+            == medido["residuo_curto_demais"] + medido["residuo_absolvido_por_homografo"])

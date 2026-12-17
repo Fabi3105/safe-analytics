@@ -1351,6 +1351,21 @@ def test_o_catalogo_em_ingles_foi_aprovado_na_forma_em_que_esta():
     ha o que um revisor aprovar nele. O caso cobra carimbo de todo catalogo que NAO seja o padrao, e
     assim um idioma novo entra cobrado sozinho, sem ninguem precisar lembrar de acrescenta-lo aqui.
 
+    O QUE O CARIMBO NAO PEGA, dito porque a auditoria o mediu (A5) e a resposta e ESCOPO e nao
+    conserto: quem EDITA o `en-US.json` no disco E REGRAVA o digesto deixa este caso verde. A cena foi
+    exercida -- plantar portugues nas frases e recalcular o `sha256` passa aqui, e de quebra o
+    portugues plantado entra na exclusao de homografo e absolve a si mesmo na varredura do ingles.
+
+    E ISSO NAO E UM FURO DESTE CASO, e a fronteira dele. O carimbo existe para pegar EDICAO DEPOIS DO
+    OK -- a virgula corrigida sem avisar, a frase melhorada em cima da hora --, e nao adversario com
+    acesso de escrita ao repositorio: quem escreve no disco e regrava o digesto ja tem a arvore na mao
+    e nao precisa derrotar um teste para mudar o que o cliente le.
+
+    O QUE PEGA ESSA CENA HOJE, dito ao lado para ninguem procurar no lugar errado: o PINO DE TAMANHO
+    das exclusoes da varredura do ingles (`HOMOGRAFOS_DO_INGLES` e `ROTULOS_HUMANIZADOS` em
+    `tests/test_vazamento_de_portugues.py`), por CONTAGEM. Plantar portugues no catalogo do disco
+    engorda o conjunto de homografos, o pino reprova nomeando o tamanho, e o vermelho sai de la.
+
     Motivo esperado, se falhar: uma frase do `en-US.json` foi editada depois do carimbo (e ai a
     revisao reabriu, que e o comportamento certo), ou o estado voltou para `em_revisao`.
     """
@@ -1373,6 +1388,55 @@ def test_o_catalogo_em_ingles_foi_aprovado_na_forma_em_que_esta():
         datetime.date.fromisoformat(revisao["data"])
     # E O PADRAO NAO TEM CARIMBO, de proposito: ele nao e traducao.
     assert not mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].revisao
+
+
+def test_a_origem_declarada_de_cada_catalogo_e_commit_alcancavel():
+    """O `origem` de um catalogo ENTREGUE tem de apontar para commit que exista NESTE repositorio.
+
+    ACHADO DA RODADA 1 DA AUDITORIA, e ele e do tipo que so aparece olhando de fora: o `en-US.json`
+    declarava `origem: e5be813`, um commit que so existiu numa branch LOCAL antes do rebase sobre o
+    vite 8 -- artefato de rebase, nunca publicado. O arquivo e ENTREGUE dentro do wheel, e apontava
+    para uma referencia irresolvivel: quem clonasse o repositorio publico e tentasse resolver aquele
+    sha nao acharia nada. E nada validava o campo.
+
+    O QUE O CAMPO SIGNIFICA, escrito porque ele significa coisas diferentes nos dois catalogos:
+
+      - no `pt-BR`, e o commit de onde o texto foi tirado VERBATIM -- o catalogo nasceu copiando o
+        portugues que o produto ja imprimia, e `origem` diz de que arvore veio a copia;
+      - no `en-US`, nao ha texto anterior para copiar: ele foi REDIGIDO nesta serie. Entao `origem` e
+        a arvore SOBRE A QUAL ele foi escrito, que e a base da branch na `main`.
+
+    Nos dois casos a exigencia e a mesma e e a que este caso faz: o sha existe e e ANCESTRAL do head.
+    Commit que nao e ancestral nao esta na historia que o leitor tem, e e isso que torna a referencia
+    irresolvivel -- foi exatamente o caso do `e5be813`.
+
+    Motivo esperado, se falhar: um rebase trocou os shas e o campo ficou apontando para o antigo. E
+    isso NAO e cosmetico: e um arquivo entregue apontando para o que nao existe.
+    """
+    import subprocess
+
+    for idioma in sorted(mensagens.CATALOGOS):
+        arquivo = mensagens.PASTA_DOS_CATALOGOS / f"{idioma}.json"
+        declarada = json.loads(arquivo.read_text(encoding="utf-8")).get("origem")
+        assert declarada, f"{idioma}: catalogo sem `origem` declarada"
+        assert not declarada.startswith("PENDENTE"), (
+            f"{idioma}: `origem` ficou com o marcador de pendencia ({declarada!r}) -- ele existia "
+            "so enquanto o catalogo esperava o carimbo do dono."
+        )
+        existe = subprocess.run(["git", "cat-file", "-e", f"{declarada}^{{commit}}"],
+                                cwd=RAIZ, capture_output=True)
+        assert existe.returncode == 0, (
+            f"{idioma}: `origem` declara {declarada!r} e esse commit NAO EXISTE neste repositorio. "
+            "O catalogo e entregue dentro do wheel; referencia irresolvivel dentro dele e pior que "
+            "campo ausente, porque parece conferivel."
+        )
+        ancestral = subprocess.run(["git", "merge-base", "--is-ancestor", declarada, "HEAD"],
+                                   cwd=RAIZ, capture_output=True)
+        assert ancestral.returncode == 0, (
+            f"{idioma}: `origem` declara {declarada!r}, que existe mas NAO e ancestral do head. "
+            "Commit fora da historia do leitor e irresolvivel para ele, ainda que resolva aqui -- "
+            "foi assim que um sha de branch local nao publicada entrou no arquivo entregue."
+        )
 
 
 def test_o_digesto_da_revisao_muda_quando_uma_frase_muda(monkeypatch):
