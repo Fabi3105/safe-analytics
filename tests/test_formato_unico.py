@@ -63,6 +63,7 @@ from typing import NamedTuple
 import pytest
 
 from formato_sitios import API
+from safe_analytics import formato
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -711,11 +712,12 @@ PARTICAO_MEDIDA = {
     # por idioma: `tests/test_rotulos_por_idioma.py`. Os numeros abaixo NAO sao a soma de 216 com um --
     # eles saem da enumeracao derivada que o caso compara, refeita sobre esta arvore.
     # O 218o entrou na PR D: `tests/test_texto_de_painel_por_idioma.py`, a grade congelada do texto de
-    # painel. Os numeros abaixo NAO sao a soma de 217 com um -- eles saem da enumeracao derivada que o
-    # caso compara, refeita sobre esta arvore.
-    "universo": 218,   # git ls-files, tudo que esta versionado
+    # painel. O 219o entrou na PR do ANO: `tests/test_ano_nao_agrupa.py`, a testemunha de documento do
+    # ano num pseudo-idioma que agrupa sempre. Os numeros abaixo NAO sao a soma de 218 com um -- eles
+    # saem da enumeracao derivada que o caso compara, refeita sobre esta arvore.
+    "universo": 219,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 136,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 137,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -742,7 +744,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 63, "sim",
+    ("tests/*.py", 64, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -752,7 +754,9 @@ FORA_DA_VARREDURA = (
      "convencao de numero nenhuma e fica aqui pela mesma regra de familia dos outros sessenta e um. O "
      "63o entrou na PR D: `tests/test_texto_de_painel_por_idioma.py`, a grade congelada do texto de "
      "painel -- ela carrega o numero formatado em portugues DENTRO das folhas congeladas, pelo mesmo "
-     "motivo da grade do nivel.",
+     "motivo da grade do nivel. O 64o entrou na PR do ANO: `tests/test_ano_nao_agrupa.py`, e ele "
+     "carrega convencao de proposito e em dobro -- a do pseudo-idioma que agrupa sempre (o proprio "
+     "instrumento) e as duas formas do ano derivadas dela.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
@@ -1106,10 +1110,22 @@ def test_o_que_a_varredura_nao_ve_esta_declarado_com_caso_executavel():
 #
 # POR QUE ISTO ENTRA AQUI. A decisao do dono de 2026-12-15 poe o agrupamento de milhar na CONVENCAO DO
 # IDIOMA: `en-US` agrupa sempre, inclusive onde o `pt-BR` nao agrupa. O mecanismo e uma porta so
-# (`Convencao.agrupa_sempre`, honrada dentro de `formato.numero`) e NENHUM dos sitios que passam
+# (`Convencao.agrupa_sempre`, honrada dentro de `formato.agrupamento`) e NENHUM dos sitios que passam
 # `milhar=False` muda. Esse "nenhum" e a parte que precisa de prova: a tentacao seguinte e "aproveitar
 # a viagem" e tirar um `milhar=False` que parece descuido -- e cada um deles e uma forma antiga
 # reproduzida caractere por caractere, com caso de equivalencia proprio em `tests/test_formato.py`.
+#
+# E SAO TRES ESTADOS DESDE ESTA PR, NAO DOIS -- e e por isso que este bloco ganhou uma terceira tabela.
+# `milhar=False` colapsava DUAS INTENCOES, e a porta acima tratava as duas como a primeira:
+#
+#   (1) "a forma antiga DESTE SITIO nao agrupava" -- grandeza, que a convencao do idioma sobrepoe DE
+#       PROPOSITO em `en-US`. Continua `False`, e nenhum desses sitios muda;
+#   (2) "agrupar isto estaria errado em QUALQUER idioma" -- o ano, que nao e grandeza. Passa a ser
+#       `formato.NUNCA`, que nenhuma convencao sobrepoe.
+#
+# AS DUAS FICAM PINADAS SEPARADAS, pelo mesmo motivo que `formato` e `mensagens` ja ficavam: somar as
+# duas num pino so e exatamente o colapso que o produto cometeu. Com as tabelas separadas, um sitio que
+# TROCA de sentido aparece como duas linhas se movendo em direcoes opostas, e nao como total parado.
 #
 # A MEDIDA DIVERGE DO PLANO, e a divergencia e o achado desta rodada:
 #
@@ -1173,17 +1189,66 @@ TOTAL_SEM_MILHAR = 20
 #               `f"de {_num_texto(top)}"` gravado, e o HORIZONTE da projecao, que era
 #               `{projecao.HORIZON}` dentro da f-string do titulo); `nivel.py` subiu de 4 para 5 (o
 #               MINIMO de registros do ranking, que era `{MIN_RANK_RECORDS}` dentro do titulo).
-ESPECIFICACOES_SEM_MILHAR = {"indicadores.py": 1, "negocio.py": 6, "nivel.py": 5, "report.py": 2,
-                             "sigilo.py": 2}
-TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 16
+#   E A PR DO ANO TIROU QUATRO: os quatro sitios que gravavam o ANO sairam desta tabela e entraram na
+#               de `NUNCA`, logo abaixo -- `indicadores.py` zerou (o ano da janela da comparacao era o
+#               unico), `negocio.py` desceu de 6 para 5 (o ano de `_month`) e `report.py` zerou (as duas
+#               pontas da janela do periodo). AS DUAS TABELAS SE MOVEM JUNTAS, em direcoes opostas, e
+#               o total por nome de funcao nao muda: nenhum sitio nasceu nem morreu nesta PR, quatro
+#               MUDARAM DE SENTIDO.
+ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 5, "nivel.py": 5, "sigilo.py": 2}
+TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 12
+
+# O TERCEIRO ESTADO: as especificacoes que NAO AGRUPAM EM IDIOMA NENHUM. Sentido (2).
+#
+# Sao os quatro sitios do ANO, e so eles -- `negocio._month`, as duas pontas de
+# `report._janela_do_periodo` e `indicadores._mes`. Os tres primeiros carregam a regra escrita no
+# proprio sitio desde antes desta PR ("`2.024` nao e ano em lingua nenhuma"), e o caminho ingles nao a
+# honrava: medido pela PR C, o ano saia `Jan/2,025` no documento entregue.
+#
+# A CONTAGEM E POR CHAMADA, como nas outras duas: `report._janela_do_periodo` escreve o ano do inicio e
+# o do fim em chamadas separadas, entao ele conta DOIS. Por funcao seriam tres sitios, e e por isso que
+# a unidade esta escrita aqui -- "tres sitios do ano" e "quatro chamadas do ano" sao as duas verdadeiras,
+# por criterios diferentes, e esta tabela e a de chamadas.
+ESPECIFICACOES_QUE_NUNCA_AGRUPAM = {"indicadores.py": 1, "negocio.py": 1, "report.py": 2}
+TOTAL_DE_ESPECIFICACOES_QUE_NUNCA_AGRUPAM = 4
+
+# E A FAMILIA DE `formato` NAO TEM NENHUM, e o vazio e DECLARADO em vez de omitido.
+#
+# Nenhuma chamada `formato.<f>(..., milhar=formato.NUNCA)` existe no produto: todo numero que nao e
+# grandeza passa pela ESPECIFICACAO (o ano e gravado, nao escrito em linha). Declarar o vazio e o que
+# torna uma entrada futura visivel -- sem esta linha, o primeiro sitio direto com `NUNCA` entraria sem
+# ninguem decidir nada, e a pergunta "por que este numero nao e grandeza?" nunca seria feita.
+#
+# A varredura que o mede e a MESMA das outras tres, e a bateria sintetica prova que ela ENXERGA o
+# estado novo -- vazio medido por instrumento cego e indistinguivel de vazio de verdade, e essa classe
+# de defeito ja custou rodada nesta serie.
+SITIOS_QUE_NUNCA_AGRUPAM: dict[str, int] = {}
 
 
-def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dict[str, int]:
-    """Toda CHAMADA a `<modulo>.numero`/`percentual`/`inteiro` com `milhar=False` literal, por arquivo.
+def _casa_estado(no, estado) -> bool:
+    """O no do argumento `milhar` e exatamente `estado`? Uma regra so para os tres estados.
+
+    `True` e `False` sao CONSTANTE literal. `formato.NUNCA` e reconhecido pelo NOME do atributo, e nao
+    pelo texto `"nunca"`: a constante e a porta, e um sitio que escrevesse o literal passaria por fora
+    dela. Esse caminho nao fica sem prova -- `formato.agrupamento` aceita o texto, e e por isso que o
+    inventario NAO o conta: a tabela mede quem passou pela porta, e um sitio com o literal cru
+    apareceria como sitio que sumiu, que e exatamente o alarme certo.
+    """
+    import ast
+
+    if estado == formato.NUNCA:
+        return isinstance(no, ast.Attribute) and no.attr == "NUNCA"
+    return isinstance(no, ast.Constant) and no.value is estado
+
+
+def _sitios_por_milhar(modulo: str, estado, raiz: Path | None = None) -> dict[str, int]:
+    """Toda CHAMADA a `<modulo>.numero`/`percentual`/`inteiro` que passa `milhar=<estado>`, por arquivo.
+
+    `estado` e um dos tres de `formato.MILHAR`. Veja `_casa_estado` para como cada um e reconhecido.
 
     O MODULO DA CHAMADA E PARTE DA CHAVE, e isso foi MEDIDO: a primeira versao desta funcao casava
     pelo NOME da funcao e mais nada, entao `mensagens.numero(n, 0, milhar=False)` -- que e
-    ESPECIFICACAO, e nao formatacao -- somava aos 21 sitios de `formato`, e a varredura reprovou
+    ESPECIFICACAO, e nao formatacao -- somava aos sitios de `formato`, e a varredura reprovou
     nomeando `negocio.py` e `report.py`. Contagem certa sobre o conjunto errado, de novo.
 
     `raiz` existe para a bateria: a mesma funcao classifica a cena sintetica, e nao uma regra parecida
@@ -1204,10 +1269,14 @@ def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dic
             if not (isinstance(no.func.value, ast.Name) and no.func.value.id == modulo):
                 continue
             for palavra in no.keywords:
-                if palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant) \
-                        and palavra.value.value is False:
+                if palavra.arg == "milhar" and _casa_estado(palavra.value, estado):
                     achados[caminho.name] = achados.get(caminho.name, 0) + 1
     return achados
+
+
+def _sitios_sem_milhar(modulo: str = "formato", raiz: Path | None = None) -> dict[str, int]:
+    """As chamadas com `milhar=False`: o sentido (1), que e o estado de longe mais citado."""
+    return _sitios_por_milhar(modulo, False, raiz)
 
 
 def test_os_sitios_que_desligam_o_agrupamento_sao_exatos_por_modulo():
@@ -1251,29 +1320,85 @@ def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
         f"{sum(medido.values())} especificacoes e esta declarado {TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}"
     )
     # E AS DUAS FAMILIAS NAO SE MISTURAM: nenhum arquivo e contado nas duas pela mesma chamada. O
-    # controle e direto -- a soma das duas tem de ser a contagem por NOME de funcao, que e o que a
+    # controle e direto -- a soma delas tem de ser a contagem por NOME de funcao, que e o que a
     # versao anterior desta varredura media e que lhe custou o reprovado.
+    assert _chamadas_que_nao_agrupam_por_nome() == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR, (
+        f"a contagem por NOME de funcao deu {_chamadas_que_nao_agrupam_por_nome()} e as duas familias "
+        f"somam {TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}. Se elas nao fecham, ha uma "
+        "terceira familia (outro modulo com uma funcao de mesmo nome) que ninguem declarou."
+    )
+
+
+def _chamadas_que_nao_agrupam_por_nome(estado=False) -> int:
+    """Quantas chamadas passam `milhar=<estado>`, contadas SO pelo nome da funcao, sem olhar o modulo.
+
+    E o controle das tabelas por modulo: se elas nao somam isto, ha uma familia que ninguem declarou.
+    """
     import ast
 
-    por_nome = 0
+    total = 0
     for caminho in sorted((RAIZ / "src" / "safe_analytics").glob("*.py")):
         arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
         for no in ast.walk(arvore):
             if not (isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute)
                     and no.func.attr in FUNCOES_COM_MILHAR):
                 continue
-            if any(palavra.arg == "milhar" and isinstance(palavra.value, ast.Constant)
-                   and palavra.value.value is False for palavra in no.keywords):
-                por_nome += 1
-    # 29 -> 32 na PR A2: a analise por nivel ganhou quatro especificacoes sem agrupamento e perdeu um
-    # sitio de formatacao, e o saldo por NOME de funcao e +3.
-    # 32 -> 36 na PR D: as quatro especificacoes novas (o ano da janela, a escala da nota, o horizonte
-    # da projecao e o minimo do ranking de nivel). Nenhum sitio de FORMATACAO se moveu, entao o saldo
-    # por nome e exatamente +4.
-    assert por_nome == TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR == 36, (
-        f"a contagem por NOME de funcao deu {por_nome} e as duas familias somam "
-        f"{TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR}. Se elas nao fecham, ha uma terceira "
-        "familia (outro modulo com uma funcao de mesmo nome) que ninguem declarou."
+            if any(palavra.arg == "milhar" and _casa_estado(palavra.value, estado)
+                   for palavra in no.keywords):
+                total += 1
+    return total
+
+
+# A SOMA DOS DOIS SENTIDOS, medida em `d7c797c` -- o head em que `milhar=False` era o unico estado e
+# os quatro sitios do ano estavam dentro dele. ELA NAO MUDA NESTA PR, e e isso que o caso abaixo
+# afirma: nenhuma chamada nasceu nem morreu, quatro trocaram de sentido.
+#
+# O NUMERO VEM DE UMA MEDIDA E NAO DE UMA SOMA DECLARADA: ele e a contagem por nome que a versao
+# anterior deste bloco pinava em 36, e os quatro pinos por modulo abaixo dele tem de fecha-la.
+CHAMADAS_QUE_NAO_AGRUPAM_EM_D7C797C = 36
+
+
+def test_os_tres_estados_de_milhar_sao_uma_particao_total():
+    """A PARTICAO TOTAL sobre os tres estados, e o controle de que esta PR nao criou nem matou sitio.
+
+    O QUE ELA PEGA, e e o conserto do pino anterior: ele somava DUAS familias (`formato` e `mensagens`)
+    de UM estado so, entao um sitio que trocasse `False` por `NUNCA` fazia o total DESCER e o pino
+    reprovava por um numero que nao descrevia nada -- "sumiu um sitio" quando o que houve foi "um sitio
+    mudou de sentido". Com os tres estados somados, a troca de sentido mantem o total e move duas
+    linhas, que e a forma certa de ver o que esta PR fez.
+
+    Motivo esperado, se falhar: ou uma chamada nova entrou (e ai o total sobe e a decisao e "de que
+    sentido ela e"), ou uma sumiu (e ai um numero do relatorio em portugues mudou), ou um sitio passou
+    a escrever o literal `"nunca"` em vez de `formato.NUNCA` e saiu das tabelas por fora da porta.
+    """
+    medido = {
+        "False": _chamadas_que_nao_agrupam_por_nome(False),
+        "NUNCA": _chamadas_que_nao_agrupam_por_nome(formato.NUNCA),
+    }
+    declarado = {
+        "False": TOTAL_SEM_MILHAR + TOTAL_DE_ESPECIFICACOES_SEM_MILHAR,
+        "NUNCA": sum(SITIOS_QUE_NUNCA_AGRUPAM.values()) + TOTAL_DE_ESPECIFICACOES_QUE_NUNCA_AGRUPAM,
+    }
+    assert medido == declarado, (
+        f"a particao dos estados de `milhar` mudou: medido {medido}, declarado {declarado}"
+    )
+    assert sum(medido.values()) == CHAMADAS_QUE_NAO_AGRUPAM_EM_D7C797C, (
+        f"a soma dos dois sentidos deu {sum(medido.values())} e em `d7c797c` eram "
+        f"{CHAMADAS_QUE_NAO_AGRUPAM_EM_D7C797C}. Esta PR nao cria nem mata chamada -- ela so move "
+        "quatro de um sentido para o outro. Se o total mudou, a mudanca e OUTRA e precisa ser dita."
+    )
+    # E O TERCEIRO ESTADO NAO E VAZIO: um pino de particao em que um dos lados e zero nao discrimina
+    # nada, e foi um lado vazio nao afirmado que deixou esta serie com guarda cega mais de uma vez.
+    assert medido["NUNCA"] > 0, (
+        "nenhuma chamada passa `formato.NUNCA`; o conserto do ano saiu do produto e a regra escrita "
+        "nos tres sitios ('`2.024` nao e ano em lingua nenhuma') voltou a nao ser cumprida em `en-US`"
+    )
+    # E A PROPRIA VARREDURA ENXERGA OS DOIS ESTADOS NO MESMO FONTE: sem isto, "NUNCA = 4" poderia ser
+    # a contagem de uma varredura que confunde os dois e conta `False` duas vezes.
+    assert set(_sitios_por_milhar("mensagens", formato.NUNCA)) \
+        & set(_sitios_por_milhar("mensagens", False)) == {"negocio.py"}, (
+        "`negocio.py` deixou de ter chamadas dos DOIS sentidos; era o unico modulo que tinha as duas, "
+        "e e ele que prova que a varredura as distingue dentro do mesmo arquivo"
     )
 
 
@@ -1322,3 +1447,53 @@ def test_a_contagem_por_chamada_nao_e_a_contagem_por_linha(tmp_path):
     assert _sitios_sem_milhar("mensagens", cena) == {"especifica.py": 1}, (
         "a familia de `mensagens` nao achou a especificacao, ou achou sitio de `formato` junto"
     )
+
+
+def test_a_varredura_enxerga_o_terceiro_estado_e_nao_o_confunde_com_o_segundo(tmp_path):
+    """O CANARIO DA TABELA VAZIA: `SITIOS_QUE_NUNCA_AGRUPAM` e `{}`, e o zero precisa ser legivel.
+
+    Vazio medido por instrumento cego e indistinguivel de vazio de verdade. Aqui a cena sintetica tem
+    um sitio de CADA estado, no mesmo arquivo, e a varredura tem de separa-los: um para `False`, um
+    para `NUNCA`, e nenhum dos dois contado duas vezes. Sem isto, a tabela vazia de `formato` seria uma
+    promessa, e a de `mensagens` poderia estar contando `False` com outro nome.
+
+    E ELA RECUSA O LITERAL CRU, de proposito: `milhar="nunca"` escrito a mao nao e contado por estado
+    nenhum. O produto tem de passar pela constante, e um sitio que a contorne aparece como sitio que
+    SUMIU das tabelas -- que e o alarme certo, e nao um sitio classificado em silencio.
+
+    Motivo esperado, se falhar: `_casa_estado` parou de reconhecer um dos tres, ou passou a casar o
+    literal e a esconder sitios que contornam a porta.
+    """
+    cena = tmp_path / "cena_estados"
+    cena.mkdir()
+    (cena / "tres_estados.py").write_text(
+        "from safe_analytics import formato\n"
+        "a = formato.numero(1234.5, 1, milhar=False)\n"
+        "b = formato.numero(2024, 0, milhar=formato.NUNCA)\n"
+        "c = formato.numero(1234.5, 1, milhar=True)\n",
+        encoding="utf-8")
+    (cena / "literal_cru.py").write_text(
+        "from safe_analytics import formato\n"
+        'd = formato.numero(2024, 0, milhar="nunca")\n',
+        encoding="utf-8")
+    assert _sitios_por_milhar("formato", False, cena) == {"tres_estados.py": 1}, (
+        "a varredura do sentido (1) passou a contar o sentido (2) junto, ou o literal cru"
+    )
+    assert _sitios_por_milhar("formato", formato.NUNCA, cena) == {"tres_estados.py": 1}, (
+        "a varredura do sentido (2) nao achou `formato.NUNCA`, ou achou o literal cru junto"
+    )
+    assert _sitios_por_milhar("formato", True, cena) == {"tres_estados.py": 1}, (
+        "a varredura nao distingue `milhar=True`; os tres estados nao estao separados"
+    )
+    # E O PRODUTO DE HOJE: nenhuma chamada direta a `formato` passa `NUNCA`, e e esta linha que torna a
+    # tabela vazia uma MEDIDA. Ela usa a mesma varredura que acabou de provar que enxerga o estado.
+    assert _sitios_por_milhar("formato", formato.NUNCA) == SITIOS_QUE_NUNCA_AGRUPAM == {}, (
+        "um sitio de FORMATACAO passou a nao agrupar em idioma nenhum. Decida o sentido dele e "
+        "declare na tabela: numero que nao e grandeza escrito em linha e caso novo nesta serie."
+    )
+    assert _sitios_por_milhar("mensagens", formato.NUNCA) == ESPECIFICACOES_QUE_NUNCA_AGRUPAM, (
+        f"as especificacoes que nunca agrupam mudaram: medido "
+        f"{_sitios_por_milhar('mensagens', formato.NUNCA)}, declarado "
+        f"{ESPECIFICACOES_QUE_NUNCA_AGRUPAM}"
+    )
+    assert sum(ESPECIFICACOES_QUE_NUNCA_AGRUPAM.values()) == TOTAL_DE_ESPECIFICACOES_QUE_NUNCA_AGRUPAM

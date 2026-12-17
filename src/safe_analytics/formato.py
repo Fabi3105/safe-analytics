@@ -63,15 +63,23 @@ class Convencao(NamedTuple):
     csv_bom: bool
     # O AGRUPAMENTO DE MILHAR COMO CONVENCAO DE IDIOMA. Decisao do dono, 2026-12-15.
     #
-    # Vinte e um sitios do produto passam `milhar=False` porque a forma antiga DELES nunca agrupava, e
-    # ligar o agrupamento em qualquer um mudaria numero no relatorio em portugues -- cada um tem caso
-    # de equivalencia proprio em `tests/test_equivalencia_por_sitio.py`. Em ingles isso entrega
-    # `1234.5` dentro de frase inglesa, que em `en-US` se le como erro de digitacao.
+    # Os sitios do produto que passam `milhar=False` existem porque a forma antiga DELES nunca
+    # agrupava, e ligar o agrupamento em qualquer um mudaria numero no relatorio em portugues -- cada
+    # um tem caso de equivalencia proprio em `tests/test_equivalencia_por_sitio.py`. Em ingles isso
+    # entrega `1234.5` dentro de frase inglesa, que em `en-US` se le como erro de digitacao.
     #
-    # A saida NAO e tocar os 21: e uma porta so. `agrupa_sempre` e TRUE em `en-US` e FALSE em `pt-BR`,
-    # e `numero` faz `agrupa = milhar or modo.agrupa_sempre`. Nenhum sitio muda, o portugues fica
-    # identico, e o ingles agrupa em toda parte. `percentual` herda por chamar `numero`, e `inteiro`
-    # ja agrupava sempre nos dois idiomas.
+    # A saida NAO e toca-los um a um: e uma porta so. `agrupa_sempre` e TRUE em `en-US` e FALSE em
+    # `pt-BR`, e quem a honra e `agrupamento`, chamada de dentro de `numero`. Nenhum sitio de
+    # GRANDEZA muda, o portugues fica identico, e o ingles agrupa em toda parte. `percentual` herda
+    # por chamar `numero`, e `inteiro` ja agrupava sempre nos dois idiomas.
+    #
+    # ELA NAO ALCANCA O QUE NAO E GRANDEZA, e essa e a correcao do passo 7 que `NUNCA` carrega: o ano
+    # nao agrupa em idioma nenhum, e a porta por aqui o agrupava. Veja `NUNCA`.
+    #
+    # QUANTOS SITIOS SAO DE CADA SENTIDO NAO SE ESCREVE AQUI, de proposito -- a contagem e derivada do
+    # fonte e pinada por igualdade em `tests/test_formato_unico.py`. Numero escrito em
+    # comentario envelhece calado: ate `d7c797c` estas linhas diziam "vinte e um sitios" e a derivacao
+    # por `ast` mediu outro numero, porque a PR do catalogo de mensagens migrou dois sitios de camada.
     #
     # SEM PADRAO, de proposito: idioma novo tem de dizer o que faz. Com padrao, ele herdaria o
     # agrupamento do portugues calado, e a pergunta nunca seria feita.
@@ -107,6 +115,85 @@ CONVENCOES = {
 }
 
 IDIOMA_PADRAO = "pt-BR"
+
+# ------------------------------------------------------------------------------------------------
+# O TERCEIRO ESTADO DE `milhar`: O SITIO QUE NAO ESCREVE GRANDEZA.
+#
+# O DEFEITO QUE ELE CONSERTA, medido na PR C do passo 7 e nao imaginado: com o catalogo `en-US` no
+# lugar, o ano saia `Jan/2,025` nos documentos entregues. A razao esta escrita em TRES sitios do
+# produto desde antes desta PR -- "`2.024` nao e ano em lingua nenhuma" -- e o caminho ingles nao a
+# honrava. Nao havia escolha de produto a fazer: havia regra escrita que o codigo nao cumpria.
+#
+# O MECANISMO DO DEFEITO: `milhar=False` COLAPSOU DUAS INTENCOES, e `milhar or modo.agrupa_sempre`
+# tratava as duas como a primeira.
+#
+#   (1) "A FORMA ANTIGA DESTE SITIO NAO AGRUPAVA." Grandeza de verdade -- variacao, contagem,
+#       valor-p, taxa -- que a forma de `27d43df` escrevia sem separador. A decisao do dono de
+#       2026-12-15 sobrepoe isto DE PROPOSITO em `en-US`, e e dela que sai o `+14,774.7%` do aceite
+#       (h). CONTINUA `False`, e nenhum desses sitios muda nesta PR.
+#   (2) "AGRUPAR ISTO ESTARIA ERRADO EM QUALQUER IDIOMA." O ano. Nao e grandeza: e designacao escrita
+#       com digitos, e separador de milhar dentro dela nao e convencao de lingua nenhuma. Passa a ser
+#       `NUNCA`.
+#
+# POR QUE UM TERCEIRO ESTADO DO MESMO PARAMETRO, e nao um parametro novo ao lado. `milhar` responde
+# UMA pergunta -- "este sitio agrupa?" -- e ela tem exatamente tres respostas. Dois booleanos
+# (`milhar` mais um `agrupavel`) admitiriam a combinacao contraditoria "nao e agrupavel mas agrupa
+# sempre", que teria de ser policiada ou resolvida em silencio; tres estados de um parametro so nao
+# tem combinacao contraditoria nenhuma. E `True`/`False` ficam com o significado EXATO de hoje, entao
+# os sitios do sentido (1) nao sao tocados: o controle do aceite (h) e provado por codigo que esta
+# PR nao escreveu.
+#
+# POR QUE TEXTO E NAO `enum`. A especificacao de numero de `mensagens.numero` vai para o JSON do
+# cofre. Um `Enum` precisaria de serializador na ida e de parser na volta -- uma tabela de traducao,
+# que e o que o cabecalho deste modulo nomeia como "onde uma divergencia se esconde". O texto E a
+# propria serializacao, igual dos dois lados e dentro do cofre.
+#
+# E ELE NAO PODE SER ENGOLIDO POR ENGANO: `agrupamento` recusa qualquer valor que nao seja um dos
+# tres, do mesmo jeito que `convencao` recusa idioma desconhecido. Sem a recusa, `milhar="nuncaa"` e
+# verdadeiro em Python e agruparia SEMPRE, calado -- defeito pior do que o consertado aqui.
+NUNCA = "nunca"
+
+# Os tres estados, para quem precisar enumera-los sem repetir a lista.
+MILHAR = (True, False, NUNCA)
+
+
+def confere_milhar(milhar) -> None:
+    """Recusa `milhar` fora dos tres estados. UMA fonte, chamada na leitura E na gravacao.
+
+    Ela existe separada de `agrupamento` porque quem GRAVA especificacao (`mensagens.numero`) precisa
+    recusar sem ter convencao de idioma nenhuma na mao: validar com a convencao do portugues so para
+    ter um objeto seria dizer que a recusa depende do idioma, e ela nao depende.
+
+    A ORDEM DAS PERGUNTAS IMPORTA: `is True` e `is False` vem antes da comparacao com `NUNCA` para que
+    `1` e `0` caiam na recusa em vez de passar por booleano. E a comparacao com `NUNCA` e por `==` e
+    nao por `is`: o valor chega do JSON do cofre por `json.loads`, que devolve um `str` novo, e `is` o
+    reprovaria no legitimo.
+
+    ELA NAO TEM GEMEA EM JAVASCRIPT, e isso e assimetria DECLARADA e nao esquecimento: o lado da tela
+    nao grava especificacao em cofre nenhum, entao nao ha segundo chamador la -- a recusa dele mora
+    dentro de `agrupamento`, que e o unico caminho que ele tem. O dia em que a tela gravar
+    especificacao, esta funcao nasce la tambem.
+    """
+    if milhar is True or milhar is False or milhar == NUNCA:
+        return
+    raise ValueError(f"Agrupamento de milhar desconhecido: {milhar!r}. Conhecidos: True, False, {NUNCA!r}.")
+
+
+def agrupamento(milhar, modo: Convencao) -> bool:
+    """Este numero agrupa o milhar? A PORTA UNICA, e o unico lugar que le `Convencao.agrupa_sempre`.
+
+    `True`   -- agrupa sempre, em todo idioma.
+    `False`  -- o SITIO nao agrupa, e a convencao do idioma tem a ultima palavra. Sentido (1).
+    `NUNCA`  -- nao agrupa em idioma nenhum, e nenhuma convencao sobrepoe. Sentido (2).
+
+    Veja o bloco de `NUNCA` para o que cada sentido e e por que eles precisavam ficar distinguiveis.
+    """
+    confere_milhar(milhar)
+    if milhar is True:
+        return True
+    if milhar is False:
+        return modo.agrupa_sempre
+    return False
 
 
 class DialetoCsv(NamedTuple):
@@ -159,7 +246,7 @@ def _sem_zero_a_direita(texto: str, minimo: int) -> str:
     return f"{inteira}.{cortada}" if cortada else inteira
 
 
-def numero(valor: float, casas: int = 2, *, milhar: bool = True, minimo: int | None = None,
+def numero(valor: float, casas: int = 2, *, milhar: bool | str = True, minimo: int | None = None,
            idioma: str = IDIOMA_PADRAO) -> str:
     """Numero com casas fixas e separador de milhar: `1.234,56` em pt-BR, `1,234.56` em en-US.
 
@@ -175,18 +262,23 @@ def numero(valor: float, casas: int = 2, *, milhar: bool = True, minimo: int | N
       - `numero(v, 2, minimo=0)`    -> `1,5` e `2`: a forma de `report._compact`, que tira a casa
                                        inteira quando ela e zero.
 
-    `milhar=False` para os sitios que nunca agrupavam (`str(round(...))` nao agrupa): ligar
-    agrupamento neles mudaria `1234,5` para `1.234,5`.
+    `milhar` TEM TRES ESTADOS, e eles separam duas intencoes que `False` colapsava -- veja o bloco de
+    `NUNCA`, que conta o defeito medido e por que a forma e esta:
 
-    E `milhar=False` NAO DESLIGA O AGRUPAMENTO EM TODO IDIOMA, desde o passo 7: ele diz que AQUELE
-    SITIO nao agrupa, e a convencao do idioma tem a ultima palavra (`Convencao.agrupa_sempre`). Em
-    `pt-BR` a convencao e falsa e o sitio manda, caractere por caractere como antes; em `en-US` ela e
-    verdadeira e o numero agrupa mesmo assim. E a porta UNICA da decisao do dono de 2026-12-15 -- os 21
-    sitios que passam `milhar=False` nao mudam, e o inventario deles esta pinado por modulo em
-    `tests/test_formato_unico.py`.
+      - `True`  -> agrupa sempre, em todo idioma.
+      - `False` -> AQUELE SITIO nao agrupa (`str(round(...))` nao agrupava), e a convencao do idioma
+                   tem a ultima palavra: em `pt-BR` ela e falsa e o sitio manda, caractere por
+                   caractere como em `27d43df`; em `en-US` ela e verdadeira e o numero agrupa mesmo
+                   assim. E a porta da decisao do dono de 2026-12-15, e e dela que sai o `+14,774.7%`.
+      - `NUNCA` -> nao agrupa em idioma NENHUM, e nenhuma convencao sobrepoe. E o ano.
+
+    Quem decide e `agrupamento`, e ela e o unico lugar do modulo que le `Convencao.agrupa_sempre`. O
+    inventario dos sitios, por sentido e por modulo, e derivado do fonte e pinado por igualdade em
+    `tests/test_formato_unico.py`; a testemunha de documento do ano esta em
+    `tests/test_ano_nao_agrupa.py`.
     """
     modo = convencao(idioma)
-    agrupa = milhar or modo.agrupa_sempre
+    agrupa = agrupamento(milhar, modo)
     bruto = f"{valor:,.{casas}f}" if agrupa else f"{valor:.{casas}f}"
     if minimo is not None and minimo < casas:
         bruto = _sem_zero_a_direita(bruto, minimo)
@@ -198,7 +290,7 @@ def inteiro(valor: int, *, idioma: str = IDIOMA_PADRAO) -> str:
     return _separadores(f"{valor:,}", convencao(idioma))
 
 
-def percentual(valor: float, casas: int = 1, *, milhar: bool = True, minimo: int | None = None,
+def percentual(valor: float, casas: int = 1, *, milhar: bool | str = True, minimo: int | None = None,
                idioma: str = IDIOMA_PADRAO) -> str:
     """Percentual JA EM PONTOS PERCENTUAIS, com o sinal de porcento: `42,0%`.
 

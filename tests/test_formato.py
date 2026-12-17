@@ -421,13 +421,17 @@ def test_o_carimbo_utc_e_iso_nos_dois_idiomas_por_decisao():
 def test_o_agrupamento_de_milhar_vem_da_convencao_do_idioma():
     """`milhar=False` diz que AQUELE SITIO nao agrupa; a convencao do idioma tem a ultima palavra.
 
-    Os 21 sitios do produto que passam `milhar=False` existem porque a forma antiga de cada um nunca
+    Os sitios do produto que passam `milhar=False` existem porque a forma antiga de cada um nunca
     agrupava, e em ingles isso entregava `1234.5` dentro de frase inglesa -- numero grande sem
     agrupamento, que em `en-US` se le como erro de digitacao. A decisao do dono e que o agrupamento
     passa a ser convencao de IDIOMA, por uma porta so (`Convencao.agrupa_sempre`, honrada dentro de
-    `formato.numero`), e nenhum dos 21 muda.
+    `formato.agrupamento`), e nenhum deles muda.
 
-    Motivo esperado, se falhar: alguem tirou o `or modo.agrupa_sempre` de `numero`, ou mexeu no campo
+    QUANTOS SAO NAO SE ESCREVE AQUI: ate `d7c797c` esta linha dizia "os 21 sitios" e a derivacao por
+    `ast` mediu outro numero, porque a PR do catalogo de mensagens migrou dois sitios de camada. A
+    contagem, por sentido e por modulo, esta pinada em `tests/test_formato_unico.py`.
+
+    Motivo esperado, se falhar: alguem tirou o `modo.agrupa_sempre` de `agrupamento`, ou mexeu no campo
     de um dos dois idiomas. Nos dois casos o ingles volta a entregar numero grande sem agrupamento.
     """
     assert formato.numero(1234.5, 1, milhar=False, idioma="en-US") == "1,234.5"
@@ -456,6 +460,64 @@ def test_a_convencao_declara_o_agrupamento_nos_dois_idiomas():
     )
     assert formato.CONVENCOES["pt-BR"].agrupa_sempre is False
     assert formato.CONVENCOES["en-US"].agrupa_sempre is True
+
+
+# ------------------------------------------------------------------------------------------------
+# 2d. O TERCEIRO ESTADO DE `milhar`: o sitio que nao escreve grandeza (decisao do Mestre, 2026-12-17).
+#
+# O defeito que ele conserta foi MEDIDO pela PR C: com o catalogo `en-US` no lugar, o ano saia
+# `Jan/2,025` no documento entregue. A regra ja estava escrita em TRES sitios do produto -- "`2.024` nao
+# e ano em lingua nenhuma" -- e o caminho ingles nao a honrava, porque `milhar=False` colapsava duas
+# intencoes e `agrupa_sempre` sobrepunha as duas.
+# ------------------------------------------------------------------------------------------------
+
+def test_o_terceiro_estado_de_milhar_nao_agrupa_em_idioma_nenhum():
+    """`NUNCA` e o estado que NENHUMA convencao sobrepoe, afirmado nos dois idiomas por valor.
+
+    E A DIFERENCA COM `False` NA MESMA ASSERCAO, de proposito: os dois sao "nao agrupa" em portugues e
+    so se separam em `en-US`. Afirmar so `NUNCA` deixaria passar uma implementacao que tratasse os dois
+    iguais -- e tratar os dois iguais E o defeito.
+
+    Motivo esperado, se falhar: alguem fez `NUNCA` passar pela mesma porta de `False`, e o ano voltou a
+    agrupar em ingles; ou fez `False` virar `NUNCA`, e o `+14,774.7%` do aceite (h) parou de sair.
+    """
+    for idioma in sorted(formato.CONVENCOES):
+        assert formato.numero(2024, 0, milhar=formato.NUNCA, idioma=idioma) == "2024", idioma
+        assert formato.numero(1234.5, 1, milhar=formato.NUNCA, idioma=idioma) in ("1234,5", "1234.5"), idioma
+    # E O MESMO VALOR, no MESMO idioma, pelos dois estados: em `en-US` eles divergem, e e essa
+    # divergencia que separa os dois sentidos.
+    assert formato.numero(2024, 0, milhar=formato.NUNCA, idioma="en-US") == "2024"
+    assert formato.numero(2024, 0, milhar=False, idioma="en-US") == "2,024"
+    # E em portugues os dois coincidem, que e por que o defeito nunca apareceu no entregue de hoje.
+    assert formato.numero(2024, 0, milhar=formato.NUNCA) == formato.numero(2024, 0, milhar=False) == "2024"
+    # `percentual` herda por chamar `numero`, e isso e afirmado e nao suposto.
+    assert formato.percentual(2024, 0, milhar=formato.NUNCA, idioma="en-US") == "2024%"
+    assert formato.percentual(2024, 0, milhar=False, idioma="en-US") == "2,024%"
+
+
+def test_agrupamento_recusa_valor_fora_dos_tres_estados():
+    """Valor fora dos tres ESTOURA, como idioma desconhecido estoura -- e pelo mesmo motivo.
+
+    Sem a recusa, `milhar="nuncaa"` e um texto nao vazio, logo verdadeiro, e `milhar or ...` o leria
+    como "agrupa sempre": um erro de digitacao no sitio ligaria o agrupamento em TODO idioma, calado, e
+    com a cara de quem pediu o contrario. `1` e `0` tambem sao recusados, e nao lidos como booleano.
+
+    Motivo esperado, se falhar: alguem trocou a comparacao por verdade do valor, ou tirou a recusa.
+    """
+    for ruim in ("nuncaa", "NUNCA", "", 1, 0, None, 1.0):
+        with pytest.raises(ValueError, match="Agrupamento de milhar desconhecido"):
+            formato.numero(1234.5, 1, milhar=ruim)
+    # E os tres validos NAO estouram, nos dois idiomas -- recusa que recusa tudo reprova no legitimo.
+    for bom in formato.MILHAR:
+        for idioma in sorted(formato.CONVENCOES):
+            formato.numero(1234.5, 1, milhar=bom, idioma=idioma)
+    assert formato.MILHAR == (True, False, formato.NUNCA)
+    # E A COMPARACAO COM `NUNCA` E POR VALOR E NAO POR IDENTIDADE: o estado chega do JSON do cofre, e
+    # `json.loads` devolve um `str` NOVO. Com `is`, o ano gravado reprovaria no legitimo -- e o caso
+    # abaixo e a cena exata, com o texto vindo de fora do interpretador.
+    de_fora = json.loads('{"milhar": "nunca"}')["milhar"]
+    assert de_fora is not formato.NUNCA and de_fora == formato.NUNCA
+    assert formato.numero(2024, 0, milhar=de_fora, idioma="en-US") == "2024"
 
 
 def test_idioma_desconhecido_estoura_em_vez_de_cair_no_padrao():
@@ -580,6 +642,49 @@ def test_o_agrupamento_por_idioma_concorda_nos_dois_runtimes(tmp_path):
         casos)
     py = [formato.numero(c["v"], c["casas"], milhar=False, idioma=c["idioma"]) for c in casos]
     assert js == py == ["1,234.5", "1234,5"], f"node {js} != python {py}"
+
+
+@sem_node
+def test_o_terceiro_estado_de_milhar_concorda_nos_dois_runtimes(tmp_path):
+    """O ESTADO NOVO NASCE NOS DOIS RUNTIMES, e a concordancia e medida e nao prometida.
+
+    O motivo e o de sempre nesta serie, e ele e medido: o `milhar` de `percentual` existiu em Python e
+    nao em JavaScript durante dois passos inteiros, porque "a mesma API" era conferida por NOME. Aqui a
+    comparacao e pelo VALOR da constante e pelo TEXTO que cada motor escreve, nos dois idiomas, rodada
+    de verdade no `node`.
+
+    A TELA AINDA NAO TEM CONSUMIDOR do estado novo, e e justamente por isso que ele precisa deste caso:
+    campo que existe de um lado so fica invisivel ate alguem medir.
+
+    Motivo esperado, se falhar: o estado nasceu de um lado so, mudou de texto num dos dois, ou a porta
+    de um dos lados parou de separar `NUNCA` de `false`.
+    """
+    constante = _rodar_no_node(tmp_path, 'console.log(JSON.stringify(formato.NUNCA));', [])
+    assert constante == formato.NUNCA, f"a constante divergiu: js {constante!r}, python {formato.NUNCA!r}"
+    casos = [{"idioma": idioma, "v": 2024, "casas": 0} for idioma in sorted(formato.CONVENCOES)]
+    js = _rodar_no_node(
+        tmp_path,
+        'console.log(JSON.stringify(casos.map((c) => [formato.numero(c.v, c.casas, '
+        "{ milhar: formato.NUNCA, idioma: c.idioma }), formato.numero(c.v, c.casas, "
+        "{ milhar: false, idioma: c.idioma })])));",
+        casos)
+    py = [[formato.numero(c["v"], c["casas"], milhar=formato.NUNCA, idioma=c["idioma"]),
+           formato.numero(c["v"], c["casas"], milhar=False, idioma=c["idioma"])] for c in casos]
+    # `en-US` vem antes de `pt-BR` na ordem alfabetica: em ingles os dois estados DIVERGEM (e essa
+    # divergencia e o conserto), em portugues eles coincidem (e essa coincidencia e o nao-efeito).
+    assert js == py == [["2024", "2,024"], ["2024", "2024"]], f"node {js} != python {py}"
+    # E A RECUSA TAMBEM E DOS DOIS LADOS: valor fora dos tres estoura no `node` do mesmo jeito.
+    recusou = _rodar_no_node(
+        tmp_path,
+        'let fora = false;\n'
+        'try { formato.numero(1234.5, 1, { milhar: "nuncaa" }); } catch (e) '
+        '{ fora = e.message.includes("Agrupamento de milhar desconhecido"); }\n'
+        'console.log(JSON.stringify(fora));',
+        [])
+    assert recusou is True, (
+        "o lado JavaScript nao recusa `milhar` fora dos tres estados; la um texto qualquer e "
+        "verdadeiro e agruparia sempre, calado"
+    )
 
 
 # Empates exatos em binario, onde os tres motores (Python, `Intl` e `toFixed`) discordam. Ficam FORA
