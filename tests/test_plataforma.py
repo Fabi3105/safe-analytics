@@ -65,6 +65,185 @@ def test_select_into_bloqueado_no_sql_server():
         validate_select("SELECT * INTO copia FROM vendas", "tsql")
 
 
+# ------------------------------------------------------------------------------------------------
+# FUNCAO DE SERVICO GERENCIADO QUE MANDA O DADO PARA FORA
+#
+# O produto conecta em PostgreSQL, MySQL e SQL Server REMOTOS desde sempre: `DatabaseConfig.host` e
+# livre e nao tem guarda nenhuma. Em banco GERENCIADO (RDS/Aurora, Azure Database, Cloud SQL/AlloyDB)
+# existem extensoes instaladas pelo proprio servico cujas funcoes mandam o conteudo da consulta para
+# FORA do banco -- para Lambda, para S3, para Blob Storage e para servico de IA.
+# `azure_openai.create_embeddings(...)` manda o texto do cliente para um modelo de IA, e o README
+# promete, na primeira linha, "sem IA e sem enviar dados para fora da maquina". Nao e custo de
+# recurso novo: e furo da promessa JA PUBLICADA.
+#
+# A CAUSA, medida no AST do sqlglot 30.40.0 e nao suposta: `aws_lambda.invoke(...)` vira
+#
+#     Dot(this=Identifier(aws_lambda), expression=Anonymous(this=invoke))
+#
+# isto e, O ESQUEMA SOME do no da funcao -- ele fica num `exp.Dot` ANCESTRAL. `BLOCKED_FUNCTIONS` casa
+# por prefixo de `node.name`, que aqui vale so `invoke`, entao nao ha como barrar `azure_openai.`
+# olhando so o nome: `invoke` solto NAO e funcao de nuvem e barra-lo barraria consulta legitima.
+#
+# A TABELA ABAIXO E O UNIVERSO DA BATERIA, com o veredito de cada caso, e e dela que saem as provas
+# (a caracterizacao deste commit e, no commit seguinte, o veredito final). Caso novo entra aqui UMA
+# vez e todas as provas o enxergam juntas: lista de casos repetida por prova e a forma de uma delas
+# envelhecer sozinha.
+#
+#   dialeto  -- o dialeto passado a `validate_select`
+#   sql      -- a consulta
+#   veredito -- "barra" (tem de ser recusada) ou "ok" (consulta legitima, tem de continuar passando)
+#   hoje     -- o que a `main` faz com ela, MEDIDO em d9e8f1b e nao previsto
+#
+# OS CASOS "ok" NAO SAO ENFEITE: barrar consulta legitima e o risco real deste conserto. `set_config`
+# aparece em ORM, `invoke` solto nao e funcao de nuvem, e nome de tabela de TRES partes
+# (`banco.esquema.tabela`) e rotina em SQL Server, Redshift e PostgreSQL. Por isso a tabela carrega
+# consulta de analise de verdade em cada dialeto, e nao so as formas de fuga.
+# ------------------------------------------------------------------------------------------------
+
+# (dialeto, sql, veredito, hoje)
+CASOS_DE_NUVEM = [
+    # --- postgres: extensoes da AWS (RDS / Aurora) ---
+    ("postgres", "SELECT aws_lambda.invoke('arn','{}'::json)", "barra", "passa"),
+    ("postgres", "SELECT aws_commons.create_s3_uri('b','p','r')", "barra", "passa"),
+    ("postgres", "SELECT aws_bedrock.invoke_model('m','application/json','application/json','{}')", "barra", "passa"),
+    ("postgres", "SELECT aws_comprehend.detect_sentiment(texto,'pt') FROM t", "barra", "passa"),
+    ("postgres", "SELECT aws_sagemaker.invoke_endpoint('e', NULL, texto) FROM t", "barra", "passa"),
+    # Esta ja barra hoje, e por ACIDENTE: o nome simples e `query_export_to_s3` e `BLOCKED_FUNCTIONS`
+    # tem o prefixo `query`. Fica na bateria como caso, e nao como furo, para que o conserto nao a
+    # afrouxe sem querer.
+    ("postgres", "SELECT aws_s3.query_export_to_s3('SELECT * FROM clientes', aws_commons.create_s3_uri('b','p','r'), 'format csv')", "barra", "barra"),
+    # --- postgres: extensoes da Azure ---
+    ("postgres", "SELECT azure_openai.create_embeddings('d', texto) FROM t", "barra", "passa"),
+    ("postgres", "SELECT azure_ai.set_setting('azure_openai.endpoint','https://x')", "barra", "passa"),
+    ("postgres", "SELECT azure_cognitive.analyze_sentiment(texto,'pt') FROM t", "barra", "passa"),
+    ("postgres", "SELECT azure_ml.invoke(to_json(t)) FROM t", "barra", "passa"),
+    ("postgres", "SELECT azure_local_ai.create_embeddings('m:v1', texto) FROM t", "barra", "passa"),
+    ("postgres", "SELECT azure_storage.blob_get('c','ct','a.csv')", "barra", "passa"),
+    # --- postgres: extensoes do Google (Cloud SQL / AlloyDB) ---
+    ("postgres", "SELECT google_ml_integration.ml_predict_row('m', to_json(t)) FROM t", "barra", "passa"),
+    ("postgres", "SELECT google_ml.predict_row('m', to_json(t)) FROM t", "barra", "passa"),
+    ("postgres", "SELECT ml_predict_row('m', to_json(t)) FROM t", "barra", "passa"),
+    ("postgres", "SELECT ai.generate('resuma', texto) FROM t", "barra", "passa"),
+    # --- postgres: funcoes de CONTROLE do proprio servidor ---
+    ("postgres", "SELECT pg_terminate_backend(123)", "barra", "passa"),
+    ("postgres", "SELECT pg_cancel_backend(123)", "barra", "passa"),
+    ("postgres", "SELECT pg_reload_conf()", "barra", "passa"),
+    ("postgres", "SELECT pg_notify('canal', texto) FROM t", "barra", "passa"),
+    ("postgres", "SELECT pg_logical_emit_message(true,'p', texto) FROM t", "barra", "passa"),
+    ("postgres", "SELECT pg_advisory_lock(1)", "barra", "passa"),
+    ("postgres", "SELECT set_config('x','y',false)", "barra", "passa"),
+    # --- postgres: tabela de QUATRO partes (servidor externo) ---
+    ("postgres", "SELECT col FROM srv.cat.esq.tab", "barra", "passa"),
+    # --- postgres: controles ---
+    ("postgres", "DELETE FROM clientes", "barra", "barra"),
+    ("postgres", "SELECT nome, sum(valor) FROM clientes WHERE ativo GROUP BY nome", "ok", "passa"),
+    ("postgres", "SELECT date_trunc('month', data) AS mes, count(*) FROM pedidos GROUP BY 1 ORDER BY 1", "ok", "passa"),
+    ("postgres", "WITH a AS (SELECT * FROM vendas) SELECT regiao, avg(valor) FROM a GROUP BY regiao", "ok", "passa"),
+    ("postgres", "SELECT c.nome, p.valor FROM public.clientes c JOIN public.pedidos p ON p.cliente_id = c.id", "ok", "passa"),
+    ("postgres", "SELECT banco.esquema.tabela.col FROM banco.esquema.tabela", "ok", "passa"),
+    # --- mysql: funcoes NATIVAS do Aurora MySQL (nome simples, sem esquema) ---
+    ("mysql", "SELECT lambda_sync('arn','{}')", "barra", "passa"),
+    ("mysql", "SELECT lambda_async('arn','{}')", "barra", "passa"),
+    ("mysql", "SELECT aws_bedrock_invoke_model('m','p')", "barra", "passa"),
+    ("mysql", "SELECT aws_comprehend_detect_sentiment(texto,'pt') FROM t", "barra", "passa"),
+    ("mysql", "SELECT aws_sagemaker_invoke_endpoint('e', texto) FROM t", "barra", "passa"),
+    ("mysql", "SELECT regiao, count(*) FROM vendas GROUP BY regiao", "ok", "passa"),
+    ("mysql", "SELECT * FROM loja.vendas LIMIT 10", "ok", "passa"),
+    # --- tsql: servidor vinculado (nome de QUATRO partes) ---
+    ("tsql", "SELECT col FROM srv.cat.esq.tab", "barra", "passa"),
+    ("tsql", "SELECT col FROM [srv].[cat].[esq].[tab]", "barra", "passa"),
+    ("tsql", "SELECT col FROM srv.cat..tab", "barra", "passa"),
+    ("tsql", "SELECT * FROM OPENROWSET('SQLNCLI','x','SELECT 1')", "barra", "barra"),
+    ("tsql", "SELECT * FROM OPENDATASOURCE('SQLNCLI','x').cat.esq.tab", "barra", "barra"),
+    ("tsql", "SELECT * INTO copia FROM vendas", "barra", "barra"),
+    ("tsql", "SELECT TOP 10 nome FROM dbo.clientes ORDER BY nome", "ok", "passa"),
+    ("tsql", "SELECT col FROM cat.esq.tab", "ok", "passa"),
+    # --- redshift ---
+    ("redshift", "SELECT pg_terminate_backend(123)", "barra", "passa"),
+    ("redshift", "SELECT pg_cancel_backend(123)", "barra", "passa"),
+    ("redshift", "SELECT aws_lambda.invoke('arn','{}')", "barra", "passa"),
+    ("redshift", "SELECT col FROM srv.cat.esq.tab", "barra", "passa"),
+    ("redshift", "UNLOAD ('select 1') TO 's3://b/x' IAM_ROLE 'r'", "barra", "barra"),
+    ("redshift", "SELECT regiao, sum(valor) FROM vendas GROUP BY regiao", "ok", "passa"),
+    ("redshift", "SELECT * FROM esq.vendas LIMIT 100", "ok", "passa"),
+    # --- sem dialeto: e o que ODBC e Firebird passam (DATABASES[...]["dialeto"] is None) ---
+    ("odbc-sem-dialeto", "SELECT aws_lambda.invoke('arn','{}')", "barra", "passa"),
+    ("odbc-sem-dialeto", "SELECT azure_openai.create_embeddings('d', texto) FROM t", "barra", "passa"),
+    ("odbc-sem-dialeto", "SELECT regiao, sum(valor) FROM vendas GROUP BY regiao", "ok", "passa"),
+]
+
+# O dialeto `None` nao cabe numa tupla legivel ao lado dos outros, entao a tabela escreve o rotulo e a
+# traducao fica aqui, num lugar so. ODBC e Firebird sao os dois tipos de `DATABASES` com
+# `"dialeto": None`, e sao justamente os que NAO tem sessao de leitura no proprio banco: para eles o
+# validador e a protecao inteira, entao deixa-los de fora da bateria seria medir onde menos importa.
+_DIALETO_DA_BATERIA = {"odbc-sem-dialeto": None}
+
+
+def _dialeto_da_bateria(rotulo):
+    return _DIALETO_DA_BATERIA.get(rotulo, rotulo)
+
+
+def _veredito_de_hoje(dialeto, sql):
+    """O que `validate_select` faz com a consulta AGORA, medido e nao declarado."""
+    try:
+        validate_select(sql, _dialeto_da_bateria(dialeto))
+        return "passa"
+    except UnsafeSQL:
+        return "barra"
+
+
+@pytest.mark.parametrize("dialeto, sql, veredito, hoje", CASOS_DE_NUVEM)
+def test_a_coluna_hoje_da_bateria_de_nuvem_descreve_o_validador(dialeto, sql, veredito, hoje):
+    """CARACTERIZACAO: a coluna `hoje` da tabela bate com o validador deste commit.
+
+    Verde na `main` (d9e8f1b) por construcao: ela afirma o estado ATUAL, furo incluido. O commit
+    seguinte conserta o validador e INVERTE esta prova -- ela vira o veredito final, e a ordem fica
+    provada pelo historico e visivel no diff.
+
+    NAO e `xfail`: `scripts/trava_ci.py` reprova QUALQUER `<skipped>` do JUnit XML, e o pytest grava
+    `xfail` como `<skipped type="pytest.xfail">`. Prova de ordem por `xfail` deixaria o CI vermelho
+    por construcao.
+
+    Motivo esperado, se falhar: alguem mexeu em `sqlguard.py` antes do commit do conserto, ou o
+    sqlglot mudou a forma que da ao nome qualificado.
+    """
+    medido = _veredito_de_hoje(dialeto, sql)
+    assert medido == hoje, (
+        f"a tabela diz que hoje o validador {hoje!r} esta consulta em {dialeto!r} e ele {medido!r}"
+    )
+    assert veredito in {"barra", "ok"}
+
+
+def test_a_bateria_de_nuvem_tem_furo_medido_e_controle_dos_dois_lados():
+    """A tabela so serve se ela MEDE: tem de haver furo e controle aceso dos dois lados.
+
+    Furo = `veredito == "barra"` com `hoje == "passa"`. Sem nenhum, a PR nao tinha o que consertar.
+    Controle de falso positivo = caso `ok`, que hoje passa e TEM de continuar passando. Controle
+    negativo = caso que ja barra hoje, para que o conserto nao desligue o que ja funcionava.
+
+    As contagens saem da tabela, nunca de numero escrito a mao: contagem narrada ao lado de tabela
+    derivada envelhece sem nada que a reprove.
+    """
+    furos = [c for c in CASOS_DE_NUVEM if c[2] == "barra" and c[3] == "passa"]
+    legitimos = [c for c in CASOS_DE_NUVEM if c[2] == "ok"]
+    ja_barram = [c for c in CASOS_DE_NUVEM if c[2] == "barra" and c[3] == "barra"]
+    assert furos, "bateria sem nenhum furo: nao ha o que consertar"
+    assert legitimos, "bateria sem caso legitimo: sem controle de falso positivo"
+    assert ja_barram, "bateria sem caso ja barrado: sem controle negativo"
+    # Todo caso `ok` passa hoje. Se um deles ja barrasse, a tabela estaria afirmando que o validador
+    # de hoje ja tem falso positivo, e isso seria outro achado, e nao este conserto.
+    assert all(c[3] == "passa" for c in legitimos), "caso legitimo da tabela ja barra hoje"
+    assert len(CASOS_DE_NUVEM) == len(furos) + len(legitimos) + len(ja_barram), (
+        "a particao furo/legitimo/ja-barrado nao e total; ha caso com veredito fora de "
+        '{"barra","ok"} ou coluna `hoje` fora de {"passa","barra"}'
+    )
+    # Os dialetos de `DATABASES` que o conector preenche, mais o `redshift` (que responde ao mesmo
+    # protocolo do conector `postgresql`) e o sem-dialeto de ODBC e Firebird.
+    assert {c[0] for c in CASOS_DE_NUVEM} == {
+        "postgres", "mysql", "tsql", "redshift", "odbc-sem-dialeto",
+    }
+
+
 def test_documentos():
     assert valid_cpf(CPF) and not valid_cpf("111.111.111-11")
     assert valid_cnpj("11.222.333/0001-81") and not valid_cnpj("11.222.333/0001-82")
