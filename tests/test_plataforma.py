@@ -346,6 +346,77 @@ def test_o_nome_qualificado_sobe_a_cadeia_de_pontos_inteira():
     assert qualificado("SELECT a.b.c.fn(1)") == "a.b.c.fn"
 
 
+# ------------------------------------------------------------------------------------------------
+# A MARCA `leitura_no_banco` E O AVISO DE TELA QUE DEPENDE DELA
+#
+# `DATABASES[tipo]["leitura_no_banco"]` diz se a protecao de somente leitura e IMPOSTA PELO BANCO, e
+# nao apenas pelo validador. Ela viaja para a tela em `service.py` e o `App.jsx` acende, quando ela e
+# falsa, o aviso "use um usuario com permissao apenas de leitura". Marca otimista demais, portanto,
+# nao e so prosa errada: ela APAGA um aviso de seguranca.
+#
+# O ODBC estava marcado como `True` e o mecanismo por tras e `pyodbc.connect(..., readonly=True)`, que
+# e sugestao ao driver. O `SECURITY.md` ja dizia o contrario, em "Bancos sem sessao de leitura", entao
+# o codigo e o documento discordavam e quem tinha razao era o documento. Esta prova prende os dois um
+# ao outro: a marca vem do codigo, o conjunto esperado vem das DUAS frases do `SECURITY.md`, e as duas
+# frases tem de PARTICIONAR os tipos. Guarda que le so um dos dois lados mede a si mesma.
+# ------------------------------------------------------------------------------------------------
+
+# Nome exibido -> chave de `DATABASES`. So a traducao mora aqui; QUAIS tipos estao de cada lado sai do
+# texto do SECURITY.md, que e a referencia independente.
+_NOME_NO_SECURITY_MD = {
+    "PostgreSQL": "postgresql", "MySQL": "mysql", "MariaDB": "mysql", "SQL Server": "sqlserver",
+    "Oracle": "oracle", "Firebird": "firebird", "SQLite": "sqlite", "DuckDB": "duckdb",
+    "ODBC": "odbc",
+}
+
+
+def _tipos_citados(frase):
+    return {chave for nome, chave in _NOME_NO_SECURITY_MD.items() if nome in frase}
+
+
+def test_a_marca_de_leitura_no_banco_concorda_com_o_security_md():
+    """A marca do codigo e as duas frases do SECURITY.md dizem a mesma coisa, e elas particionam.
+
+    Frase A, em "Controles implementados": quais bancos "também recebem sessão de leitura no próprio
+    banco". Frase B, em "Limites conhecidos": em quais "a proteção principal é o validador".
+
+    Motivo esperado, se falhar: alguem mudou a marca de um tipo sem mexer no documento, ou o
+    contrario. As duas sao afirmacoes publicas sobre a mesma coisa, e divergir entre elas foi
+    exatamente o defeito que esta PR consertou no ODBC.
+    """
+    texto = Path(__file__).resolve().parent.parent.joinpath("SECURITY.md").read_text(encoding="utf-8")
+    frase_a = next(l for l in texto.splitlines() if "sessão de leitura no próprio banco" in l)
+    frase_b = next(l for l in texto.splitlines() if "a proteção principal é o validador" in l)
+    com_sessao = _tipos_citados(frase_a)
+    sem_sessao = _tipos_citados(frase_b)
+    assert com_sessao and sem_sessao
+    # Particao TOTAL e DISJUNTA dos tipos do produto: tipo que nao aparece em nenhuma das duas frases
+    # nao tem afirmacao publica nenhuma, e tipo nas duas tem duas afirmacoes que se contradizem.
+    assert com_sessao | sem_sessao == set(DATABASES), (
+        f"tipos sem afirmacao no SECURITY.md: {set(DATABASES) - (com_sessao | sem_sessao)}"
+    )
+    assert not (com_sessao & sem_sessao), f"tipos nas duas frases: {com_sessao & sem_sessao}"
+    assert {k for k, v in DATABASES.items() if v["leitura_no_banco"]} == com_sessao
+    assert {k for k, v in DATABASES.items() if not v["leitura_no_banco"]} == sem_sessao
+
+
+def test_o_aviso_de_usuario_so_de_leitura_aparece_para_odbc():
+    """O conserto da marca tem de CHEGAR a tela: e o aviso que o usuario ve, nao a marca.
+
+    O `App.jsx` acende o aviso quando `!type.leitura_no_banco`, e quem monta esse campo para a tela e
+    `Service.database_types`. Esta prova vai pela porta que a tela usa, e nao pela constante: marca
+    certa que nao atravessa a camada nao avisa ninguem.
+    """
+    tipos = {t["tipo"]: t for t in Service.database_types(None)}
+    assert tipos["odbc"]["leitura_no_banco"] is False
+    assert tipos["sqlserver"]["leitura_no_banco"] is False
+    assert tipos["postgresql"]["leitura_no_banco"] is True
+    jsx = Path(__file__).resolve().parent.parent.joinpath("frontend", "src", "App.jsx").read_text(encoding="utf-8")
+    assert "!type.leitura_no_banco" in jsx, (
+        "a tela deixou de acender o aviso por essa marca; a prova acima perdeu o sentido"
+    )
+
+
 def test_tabela_de_quatro_partes_barra_e_a_de_tres_passa():
     """A marca de servidor externo e `node.this` ser um `exp.Dot`, e NAO `node.catalog` preenchido.
 
