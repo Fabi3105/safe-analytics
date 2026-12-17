@@ -1690,26 +1690,92 @@ def test_o_dado_par_da_correlacao_nao_e_a_mesma_classe_e_a_medida_diz_por_que():
 #
 # DOS ONZE, TRES PODEM PASSAR DE MIL na pratica, e a diferenca importa para quem for consertar: a
 # contagem de grupos pequenos (`small_note`), os apontamentos de qualidade e, marginalmente, o numero
-# de colunas. Os outros oito sao numero de pagina, numero de conclusao, versao dos dados, meses do
-# periodo, regras ativas do analista e o `MIN_GROUP` (constante, 30) -- nenhum deles chega a mil num
-# documento que alguem leia.
+# de colunas. Os outros oito nao chegam a mil num documento que alguem leia.
+#
+# ================================================================================================
+# A CONDICAO DE SAIDA PRESCREVE O ESTADO POR SITIO, e nao um estado so para os onze
+#
+# ACHADO DA AUDITORIA DA PR DO ANO, rodada 1, e ele e sobre ESTE ARQUIVO e nao sobre o produto. Ate
+# `248de9b` a condicao de saida daqui prescrevia `formato.numero(n, 0, milhar=False, idioma=idioma)`
+# para os ONZE. Seguida a risca, ela RECRIA EXATAMENTE O DEFEITO QUE AQUELA PR CONSERTOU: `milhar=False`
+# diz "este sitio nao agrupa" e DEIXA A CONVENCAO DO IDIOMA SOBREPOR, e `en-US` agrupa sempre -- entao
+# os cinco que sao DESIGNACAO voltariam a sair agrupados em ingles, que e `Pagina 1,234` e
+# `a versao 1,234 dos dados`.
+#
+# Receita de conserto nao e prosa: ela e o que a proxima pessoa executa. Prescricao errada numa
+# condicao de saida e defeito com atraso, e o atraso aqui era de uma PR.
+#
+# A PARTICAO EM DOIS SENTIDOS E A MESMA DE `formato.NUNCA`: grandeza responde "quanto", e a convencao
+# do idioma tem a ultima palavra sobre ela; designacao responde "qual", e idioma nenhum a agrupa.
+#
+# COMO OS ONZE FORAM SEPARADOS, porque classificacao por leitura rapida nao e medida. A derivacao
+# devolve, para cada argumento, a CHAVE DE CATALOGO que ele alimenta, e e o TEXTO daquela chave que
+# decide -- ele esta no `pt-BR.json`, versionado, e nao na cabeca de quem classificou:
+#
+#   `Pagina {num_numero}`                                   -> designacao (qual pagina)
+#   `{num_numero}. {dado_titulo}`                           -> designacao (qual conclusao, ordinal)
+#   `Hash da fonte: {cod_hash} - versao {num_versao} ...`   -> designacao (qual versao)
+#   `Colunas: {num_quantidade}`                             -> grandeza (quantas colunas)
+#   `Apontamentos de qualidade: {num_quantidade}`           -> grandeza
+#   `... {num_regras} regra(s) ativa(s) ...`                -> grandeza
+#   `... ({num_meses} meses completos).`                    -> grandeza
+#   `{num_quantidade} grupo(s) tem menos de {num_minimo}
+#    registros`                                             -> grandeza (os DOIS: contagem e piso)
+#
+# A CHAVE ENTRA NA UNIDADE, e a unidade deixa de ser so o arquivo. A tabela abaixo e por
+# (arquivo, chave, argumento) e carrega QUANTAS chamadas cada tripla tem -- `resumo.conclusao.numerada`
+# e `resumo.hash_da_fonte` aparecem DUAS vezes cada (o ramo PDF e o ramo DOCX escrevem a mesma chave),
+# e e por isso que as nove triplas somam onze chamadas. Pinar so o total por arquivo nao discriminaria
+# um sitio de designacao virando grandeza, que e exatamente a troca que este bloco agora vigia.
+# ================================================================================================
 ARGUMENTOS_VIVOS_COM_STR = {
     "report.py": 11,
 }
+
+DESIGNACAO = "designacao"   # responde "qual": idioma nenhum agrupa
+GRANDEZA = "grandeza"       # responde "quanto": a convencao do idioma tem a ultima palavra
+
+# A classificacao, declarada e conferida por IGUALDADE DE CONJUNTO contra a derivacao. Tripla nova
+# reprova sem classificacao, e tripla que sumiu reprova tambem.
+SENTIDO_DO_ARGUMENTO_VIVO = {
+    ("report.py", "resumo.rodape.pagina", "num_numero"): (1, DESIGNACAO),
+    ("report.py", "resumo.conclusao.numerada", "num_numero"): (2, DESIGNACAO),
+    ("report.py", "resumo.hash_da_fonte", "num_versao"): (2, DESIGNACAO),
+    ("report.py", "resumo.base.colunas", "num_quantidade"): (1, GRANDEZA),
+    ("report.py", "resumo.base.apontamentos", "num_quantidade"): (1, GRANDEZA),
+    ("report.py", "resumo.base.correcoes", "num_regras"): (1, GRANDEZA),
+    ("report.py", "resumo.periodo.escopo", "num_meses"): (1, GRANDEZA),
+    ("report.py", "resumo.grupos_pequenos.aviso", "num_quantidade"): (1, GRANDEZA),
+    ("report.py", "resumo.grupos_pequenos.aviso", "num_minimo"): (1, GRANDEZA),
+}
+
+# E A CONDICAO DE SAIDA, agora com O ESTADO CERTO POR SENTIDO. Ela cita as constantes do produto em
+# vez de repetir o literal: `formato.NUNCA` muda de texto um dia, e uma receita que escreva `"nunca"`
+# a mao envelheceria sem nada reprovar.
 SAIDA_DOS_ARGUMENTOS_VIVOS = (
     "PR C do passo 7, junto com o anti-vazamento do ingles: so la existe resumo em `en-US` para medir "
-    "o efeito, e o conserto de cada um e `formato.numero(n, 0, milhar=False, idioma=idioma)`, que em "
-    "portugues escreve exatamente o mesmo texto de hoje e em ingles agrupa pela convencao"
+    "o efeito. O conserto de cada um e `formato.numero(n, 0, milhar=<estado>, idioma=idioma)`, e O "
+    "ESTADO DEPENDE DO SENTIDO, declarado em SENTIDO_DO_ARGUMENTO_VIVO: os seis de GRANDEZA levam "
+    "`milhar=False`, que em portugues escreve exatamente o mesmo texto de hoje e em ingles agrupa pela "
+    "convencao; os cinco de DESIGNACAO (numero de pagina, os dois ordinais de conclusao e as duas "
+    "versoes dos dados) levam `milhar=formato.NUNCA`, porque `milhar=False` seria SOBREPOSTO pela "
+    "convencao do idioma e entregaria `Pagina 1,234` em ingles -- isto e, recriaria o defeito do ano "
+    "num sitio novo"
 )
 
 
-def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str]]]:
+def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str, str]]]:
     """Todo `num_*=str(...)` passado a uma chamada de mensagem, por arquivo. Derivado por `ast`.
 
     A unidade e o ARGUMENTO e nao a linha: `report.small_note` monta dois (`num_quantidade` e
     `num_minimo`) na mesma chamada, e contar linha diria um.
+
+    A CHAVE DE CATALOGO VAI JUNTO desde a auditoria da PR do ano: e o TEXTO dela que separa designacao
+    de grandeza, e sem a chave a classificacao viraria leitura de quem olhou o fonte. Chamada cujo
+    primeiro argumento nao e literal devolve `"<sem chave literal>"`, que nao casa com classificacao
+    nenhuma e portanto reprova em vez de passar calada.
     """
-    achados: dict[str, list[tuple[int, str]]] = {}
+    achados: dict[str, list[tuple[int, str, str]]] = {}
     for caminho in sorted(PACOTE.glob("*.py")):
         arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
         for no in ast.walk(arvore):
@@ -1718,14 +1784,76 @@ def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str]]]:
             chamada = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
             if chamada not in CHAMADAS_DE_MENSAGEM:
                 continue
+            chave = (no.args[0].value
+                     if no.args and isinstance(no.args[0], ast.Constant)
+                     and isinstance(no.args[0].value, str) else "<sem chave literal>")
             for palavra in no.keywords:
                 if not (palavra.arg or "").startswith("num_"):
                     continue
                 valor = palavra.value
                 if isinstance(valor, ast.Call) and isinstance(valor.func, ast.Name) \
                         and valor.func.id == "str":
-                    achados.setdefault(caminho.name, []).append((no.lineno, palavra.arg))
+                    achados.setdefault(caminho.name, []).append((no.lineno, palavra.arg, chave))
     return achados
+
+
+def _triplas_dos_argumentos_vivos() -> dict[tuple[str, str, str], int]:
+    """As triplas (arquivo, chave, argumento) com quantas chamadas cada uma tem."""
+    contagem: dict[tuple[str, str, str], int] = {}
+    for arquivo, itens in _argumentos_vivos_com_str().items():
+        for _linha, argumento, chave in itens:
+            tripla = (arquivo, chave, argumento)
+            contagem[tripla] = contagem.get(tripla, 0) + 1
+    return contagem
+
+
+def test_a_condicao_de_saida_prescreve_o_estado_certo_por_sitio():
+    """ACHADO DA AUDITORIA: a receita de conserto tem de dizer QUAL estado, e nao um estado so.
+
+    Ate `248de9b` a condicao de saida prescrevia `milhar=False` para os onze. Seguida a risca pela PR
+    seguinte, ela RECRIA o defeito do ano: `False` e sobreposto pela convencao do idioma, e os cinco
+    que sao DESIGNACAO sairiam agrupados em ingles.
+
+    A classificacao e conferida por IGUALDADE DE CONJUNTO contra a derivacao, e a derivacao traz a
+    CHAVE DE CATALOGO -- o texto dela, versionado em `pt-BR.json`, e o que decide o sentido.
+
+    Motivo esperado, se falhar: um `num_*=str(...)` novo entrou e ninguem disse de que sentido ele e,
+    ou um dos nove mudou de chave. Nos dois casos a decisao e "qual estado a receita prescreve para
+    ele", e ela e tomada aqui e nao na PR que for executar a receita.
+    """
+    medido = _triplas_dos_argumentos_vivos()
+    declarado = {tripla: quantas for tripla, (quantas, _sentido) in SENTIDO_DO_ARGUMENTO_VIVO.items()}
+    assert medido == declarado, (
+        f"as triplas (arquivo, chave, argumento) mudaram:\n  medido    {medido}\n  declarado "
+        f"{declarado}\nClassifique a tripla nova em SENTIDO_DO_ARGUMENTO_VIVO: designacao leva "
+        "`formato.NUNCA`, grandeza leva `False`."
+    )
+    assert sum(medido.values()) == ARGUMENTOS_VIVOS_COM_STR["report.py"], (
+        "a soma das triplas deixou de fechar com a contagem por arquivo"
+    )
+    # OS DOIS SENTIDOS EXISTEM, e nenhum e vazio: particao com um lado vazio nao discrimina nada.
+    por_sentido: dict[str, int] = {}
+    for tripla, (quantas, sentido) in SENTIDO_DO_ARGUMENTO_VIVO.items():
+        por_sentido[sentido] = por_sentido.get(sentido, 0) + quantas
+    assert por_sentido == {DESIGNACAO: 5, GRANDEZA: 6}, (
+        f"a particao por sentido mudou: {por_sentido}. Os cinco de designacao sao o numero de pagina, "
+        "os dois ordinais de conclusao e as duas versoes dos dados."
+    )
+    # E A RECEITA CITA OS DOIS ESTADOS, com o de designacao NOMEADO pela constante do produto. Sem
+    # isto, a condicao de saida volta a prescrever um estado so sem nada ficar vermelho.
+    assert "formato.NUNCA" in SAIDA_DOS_ARGUMENTOS_VIVOS, (
+        "a condicao de saida parou de prescrever o terceiro estado para designacao; seguida a risca "
+        "ela recria o defeito do ano"
+    )
+    assert DESIGNACAO.upper() in SAIDA_DOS_ARGUMENTOS_VIVOS.upper()
+    assert GRANDEZA.upper() in SAIDA_DOS_ARGUMENTOS_VIVOS.upper()
+    # E O PORQUE, AFIRMADO POR VALOR e nao narrado: seguir a receita ANTIGA num sitio de designacao
+    # entrega numero agrupado em ingles, e a receita nova nao.
+    assert formato.numero(1234, 0, milhar=False, idioma="en-US") == "1,234"
+    assert formato.numero(1234, 0, milhar=formato.NUNCA, idioma="en-US") == "1234"
+    # E em portugues as duas receitas coincidem, que e por que o erro da receita antiga seria invisivel
+    # ate o ingles chegar.
+    assert formato.numero(1234, 0, milhar=False) == formato.numero(1234, 0, milhar=formato.NUNCA) == "1234"
 
 
 def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida():
@@ -1741,6 +1869,14 @@ def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida
     pacote inteiro e nao sobre o recorte.
     """
     medido = {arquivo: len(itens) for arquivo, itens in _argumentos_vivos_com_str().items()}
+    # A CHAVE DE CATALOGO DE CADA UM TEM DE SER LITERAL: chamada montada com chave em variavel sairia
+    # da classificacao por sentido sem nada ficar vermelho, e e a classificacao que a receita usa.
+    sem_chave = [(arquivo, linha, arg) for arquivo, itens in _argumentos_vivos_com_str().items()
+                 for linha, arg, chave in itens if chave == "<sem chave literal>"]
+    assert not sem_chave, (
+        f"argumento(s) vivo(s) em chamada sem chave literal: {sem_chave}. Sem a chave nao ha texto "
+        "para classificar o sentido, e a condicao de saida nao sabe que estado prescrever."
+    )
     assert medido == ARGUMENTOS_VIVOS_COM_STR, (
         f"os argumentos vivos montados com `str()` mudaram: medido {medido}, declarado "
         f"{ARGUMENTOS_VIVOS_COM_STR}.\n{SAIDA_DOS_ARGUMENTOS_VIVOS}"

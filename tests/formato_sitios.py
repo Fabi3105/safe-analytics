@@ -30,7 +30,68 @@ MODULO = "formato"
 FUNCOES = ("numero", "inteiro", "percentual", "data", "data_hora", "dialeto_csv")
 
 # Os seis nomes que as duas implementacoes tem de exportar, iguais. Conferido nos dois lados.
+#
+# ELE E UM PISO, E NAO A SUPERFICIE INTEIRA, e a diferenca foi o achado da auditoria da PR do ano: a
+# testemunha que comparava SO este conjunto, e por SUBCONJUNTO, nao alcancava nada fora das seis
+# funcoes. Medido por mutacao: tirar `NUNCA` ou `agrupamento` do lado JavaScript deixava os cinco
+# modulos que leem `formato.js` VERDES. O nome da testemunha prometia "a mesma API" e o que ela media
+# eram seis nomes de uma API que ja tinha treze.
+#
+# `FUNCOES` continua com SEIS de proposito: ele e tambem o filtro da varredura de SITIO DE FORMATACAO
+# por `ast`, e `convencao`/`agrupamento` nao formatam numero nenhum -- inclui-las ali faria a varredura
+# contar chamada que nao escreve texto. Entao a superficie completa mora em `SUPERFICIE_COMPARTILHADA`,
+# abaixo, e `API` e conferido como SUBCONJUNTO dela: duas listas que discordam deixariam uma das duas
+# sem dono.
 API = frozenset(FUNCOES)
+
+# ------------------------------------------------------------------------------------------------
+# A SUPERFICIE QUE OS DOIS RUNTIMES COMPARTILHAM, nome por nome e COM O TIPO DE CADA UM.
+#
+# Nao e so nome: `NUNCA` e `MILHAR` sao CONSTANTES, e uma comparacao que so olhasse nomes de funcao
+# seria cega a elas -- que e exatamente o furo medido. O tipo entra na tabela para que uma constante
+# virando funcao (ou o contrario) num dos lados reprove.
+#
+# `VALOR` diz se o conteudo tambem e comparado entre os runtimes. Para funcao nao faz sentido; para
+# constante faz, e e o que impede `NUNCA` de valer `"nunca"` de um lado e outra coisa do outro.
+FUNCAO = "funcao"
+CONSTANTE = "constante"
+
+SUPERFICIE_COMPARTILHADA = {
+    # As seis de `FUNCOES`, que formatam.
+    "numero": FUNCAO, "inteiro": FUNCAO, "percentual": FUNCAO,
+    "data": FUNCAO, "data_hora": FUNCAO, "dialeto_csv": FUNCAO,
+    # O setimo nome, que nasceu no passo 7 nos dois runtimes.
+    "carimbo_utc": FUNCAO,
+    # A leitura da convencao, que estoura em idioma desconhecido nos dois lados.
+    "convencao": FUNCAO,
+    # A PORTA DO AGRUPAMENTO, que nasceu na PR do ano nos dois runtimes.
+    "agrupamento": FUNCAO,
+    # E as constantes.
+    "IDIOMA_PADRAO": CONSTANTE,
+    "CONVENCOES": CONSTANTE,
+    "NUNCA": CONSTANTE,
+    "MILHAR": CONSTANTE,
+}
+
+# O QUE EXISTE DE UM LADO SO, declarado com motivo -- a particao de cada runtime e TOTAL contra
+# `SUPERFICIE_COMPARTILHADA` mais esta tabela, entao nome novo num dos lados obriga uma decisao em vez
+# de entrar calado.
+# Os tres estados de `milhar`, escritos AQUI e nao derivados de `formato.MILHAR`: uma tabela derivada
+# do proprio valor que ela mede nao mede nada. `tests/test_formato.py` confere os DOIS runtimes contra
+# esta lista, e nao um contra o outro.
+MILHAR_ESPERADO = [True, False, "nunca"]
+
+SO_NUM_RUNTIME = {
+    "Convencao": "a `NamedTuple` da convencao. Do lado JavaScript a convencao e objeto simples, e nao "
+                 "ha tipo nominal para exportar; a forma dela e comparada por VALOR em `CONVENCOES`.",
+    "DialetoCsv": "a `NamedTuple` do dialeto de CSV, pelo mesmo motivo: do outro lado `dialeto_csv` "
+                  "devolve objeto simples.",
+    "confere_milhar": "a recusa de `milhar` fora dos tres estados como FONTE SEPARADA. Ela existe em "
+                      "Python porque ha um segundo chamador -- a gravacao de especificacao no cofre, "
+                      "que recusa antes de gravar e nao tem convencao de idioma na mao. A tela nao "
+                      "grava especificacao nenhuma, entao la a recusa mora dentro de `agrupamento`, "
+                      "que e o unico caminho que ela tem. Assimetria declarada, nao esquecimento.",
+}
 
 
 class Sitio(NamedTuple):

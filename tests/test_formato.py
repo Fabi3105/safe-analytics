@@ -597,22 +597,150 @@ def _rodar_no_node(tmp_path, corpo: str, dados) -> object:
     return json.loads(saida)
 
 
-@sem_node
-def test_as_duas_implementacoes_exportam_os_mesmos_seis_nomes(tmp_path):
-    """API "igual" conferida por tradutor de nome nao e API igual: a comparacao e por igualdade exata.
+def _superficie_do_python() -> dict[str, str]:
+    """Os nomes publicos DEFINIDOS em `formato.py`, com o tipo de cada um.
 
-    Motivo esperado, se falhar: alguem renomeou uma das seis em um dos lados, ou escreveu a versao em
-    JavaScript em camelCase -- e dai "a mesma API" vira uma frase, nao um fato.
+    `dir()` entrega tambem o que o modulo IMPORTOU (`date`, `datetime`, `NamedTuple`, `annotations`), e
+    esses nao sao superficie dele. O filtro e por procedencia e nao por lista: callable ou classe conta
+    so quando `__module__` e o proprio modulo; o resto, sem `__module__`, e constante.
     """
-    from formato_sitios import API
+    from formato_sitios import CONSTANTE, FUNCAO
 
-    nomes = _rodar_no_node(tmp_path, 'console.log(JSON.stringify(Object.keys(formato).filter((k) => typeof formato[k] === "function")));', [])
-    assert API <= set(nomes), f"faltam em formato.js: {sorted(API - set(nomes))}"
-    assert API <= {nome for nome in dir(formato) if callable(getattr(formato, nome))}, (
-        f"faltam em formato.py: {sorted(API - set(dir(formato)))}"
+    achados: dict[str, str] = {}
+    for nome in dir(formato):
+        if nome.startswith("_"):
+            continue
+        valor = getattr(formato, nome)
+        procedencia = getattr(valor, "__module__", None)
+        if procedencia is not None and procedencia != formato.__name__:
+            continue  # importado, nao e superficie deste modulo
+        achados[nome] = FUNCAO if callable(valor) else CONSTANTE
+    return achados
+
+
+@sem_node
+def test_as_duas_implementacoes_compartilham_a_mesma_superficie(tmp_path):
+    """A TESTEMUNHA DE EQUIVALENCIA, e ela ALCANCA CONSTANTE -- achado da auditoria da PR do ano.
+
+    ATE `248de9b` ELA COMPARAVA SEIS NOMES DE FUNCAO, POR SUBCONJUNTO. Medido por mutacao: tirar
+    `NUNCA` do lado JavaScript, ou desexportar `agrupamento`, deixava os cinco modulos que leem
+    `formato.js` VERDES -- o unico vermelho vinha de um caso avulso, e nao desta tabela. O nome dela
+    prometia "a mesma API" e o que ela media eram seis nomes de uma API que ja tinha treze. Assercao
+    que nao pode disparar e pior que ausencia, porque e citada como cobertura.
+
+    AGORA SAO TRES PERGUNTAS, e as tres sao sobre a TABELA:
+
+      1. toda entrada de `SUPERFICIE_COMPARTILHADA` existe NOS DOIS lados, com o MESMO tipo;
+      2. a superficie de cada lado e a tabela mais `SO_NUM_RUNTIME`, e nada alem -- particao TOTAL,
+         entao nome novo de um lado so obriga uma decisao em vez de entrar calado;
+      3. toda CONSTANTE da tabela tem o mesmo VALOR nos dois runtimes.
+
+    Motivo esperado, se falhar: um nome nasceu ou sumiu de um dos lados, mudou de tipo, ou uma
+    constante divergiu de valor. O `camelCase` tambem reprova aqui, que era o motivo original.
+    """
+    from formato_sitios import API, CONSTANTE, FUNCAO, SO_NUM_RUNTIME, SUPERFICIE_COMPARTILHADA
+
+    do_js = dict(_rodar_no_node(
+        tmp_path,
+        'console.log(JSON.stringify(Object.keys(formato).map((k) => '
+        '[k, typeof formato[k] === "function" ? "funcao" : "constante"])));',
+        []))
+    do_py = _superficie_do_python()
+
+    # 1. A TABELA EXISTE NOS DOIS, com o mesmo tipo.
+    for nome, tipo in sorted(SUPERFICIE_COMPARTILHADA.items()):
+        assert do_js.get(nome) == tipo, (
+            f"`{nome}` esta declarado como {tipo} e o lado JavaScript entrega {do_js.get(nome)!r}"
+        )
+        assert do_py.get(nome) == tipo, (
+            f"`{nome}` esta declarado como {tipo} e o lado Python entrega {do_py.get(nome)!r}"
+        )
+
+    # 2. A PARTICAO DE CADA LADO E TOTAL: tabela + o que e declarado de um lado so, e nada alem.
+    permitido = set(SUPERFICIE_COMPARTILHADA) | set(SO_NUM_RUNTIME)
+    assert set(do_js) - permitido == set(), (
+        f"nome(s) novo(s) so no JavaScript: {sorted(set(do_js) - permitido)}. Declare em "
+        "`SUPERFICIE_COMPARTILHADA` (e crie o gemeo) ou em `SO_NUM_RUNTIME`, com motivo."
     )
-    # E o `convencao`, que os dois tambem expoem, para idioma desconhecido estourar nos dois lados.
-    assert "convencao" in nomes
+    assert set(do_py) - permitido == set(), (
+        f"nome(s) novo(s) so no Python: {sorted(set(do_py) - permitido)}. Mesma decisao."
+    )
+    # E o que esta em `SO_NUM_RUNTIME` existe EM EXATAMENTE UM lado -- senao a declaracao mente.
+    for nome, motivo in sorted(SO_NUM_RUNTIME.items()):
+        assert (nome in do_py) != (nome in do_js), (
+            f"`{nome}` esta declarado como de um runtime so e aparece em "
+            f"{'ambos' if nome in do_py and nome in do_js else 'nenhum'}"
+        )
+        assert len(motivo) > 60, f"{nome}: motivo curto demais"
+    # E `API` continua sendo SUBCONJUNTO da superficie: duas listas que discordam deixam uma sem dono.
+    assert API <= set(SUPERFICIE_COMPARTILHADA)
+
+    # 3. AS CONSTANTES TEM O MESMO VALOR. E aqui que `NUNCA` e `MILHAR` ficam presos pela tabela.
+    constantes = sorted(n for n, t in SUPERFICIE_COMPARTILHADA.items() if t == CONSTANTE)
+    valores_js = _rodar_no_node(
+        tmp_path,
+        'console.log(JSON.stringify(Object.fromEntries(casos.map((k) => [k, formato[k]]))));',
+        constantes)
+    for nome in constantes:
+        esperado = getattr(formato, nome)
+        if nome == "CONVENCOES":
+            esperado = {idioma: dict(modo._asdict()) for idioma, modo in esperado.items()}
+        elif isinstance(esperado, tuple):
+            esperado = list(esperado)
+        assert valores_js[nome] == esperado, (
+            f"a constante `{nome}` divergiu entre os runtimes: js {valores_js[nome]!r}, python "
+            f"{esperado!r}"
+        )
+
+
+@sem_node
+def test_os_tres_estados_de_milhar_sao_distintos_e_concordam_nos_dois_runtimes(tmp_path):
+    """A NAO-DEGENERESCENCIA da tabela, e ela fecha o terceiro eixo da bateria.
+
+    As duas perguntas de cima comparam os dois lados. Elas NAO pegariam um colapso SIMETRICO: se
+    alguem fizesse `NUNCA` valer `false` nos DOIS runtimes, os dois continuariam concordando -- e os
+    dois estariam errados juntos. Entao a tabela tambem afirma que os tres estados sao MUTUAMENTE
+    DISTINTOS de cada lado, e que a porta responde diferente para `False` e para `NUNCA` num idioma que
+    agrupa sempre.
+
+    A comparacao e sobre o PRODUTO CARTESIANO tres estados x dois idiomas, nos dois motores: seis
+    respostas de cada lado, comparadas por igualdade.
+
+    Motivo esperado, se falhar: alguem colapsou dois dos tres estados (nos dois lados ou em um), ou a
+    porta de um dos runtimes parou de ler a convencao do idioma.
+    """
+    from formato_sitios import MILHAR_ESPERADO
+
+    assert list(formato.MILHAR) == MILHAR_ESPERADO, (
+        f"os tres estados de `milhar` mudaram: {formato.MILHAR}"
+    )
+    # DISTINTOS, dos dois lados. `True`/`False`/`"nunca"` nao podem colapsar nem por valor nem por tipo.
+    distintos_js = _rodar_no_node(
+        tmp_path,
+        'const m = formato.MILHAR;\n'
+        'console.log(JSON.stringify([new Set(m.map((x) => `${typeof x}:${x}`)).size, m.length]));',
+        [])
+    assert distintos_js == [3, 3], (
+        f"o lado JavaScript nao tem tres estados distintos: {distintos_js}"
+    )
+    assert len({f"{type(x).__name__}:{x}" for x in formato.MILHAR}) == len(formato.MILHAR) == 3, (
+        f"o lado Python nao tem tres estados distintos: {formato.MILHAR}"
+    )
+    # E A PORTA CONCORDA no produto cartesiano, afirmada por VALOR e nao por tipo.
+    casos = [{"m": m, "i": idioma} for m in MILHAR_ESPERADO for idioma in sorted(formato.CONVENCOES)]
+    js = _rodar_no_node(
+        tmp_path,
+        'console.log(JSON.stringify(casos.map((c) => '
+        'formato.agrupamento(c.m, formato.convencao(c.i)))));',
+        casos)
+    py = [formato.agrupamento(c["m"], formato.CONVENCOES[c["i"]]) for c in casos]
+    assert js == py, f"a porta divergiu entre os runtimes: js {js}, python {py}"
+    # E A RESPOSTA DISCRIMINA: num idioma que agrupa sempre, `False` e `NUNCA` dao respostas OPOSTAS.
+    agrupa = next(i for i, m in formato.CONVENCOES.items() if m.agrupa_sempre)
+    assert formato.agrupamento(False, formato.CONVENCOES[agrupa]) is True
+    assert formato.agrupamento(formato.NUNCA, formato.CONVENCOES[agrupa]) is False
+    assert js[casos.index({"m": False, "i": agrupa})] is True
+    assert js[casos.index({"m": formato.NUNCA, "i": agrupa})] is False
 
 
 @sem_node

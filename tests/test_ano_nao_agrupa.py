@@ -566,6 +566,101 @@ def test_a_forma_antiga_do_ano_e_a_de_d7c797c_lida_do_git():
     )
 
 
+def _versao_gravada_em(commit: str) -> int:
+    """A `BUSINESS_VERSION` que um commit nomeado gravou, lida do BLOB -- nunca derivada da de hoje.
+
+    UMA FONTE PARA OS DOIS CONSUMIDORES: o pino do aumento e a CENA do gravado velho. A primeira versao
+    deste modulo tinha o pino lendo o blob e a cena fazendo `BUSINESS_VERSION - 1`, e foi assim que a
+    auditoria da PR do ano achou o defeito que esta funcao fecha: aritmetica sobre a constante VIVA e
+    relativa, entao ela acompanha qualquer valor que a constante assuma e a cena nunca para de valer.
+    Com a leitura da origem, a cena reproduz o que `d7c797c` REALMENTE gravava.
+
+    Levanta se a linha nao for unica: leitura ambigua de ancora e pior que ancora ausente.
+    """
+    import subprocess
+
+    fonte = subprocess.run(
+        ["git", "show", f"{commit}:src/safe_analytics/negocio.py"],
+        capture_output=True, text=True, check=True, cwd=RAIZ, encoding="utf-8").stdout
+    achadas = [linha for linha in fonte.splitlines() if linha.startswith("BUSINESS_VERSION = ")]
+    if len(achadas) != 1:
+        raise AssertionError(
+            f"{commit} tem {len(achadas)} linha(s) `BUSINESS_VERSION = `; a leitura da ancora ficou "
+            "ambigua e o pino perderia a referencia"
+        )
+    return int(achadas[0].split("=")[1].strip())
+
+
+# A FORMA RELATIVA, PROIBIDA NESTE ARQUIVO E VARRIDA POR DERIVACAO.
+#
+# ACHADO DA AUDITORIA, rodada 1: a PR que consertou um pino relativo ESCREVEU OUTRO DA MESMA FORMA, no
+# arquivo que ela acrescentou. E a sub-classe de sempre -- o conserto arruma a copia que o achado citou
+# e deixa as irmas --, e por isso a proibicao nao e um comentario: ela e uma varredura sobre o PROPRIO
+# fonte deste modulo, que reprova nomeando a linha.
+#
+# A varredura e SO DESTE ARQUIVO de proposito. Os outros sitios relativos da arvore foram inventariados
+# e NAO sao desta PR: tres estao em arquivo ja mesclado e tres sao tetos derivados, com item proprio
+# aberto para depois. Proibir na arvore inteira aqui seria decidir por eles sem medida.
+FORMA_RELATIVA_PROIBIDA = "BUSINESS_VERSION - 1"
+
+
+def test_nenhum_pino_deste_modulo_e_relativo_a_constante_viva():
+    """A VARREDURA DO PROPRIO ARQUIVO: nenhuma cena daqui faz aritmetica sobre a constante viva.
+
+    Motivo esperado, se falhar: alguem escreveu `BUSINESS_VERSION - 1` numa cena nova deste modulo. O
+    conserto e `_versao_gravada_em(<commit de ancora>)`: valor de cena vem da ORIGEM, e a cena passa a
+    reproduzir o que aquele commit gravava em vez de acompanhar a constante de hoje.
+
+    O CASO MEDE A SI MESMO: a forma proibida APARECE neste arquivo, em prosa, contando o achado -- e a
+    varredura tem de distinguir prosa de codigo. Ela conta ocorrencias em LINHA DE CODIGO (fora de
+    comentario e fora de literal de texto), e o controle positivo abaixo afirma que ela acha a forma
+    quando ela esta mesmo no codigo.
+    """
+    import io
+    import tokenize
+
+    fonte = Path(__file__).read_text(encoding="utf-8")
+
+    alvo = FORMA_RELATIVA_PROIBIDA.split()  # ["BUSINESS_VERSION", "-", "1"]
+
+    def _em_codigo(texto: str) -> list[int]:
+        """As linhas em que a SEQUENCIA de fichas da forma proibida aparece em codigo de verdade.
+
+        Por FICHA e nao por texto: comentario e literal de texto ficam de fora, entao a prosa deste
+        proprio arquivo -- que cita a forma para contar o achado -- nao acusa. E por SEQUENCIA e nao
+        por nome: `BUSINESS_VERSION` sozinho e uso legitimo.
+        """
+        crus = [(f.start[0], f.string) for f in tokenize.generate_tokens(io.StringIO(texto).readline)
+                if f.type not in (tokenize.COMMENT, tokenize.STRING, tokenize.NL, tokenize.NEWLINE,
+                                  tokenize.INDENT, tokenize.DEDENT)]
+        return [crus[i][0] for i in range(len(crus) - len(alvo) + 1)
+                if [t for _l, t in crus[i:i + len(alvo)]] == alvo]
+
+    assert _em_codigo(fonte) == [], (
+        f"a forma relativa `{FORMA_RELATIVA_PROIBIDA}` voltou ao codigo deste modulo, na(s) linha(s) "
+        f"{_em_codigo(fonte)}. Use `_versao_gravada_em(<commit>)`: valor de cena vem da origem."
+    )
+    # CONTROLE POSITIVO: a varredura ACHA a forma quando ela esta no codigo. Sem ele, o zero acima
+    # poderia ser o de uma varredura que nao acha nada -- e e justamente uma varredura cega que deixou
+    # o pino relativo passar.
+    cena = (
+        "import negocio" + chr(10)
+        + f"velho['negocio']['versao'] = negocio.{FORMA_RELATIVA_PROIBIDA}" + chr(10)
+    )
+    assert _em_codigo(cena) == [2], (
+        "a varredura nao acha a forma proibida nem numa cena sintetica que a contem; ela esta cega"
+    )
+    # E ELA NAO ACUSA PROSA: a mesma forma dentro de comentario e de docstring nao e sitio.
+    prosa = (
+        f'"""Esta docstring cita negocio.{FORMA_RELATIVA_PROIBIDA} e nao e sitio nenhum."""\n'
+        f"# E este comentario tambem cita negocio.{FORMA_RELATIVA_PROIBIDA}.\n"
+        "x = 1\n"
+    )
+    assert _em_codigo(prosa) == [], (
+        "a varredura passou a acusar prosa; escrever um comentario novo reprovaria o arquivo"
+    )
+
+
 def test_a_versao_de_negocio_subiu_em_relacao_a_d7c797c():
     """O PINO DO AUMENTO DE VERSAO, e ele existe porque a MUTACAO MOSTROU QUE ELE FALTAVA.
 
@@ -582,17 +677,7 @@ def test_a_versao_de_negocio_subiu_em_relacao_a_d7c797c():
 
     Motivo esperado, se falhar: alguem reverteu o aumento, ou o commit sumiu da arvore (clone raso).
     """
-    import subprocess
-
-    fonte = subprocess.run(
-        ["git", "show", f"{COMMIT_ANTES_DO_CONSERTO}:src/safe_analytics/negocio.py"],
-        capture_output=True, text=True, check=True, cwd=RAIZ, encoding="utf-8").stdout
-    achadas = [linha for linha in fonte.splitlines() if linha.startswith("BUSINESS_VERSION = ")]
-    assert len(achadas) == 1, (
-        f"{COMMIT_ANTES_DO_CONSERTO} tem {len(achadas)} linha(s) `BUSINESS_VERSION = `; a leitura da "
-        "ancora ficou ambigua e o pino perderia a referencia"
-    )
-    antes = int(achadas[0].split("=")[1].strip())
+    antes = _versao_gravada_em(COMMIT_ANTES_DO_CONSERTO)
     assert negocio.BUSINESS_VERSION > antes, (
         f"`BUSINESS_VERSION` e {negocio.BUSINESS_VERSION} e em {COMMIT_ANTES_DO_CONSERTO} era {antes}. "
         "A FORMA do que se grava mudou nesta PR (o ano passou de `milhar` falso para o terceiro "
@@ -648,7 +733,12 @@ def test_a_analise_gravada_antes_do_conserto_ganha_o_ano_certo_ao_regenerar(tmp_
 
         # A CENA: a analise volta a forma de `d7c797c`, e a versao e rebaixada.
         velho = _rebaixar_para_a_forma_antiga(doc)
-        velho["negocio"]["versao"] = negocio.BUSINESS_VERSION - 1
+        # A VERSAO DA CENA VEM DA ORIGEM, e nao de aritmetica sobre a constante viva -- achado da
+        # auditoria, e e o mesmo mecanismo do pino acima. `BUSINESS_VERSION - 1` acompanha qualquer
+        # valor que a constante assuma, entao a cena continuaria "desatualizada" mesmo com o aumento
+        # revertido: ela mediria a regeneracao e nunca o aumento. Com a leitura do blob, a cena
+        # reproduz o que `d7c797c` gravava de verdade.
+        velho["negocio"]["versao"] = _versao_gravada_em(COMMIT_ANTES_DO_CONSERTO)
         service._save(velho)
         rebaixadas = _folhas_de_ano(service._load(analise))
         assert len(rebaixadas) == FOLHAS_DE_ANO_NO_COFRE and \
