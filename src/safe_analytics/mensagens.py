@@ -45,6 +45,7 @@ os vetores que TEM de falhar o parse. Gramatica "igual" conferida a olho nao e g
 
 from __future__ import annotations
 
+import hashlib
 import json
 import operator
 import re
@@ -67,11 +68,46 @@ CAMPO_DO_IDIOMA = "idioma"
 
 
 class Catalogo(NamedTuple):
-    """Um catalogo lido do disco: as mensagens e o que ainda falta, por superficie."""
+    """Um catalogo lido do disco: as mensagens, o que ainda falta e o carimbo da revisao humana."""
 
     idioma: str
     mensagens: dict[str, str]
     pendentes: dict[str, list[str]]
+    # O CARIMBO DA REVISAO HUMANA, e ele e VAZIO para quem nao precisa de uma. O `pt-BR` nasceu com o
+    # produto e nao e traducao: nao ha o que um revisor aprovar nele. O `en-US` e traducao, e o dono
+    # leu frase a frase antes de ela virar entregavel -- veja `CHAVE_DA_REVISAO`.
+    revisao: dict = {}
+
+
+# ------------------------------------------------------------------------------------------------
+# O CARIMBO DA REVISAO HUMANA, e por que ele e um DIGESTO e nao um "sim".
+#
+# A traducao do resumo executivo nao pode ser aceita por "parece certo": frase certa de gramatica e
+# torta de estatistica passa em todo teste que este repositorio tem. Entao o dono le frase a frase, e
+# o que fica registrado nao e a aprovacao -- e A FORMA EXATA que ele aprovou, por `sha256` do bloco de
+# mensagens serializado canonicamente.
+#
+# E ISSO E O QUE RESPONDE A CONDICAO QUE ELE POS ("conforme o uso podemos voltar e alterar algo se
+# necessario"): qualquer edicao posterior numa frase muda o digesto, o caso de aprovacao fica VERMELHO
+# e a revisao REABRE sozinha. Ninguem precisa lembrar de reabrir; nao da para "corrigir uma virgula
+# depois do OK" sem que apareca.
+#
+# A SERIALIZACAO E CANONICA e mora AQUI, e nao no teste nem no construtor: duas definicoes de
+# "canonico" divergiriam em silencio e o digesto deixaria de significar o que promete. Chaves
+# ordenadas, sem espaco, sem escapar nao-ASCII -- as tres escolhas importam, porque qualquer uma
+# delas mudada muda o digesto de um catalogo que nao mudou de texto.
+# ------------------------------------------------------------------------------------------------
+
+CHAVE_DA_REVISAO = "revisao"
+APROVADO = "aprovado"
+EM_REVISAO = "em_revisao"
+
+
+def digesto_das_mensagens(mensagens_do_catalogo: dict[str, str]) -> str:
+    """O `sha256` do bloco de mensagens, serializado canonicamente. A FONTE UNICA da forma."""
+    canonico = json.dumps(mensagens_do_catalogo, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"))
+    return hashlib.sha256(canonico.encode("utf-8")).hexdigest()
 
 
 def _carregar() -> dict[str, Catalogo]:
@@ -82,7 +118,8 @@ def _carregar() -> dict[str, Catalogo]:
         idioma = dados["idioma"]
         if idioma != arquivo.stem:
             raise ValueError(f"Catálogo {arquivo.name} declara o idioma {idioma!r}.")
-        achados[idioma] = Catalogo(idioma, dict(dados["mensagens"]), dict(dados["pendentes"]))
+        achados[idioma] = Catalogo(idioma, dict(dados["mensagens"]), dict(dados["pendentes"]),
+                                   dict(dados.get(CHAVE_DA_REVISAO) or {}))
     return achados
 
 
@@ -260,7 +297,9 @@ def _analisar_chave(texto: str, pos: int) -> tuple[object, int]:
         raise ErroDeGramatica(f"falta o ramo 'other' em {texto!r}")
     if palavra == "plural" and set(ramos) - {"one", "other"}:
         raise ErroDeGramatica(
-            f"plural em pt-BR tem só 'one' e 'other' (a regra do projeto, não a do CLDR): {texto!r}"
+            f"plural neste projeto tem só 'one' e 'other' (a regra do projeto, não a do CLDR): "
+            f"{texto!r}. Idioma que precise de 'few', 'many' ou 'zero' reprova AQUI, na leitura do "
+            "catálogo, e não na escolha do ramo -- veja `REGRAS_DE_PLURAL`."
         )
     return (_Plural(nome, ramos) if palavra == "plural" else _Selecao(nome, ramos)), pos
 
@@ -273,13 +312,61 @@ def analisar(texto: str) -> list:
     return nos
 
 
-def _plural_pt_br(valor) -> str:
-    """A regra do PROJETO, nao a do CLDR: `one` so quando o valor e exatamente 1.
+class RegraDePlural(NamedTuple):
+    """Quais valores caem no ramo `one`. COMPORTAMENTO, nunca texto -- como `rotulos.Gramatica`."""
 
-    O CLDR trata `0` e `1` como `one` em pt-BR. O produto de hoje escreve "0 itens" e "1 item", e
-    esta PR nao muda portugues: a regra aqui reproduz o `if n == 1` que o repositorio ja tinha.
+    # O conjunto e DADO e nao codigo de proposito: a diferenca entre as regras que cabem nos dois
+    # ramos que o parser aceita e exatamente QUAIS valores sao `one`. `fr-FR`, por exemplo, poe `0`
+    # e `1` no `one`; `pt-BR` e `en-US` poem so `1`.
+    valores_de_one: frozenset
+
+
+# A REGRA DE PLURAL, POR IDIOMA. Tabela de modulo, como `formato.CONVENCOES` e `rotulos.GRAMATICAS`.
+#
+# POR QUE ELA EXISTE, ja que as duas entradas sao IGUAIS. A regra do projeto (`one` so quando o valor
+# e exatamente 1) COINCIDE com a do ingles, entao nenhuma frase muda e nenhum golden se regrava --
+# medido, e e por isso que `en-US` entra aqui com o mesmo conjunto. O que esta tabela conserta nao e
+# comportamento, e SILENCIO: ate ela, o ramo de plural era escolhido por uma funcao chamada
+# `_plural_pt_br` que `_render` chamava INCONDICIONALMENTE, ignorando o `idioma` que ela ja recebia
+# e usava dois ramos acima para `formato.inteiro(..., idioma=idioma)`. Nada dizia que o ramo de
+# plural nao depende do idioma, e o proximo idioma cuja regra fosse diferente receberia ramificacao
+# portuguesa CALADO -- a classe de defeito que esta serie acabou de pagar caro em `rotulos.py`.
+#
+# O QUE FICA LOUD E O QUE FICARIA CALADO, medido nos dois runtimes:
+#
+#   - idioma que precisa de MAIS ramos (`ru`, `pl`, `ar`, com `few`/`many`/`zero`) nao chega aqui: o
+#     parser RECUSA o ramo na leitura do catalogo, nos dois runtimes, e a recusa tem canario proprio
+#     nos vetores ("plural com ramo few"). Esse caso ja era alto antes desta tabela.
+#   - idioma com os MESMOS dois ramos e FRONTEIRA diferente (`fr-FR`, que escreve `one` para `0` e
+#     para `1`) e o unico que ficaria em silencio, porque o parser aceita o catalogo inteiro e so a
+#     escolha do ramo erra. E ele que esta tabela pega, e o pino de `IDIOMAS_COM_REGRA_DE_PLURAL`
+#     contra `IDIOMAS_DISPONIVEIS` e quem o pega.
+REGRAS_DE_PLURAL = {
+    "pt-BR": RegraDePlural(valores_de_one=frozenset({1})),
+    "en-US": RegraDePlural(valores_de_one=frozenset({1})),
+}
+
+# OS IDIOMAS COM REGRA DE PLURAL, PINADOS POR IGUALDADE no inventario. Mesma forma de
+# `rotulos.IDIOMAS_COM_GRAMATICA`, e pelo mesmo motivo: a queda de `regra_de_plural()` e SILENCIOSA
+# de proposito (o pseudo-idioma `xx` dos testes vive dela), entao o conjunto e pinado para que idioma
+# de VERDADE sem regra fique vermelho enquanto o pseudo-idioma continua caindo por desenho.
+IDIOMAS_COM_REGRA_DE_PLURAL = frozenset(REGRAS_DE_PLURAL)
+
+
+def regra_de_plural(idioma: str = IDIOMA_PADRAO) -> RegraDePlural:
+    """A regra de plural de um idioma. Idioma sem regra cai no portugues -- e isso e declarado.
+
+    A queda existe para o PSEUDO-IDIOMA dos testes, que mede TEXTO e nao gramatica: sem ela, `xx`
+    tomaria um caminho de escolha de ramo que nenhum idioma do produto toma. Para idioma de VERDADE
+    a queda e proibida, e quem a proibe e o pino de `IDIOMAS_COM_REGRA_DE_PLURAL` contra
+    `IDIOMAS_DISPONIVEIS`.
     """
-    return "one" if valor == 1 else "other"
+    return REGRAS_DE_PLURAL.get(idioma, REGRAS_DE_PLURAL[IDIOMA_PADRAO])
+
+
+def _ramo_de_plural(valor, idioma: str) -> str:
+    """O ramo de plural de um valor NESTE idioma. Antes desta funcao, o idioma nao era consultado."""
+    return "one" if valor in regra_de_plural(idioma).valores_de_one else "other"
 
 
 def _render(nos: list, args: dict, idioma: str, chave: str) -> str:
@@ -295,7 +382,7 @@ def _render(nos: list, args: dict, idioma: str, chave: str) -> str:
             bruto = args.get(no.nome)
             if not isinstance(bruto, (int, float)) or isinstance(bruto, bool):
                 raise ValueError(f"{chave}: o argumento {no.nome!r} de plural tem de ser número")
-            ramo = _plural_pt_br(bruto)
+            ramo = _ramo_de_plural(bruto, idioma)
             partes.append(_render(no.ramos.get(ramo) or no.ramos["other"], args, idioma, chave))
         elif isinstance(no, _Selecao):
             codigo = str(_valor(no.nome, args, chave))

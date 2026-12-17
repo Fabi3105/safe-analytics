@@ -48,16 +48,21 @@ RAIZ = Path(__file__).resolve().parents[1]
 # (`resumo.nota`, `resumo.hash_da_fonte`, o cabecalho do ramo `resumo=True`) estava preso por nada ou
 # por substring: medido, trocar `resumo.nota` por outro paragrafo com outro sentido, MANTENDO a
 # substring "relatório completo", passava em 157 casos.
-ENTREGAVEIS = tuple(f"{base.nome}-{documento}.{formato_}"
-                    for base in golden.BASES
-                    for documento in base.documentos
-                    for formato_ in ("docx", "pdf"))
+# A ENUMERACAO MORA EM `golden_documentos`, e nao aqui, desde a PR C: ela passou a depender tambem do
+# IDIOMA, e o gerador e o comparador tem de montar o nome do arquivo pela MESMA regra. Dois lugares
+# montando `"{base}-{documento}.{formato}"` por f-string divergiriam no dia do sufixo, e a comparacao
+# passaria a ler o arquivo portugues achando que le o ingles.
+ENTREGAVEIS = golden.entregaveis_do_golden()
 
 # Quantos resumos o golden prende, pinado por IGUALDADE e nao por piso. Entregavel de resumo some do
 # golden sem nada ficar vermelho se este numero nao existir: `documentos` e dado da base, e tirar
 # `"resumo"` de uma delas encolheria `ENTREGAVEIS` em silencio -- que foi exatamente como o resumo
 # ficou de fora por dois passos.
-RESUMOS_NO_GOLDEN = 12
+#
+# VINTE E QUATRO NA PR C, e o numero nao e "12 + 12": ele e `len(BASES) x len(IDIOMAS_DO_GOLDEN) x 2
+# formatos` = 6 x 2 x 2, remedido pelo caso sobre esta arvore. Idioma novo o move sozinho, e e por
+# isso que o caso compara contra a enumeracao derivada e nao contra uma soma escrita aqui.
+RESUMOS_NO_GOLDEN = 24
 
 # ------------------------------------------------------------------------------------------------
 # PISO 1: contagem minima de nos, por entregavel.
@@ -90,6 +95,24 @@ PISOS = {
     "nivel-resumo.docx": 25, "nivel-resumo.pdf": 45,
 }
 
+# OS PISOS DOS TRADUZIDOS SAO OS DO IRMAO NO IDIOMA PADRAO, e isso e DERIVACAO e nao preguica: medido
+# nesta arvore, o resumo ingles tem EXATAMENTE a mesma contagem de itens que o portugues em cada base
+# e cada formato -- a traducao nao acrescentou nem perdeu um no de texto. Escrever doze numeros a mao
+# seria escrever doze vezes o mesmo numero com doze chances de errar, e o que importa (que as duas
+# contagens sao iguais) nao ficaria afirmado em lugar nenhum.
+#
+# QUEM AFIRMA A IGUALDADE E UM CASO PROPRIO (`test_a_contagem_de_itens_e_a_mesma_nos_dois_idiomas`),
+# e nao este comentario: o piso mede COLAPSO da leitura, a igualdade mede a traducao. Sem o caso, o
+# piso derivado passaria igual com o ingles tendo metade dos itens.
+PISOS.update({
+    nome_traduzido: PISOS[f"{base.nome}-{documento}.{formato_}"]
+    for base in golden.BASES
+    for documento in base.documentos if documento in golden.DOCUMENTOS_TRADUZIDOS
+    for formato_ in ("docx", "pdf")
+    for idioma in golden.IDIOMAS_DO_GOLDEN if idioma != golden.mensagens.IDIOMA_PADRAO
+    for nome_traduzido in [golden.nome_do_entregavel(base.nome, documento, formato_, idioma)]
+})
+
 # ------------------------------------------------------------------------------------------------
 # PISOS 2, 3 e 4: celula de tabela, cabecalho e rodape, por entregavel.
 #
@@ -106,14 +129,58 @@ PISOS = {
 #     leia so `word/document.xml` passaria verde com a assinatura e o tema do rodape
 #     (`report._save_docx`) inteiramente trocados. No PDF ele e desenhado por `on_page`.
 # ------------------------------------------------------------------------------------------------
-CELULA_DE_TABELA = {"relatorio": "Meses recentes", "dossie": "Aptidão dos dados",
-                    "resumo": "Meses recentes"}
+# POR DOCUMENTO **E IDIOMA** DESDE A PR C. As ancoras sao texto entregue, e texto entregue muda de
+# idioma: uma ancora so, em portugues, cobrada no entregavel ingles, ficaria vermelha por traducao e
+# nao por cegueira do extrator -- e quem viesse depois afrouxaria a ancora em vez de consertar nada.
+#
+# A CHAVE E `(documento, idioma)` e o acesso e por funcao, para que documento ou idioma novo reprove
+# com "ancora nao declarada" em vez de cair num `.get` silencioso.
+CELULA_DE_TABELA = {
+    ("relatorio", "pt-BR"): "Meses recentes", ("dossie", "pt-BR"): "Aptidão dos dados",
+    ("resumo", "pt-BR"): "Meses recentes", ("resumo", "en-US"): "Recent months",
+}
 # O cabecalho do resumo e o MESMO bloco de capa do relatorio ("Relatório de Análise de Dados",
 # desenhado por `on_cover` fora do fluxo da historia) -- e nao a secao "Resumo executivo", que e titulo
 # dentro do fluxo e nao mediria a regiao que esta ancora existe para medir.
-CABECALHO = {"relatorio": "Relatório de Análise de Dados", "dossie": "Dossiê de Auditoria",
-             "resumo": "Relatório de Análise de Dados"}
-RODAPE = "Gerado com Safe Analytics"
+CABECALHO = {
+    ("relatorio", "pt-BR"): "Relatório de Análise de Dados",
+    ("dossie", "pt-BR"): "Dossiê de Auditoria",
+    ("resumo", "pt-BR"): "Relatório de Análise de Dados",
+    # O TEMA PADRAO RESOLVE POR IDIOMA desde a PR D (`report._texto_do_tema`): o titulo da capa do
+    # resumo ingles e `resumo.tema.titulo` do catalogo aprovado pelo dono. Sem a PR D, este golden
+    # teria nascido com capa em portugues dentro de um documento em ingles.
+    ("resumo", "en-US"): "Data Analysis Report",
+}
+RODAPE = {
+    "pt-BR": "Gerado com Safe Analytics",
+    # `marca.assinatura` em ingles, com `brand.NAME` interpolado -- tambem da PR D.
+    "en-US": "Generated with Safe Analytics",
+}
+
+
+def ancora(tabela: dict, documento: str, idioma: str) -> str:
+    """A ancora deste documento neste idioma. Par nao declarado REPROVA, em vez de cair no padrao."""
+    assert (documento, idioma) in tabela, (
+        f"nao ha ancora declarada para ({documento!r}, {idioma!r}). Documento ou idioma novo entra "
+        f"com ancora propria: sem ela, a comparacao perderia a regiao que a ancora existe para medir."
+    )
+    return tabela[(documento, idioma)]
+
+
+def partes_do_nome(nome: str) -> tuple[str, str, str]:
+    """`(base, documento, idioma)` lidos do nome do entregavel, pela regra de `golden`.
+
+    Lida pela MESMA regra que monta, e nao por um `split` escrito aqui: o sufixo de idioma e dado de
+    `golden.sufixo_do_idioma`, e dois lugares interpretando o nome divergiriam no dia do idioma novo.
+    """
+    miolo = nome.rsplit(".", 1)[0]
+    for idioma in golden.IDIOMAS_DO_GOLDEN:
+        sufixo = golden.sufixo_do_idioma(idioma)
+        if sufixo and miolo.endswith(sufixo):
+            base, documento = miolo[: -len(sufixo)].split("-", 1)
+            return base, documento, idioma
+    base, documento = miolo.split("-", 1)
+    return base, documento, golden.mensagens.IDIOMA_PADRAO
 
 # O RESUMO NAO TEM ANCORA DE TABELA UNIFORME, e isso e medida e nao concessao: so o resumo de uma
 # analise COM indicador imprime a tabela de indicadores. Medido nos cinco resumos `.docx` desta
@@ -222,35 +289,101 @@ def test_piso_de_nos(entregues, nome):
     )
 
 
+# A DIFERENCA DE CONTAGEM ENTRE OS DOIS IDIOMAS, POR ENTREGAVEL, pinada por IGUALDADE. Medida, e nao
+# tolerada: no Word ela e ZERO nas seis bases, e no PDF ela e zero em quatro e UM em duas.
+#
+# O MOTIVO DA DIFERENCA E O QUEBRA-LINHA DO PDF, e e por isso que ela so aparece la. O `.docx` guarda
+# o paragrafo inteiro num no de texto, entao traduzir nao muda a contagem; o PDF e paginado por
+# `reportlab`, que quebra a linha pela largura -- e uma frase inglesa mais longa que a portuguesa
+# ocupa uma linha a mais. Medido: a frase que transborda e `resumo.nota`, cujo ingles ("This is the
+# executive summary. The full report, with every result, the data quality, the analyst's decisions and
+# the queries for checking, is with the analyst in charge.") e mais longo que o portugues.
+#
+# POR QUE PINAR EM VEZ DE SO AFIRMAR ZERO NO WORD: a diferenca de um no PDF e informacao -- ela diz
+# QUAIS bases tem frase inglesa que transborda. Se ela virar dois, ou aparecer numa terceira base, o
+# texto ingles cresceu, e isso e noticia para quem revisa, nao ruido para tolerar.
+DELTA_DE_ITENS_POR_IDIOMA = {
+    "categorias-resumo-en.docx": 0, "categorias-resumo-en.pdf": 0,
+    "negocio-resumo-en.docx": 0, "negocio-resumo-en.pdf": 0,
+    "nivel-resumo-en.docx": 0, "nivel-resumo-en.pdf": 0,
+    "pequena-resumo-en.docx": 0, "pequena-resumo-en.pdf": 0,
+    "qualidade-resumo-en.docx": 0, "qualidade-resumo-en.pdf": 1,
+    "vendas-resumo-en.docx": 0, "vendas-resumo-en.pdf": 1,
+}
+
+
+def test_a_contagem_de_itens_por_idioma_e_pinada_por_igualdade(entregues):
+    """QUANTO O DOCUMENTO TRADUZIDO CRESCE EM ITENS, por entregavel -- e no Word isso e ZERO.
+
+    E a prova que o piso NAO da. Piso mede colapso da leitura; esta medida mede a TRADUCAO: um resumo
+    ingles com metade dos itens passaria em todo piso e seria um documento pela metade. Como as duas
+    analises usam a MESMA base sintetica e o MESMO nome de analise, qualquer diferenca de contagem so
+    pode vir do texto ou da quebra de linha do PDF -- e as duas estao declaradas em
+    `DELTA_DE_ITENS_POR_IDIOMA`, com o `.docx` em zero nas seis bases.
+
+    Motivo esperado, se falhar: uma frase inglesa cresceu e passou a transbordar mais uma linha no
+    PDF (delta sobe), ou uma secao deixou de renderizar em ingles (delta desce, e ai e defeito).
+    Chave do catalogo que caia para o portugues NAO aparece aqui: a contagem pode ate bater, e e por
+    isso que o anti-vazamento de portugues e instrumento separado.
+    """
+    arquivos, _ = entregues
+    padrao = golden.mensagens.IDIOMA_PADRAO
+    medido = {}
+    for nome in ENTREGAVEIS:
+        base, documento, idioma = partes_do_nome(nome)
+        if idioma == padrao:
+            continue
+        irmao = golden.nome_do_entregavel(base, documento, nome.rsplit(".", 1)[1], padrao)
+        medido[nome] = (len(golden.sequencia(nome, arquivos[nome]))
+                        - len(golden.sequencia(irmao, arquivos[irmao])))
+    assert medido == DELTA_DE_ITENS_POR_IDIOMA, (
+        "a diferenca de contagem entre os idiomas mudou (medido x declarado): "
+        + ", ".join(f"{n}: medido {m}, declarado {DELTA_DE_ITENS_POR_IDIOMA.get(n)}"
+                    for n, m in sorted(medido.items()) if m != DELTA_DE_ITENS_POR_IDIOMA.get(n))
+    )
+    # E A NAO-VACUIDADE: o caso tem de ter comparado os doze traduzidos, e nao zero.
+    assert len(medido) == RESUMOS_NO_GOLDEN - len(golden.BASES) * 2, (
+        f"o caso comparou {len(medido)} entregavel(is) traduzido(s); com zero, a igualdade acima "
+        "seria verdade trivial"
+    )
+    # E NO WORD A DIFERENCA E ZERO NAS SEIS, afirmado a parte: e la que a contagem nao depende de
+    # largura de linha, entao qualquer diferenca seria texto faltando ou sobrando.
+    no_word = {n: d for n, d in medido.items() if n.endswith(".docx")}
+    assert no_word and set(no_word.values()) == {0}, f"diferenca no Word: {no_word}"
+
+
 @pytest.mark.parametrize("nome", ENTREGAVEIS)
 def test_pisos_da_celula_de_tabela_do_cabecalho_e_do_rodape(entregues, nome):
     """PISOS 2, 3 e 4: as tres regioes que somem inteiras quando o extrator perde uma delas."""
     arquivos, _ = entregues
-    documento = next(tipo for tipo in ("dossie", "resumo", "relatorio") if tipo in nome)
+    base, documento, idioma = partes_do_nome(nome)
     itens = golden.sequencia(nome, arquivos[nome])
     inteiro = "\n".join(itens)
+    celula = ancora(CELULA_DE_TABELA, documento, idioma)
+    cabecalho = ancora(CABECALHO, documento, idioma)
+    rodape = RODAPE[idioma]
 
     # O resumo de uma analise sem indicador nao tem tabela nenhuma: a ancora e cobrada so onde a
     # tabela existe, e o conjunto onde ela existe e conferido por igualdade logo abaixo.
-    tem_tabela = documento != "resumo" or nome.split("-")[0] in RESUMOS_COM_TABELA
-    assert not tem_tabela or CELULA_DE_TABELA[documento] in inteiro, (
-        f"{nome}: a ancora de celula de tabela {CELULA_DE_TABELA[documento]!r} sumiu. O extrator "
+    tem_tabela = documento != "resumo" or base in RESUMOS_COM_TABELA
+    assert not tem_tabela or celula in inteiro, (
+        f"{nome}: a ancora de celula de tabela {celula!r} sumiu. O extrator "
         "parou de ler tabela, e o documento e quase todo tabela."
     )
-    assert CABECALHO[documento] in inteiro, (
-        f"{nome}: a ancora de cabecalho {CABECALHO[documento]!r} sumiu. No PDF o cabecalho e "
+    assert cabecalho in inteiro, (
+        f"{nome}: a ancora de cabecalho {cabecalho!r} sumiu. No PDF o cabecalho e "
         "desenhado fora do fluxo da historia, e some sem levar o resto junto."
     )
-    assert RODAPE in inteiro, (
-        f"{nome}: a ancora de rodape {RODAPE!r} sumiu. No Word o rodape vive numa PARTE separada do "
+    assert rodape in inteiro, (
+        f"{nome}: a ancora de rodape {rodape!r} sumiu. No Word o rodape vive numa PARTE separada do "
         "pacote (word/footer1.xml); extrator que leia so o corpo passa verde com o rodape trocado."
     )
     if nome.endswith(".docx") and tem_tabela:
         # E no Word a ancora de tabela tem de estar DENTRO de uma tabela, nao so no documento.
-        assert CELULA_DE_TABELA[documento] in golden.nos_de_tabela_do_docx(arquivos[nome])
+        assert celula in golden.nos_de_tabela_do_docx(arquivos[nome])
         # E a de rodape tem de vir da PARTE do rodape, nao do corpo.
         do_rodape = [item for item in itens if item.startswith("word/footer")]
-        assert do_rodape and any(RODAPE in item for item in do_rodape), (
+        assert do_rodape and any(rodape in item for item in do_rodape), (
             f"{nome}: o rodape nao veio de word/footer*.xml. Se o extrator parou de abrir essa parte, "
             "trocar a assinatura do rodape nao reprovaria nada."
         )
@@ -274,7 +407,7 @@ def test_toda_parte_que_rende_texto_tem_ancora_declarada(entregues, nome):
     com_texto = {parte for parte, _ in nos}
     assert set(partes) >= com_texto, "ha parte rendendo texto que nem esta na lista das comparadas"
 
-    ancoras = (*CABECALHO.values(), *CELULA_DE_TABELA.values(), RODAPE)
+    ancoras = (*CABECALHO.values(), *CELULA_DE_TABELA.values(), *RODAPE.values())
     ancoradas = {parte for parte, texto in nos if any(ancora in texto for ancora in ancoras)}
     sem_ancora = sorted(com_texto - ancoradas)
     assert not sem_ancora, (
@@ -295,21 +428,38 @@ def test_o_golden_prende_o_resumo_executivo_e_o_numero_e_exato(entregues):
     o golden poderia prender dez resumos que nao contivessem nenhuma das duas frases descobertas.
     """
     arquivos, _ = entregues
-    resumos = [nome for nome in ENTREGAVEIS if "-resumo." in nome]
+    # O FILTRO E PELA REGRA QUE MONTA O NOME, e nao por `"-resumo." in nome`: com o sufixo de
+    # idioma, `vendas-resumo-en.pdf` nao contem `-resumo.` e os doze traduzidos saiam da conta em
+    # silencio -- exatamente o jeito como o resumo ja ficou fora do golden por dois passos.
+    resumos = [nome for nome in ENTREGAVEIS if partes_do_nome(nome)[1] == "resumo"]
     assert len(resumos) == RESUMOS_NO_GOLDEN, (
         f"o golden prende {len(resumos)} resumo(s) e o numero declarado e {RESUMOS_NO_GOLDEN}. "
         "Atualize o numero no mesmo commit, e diga no corpo da PR o que entrou ou saiu."
     )
+    # AS DUAS FRASES SAO COBRADAS NO IDIOMA DO ENTREGAVEL, e saem do CATALOGO em vez de serem
+    # literais: cobrar "Hash da fonte: " no resumo ingles ficaria vermelho por TRADUCAO, e escrever
+    # "Source hash: " ao lado seria o golden conferindo um literal contra outro literal. O que se
+    # compara e o pedaco de cada frase que NAO depende do dado.
     for nome in resumos:
+        _, _, idioma = partes_do_nome(nome)
         inteiro = "\n".join(golden.sequencia(nome, arquivos[nome]))
-        assert "Hash da fonte: " in inteiro, (
-            f"{nome}: o paragrafo `resumo.hash_da_fonte` nao esta no entregavel comparado. Ele era o "
-            "unico texto do produto preso por NADA, e e por ele que este caso existe."
+        do_idioma = golden.mensagens.CATALOGOS[idioma].mensagens
+        do_hash = do_idioma["resumo.hash_da_fonte"].split("{")[0]
+        assert do_hash and do_hash in inteiro, (
+            f"{nome}: o paragrafo `resumo.hash_da_fonte` ({do_hash!r}) nao esta no entregavel "
+            "comparado. Ele era o unico texto do produto preso por NADA, e e por ele que este caso "
+            "existe."
         )
-        assert "O relatório completo" in inteiro, (
-            f"{nome}: o paragrafo `resumo.nota` nao esta no entregavel comparado. Era o texto preso so "
-            "pela substring 'relatório completo' em test_jornada -- reescreve-lo mantendo a substring "
-            "passava em 157 casos."
+        # De `resumo.nota` compara-se a SEGUNDA sentenca, e nao a primeira: o comeco dela ("Este e o
+        # resumo executivo.") repete o titulo da secao, entao prende-lo nao distinguiria a nota do
+        # titulo. A segunda sentenca e a que `test_jornada` prendia por substring, e e dela que a
+        # frase inteira podia fugir mantendo a substring.
+        nota = do_idioma["resumo.nota"]
+        pedaco = nota.split(". ", 1)[1].split(",", 1)[0] if ". " in nota else nota
+        assert pedaco and pedaco in inteiro, (
+            f"{nome}: o paragrafo `resumo.nota` ({pedaco!r}) nao esta no entregavel comparado. Era o "
+            "texto preso so por substring em test_jornada -- reescreve-lo mantendo a substring passava "
+            "em 157 casos."
         )
 
 
@@ -322,10 +472,26 @@ def test_o_conjunto_de_resumos_com_tabela_e_exato(entregues):
     entao sem esta igualdade ela poderia sumir de todos com as outras guardas verdes.
     """
     arquivos, _ = entregues
-    com_tabela = tuple(sorted({
-        nome.split("-")[0] for nome in ENTREGAVEIS
-        if "-resumo." in nome and CELULA_DE_TABELA["resumo"] in "\n".join(golden.sequencia(nome, arquivos[nome]))
-    }))
+    # OS DOIS IDIOMAS ENTRAM NA MESMA CONTA, de proposito: o conjunto de bases cujo resumo tem tabela
+    # de indicador NAO PODE depender do idioma -- se dependesse, a tabela teria sumido de um dos lados,
+    # que e exatamente o que esta igualdade existe para pegar. Por isso a base entra no conjunto uma
+    # vez so, e um resumo ingles sem a tabela que o portugues tem faria o conjunto encolher.
+    com_tabela_por_idioma: dict[str, set[str]] = {}
+    for nome in ENTREGAVEIS:
+        base, documento, idioma = partes_do_nome(nome)
+        if documento != "resumo":
+            continue
+        texto = "\n".join(golden.sequencia(nome, arquivos[nome]))
+        if ancora(CELULA_DE_TABELA, documento, idioma) in texto:
+            com_tabela_por_idioma.setdefault(idioma, set()).add(base)
+    assert len(set(map(frozenset, com_tabela_por_idioma.values()))) == 1, (
+        f"as bases cujo resumo tem tabela de indicador mudam por idioma: "
+        f"{ {i: sorted(b) for i, b in com_tabela_por_idioma.items()} }. A tabela sumiu de um dos lados."
+    )
+    assert set(com_tabela_por_idioma) == set(golden.IDIOMAS_DO_GOLDEN), (
+        f"a conta cobriu {sorted(com_tabela_por_idioma)} e os idiomas do golden sao "
+        f"{sorted(golden.IDIOMAS_DO_GOLDEN)}")
+    com_tabela = tuple(sorted(next(iter(com_tabela_por_idioma.values()))))
     assert com_tabela == tuple(sorted(RESUMOS_COM_TABELA)), (
         f"os resumos com tabela de indicador sao {com_tabela} e o declarado e "
         f"{tuple(sorted(RESUMOS_COM_TABELA))}."
@@ -581,6 +747,22 @@ FORA_DO_PINO_DE_ERA = {
         "passar a construir especificacao.")
        for documento in ("relatorio", "resumo")
        for formato_ in ("docx", "pdf")},
+    # OS DOZE ENTREGAVEIS TRADUZIDOS, DERIVADOS de bases x formatos x idiomas nao-padrao. O motivo e o
+    # mesmo para todos e cabe numa frase: eles NAO EXISTIAM antes da PR C. Nao ha digesto de `8a9a209`
+    # para comparar, e inventar um a partir deste head mediria este head contra ele mesmo -- o defeito
+    # que esta particao existe para nao cometer. O que prende o texto ingles daqui para a frente e o
+    # proprio golden, gravado do texto que o dono leu e aprovou (o digesto do carimbo prova que e o
+    # mesmo texto), mais o anti-vazamento, que afirma que nao ha portugues dentro dele.
+    **{golden.nome_do_entregavel(base.nome, documento, formato_, idioma): (
+        "entregavel TRADUZIDO, e ele nao existia antes da PR C: o idioma `" + idioma + "` so entrou em "
+        "`IDIOMAS_DISPONIVEIS` quando o catalogo dele ficou completo e o dono o aprovou frase a frase. "
+        "Nao ha digesto de 8a9a209 para comparar, e inventar um a partir deste head mediria este head "
+        "contra ele mesmo. O que prende este texto daqui para a frente e o golden gravado do texto "
+        "aprovado -- o digesto do carimbo prova que e o mesmo -- mais o anti-vazamento de portugues.")
+       for base in golden.BASES
+       for documento in base.documentos if documento in golden.DOCUMENTOS_TRADUZIDOS
+       for formato_ in ("docx", "pdf")
+       for idioma in golden.IDIOMAS_DO_GOLDEN if idioma != golden.mensagens.IDIOMA_PADRAO},
     **{f"categorias-relatorio.{formato_}": (
         "a quinta base entrou na PR #13, para alcancar os dois sitios de juncao que nenhuma das "
         "quatro imprime. Ela nao existia em 8a9a209, entao nao ha o que comparar; o antes/depois "
@@ -602,7 +784,10 @@ def _sem_pino_de_era(nomes) -> list[str]:
 
 # Quantos entregaveis cada metade da particao cobre, por IGUALDADE. Sem os numeros, a particao fecharia
 # igual com uma das metades vazia.
-PARTICAO_DO_PINO_DE_ERA = {"com_digesto": 14, "declarados_fora": 16}
+# OS DECLARADOS FORA SOBEM DE 16 PARA 28 NA PR C, e so esse lado sobe: os doze entregaveis
+# traduzidos sao material NOVO, e o lado "com digesto de 8a9a209" nao se mexe -- se mexesse, seria
+# sinal de que um entregavel antigo trocou de lado, que e outra noticia inteiramente.
+PARTICAO_DO_PINO_DE_ERA = {"com_digesto": 14, "declarados_fora": 28}
 
 
 def test_todo_entregavel_esta_no_pino_de_era_ou_declarado_fora():
@@ -799,10 +984,23 @@ def test_o_relogio_esta_congelado_e_todo_modulo_de_entrega_entra(entregues):
     desligado, nao consertado.
     """
     arquivos, _ = entregues
-    esperado = golden.MOMENTO.strftime("%d/%m/%Y %H:%M")
+    # A LINHA DE CREDITO E TEXTO ENTREGUE, entao ela muda de idioma: a frase vem do catalogo
+    # (`resumo.credito.emitido`) e a DATA vem da convencao do idioma (`%d/%m/%Y` em portugues,
+    # `%m/%d/%Y` em ingles). Cobrar a forma portuguesa no entregavel ingles ficaria vermelho por
+    # TRADUCAO e nao por relogio solto -- e quem viesse depois afrouxaria a ancora em vez de consertar.
+    #
+    # As duas pontas saem do PRODUTO: o texto de `mensagens.t` e o padrao de `formato.CONVENCOES`.
+    # Escrever "Issued on: 12/31/2026 23:45" aqui seria o golden conferindo um literal contra outro
+    # literal; derivando, uma troca de convencao ou de frase reprova.
     for nome in ENTREGAVEIS:
+        _, _, idioma = partes_do_nome(nome)
+        momento = golden.MOMENTO.strftime(formato.CONVENCOES[idioma].data_hora)
+        esperado = golden.mensagens.t("resumo.credito.emitido", idioma, num_momento=momento)
         texto = "\n".join(golden.sequencia(nome, arquivos[nome]))
-        assert f"Emitido em: {esperado}" in texto, f"{nome}: o relogio nao ficou congelado"
+        assert esperado in texto, (
+            f"{nome}: nao achei {esperado!r}. Ou o relogio nao ficou congelado, ou a linha de credito "
+            f"mudou de forma neste idioma."
+        )
 
     congelados = {Path(modulo.__file__).name for modulo in golden.MODULOS_COM_RELOGIO}
     # `datetime.now(` com parenteses ABERTO, e nao `datetime.now()`: foi o parenteses vazio que deixou

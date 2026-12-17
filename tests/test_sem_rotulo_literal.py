@@ -49,6 +49,7 @@ import pytest
 # Um par nome="valor" dentro de uma tag, nas duas formas de aspa.
 _PAR_DE_ATRIBUTO = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
+from safe_analytics import mensagens
 from safe_analytics.rotulos_auditoria import RELEVANCIA, REPRODUCAO, ROTULOS, SEVERIDADE, SITUACAO
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -108,11 +109,13 @@ FURO_DECLARADO = (
      "deliberadamente so em portugues nesta rodada, com 13 imagens de tela em portugues, e varre-lo "
      "exigiria decidir agora o que fazer com o tutorial traduzido.",
      "passo 7: quando a traducao da interface entrar, o tutorial e traduzido junto e entra varrido"),
-    ("scripts/*.py", 11,
+    ("scripts/*.py", 12,
      "nao e entregue ao cliente: ferramenta de desenvolvimento e de verificacao. Hoje sem nenhum "
      "rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa. O 11o entrou na rodada 7: "
      "`pastas_locais.py`, que resolve pasta local por argumento ou variavel de ambiente para nenhum "
-     "caminho de maquina morar em arquivo versionado.",
+     "caminho de maquina morar em arquivo versionado. O 12o entrou na PR C: `revisao_do_catalogo.py`, "
+     "que e FEITO de rotulo e de frase -- ele existe para pôr o texto dos dois catalogos lado a lado "
+     "na tela do dono, e varre-lo acusaria exatamente o material que ele tem de mostrar.",
      "sem previsao: scripts nao vao para o cliente, e o caminho que cobre isto e a revisao de codigo"),
     ("frontend/e2e/jornada.mjs", 1,
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
@@ -124,7 +127,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 64,
+    ("tests/*.py", 66,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -134,12 +137,17 @@ FURO_DECLARADO = (
      "63o entrou na PR D: tests/test_texto_de_painel_por_idioma.py, que congela o titulo e a legenda de "
      "cada painel -- e titulo de painel carrega rotulo de coluna dentro, pelo mesmo motivo. O 64o "
      "entrou na PR do ANO: tests/test_ano_nao_agrupa.py, e ele fica aqui pela regra de familia -- o "
-     "que ele congela e numero (as duas formas do ano), e nao rotulo nenhum.",
+     "que ele congela e numero (as duas formas do ano), e nao rotulo nenhum. O 65o entrou no commit 1 "
+     "da PR C: tests/test_vazamento_de_portugues.py, que e feito dos SEGMENTOS do catalogo portugues "
+     "-- rotulo de coluna incluido -- porque e isso que ele procura dentro do ingles. O 66o entrou na "
+     "mesma PR: tests/test_revisao_do_catalogo.py, que carrega rotulo de mes dos dois catalogos "
+     "porque e deles que a varredura do ano tira os tokens.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
-    ("tests/golden/*.txt", 30,
-     "o golden dos TRINTA entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando os dez "
-     "resumos executivos e os dois entregaveis da quinta base entraram; mais os quatro da sexta base, "
-     "a analise por campo comum, nesta PR): e TEXTO DE DOCUMENTO, nao codigo, e nao vai para o cliente "
+    ("tests/golden/*.txt", 42,
+     "o golden dos QUARENTA E DOIS entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando "
+     "os dez resumos executivos e os dois entregaveis da quinta base entraram; mais os quatro da sexta "
+     "base; mais os doze resumos em `en-US` da PR C): e TEXTO DE DOCUMENTO, nao codigo, e nao vai para "
+     "o cliente "
      "-- o que vai e o documento de que ele e copia. MEDIDO: ele nao carrega rotulo ENTRE ASPAS, que e "
      "a forma que esta guarda procura; o veredito aparece no texto corrido do dossie, sem aspa em "
      "volta.",
@@ -208,13 +216,14 @@ FURO_DECLARADO = (
      "exige que ele contenha todos os 23 rotulos e que nao ganhe funcao, classe nem desvio.",
      "nao sai: o mapa continua sendo a tabela de IDENTIDADE, e as guardas de premissa do passo 4 "
      "dependem dela; o que o passo 6 moveu foi o TEXTO, para o catalogo"),
-    ("src/safe_analytics/catalogo/*.json", 1,
+    ("src/safe_analytics/catalogo/*.json", 2,
      "o CATALOGO DE MENSAGENS: desde o passo 6 ele e a casa do TEXTO de exibicao, e varre-lo procurando "
      "rotulo reprovaria por definicao, como no mapa. A exclusao tem a mesma guarda propria, que exige "
      "que ele contenha os 23 rotulos, que continue sendo JSON valido e que o mapa e ele concordem -- "
      "esta ultima cobrada nos DOIS SENTIDOS em tests/test_catalogo_do_resumo.py.",
-     "passo 7: quando `en-US` entrar, a casa continua sendo esta e a guarda da igualdade passa a "
-     "valer por idioma"),
+     "CONDICAO CUMPRIDA NA PR C: `en-US.json` entrou, a casa continuou sendo esta, e a guarda passou "
+     "a valer por idioma -- o TEXTO portugues cobrado no catalogo portugues e a CHAVE cobrada em "
+     "todos. Sai quando o texto de exibicao deixar de morar em catalogo, que nao esta previsto."),
 )
 
 # Os sufixos que a varredura LE, e a linguagem de cada um. Achado da busca adversarial: com a lista
@@ -253,8 +262,19 @@ MAPA = "src/safe_analytics/rotulos_auditoria.py"
 #
 # E ele continua sendo SO DADO, como o mapa: `test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele`
 # cobra que nenhum dos dois ganhe logica.
-CATALOGO = "src/safe_analytics/catalogo/pt-BR.json"
-FORA_DA_VARREDURA_DE_ROTULO = (MAPA, CATALOGO)
+# OS CATALOGOS, DERIVADOS DA PASTA E NAO ESCRITOS A MAO, e isso e conserto de um defeito que a
+# chegada do `en-US` expos. Ate a PR C esta linha era `CATALOGO = ".../pt-BR.json"`, um nome so: no
+# dia em que o segundo catalogo entrou na arvore, ele ficou FORA da exclusao e, com isso, dentro da
+# varredura -- e a varredura procura rotulo entre aspas, que e exatamente o que um catalogo de texto
+# contem por definicao. Quem pegou foi o caso de canario por sufixo, que acusou `.json` sem canario
+# nomeando o arquivo novo; nenhuma lista a mao teria avisado.
+#
+# A pasta e a mesma que o produto le (`mensagens.PASTA_DOS_CATALOGOS`), entao catalogo de idioma novo
+# entra na exclusao sozinho, e a guarda abaixo passa a cobra-lo tambem.
+CATALOGOS = tuple(sorted(
+    str(arquivo.relative_to(RAIZ)).replace("\\", "/")
+    for arquivo in mensagens.PASTA_DOS_CATALOGOS.glob("*.json")))
+FORA_DA_VARREDURA_DE_ROTULO = (MAPA, *CATALOGOS)
 
 # Canarios: literais que a varredura TEM DE achar de verdade nos arquivos de verdade.
 #
@@ -354,11 +374,11 @@ PERMITIDOS = (
               "homonimo: cabecalho da coluna da tabela descritiva do PDF"),
     Permitido("src/safe_analytics/evidence.py", "Média", (385,), 1, HOMONIMO,
               "homonimo: medida recomendada (Media ou Mediana), enum de outra coisa, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Média", (2150,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Média", (2176,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Alta", (2150,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Alta", (2176,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Baixa", (2150,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Baixa", (2176,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
     Permitido("frontend/src/AuditPage.jsx", "Média", (266, 268), 2, HOMONIMO,
               "homonimo: cabecalho da coluna de media estatistica nas duas tabelas"),
@@ -978,9 +998,33 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
     fonte = (RAIZ / MAPA).read_text(encoding="utf-8")
     fora = sorted(rotulo for rotulo in ROTULOS if f'"{rotulo}"' not in fonte)
     assert not fora, f"rotulos que nao estao no mapa: {fora}"
-    do_catalogo = (RAIZ / CATALOGO).read_text(encoding="utf-8")
-    fora = sorted(rotulo for rotulo in ROTULOS if f'"{rotulo}"' not in do_catalogo)
-    assert not fora, f"rotulos que nao estao no catalogo: {fora}"
+    # A GUARDA PASSA A VALER POR IDIOMA, que e a condicao de saida que a PR B escreveu nesta mesma
+    # entrada -- e ela se parte em duas metades, porque as duas medem coisas diferentes:
+    #
+    #   - O TEXTO portugues dos rotulos esta no catalogo PORTUGUES, e so la. Cobrar o texto portugues
+    #     do `en-US.json` seria exigir que a traducao nao traduzisse, que e o avesso do que esta PR
+    #     faz; o ingles dos mesmos rotulos e cobrado contra `rotulos_auditoria.ENUMS` nos dois
+    #     sentidos em `tests/test_catalogo_do_resumo.py`, que e onde essa prova mora.
+    #   - A CHAVE esta em TODOS, e e ela que torna a exclusao honesta: catalogo excluido da varredura
+    #     precisa mesmo ser onde rotulo mora. Um `en-US.json` sem as chaves de rotulo estaria fora da
+    #     varredura sem ter o que esconder, e a exclusao viraria carta branca.
+    assert CATALOGOS, "nenhum catalogo na pasta: a exclusao ficaria sem sentido"
+    conteudo_dos_catalogos = {nome: (RAIZ / nome).read_text(encoding="utf-8") for nome in CATALOGOS}
+    do_padrao = f"{mensagens.PASTA_DOS_CATALOGOS.name}/{mensagens.IDIOMA_PADRAO}.json"
+    portugues = [nome for nome in CATALOGOS if nome.endswith(do_padrao)]
+    assert len(portugues) == 1, f"nao achei o catalogo padrao entre {CATALOGOS}"
+    fora = sorted(rotulo for rotulo in ROTULOS
+                  if f'"{rotulo}"' not in conteudo_dos_catalogos[portugues[0]])
+    assert not fora, f"rotulos que nao estao em {portugues[0]}: {fora}"
+    chaves_de_rotulo = sorted(
+        chave for chave in mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens
+        if chave.startswith("enum."))
+    assert chaves_de_rotulo, "nenhuma chave `enum.*` no catalogo: a cobranca abaixo nao mede nada"
+    for nome, conteudo in conteudo_dos_catalogos.items():
+        sem_chave = sorted(chave for chave in chaves_de_rotulo if f'"{chave}"' not in conteudo)
+        assert not sem_chave, (
+            f"{nome} nao tem {len(sem_chave)} chave(s) de rotulo ({sem_chave[:3]}...): ele esta "
+            "excluido da varredura sem ser onde rotulo mora")
 
     # A exclusao so e segura enquanto o arquivo excluido for DADO. Se ele ganhar logica, passa a
     # haver um lugar no produto onde decisao por rotulo nao e varrida por ninguem -- e o mapa viraria
@@ -995,10 +1039,11 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
     # O catalogo e JSON: ele nao TEM como ganhar logica, e e por isso que ele pode ficar de fora. O
     # que se confere nele e que ele continua sendo JSON -- um `.py` com o mesmo nome passaria a ser um
     # arquivo de produto nao varrido por ninguem.
-    assert CATALOGO.endswith(".json"), "o catalogo deixou de ser dado"
     import json as _json
 
-    _json.loads(do_catalogo)
+    for nome, conteudo in conteudo_dos_catalogos.items():
+        assert nome.endswith(".json"), f"{nome} deixou de ser dado"
+        _json.loads(conteudo)
 
 
 def _arquivos_por_sufixo() -> dict[str, list[str]]:
@@ -1243,11 +1288,13 @@ PARTICAO_MEDIDA = {
     # compara, refeita sobre esta arvore.
     # O 218o entrou na PR D: tests/test_texto_de_painel_por_idioma.py, a grade congelada do texto de
     # painel. O 219o entrou na PR do ANO: tests/test_ano_nao_agrupa.py, a testemunha de documento do
-    # ano. Os numeros abaixo NAO sao a soma de 218 com um -- eles saem da enumeracao derivada que o
-    # caso compara, refeita sobre esta arvore.
-    "universo": 219,   # git ls-files, tudo que esta versionado
+    # ano. Os DOIS da PR C sao tests/test_vazamento_de_portugues.py (o anti-vazamento de portugues no
+    # ingles, commit 1), scripts/revisao_do_catalogo.py (a pagina que o dono abre para revisar o
+    # catalogo ingles frase a frase) e tests/test_revisao_do_catalogo.py (a guarda dessa pagina). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da
+    # enumeracao derivada que o caso compara, refeita sobre esta arvore.
+    "universo": 235,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 135,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 151,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos

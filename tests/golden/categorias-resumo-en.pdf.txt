@@ -1,0 +1,110 @@
+pdf	Safe
+pdf	Analytics
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 1
+pdf	Data Analysis Report
+pdf	Categorias
+pdf	Prepared for: EMPRESA_SINTETICA_Y
+pdf	Analyst: PESSOA_SINTETICA_Z · CARGO_SINTETICO_X · CONTATO_SINTETICO_W
+pdf	Issued on: 12/31/2026 23:45
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 2
+pdf	Executive summary
+pdf	Period analyzed: Jul/2025 to Dec/2026 (18 complete months).
+pdf	Indicator
+pdf	Value
+pdf	Recent months
+pdf	Target
+pdf	What it measures
+pdf	Effective orders
+pdf	1,300.00 orders
+pdf	+0.9%, improved (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Number of distinct orders in
+pdf	the period.
+pdf	Revenue in the period
+pdf	R$ 20,400.98
+pdf	+55.5%, improved (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Sum of Valor venda. It is an
+pdf	amount of money, not a count.
+pdf	Average ticket per order
+pdf	R$ 15.69 ± 0.40
+pdf	+54.1%, improved (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Revenue divided by the
+pdf	number of orders. The margin
+pdf	of error (95%) shows how
+pdf	much the number can vary by
+pdf	chance alone.
+pdf	Customers
+pdf	90.00 customers
+pdf	+5.0%, improved (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Distinct customers who
+pdf	bought in the period.
+pdf	Customers who bought
+pdf	more than once
+pdf	100.00% ± 0.00%
+pdf	+3.7 pp, improved (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Percentage of customers with
+pdf	two or more orders. The
+pdf	margin of error (95%) shows
+pdf	how much the number can
+pdf	vary by chance alone.
+pdf	Main findings
+pdf	1. Where the sales volume is
+pdf	The top 5 of 9 categories add up to 75.7% of sales. The leaders are CATALFA, CATBETA, CATGAMA.
+pdf	Why it matters:
+pdf	 Shows where an improvement in operations or in the offer reaches more sales.
+pdf	Suggested next step:
+pdf	 Prioritize stock, price and delivery actions in these categories.
+pdf	Caution:
+pdf	 In orders with several items, the category of the highest-value item is used.
+pdf	Revenue by category (top 12, % of total)
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 3
+pdf	2. Sales are rising
+pdf	From May/2026 to Dec/2026, the typical change was 16.6% per month.
+pdf	Why it matters:
+pdf	 The recent direction is the best signal of the result for the coming months.
+pdf	Suggested next step:
+pdf	 Identify the groups that explain most of the movement before adjusting targets.
+pdf	Revenue (R$) per month (complete months)
+pdf	3. Projection for the coming months
+pdf	If the pattern of the recent months continues, revenue for Jan/2027 to Mar/2027 should be around R$ 1.5
+pdf	thousand per month, within a likely range of R$ 0.00 to R$ 3.2 thousand.
+pdf	Why it matters:
+pdf	 Gives an objective reference for targets, purchasing and cash in the coming months.
+pdf	Suggested next step:
+pdf	 Compare the projection with the target for the period and revise the plan if the range falls
+pdf	below it.
+pdf	Caution:
+pdf	 Linear trend of the recent months. With fewer than 30 months, or without a clear gain from the
+pdf	seasonal rule, seasonality is not included; promotions and market shifts are not either.
+pdf	Revenue (R$): actual and projection for the next 3 months
+pdf	Limits of this reading
+pdf	The actions are suggestions for validation and do not prove a causal relationship.
+pdf	Dataset analyzed
+pdf	Records analyzed: 1,300
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 4
+pdf	Last update of the analysis: 2026-12-31 23:45:07 UTC
+pdf	This is the executive summary. The full report, with every result, the data quality, the analyst's decisions and the queries for checking, is with
+pdf	the analyst in charge.
+pdf	Source hash: cf53058bbbf97e7e9bca00dc954ee44de24750f1700862395269e8caf69d97ec · data version 2

@@ -7,7 +7,7 @@
 - **Como roda:** pacote portátil para Windows, aberto de um drive externo sem instalar nada, com cofre local cifrado em AES-256-GCM e chave derivada por scrypt; mais de 1000 testes automatizados e um teste de ponta a ponta na tela.
 
 <!-- A contagem exata da suíte fica só na linha abaixo, e é dela que a trava do CI tira o piso para reprovar suíte que encolhe; a frase visível acima não é lida. -->
-<!-- testes-automatizados: 1775 -->
+<!-- testes-automatizados: 1861 -->
 
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Testes](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml/badge.svg)](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml)
@@ -99,6 +99,38 @@ A jornada ajuda a evitar os erros mais comuns:
 4. **Confirmação do significado das colunas** logo depois da execução. Avisa sobre preço unitário com quantidade, colunas candidatas em dobro, data de outra etapa e meses deixados fora. Ali também se escolhe o período à mão.
 5. **Conferência antes de entregar**: colunas confirmadas, período, painéis com erro, grupos pequenos, dados pessoais, respostas desatualizadas e painéis alterados à mão.
 6. **Justificativas** ao mudar colunas ou período, ao alterar ou excluir painéis e ao retirar conclusões. Elas vão para o relatório, em "Decisões do analista". A trilha de auditoria guarda só o tipo da decisão.
+
+## Idioma da análise
+
+**O que é:** ao criar uma análise, você escolhe o idioma dela. A escolha fica gravada na análise, não
+no programa: duas análises no mesmo cofre podem estar em idiomas diferentes, e regerar uma não muda a
+outra. Hoje há **português (Brasil)** e **inglês (Estados Unidos)**.
+
+**O que sai em inglês hoje:** o **resumo executivo** — o documento de uma página para o gestor —, em
+PDF e em Word. Inclui as conclusões de negócio, a análise por campo comum, a tabela de indicadores,
+os limites da leitura, a capa, o rodapé e os nomes de coluna que o programa reconhece. Os números e
+as datas seguem a convenção do idioma: `1,234.5` e `12/31/2026` em inglês, `1.234,5` e `31/12/2026`
+em português. O ano nunca leva separador de milhar, em idioma nenhum.
+
+**O que não sai em inglês:**
+
+- **O relatório completo e o dossiê de auditoria** continuam em português. É recorte declarado, não
+  esquecimento: traduzi-los é o próximo passo.
+- **A interface** continua em português. O idioma é do *conteúdo* da análise, não do programa.
+- **O nome que você deu à análise** sai exatamente como você escreveu — e isso é de propósito. O nome
+  é seu, não é texto do programa: se você chamar a análise de "Vendas Q4 Nordeste", é assim que ela
+  aparece no relatório em inglês. Vale o mesmo para o nome da sua empresa, o seu nome como analista e
+  o texto que você edita num título de painel ou no tema do documento.
+- **Nomes de coluna que o programa não conhece.** Ele traduz os que reconhece (`price` → `Price`,
+  `municipio` → `municipality`) e deixa como está o que você nomeou à sua maneira — pela mesma razão
+  acima. Um nome como `valor_venda_media` pode sair meio em cada idioma ("Average of Valor venda"):
+  a moldura é do programa, o nome da coluna é seu.
+
+**Como a tradução foi conferida:** frase por frase, pelo dono do projeto, numa página que mostra cada
+uma das 397 frases nos dois idiomas lado a lado com exemplos interpolados, mais os seis resumos
+inteiros em imagem. O catálogo guarda a data da aprovação e o `sha256` do texto aprovado: **editar
+qualquer frase depois disso reabre a revisão sozinha** e deixa a suíte vermelha até a nova forma ser
+aprovada.
 
 ## Nomes e sigilo nas entregas
 

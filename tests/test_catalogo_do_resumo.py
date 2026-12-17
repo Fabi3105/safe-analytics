@@ -50,6 +50,12 @@ VETORES = Path(__file__).resolve().parent / "fixtures" / "mensagens_vetores.json
 MODULO_JS = (RAIZ / "frontend" / "src" / "mensagens.js").as_posix()
 FORMATO_JS = (RAIZ / "frontend" / "src" / "formato.js").as_posix()
 
+# O NOME DO IDIOMA INGLES, escrito uma vez. Ele nao esta em `IDIOMAS_DISPONIVEIS` enquanto o
+# `en-US.json` nao existir, e as tabelas de COMPORTAMENTO por idioma (`REGRAS_DE_PLURAL`,
+# `rotulos.GRAMATICAS`, `formato.CONVENCOES`) o conhecem antes disso -- e por isso que cada uma tem
+# pino proprio contra `IDIOMAS_DISPONIVEIS`.
+INGLES = "en-US"
+
 CATALOGO = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
 CHAVES = frozenset(CATALOGO.mensagens)
 VALORES = frozenset(CATALOGO.mensagens.values())
@@ -940,6 +946,95 @@ def test_os_vetores_cobrem_as_quatro_formas_e_os_canarios():
         "os canarios nao cobrem a rejeicao de `number` e de `date`, que e a regra que mantem a "
         "formatacao dentro do modulo de formato"
     )
+    # E A BATERIA EXERCITA OS DOIS IDIOMAS no ramo de plural, nos quatro valores de cada um.
+    # Sem este piso, a tabela de `REGRAS_DE_PLURAL` existiria sem nenhum vetor passando por ela.
+    por_idioma: dict[str, set] = {}
+    for caso in vetores["validos"]:
+        if "plural" in caso["texto"]:
+            idioma = caso.get("idioma", mensagens.IDIOMA_PADRAO)
+            por_idioma.setdefault(idioma, set()).add(
+                next(iter(caso["args"].values())) if caso["args"] else None)
+    assert set(mensagens.REGRAS_DE_PLURAL) <= set(por_idioma), (
+        f"idioma(s) de `REGRAS_DE_PLURAL` sem vetor de plural: "
+        f"{sorted(set(mensagens.REGRAS_DE_PLURAL) - set(por_idioma))}"
+    )
+    for idioma in mensagens.REGRAS_DE_PLURAL:
+        assert {0, 1, 2, 5} <= por_idioma[idioma], (
+            f"{idioma}: os vetores de plural nao cobrem n em 0, 1, 2 e 5; e na FRONTEIRA que a regra "
+            f"de um idioma difere da de outro, e so ela distingue as regras que cabem nos dois ramos"
+        )
+
+
+# ================================================================================================
+# A REGRA DE PLURAL POR IDIOMA
+# ================================================================================================
+
+def test_o_ramo_de_plural_consulta_o_idioma_e_nao_a_regra_do_portugues():
+    """O ACHADO QUE ESTE COMMIT CONSERTA, afirmado pelo comportamento e nao pela forma do codigo.
+
+    Ate aqui o ramo de plural saia de `_plural_pt_br(valor)`, chamada por `_render`
+    INCONDICIONALMENTE: o `idioma` estava no mesmo corpo, usado dois ramos acima para
+    `formato.inteiro(..., idioma=idioma)`, e o ramo de plural nao o consultava. Nada ficava
+    vermelho, porque a regra do projeto COINCIDE com a do ingles -- o defeito era SILENCIO, nao
+    comportamento, e por isso ele precisa de um caso que afirme a consulta.
+
+    A CENA E SINTETICA: um idioma de mentira cuja regra poe `0` e `1` no `one`, como o frances. Se
+    o ramo nao consultasse o idioma, ele responderia `other` para `0` e a cena ficaria vermelha.
+
+    Motivo esperado, se falhar: alguem voltou a escolher o ramo por uma regra fixa.
+    """
+    texto = "{n, plural, one{um} other{muitos}}"
+    assert [mensagens.renderizar(texto, "pt-BR", n=n) for n in (0, 1, 2)] == ["muitos", "um", "muitos"]
+    assert [mensagens.renderizar(texto, INGLES, n=n) for n in (0, 1, 2)] == ["muitos", "um", "muitos"]
+    frances = mensagens.RegraDePlural(valores_de_one=frozenset({0, 1}))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(mensagens.REGRAS_DE_PLURAL, "zz-ZZ", frances)
+        assert [mensagens.renderizar(texto, "zz-ZZ", n=n) for n in (0, 1, 2)] == ["um", "um", "muitos"], (
+            "o ramo de plural nao consultou a regra do idioma: com ele cego, o proximo idioma cuja "
+            "fronteira seja diferente da portuguesa recebe ramificacao portuguesa em silencio"
+        )
+
+
+def test_o_conjunto_de_idiomas_com_regra_de_plural_e_pinado_por_igualdade():
+    """A QUEDA DE `regra_de_plural()` E SILENCIOSA, entao o conjunto dela e pinado.
+
+    Mesma forma de `rotulos.IDIOMAS_COM_GRAMATICA`, e pelo mesmo motivo: a queda existe para o
+    pseudo-idioma `xx`, que mede TEXTO e nao gramatica, e para idioma de VERDADE ela e furo. Com o
+    pino, idioma real sem regra fica vermelho aqui; `xx` continua caindo por DESENHO.
+
+    Motivo esperado, se falhar: `REGRAS_DE_PLURAL` ganhou ou perdeu idioma, ou um idioma entrou em
+    `IDIOMAS_DISPONIVEIS` sem regra declarada.
+    """
+    assert mensagens.IDIOMAS_COM_REGRA_DE_PLURAL == frozenset({mensagens.IDIOMA_PADRAO, INGLES}), (
+        f"os idiomas com regra de plural mudaram: {sorted(mensagens.IDIOMAS_COM_REGRA_DE_PLURAL)}"
+    )
+    assert mensagens.IDIOMAS_COM_REGRA_DE_PLURAL == frozenset(mensagens.REGRAS_DE_PLURAL)
+    sem_regra = sorted(set(mensagens.IDIOMAS_DISPONIVEIS) - mensagens.IDIOMAS_COM_REGRA_DE_PLURAL)
+    assert not sem_regra, (
+        f"idioma(s) disponivel(eis) sem regra de plural declarada: {sem_regra}. Eles cairiam na "
+        "regra portuguesa em silencio, e o ramo sairia escolhido pela fronteira errada."
+    )
+    # E A QUEDA CONTINUA VALENDO para quem nao e idioma do produto: e dela que o pseudo-idioma vive.
+    assert mensagens.regra_de_plural("xx") == mensagens.REGRAS_DE_PLURAL[mensagens.IDIOMA_PADRAO]
+    assert mensagens.regra_de_plural() == mensagens.REGRAS_DE_PLURAL[mensagens.IDIOMA_PADRAO]
+
+
+def test_o_parser_recusa_ramo_de_plural_fora_dos_dois_nos_dois_runtimes():
+    """O QUE FICA ALTO: idioma que precisa de `few`/`many`/`zero` reprova na LEITURA do catalogo.
+
+    Esta e a outra metade da resposta sobre o ramo de plural, e ela ja valia antes da tabela: a
+    recusa do parser e o que impede `ru`, `pl` e `ar` de entrarem em silencio. A tabela trata do
+    caso que o parser NAO pega -- mesmos dois ramos, fronteira diferente. Os dois escritos juntos
+    para ninguem contar com a tabela onde quem protege e o parser, nem o contrario.
+
+    Motivo esperado, se falhar: o parser passou a aceitar ramo do CLDR. O canario `plural com ramo
+    few` dos vetores roda a mesma recusa nos dois runtimes.
+    """
+    for ramo in ("few", "many", "zero", "two"):
+        with pytest.raises(mensagens.ErroDeGramatica, match="one"):
+            mensagens.analisar("{n, plural, one{a} %s{b} other{c}}" % ramo)
+    # E `select` continua aceitando qualquer codigo: a restricao e de PLURAL, e so dela.
+    assert mensagens.renderizar("{x, select, few{a} other{c}}", x="few") == "a"
 
 
 def test_os_vetores_da_gramatica_valem_em_python():
@@ -948,7 +1043,8 @@ def test_os_vetores_da_gramatica_valem_em_python():
     maus = []
     for caso in vetores["validos"]:
         try:
-            saida = mensagens.renderizar(caso["texto"], mensagens.IDIOMA_PADRAO, **caso["args"])
+            saida = mensagens.renderizar(caso["texto"], caso.get("idioma", mensagens.IDIOMA_PADRAO),
+                                         **caso["args"])
         except Exception as erro:  # noqa: BLE001
             maus.append(f"  {caso['nome']}: estourou {erro!r}")
             continue
@@ -982,7 +1078,7 @@ def test_os_vetores_da_gramatica_valem_nos_dois_runtimes(tmp_path):
         "const maus = [];\n"
         "for (const caso of v.validos) {\n"
         "  let saida;\n"
-        '  try { saida = m.renderizar(caso.texto, "pt-BR", caso.args); }\n'
+        '  try { saida = m.renderizar(caso.texto, caso.idioma || "pt-BR", caso.args); }\n'
         '  catch (e) { maus.push(caso.nome + ": estourou " + String(e)); continue; }\n'
         '  if (saida !== caso.esperado) maus.push(caso.nome + ": esperado " + JSON.stringify(caso.esperado) + ", saiu " + JSON.stringify(saida));\n'
         "}\n"
@@ -1192,11 +1288,23 @@ def test_o_catalogo_entra_no_pacote_instalado():
         f"o catalogo esta em {relativo}, fora da pasta que o wheel leva"
     )
     # E os arquivos estao VERSIONADOS: arquivo ignorado nao entra no wheel, e a falha so apareceria
-    # no pacote.
+    # no pacote -- `mensagens` carrega o catalogo no IMPORT, entao seria "nao abre", nao "sem traducao".
+    #
+    # A CONFERENCIA E POR IDIOMA E DERIVADA, e nao um nome escrito aqui. Ate a PR C esta linha dizia
+    # `== [f"{relativo}/pt-BR.json"]`, e o `en-US.json` a derrubou no primeiro commit em que entrou na
+    # arvore: a guarda estava certa sobre o que media e cega sobre a existencia de um segundo idioma.
+    # Agora os dois conjuntos sao comparados nos DOIS SENTIDOS -- idioma que o produto CARREGA e nao
+    # esta versionado nao chegaria ao pacote, e arquivo versionado que o produto NAO carrega seria
+    # catalogo orfao viajando dentro do wheel.
     versionados = subprocess.run(["git", "ls-files", "-z", relativo], cwd=RAIZ, check=True,
                                  capture_output=True).stdout.decode("utf-8").split("\0")
     nomes = sorted(nome for nome in versionados if nome)
-    assert nomes == [f"{relativo}/pt-BR.json"], f"o catalogo versionado e {nomes}"
+    esperados = sorted(f"{relativo}/{idioma}.json" for idioma in mensagens.CATALOGOS)
+    assert nomes == esperados, (
+        f"o catalogo versionado e {nomes} e o produto carrega {esperados}. Idioma carregado e nao "
+        f"versionado nao entra no wheel; arquivo versionado que ninguem carrega viaja a toa."
+    )
+    assert nomes, "nenhum catalogo versionado: a conferencia nao mede nada"
 
 
 def test_os_idiomas_disponiveis_sao_derivados_dos_arquivos():
@@ -1206,12 +1314,154 @@ def test_os_idiomas_disponiveis_sao_derivados_dos_arquivos():
     vazio para a superficie do resumo. Os dois sao decisao, nao acidente.
     """
     arquivos = sorted(p.stem for p in mensagens.PASTA_DOS_CATALOGOS.glob("*.json"))
-    assert arquivos == ["pt-BR"], f"catalogos em disco: {arquivos}"
-    assert mensagens.IDIOMAS_DISPONIVEIS == ("pt-BR",)
+    assert arquivos == ["en-US", "pt-BR"], f"catalogos em disco: {arquivos}"
+    # O VALOR NAO ESTA ESCRITO AQUI, e essa e a diferenca entre derivar e declarar: o que o caso
+    # afirma e que `IDIOMAS_DISPONIVEIS` E O CONJUNTO DOS ARQUIVOS SEM PENDENCIA, calculado na hora.
+    # Escrever a tupla faria o caso concordar com uma lista, e lista envelhece calada.
+    sem_pendencia = tuple(sorted(
+        idioma for idioma, catalogo in mensagens.CATALOGOS.items()
+        if not catalogo.pendentes.get(mensagens.SUPERFICIE_DO_RESUMO, ["nao declarado"])))
+    assert mensagens.IDIOMAS_DISPONIVEIS == sem_pendencia, (
+        f"disponiveis {mensagens.IDIOMAS_DISPONIVEIS}, derivado dos arquivos {sem_pendencia}")
+    assert tuple(arquivos) == mensagens.IDIOMAS_DISPONIVEIS, (
+        "ha catalogo em disco que NAO esta disponivel; hoje os dois conjuntos coincidem, e se um dia "
+        "divergirem e porque algum `pendentes.resumo` deixou de estar vazio -- decisao, nao acidente")
     assert CATALOGO.pendentes[mensagens.SUPERFICIE_DO_RESUMO] == []
     # Um catalogo com pendencia na superficie do resumo NAO entra. A cena e sintetica.
     with_pendencia = mensagens.Catalogo("xx-XX", {}, {"resumo": ["negocio.tendencia.titulo"]})
     assert not (not with_pendencia.pendentes.get(mensagens.SUPERFICIE_DO_RESUMO, ["nao declarado"]))
+
+
+def test_o_catalogo_em_ingles_foi_aprovado_na_forma_em_que_esta():
+    """(n) DO ACEITE: o dono aprovou, e o que esta preso e A FORMA EXATA que ele aprovou.
+
+    O ATO E DO DONO, O REGISTRO E DO CONSTRUTOR. Ele leu as 438 linhas da pagina de revisao -- 397
+    chaves, uma linha por ramo de `plural` e de `select` -- e aprovou com ZERO frase alterada. O que
+    este caso exige sao as duas metades, porque uma sozinha nao vale:
+
+      - `estado == "aprovado"`: enquanto a revisao corre o estado e `em_revisao` e ESTE CASO FICA
+        VERMELHO, e e por isso que a PR nasceu em rascunho e nao tinha como mesclar antes da leitura;
+      - o DIGESTO igual ao recalculado: "aprovado" sozinho seria uma palavra. O digesto diz QUE TEXTO
+        foi aprovado, e e ele que responde a condicao que o dono pos por escrito -- "conforme o uso
+        podemos voltar e alterar algo se necessario". Qualquer edicao posterior numa frase muda o
+        digesto, este caso fica vermelho e a revisao REABRE SOZINHA. Ninguem precisa lembrar de
+        reabri-la, e nao da para corrigir uma virgula depois do OK sem que apareca.
+
+    POR QUE SO O INGLES TEM CARIMBO, declarado: `pt-BR` nasceu com o produto e nao e traducao -- nao
+    ha o que um revisor aprovar nele. O caso cobra carimbo de todo catalogo que NAO seja o padrao, e
+    assim um idioma novo entra cobrado sozinho, sem ninguem precisar lembrar de acrescenta-lo aqui.
+
+    O QUE O CARIMBO NAO PEGA, dito porque a auditoria o mediu (A5) e a resposta e ESCOPO e nao
+    conserto: quem EDITA o `en-US.json` no disco E REGRAVA o digesto deixa este caso verde. A cena foi
+    exercida -- plantar portugues nas frases e recalcular o `sha256` passa aqui, e de quebra o
+    portugues plantado entra na exclusao de homografo e absolve a si mesmo na varredura do ingles.
+
+    E ISSO NAO E UM FURO DESTE CASO, e a fronteira dele. O carimbo existe para pegar EDICAO DEPOIS DO
+    OK -- a virgula corrigida sem avisar, a frase melhorada em cima da hora --, e nao adversario com
+    acesso de escrita ao repositorio: quem escreve no disco e regrava o digesto ja tem a arvore na mao
+    e nao precisa derrotar um teste para mudar o que o cliente le.
+
+    O QUE PEGA ESSA CENA HOJE, dito ao lado para ninguem procurar no lugar errado: o PINO DE TAMANHO
+    das exclusoes da varredura do ingles (`HOMOGRAFOS_DO_INGLES` e `ROTULOS_HUMANIZADOS` em
+    `tests/test_vazamento_de_portugues.py`), por CONTAGEM. Plantar portugues no catalogo do disco
+    engorda o conjunto de homografos, o pino reprova nomeando o tamanho, e o vermelho sai de la.
+
+    Motivo esperado, se falhar: uma frase do `en-US.json` foi editada depois do carimbo (e ai a
+    revisao reabriu, que e o comportamento certo), ou o estado voltou para `em_revisao`.
+    """
+    import datetime
+
+    traduzidos = sorted(set(mensagens.CATALOGOS) - {mensagens.IDIOMA_PADRAO})
+    assert traduzidos == [INGLES], f"catalogos traduzidos: {traduzidos}"
+    for idioma in traduzidos:
+        catalogo = mensagens.CATALOGOS[idioma]
+        revisao = catalogo.revisao
+        assert revisao, f"{idioma}: catalogo traduzido sem bloco de revisao"
+        assert revisao.get("estado") == mensagens.APROVADO, (
+            f"{idioma}: estado da revisao e {revisao.get('estado')!r}. Enquanto nao for "
+            f"{mensagens.APROVADO!r}, o idioma nao entrega documento a cliente nenhum.")
+        recalculado = mensagens.digesto_das_mensagens(catalogo.mensagens)
+        assert revisao.get("sha256_das_mensagens") == recalculado, (
+            f"{idioma}: o digesto gravado e {revisao.get('sha256_das_mensagens')!r} e o recalculado "
+            f"e {recalculado!r}. Alguma frase mudou DEPOIS do carimbo: a revisao reabriu, e o "
+            f"caminho e o dono aprovar a forma nova -- nao e regravar o digesto.")
+        datetime.date.fromisoformat(revisao["data"])
+    # E O PADRAO NAO TEM CARIMBO, de proposito: ele nao e traducao.
+    assert not mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].revisao
+
+
+def test_a_origem_declarada_de_cada_catalogo_e_commit_alcancavel():
+    """O `origem` de um catalogo ENTREGUE tem de apontar para commit que exista NESTE repositorio.
+
+    ACHADO DA RODADA 1 DA AUDITORIA, e ele e do tipo que so aparece olhando de fora: o `en-US.json`
+    declarava `origem: e5be813`, um commit que so existiu numa branch LOCAL antes do rebase sobre o
+    vite 8 -- artefato de rebase, nunca publicado. O arquivo e ENTREGUE dentro do wheel, e apontava
+    para uma referencia irresolvivel: quem clonasse o repositorio publico e tentasse resolver aquele
+    sha nao acharia nada. E nada validava o campo.
+
+    O QUE O CAMPO SIGNIFICA, escrito porque ele significa coisas diferentes nos dois catalogos:
+
+      - no `pt-BR`, e o commit de onde o texto foi tirado VERBATIM -- o catalogo nasceu copiando o
+        portugues que o produto ja imprimia, e `origem` diz de que arvore veio a copia;
+      - no `en-US`, nao ha texto anterior para copiar: ele foi REDIGIDO nesta serie. Entao `origem` e
+        a arvore SOBRE A QUAL ele foi escrito, que e a base da branch na `main`.
+
+    Nos dois casos a exigencia e a mesma e e a que este caso faz: o sha existe e e ANCESTRAL do head.
+    Commit que nao e ancestral nao esta na historia que o leitor tem, e e isso que torna a referencia
+    irresolvivel -- foi exatamente o caso do `e5be813`.
+
+    Motivo esperado, se falhar: um rebase trocou os shas e o campo ficou apontando para o antigo. E
+    isso NAO e cosmetico: e um arquivo entregue apontando para o que nao existe.
+    """
+    import subprocess
+
+    for idioma in sorted(mensagens.CATALOGOS):
+        arquivo = mensagens.PASTA_DOS_CATALOGOS / f"{idioma}.json"
+        declarada = json.loads(arquivo.read_text(encoding="utf-8")).get("origem")
+        assert declarada, f"{idioma}: catalogo sem `origem` declarada"
+        assert not declarada.startswith("PENDENTE"), (
+            f"{idioma}: `origem` ficou com o marcador de pendencia ({declarada!r}) -- ele existia "
+            "so enquanto o catalogo esperava o carimbo do dono."
+        )
+        existe = subprocess.run(["git", "cat-file", "-e", f"{declarada}^{{commit}}"],
+                                cwd=RAIZ, capture_output=True)
+        assert existe.returncode == 0, (
+            f"{idioma}: `origem` declara {declarada!r} e esse commit NAO EXISTE neste repositorio. "
+            "O catalogo e entregue dentro do wheel; referencia irresolvivel dentro dele e pior que "
+            "campo ausente, porque parece conferivel."
+        )
+        ancestral = subprocess.run(["git", "merge-base", "--is-ancestor", declarada, "HEAD"],
+                                   cwd=RAIZ, capture_output=True)
+        assert ancestral.returncode == 0, (
+            f"{idioma}: `origem` declara {declarada!r}, que existe mas NAO e ancestral do head. "
+            "Commit fora da historia do leitor e irresolvivel para ele, ainda que resolva aqui -- "
+            "foi assim que um sha de branch local nao publicada entrou no arquivo entregue."
+        )
+
+
+def test_o_digesto_da_revisao_muda_quando_uma_frase_muda(monkeypatch):
+    """A NAO-VACUIDADE do caso acima: ele compara dois digestos e precisa provar que eles MEDEM.
+
+    A cena e sintetica -- uma frase editada em memoria -- e o que ela afirma e que o digesto muda e
+    que o caso de cima REPROVA. Sem ela, um digesto calculado sobre coisa nenhuma faria "aprovado na
+    forma em que esta" passar para sempre.
+
+    Motivo esperado, se falhar: a serializacao canonica parou de olhar o texto das mensagens.
+    """
+    catalogo = mensagens.CATALOGOS[INGLES]
+    antes = mensagens.digesto_das_mensagens(catalogo.mensagens)
+    alvo = "resumo.secao.resumo_executivo"
+    editado = {**catalogo.mensagens, alvo: catalogo.mensagens[alvo] + " "}
+    assert mensagens.digesto_das_mensagens(editado) != antes, (
+        "editar uma frase nao mudou o digesto; com isso, o carimbo nao prende forma nenhuma")
+    # E A ORDEM DE INSERCAO NAO ENTRA no digesto, porque a serializacao e canonica: o mesmo texto em
+    # outra ordem tem de dar o MESMO digesto, senao o carimbo reabriria a revisao por ruido.
+    ao_contrario = {chave: catalogo.mensagens[chave] for chave in reversed(list(catalogo.mensagens))}
+    assert mensagens.digesto_das_mensagens(ao_contrario) == antes
+    # E a cena REPRODUZ a reprovacao do caso de cima, em vez de so afirmar o digesto.
+    monkeypatch.setitem(mensagens.CATALOGOS, INGLES, catalogo._replace(mensagens=editado))
+    with pytest.raises(AssertionError, match="DEPOIS do carimbo"):
+        test_o_catalogo_em_ingles_foi_aprovado_na_forma_em_que_esta()
 
 
 def test_idioma_desconhecido_na_criacao_estoura_em_vez_de_cair_no_padrao():
@@ -1219,9 +1469,16 @@ def test_idioma_desconhecido_na_criacao_estoura_em_vez_de_cair_no_padrao():
     assert mensagens.idioma_aceito(None) == "pt-BR"
     assert mensagens.idioma_aceito("") == "pt-BR"
     assert mensagens.idioma_aceito("pt-BR") == "pt-BR"
-    for ruim in ("en-US", "de-DE", "xx", 7, []):
+    # `en-US` SAIU DA LISTA DE RECUSADOS nesta PR, e a troca de lado e o aceite (a) do plano: ele
+    # entrou porque o catalogo dele ficou completo, e nao porque alguem o escreveu em algum lugar.
+    assert mensagens.idioma_aceito(INGLES) == INGLES
+    for ruim in ("de-DE", "xx", "pt-PT", 7, []):
         with pytest.raises(ValueError, match="indispon"):
             mensagens.idioma_aceito(ruim)
+    # E A RECUSA CONTINUA MEDINDO: todo idioma disponivel e aceito, e nenhum recusado esta entre eles.
+    for disponivel in mensagens.IDIOMAS_DISPONIVEIS:
+        assert mensagens.idioma_aceito(disponivel) == disponivel
+    assert "de-DE" not in mensagens.IDIOMAS_DISPONIVEIS
 
 
 # ================================================================================================

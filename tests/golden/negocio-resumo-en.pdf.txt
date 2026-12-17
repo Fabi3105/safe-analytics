@@ -1,0 +1,98 @@
+pdf	Safe
+pdf	Analytics
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 1
+pdf	Data Analysis Report
+pdf	Negocio
+pdf	Issued on: 12/31/2026 23:45
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 2
+pdf	Executive summary
+pdf	Period analyzed: Jan/2025 to Dec/2026 (24 complete months).
+pdf	Indicator
+pdf	Value
+pdf	Recent months
+pdf	Target
+pdf	What it measures
+pdf	Effective orders
+pdf	1,400.00 orders
+pdf	+1.1%, improved (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Number of distinct orders in
+pdf	the period.
+pdf	Revenue in the period
+pdf	R$ 35,303.30
+pdf	+14,774.7%, improved (Oct
+pdf	to Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Sum of Valor venda. It is an
+pdf	amount of money, not a count.
+pdf	Average ticket per order
+pdf	R$ 25.22 ± 3.35
+pdf	+14,632.3%, improved (Oct
+pdf	to Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Revenue divided by the
+pdf	number of orders. The margin
+pdf	of error (95%) shows how
+pdf	much the number can vary by
+pdf	chance alone.
+pdf	Customers
+pdf	120.00 customers
+pdf	+3.3%, improved (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Distinct customers who
+pdf	bought in the period.
+pdf	Customers who bought
+pdf	more than once
+pdf	100.00% ± 0.00%
+pdf	-10.6 pp, worsened (Oct to
+pdf	Dec/2026 against Oct to
+pdf	Dec/2025)
+pdf	-
+pdf	Percentage of customers with
+pdf	two or more orders. The
+pdf	margin of error (95%) shows
+pdf	how much the number can
+pdf	vary by chance alone.
+pdf	Main findings
+pdf	1. Sales are stable
+pdf	From May/2026 to Dec/2026, there is no statistical trend of rise or decline (estimated slope of 2,214.4% per
+pdf	month, unconfirmed).
+pdf	Why it matters:
+pdf	 Without growth, the target for the next cycle depends on a new lever, not on momentum.
+pdf	Suggested next step:
+pdf	 Separate the effect of volume from that of ticket to decide between attracting customers
+pdf	and raising the value per purchase.
+pdf	Revenue (R$) per month (complete months)
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 3
+pdf	2. Projection for the coming months
+pdf	If the pattern of the recent months continues, revenue for Jan/2027 to Mar/2027 should be around R$ 10.8
+pdf	thousand per month, within a likely range of R$ 553.37 to R$ 21.6 thousand.
+pdf	Why it matters:
+pdf	 Gives an objective reference for targets, purchasing and cash in the coming months.
+pdf	Suggested next step:
+pdf	 Compare the projection with the target for the period and revise the plan if the range falls
+pdf	below it.
+pdf	Caution:
+pdf	 Linear trend of the recent months. With fewer than 30 months, or without a clear gain from the
+pdf	seasonal rule, seasonality is not included; promotions and market shifts are not either.
+pdf	Revenue (R$): actual and projection for the next 3 months
+pdf	Limits of this reading
+pdf	The actions are suggestions for validation and do not prove a causal relationship.
+pdf	Dataset analyzed
+pdf	Records analyzed: 1,400
+pdf	Last update of the analysis: 2026-12-31 23:45:07 UTC
+pdf	This is the executive summary. The full report, with every result, the data quality, the analyst's decisions and the queries for checking, is with
+pdf	the analyst in charge.
+pdf	Source hash: 07c9de344f9c45e210ae21ac0b1e4aeefc73f1df94b79be4bd4341fc295644c8 · data version 2

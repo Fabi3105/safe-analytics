@@ -713,11 +713,15 @@ PARTICAO_MEDIDA = {
     # eles saem da enumeracao derivada que o caso compara, refeita sobre esta arvore.
     # O 218o entrou na PR D: `tests/test_texto_de_painel_por_idioma.py`, a grade congelada do texto de
     # painel. O 219o entrou na PR do ANO: `tests/test_ano_nao_agrupa.py`, a testemunha de documento do
-    # ano num pseudo-idioma que agrupa sempre. Os numeros abaixo NAO sao a soma de 218 com um -- eles
-    # saem da enumeracao derivada que o caso compara, refeita sobre esta arvore.
-    "universo": 219,   # git ls-files, tudo que esta versionado
+    # ano num pseudo-idioma que agrupa sempre. Os DOIS da PR C sao
+    # `tests/test_vazamento_de_portugues.py` (o anti-vazamento de portugues no ingles, commit 1) e
+    # `scripts/revisao_do_catalogo.py` (a pagina que o dono abre para revisar o catalogo ingles frase
+    # a frase), `tests/test_revisao_do_catalogo.py` (a guarda de que a pagina mostra a frase que o
+    # produto imprime) e `src/safe_analytics/catalogo/en-US.json` (o catalogo aprovado pelo dono). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da enumeracao derivada
+    # que o caso compara, refeita sobre esta arvore.
+    "universo": 235,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 137,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 153,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -735,16 +739,19 @@ FORA_DA_VARREDURA = (
      "o mesmo modulo do lado da interface, pelo mesmo motivo e com a mesma guarda. Ele carrega o "
      "`Intl.NumberFormat` que formata o numero da tela.",
      "nao sai: mesmo motivo"),
-    ("scripts/*.py", 11, "sim",
+    ("scripts/*.py", 12, "sim",
      "ferramenta de desenvolvimento e de verificacao, nao entregue ao cliente. CARREGA convencao de "
      "proposito: `gerar_exemplo.py` escreve o CSV de demonstracao na convencao de LEITURA do produto e "
-     "`teste_desempenho.py` imprime medicao no terminal do desenvolvedor.",
+     "`teste_desempenho.py` imprime medicao no terminal do desenvolvedor. O 12o entrou na PR C: "
+     "`revisao_do_catalogo.py`, que carrega as DUAS convencoes lado a lado de proposito -- a pagina de "
+     "revisao mostra o mesmo valor escrito em portugues e em ingles, e e essa diferenca que o dono "
+     "precisa ver para conferir a frase.",
      "sem previsao: script nao vai para o cliente, e o caminho que cobre isto e a revisao de codigo"),
     ("scripts/teste_sandbox.ps1", 1, "nao",
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 64, "sim",
+    ("tests/*.py", 66, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -756,7 +763,13 @@ FORA_DA_VARREDURA = (
      "painel -- ela carrega o numero formatado em portugues DENTRO das folhas congeladas, pelo mesmo "
      "motivo da grade do nivel. O 64o entrou na PR do ANO: `tests/test_ano_nao_agrupa.py`, e ele "
      "carrega convencao de proposito e em dobro -- a do pseudo-idioma que agrupa sempre (o proprio "
-     "instrumento) e as duas formas do ano derivadas dela.",
+     "instrumento) e as duas formas do ano derivadas dela. O 65o entrou no commit 1 da PR C: "
+     "`tests/test_vazamento_de_portugues.py`, que carrega numero formatado em portugues dentro das "
+     "cenas plantadas do proprio instrumento (`Registros analisados: 1.234` de um lado e "
+     "`Records analyzed: 1,234` do outro) -- as duas convencoes escritas lado a lado sao o material "
+     "de que a cena e feita. O 66o entrou na mesma PR: `tests/test_revisao_do_catalogo.py`, que "
+     "carrega o ano nas DUAS convencoes (`nov/2.025` e `Nov/2,025`) porque e a forma agrupada que ele "
+     "existe para proibir na pagina de revisao.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
@@ -767,16 +780,21 @@ FORA_DA_VARREDURA = (
     # `{x, number}` e `{x, date}`, com canario nos dois runtimes em tests/test_catalogo_do_resumo.py --,
     # e o unico numero que o catalogo escreve por conta propria e a contagem de um plural, que sai por
     # `formato.inteiro` em `mensagens._render` e esta no INVENTARIO acima, com contagem.
-    ("src/safe_analytics/catalogo/*.json", 1, "sim",
+    ("src/safe_analytics/catalogo/*.json", 2, "sim",
      "o catalogo de mensagens: DADO, e o `.json` nao e sufixo lido por esta varredura. Medido: ele nao "
      "carrega convencao de locale nenhuma, e nao poderia -- o parser rejeita formatacao embutida, e e "
      "esse o aceite (i) do passo 6.",
-     "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato"),
-    ("tests/golden/*.txt", 30, "sim",
+     "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato. SAO DOIS desde a "
+     "PR C (`pt-BR` e `en-US`), e a medida vale para os dois: nenhum carrega convencao de locale, e o "
+     "parser continua rejeitando formatacao embutida nos dois."),
+    ("tests/golden/*.txt", 42, "sim",
      "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
      "quando os dez resumos executivos e os dois entregaveis da quinta base entraram; os quatro "
-     "ultimos sao os da sexta base, a analise por campo comum, nesta PR.",
+     "ultimos sao os da sexta base, a analise por campo comum. SAO QUARENTA E DOIS desde a PR C: os doze "
+     "novos sao os resumos em `en-US`, um por base e por formato, e eles carregam numero formatado na "
+     "convencao INGLESA (`1,400.00`, `+14,774.7%`) -- a outra metade do que esta varredura existe para "
+     "ver, e que ate aqui nenhum arquivo comparado continha.",
      "nao sai: o golden e feito do texto que se quer prender"),
     ("frontend/prova/*.mjs", 1, "nao",
      "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "

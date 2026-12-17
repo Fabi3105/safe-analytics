@@ -1,0 +1,23 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Data Analysis Report
+word/document.xml	Pequena
+word/document.xml	Issued on: 12/31/2026 23:45
+word/document.xml	Executive summary
+word/document.xml	Period analyzed: Jan/2025 to Dec/2025 (12 complete months).
+word/document.xml	Main findings
+word/document.xml	1. Records are stable
+word/document.xml	From May/2025 to Dec/2025, there is no statistical trend of rise or decline (estimated slope of -0.0% per month, unconfirmed).
+word/document.xml	Why it matters: 
+word/document.xml	Without growth, the target for the next cycle depends on a new lever, not on momentum.
+word/document.xml	Suggested next step: 
+word/document.xml	Separate the effect of volume from that of ticket to decide between attracting customers and raising the value per purchase.
+word/document.xml	Orders per month (complete months)
+word/document.xml	Limits of this reading
+word/document.xml	Not everything could be calculated because columns are missing for: Sale value, Customer.
+word/document.xml	The actions are suggestions for validation and do not prove a causal relationship.
+word/document.xml	Dataset analyzed
+word/document.xml	Records analyzed: 120
+word/document.xml	Last update of the analysis: 2026-12-31 23:45:07 UTC
+word/document.xml	This is the executive summary. The full report, with every result, the data quality, the analyst's decisions and the queries for checking, is with the analyst in charge.
+word/document.xml	Source hash: 9535355f07927b60efadb486b4e873597642ccb3cc2f4dc4d95450eec5eae699 · data version 1
+word/footer1.xml	  Generated with Safe Analytics  ·  Confidential document

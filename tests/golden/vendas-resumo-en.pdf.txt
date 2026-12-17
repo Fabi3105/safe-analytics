@@ -1,0 +1,60 @@
+pdf	Safe
+pdf	Analytics
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 1
+pdf	Data Analysis Report
+pdf	Vendas
+pdf	Issued on: 12/31/2026 23:45
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 2
+pdf	Executive summary
+pdf	Period analyzed: Jan/2023 to Dec/2024 (24 complete months).
+pdf	Main findings
+pdf	1. The measures that move together the most
+pdf	The strongest relationship is Receita × Custo: strong correlation of 0.99, across 1,200 records. The two move in
+pdf	the same direction. With 95% confidence, the correlation lies between 0.99 and 0.99, still in the same strength
+pdf	band.
+pdf	Why it matters:
+pdf	 Shows where it is worth investigating first. A moderate or strong correlation deserves a test of
+pdf	cause before it becomes a decision.
+pdf	Suggested next step:
+pdf	 Use Ask the data, under Weight of each factor, to separate the effect of each measure
+pdf	while discounting the others.
+pdf	Caution:
+pdf	 Spearman measures whether the measures rise and fall together, even without a straight line.
+pdf	Correlation does not prove cause.
+pdf	2. Sales are stable
+pdf	From May/2024 to Dec/2024, there is no statistical trend of rise or decline (estimated slope of 0.1% per month,
+pdf	unconfirmed).
+pdf	Why it matters:
+pdf	 Without growth, the target for the next cycle depends on a new lever, not on momentum.
+pdf	Suggested next step:
+pdf	 Separate the effect of volume from that of ticket to decide between attracting customers
+pdf	and raising the value per purchase.
+pdf	Revenue (R$) per month (complete months)
+pdf	Generated with Safe Analytics
+pdf	Confidential document
+pdf	Page 3
+pdf	3. Projection for the coming months
+pdf	If the pattern of the recent months continues, revenue for Jan/2025 to Mar/2025 should be around R$ 11.6
+pdf	thousand per month, within a likely range of R$ 0.00 to R$ 27.1 thousand.
+pdf	Why it matters:
+pdf	 Gives an objective reference for targets, purchasing and cash in the coming months.
+pdf	Suggested next step:
+pdf	 Compare the projection with the target for the period and revise the plan if the range falls
+pdf	below it.
+pdf	Caution:
+pdf	 Linear trend of the recent months. With fewer than 30 months, or without a clear gain from the
+pdf	seasonal rule, seasonality is not included; promotions and market shifts are not either.
+pdf	Revenue (R$): actual and projection for the next 3 months
+pdf	Limits of this reading
+pdf	Not everything could be calculated because columns are missing for: Customer.
+pdf	The actions are suggestions for validation and do not prove a causal relationship.
+pdf	Dataset analyzed
+pdf	Records analyzed: 1,200
+pdf	Last update of the analysis: 2026-12-31 23:45:07 UTC
+pdf	This is the executive summary. The full report, with every result, the data quality, the analyst's decisions and the queries for checking, is with
+pdf	the analyst in charge.
+pdf	Source hash: b46acf9f87eafb711d8385e2b8db251f7e0201cec774ab90bb6e236c561c2833 · data version 2

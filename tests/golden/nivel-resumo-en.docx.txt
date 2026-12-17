@@ -1,0 +1,40 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Data Analysis Report
+word/document.xml	Nivel
+word/document.xml	Issued on: 12/31/2026 23:45
+word/document.xml	Executive summary
+word/document.xml	Main findings
+word/document.xml	1. Average of Nota (escola) and average of Gasto (saude) rise together
+word/document.xml	Across the 90 places both sources cover, the Spearman correlation is strong (0.75). 95% interval: from 0.63 to 0.84. Within the same state the relationship holds (0.75): it is not only a difference between states. Using only the 30 places with 30 records or more in each source, the correlation is 0.71: the relationship holds.
+word/document.xml	Why it matters: 
+word/document.xml	The two measures come from different sources and only appear together because they were cross-referenced by municipio. Shows where it is worth investigating first.
+word/document.xml	Suggested next step: 
+word/document.xml	Open the places at the extremes of the ranking and test whether income, size or region explain the relationship before drawing a conclusion.
+word/document.xml	Caution: 
+word/document.xml	Correlation between places does not describe people: a municipality with a higher score and a certain vote does not mean the same people gave the score and voted that way. Other factors, such as income and size, may explain both measures.
+word/document.xml	2. Average of Nota (escola) and average of Espera (transporte) move in opposite directions
+word/document.xml	Across the 90 places both sources cover, the Spearman correlation is strong (-0.66). 95% interval: from -0.77 to -0.51. Within the same state the relationship holds (-0.67): it is not only a difference between states.
+word/document.xml	Why it matters: 
+word/document.xml	The two measures come from different sources and only appear together because they were cross-referenced by municipio. Shows where it is worth investigating first.
+word/document.xml	Suggested next step: 
+word/document.xml	Open the places at the extremes of the ranking and test whether income, size or region explain the relationship before drawing a conclusion.
+word/document.xml	Caution: 
+word/document.xml	Correlation between places does not describe people: a municipality with a higher score and a certain vote does not mean the same people gave the score and voted that way. Other factors, such as income and size, may explain both measures.
+word/document.xml	3. Average of Gasto (saude) and average of Espera (transporte) move in opposite directions
+word/document.xml	Across the 90 places both sources cover, the Spearman correlation is strong (-0.63). 95% interval: from -0.75 to -0.47. Within the same state the relationship holds (-0.65): it is not only a difference between states.
+word/document.xml	Why it matters: 
+word/document.xml	The two measures come from different sources and only appear together because they were cross-referenced by municipio. Shows where it is worth investigating first.
+word/document.xml	Suggested next step: 
+word/document.xml	Open the places at the extremes of the ranking and test whether income, size or region explain the relationship before drawing a conclusion.
+word/document.xml	Caution: 
+word/document.xml	Correlation between places does not describe people: a municipality with a higher score and a certain vote does not mean the same people gave the score and voted that way. Other factors, such as income and size, may explain both measures.
+word/document.xml	Limits of this reading
+word/document.xml	Totals per municipio grow with the size of the place: large cities have more jobs, more votes and more cases at the same time. To compare places, use the averages, the percentages or the columns divided by the chosen denominator.
+word/document.xml	Correlation between places does not describe people: a municipality with a higher score and a certain vote does not mean the same people gave the score and voted that way. Other factors, such as income and size, may explain both measures.
+word/document.xml	Dataset analyzed
+word/document.xml	Records analyzed: 90
+word/document.xml	Last update of the analysis: 2026-12-31 23:45:07 UTC
+word/document.xml	Sources cross-referenced by municipio: cadastro, escola, saude, transporte. Totals per municipio grow with the size of the place: large cities have more jobs, more votes and more cases at the same time. To compare places, use the averages, the percentages or the columns divided by the chosen denominator.
+word/document.xml	This is the executive summary. The full report, with every result, the data quality, the analyst's decisions and the queries for checking, is with the analyst in charge.
+word/document.xml	Source hash: 19fc15a4c760d34fb810c1ecab5c990123300f0f744d3b4e8e09c75c6b53e1d2 · data version 2
+word/footer1.xml	  Generated with Safe Analytics  ·  Confidential document

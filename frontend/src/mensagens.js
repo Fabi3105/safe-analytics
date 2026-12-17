@@ -140,7 +140,8 @@ const _analisarChave = (texto, pos) => {
   }
   if (palavra === "plural" && Object.keys(ramos).some((k) => k !== "one" && k !== "other")) {
     throw new ErroDeGramatica(
-      `plural em pt-BR tem só 'one' e 'other' (a regra do projeto, não a do CLDR): ${JSON.stringify(texto)}`,
+      `plural neste projeto tem só 'one' e 'other' (a regra do projeto, não a do CLDR): ${JSON.stringify(texto)}. ` +
+        "Idioma que precise de 'few', 'many' ou 'zero' reprova AQUI, na leitura do catálogo, e não na escolha do ramo -- veja REGRAS_DE_PLURAL.",
     );
   }
   return { no: { tipo: palavra, nome, ramos }, pos };
@@ -153,9 +154,26 @@ export const analisar = (texto) => {
   return nos;
 };
 
-// A regra do PROJETO, nao a do CLDR: `one` so quando o valor e exatamente 1. O CLDR trata `0` como
-// `one` em pt-BR; o produto de hoje escreve "0 itens" e "1 item", e esta PR nao muda portugues.
-const _pluralPtBr = (valor) => (valor === 1 ? "one" : "other");
+// A REGRA DE PLURAL, POR IDIOMA. Espelha `mensagens.REGRAS_DE_PLURAL` do lado Python, e a tabela de
+// assinatura dos dois runtimes confere as duas por nome e por valor.
+//
+// AS DUAS ENTRADAS SAO IGUAIS, e isso e medida: a regra do projeto (`one` so quando o valor e
+// exatamente 1) COINCIDE com a do ingles, entao nenhuma frase muda. O que a tabela conserta nao e
+// comportamento, e SILENCIO -- ate ela, o ramo era escolhido por `_pluralPtBr`, chamada
+// INCONDICIONALMENTE com o `idioma` ignorado. Idioma que precise de `few`/`many`/`zero` ja era alto
+// (o parser recusa o ramo acima); o que ficaria calado e idioma com os mesmos dois ramos e fronteira
+// diferente, como `fr-FR`, que poe `0` e `1` no `one`.
+export const REGRAS_DE_PLURAL = {
+  "pt-BR": { valoresDeOne: new Set([1]) },
+  "en-US": { valoresDeOne: new Set([1]) },
+};
+
+export const IDIOMAS_COM_REGRA_DE_PLURAL = Object.freeze(Object.keys(REGRAS_DE_PLURAL).sort());
+
+/** A regra de plural de um idioma. Idioma sem regra cai no portugues, como do lado Python. */
+export const regraDePlural = (idioma = IDIOMA_PADRAO) => REGRAS_DE_PLURAL[idioma] || REGRAS_DE_PLURAL[IDIOMA_PADRAO];
+
+const _ramoDePlural = (valor, idioma) => (regraDePlural(idioma).valoresDeOne.has(valor) ? "one" : "other");
 
 const _valor = (nome, args, chave) => {
   if (!Object.prototype.hasOwnProperty.call(args, nome)) throw new Error(`${chave}: falta o argumento ${nome}`);
@@ -177,7 +195,7 @@ const _render = (nos, args, idioma, chave) => {
     else if (no.tipo === "plural") {
       const bruto = args[no.nome];
       if (typeof bruto !== "number") throw new Error(`${chave}: o argumento ${no.nome} de plural tem de ser número`);
-      saida += _render(no.ramos[_pluralPtBr(bruto)] || no.ramos.other, args, idioma, chave);
+      saida += _render(no.ramos[_ramoDePlural(bruto, idioma)] || no.ramos.other, args, idioma, chave);
     } else if (no.tipo === "select") {
       const codigo = String(_valor(no.nome, args, chave));
       saida += _render(no.ramos[codigo] || no.ramos.other, args, idioma, chave);
