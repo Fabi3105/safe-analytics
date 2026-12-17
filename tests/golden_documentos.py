@@ -77,8 +77,11 @@ from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
 
-from safe_analytics import (acompanhamento, audit, audit_report, evidence, exportacao, jornada, report,
-                            service as modulo_service)
+from safe_analytics import (acompanhamento, audit, audit_report, evidence, exportacao, jornada,
+                            mensagens, report, service as modulo_service)
+
+# Os idiomas que o golden compara. Veja `sufixo_do_idioma` para o porque de o padrao nao ter sufixo.
+IDIOMAS_DO_GOLDEN = mensagens.IDIOMAS_DISPONIVEIS
 
 RAIZ = Path(__file__).resolve().parents[1]
 PASTA_GOLDEN = Path(__file__).resolve().parent / "golden"
@@ -150,6 +153,22 @@ def congelar(monkeypatch) -> None:
         auditoria encadeia um hash sobre o conteudo de cada evento -- que inclui o id. Sem congelar,
         os seis dossies divergiam na secao 11 num hash que nao tem nada a ver com formatacao. Achado
         pelo proprio golden, uma camada depois do relogio: congelar a hora so revelou a proxima fonte.
+
+    O CONTADOR E UM SO PARA A EXECUCAO INTEIRA, E ISSO TORNA A ORDEM PARTE DO DOCUMENTO -- achado da
+    PR C, medido pelo proprio golden e nao previsto por ninguem. O id da analise entra na trilha de
+    auditoria, a trilha e encadeada por hash, e o hash sai impresso no dossie: construir uma analise A
+    MAIS, ou construi-las em outra ordem, muda o `sha256` de dossies que nao mudaram uma palavra.
+    Quando a PR C acrescentou a analise inglesa, os dossies portugueses ficaram vermelhos -- arquivos
+    que esta PR nao deveria poder tocar.
+
+    A SAIDA NAO FOI REINICIAR O CONTADOR POR ANALISE, e a tentativa esta registrada porque ela parecia
+    a limpa: reiniciar torna o id independente da ordem, mas MUDA a sequencia que os trinta goldens ja
+    gravados usaram (na execucao continua, a segunda base comeca onde a primeira parou), e ai o
+    conserto regravaria o portugues -- exatamente o que o aceite (b) proibe.
+
+    A saida foi a ORDEM: os entregaveis do idioma padrao sao construidos PRIMEIRO, todos, e so depois
+    os traduzidos. Assim a sequencia de ids que o portugues consome e identica a de antes da PR C, e o
+    ingles consome o que vem depois. Veja `montar_documentos`.
     """
     monkeypatch.setattr(modulo_service, "_now", lambda: MOMENTO.replace(tzinfo=timezone.utc))
     for modulo in MODULOS_COM_RELOGIO:
@@ -459,7 +478,59 @@ BASES = (
 )
 
 
-def construir_analise(raiz: Path, base: "Base"):
+# ------------------------------------------------------------------------------------------------
+# OS IDIOMAS QUE O GOLDEN COMPARA, DERIVADOS DO QUE O PRODUTO OFERECE
+#
+# `mensagens.IDIOMAS_DISPONIVEIS` e a fonte, e nao uma lista daqui: idioma que o produto OFERECE e que
+# nenhum entregavel comparado alcanca e furo, e com a derivacao ele entra cobrando golden sozinho, no
+# mesmo commit em que o catalogo dele fica completo. Lista propria aqui separaria as duas coisas em
+# silencio -- o produto ofereceria `de-DE` e o golden continuaria verde sem um unico documento nele.
+#
+# SO O RESUMO SAI TRADUZIDO, e isso e o recorte do passo 7, declarado: o relatorio completo nao foi
+# migrado para o catalogo e um golden dele em ingles seria quatro quintos portugues, prendendo a
+# queda de `t()` em vez do texto traduzido. O dossie nem imprime a superficie do resumo. Os dois saem
+# no passo 8, e ate la o que prende o portugues deles sao os 30 entregaveis de sempre.
+DOCUMENTOS_TRADUZIDOS = ("resumo",)
+
+
+def sufixo_do_idioma(idioma: str) -> str:
+    """O sufixo do nome de arquivo para este idioma. VAZIO no padrao, e e por isso que ele e vazio.
+
+    Os trinta goldens portugueses tem de manter o nome BYTE A BYTE -- renomea-los seria regravar o
+    golden inteiro para acomodar um idioma novo, e o aceite (b) desta serie e que o portugues nao se
+    regrava. Entao o padrao nao ganha sufixo e os outros ganham o PRIMEIRO pedaco do codigo (`en-US`
+    -> `-en`), derivado do codigo e nao escrito ao lado dele.
+    """
+    return "" if idioma == mensagens.IDIOMA_PADRAO else f"-{idioma.split('-')[0].lower()}"
+
+
+def nome_do_entregavel(base: str, documento: str, formato_: str, idioma: str) -> str:
+    """O nome de um entregavel no golden. A UNICA forma de montar esse nome, e por isso ela e funcao.
+
+    Com o nome montado em cada sitio por f-string, um sitio que esquecesse o sufixo compararia o
+    entregavel ingles com o arquivo portugues -- e a comparacao passaria a medir idioma nenhum.
+    """
+    return f"{base}-{documento}{sufixo_do_idioma(idioma)}.{formato_}"
+
+
+def entregaveis_do_golden() -> tuple[str, ...]:
+    """Todo entregavel do golden, DERIVADO de bases x documentos x formatos x idiomas.
+
+    Nunca lista de nomes: base nova, documento novo ou IDIOMA novo entram aqui sozinhos, e e isso que
+    faz o golden crescer junto com o produto em vez de ficar para tras em silencio.
+    """
+    nomes = []
+    for base in BASES:
+        for documento in base.documentos:
+            for formato_ in ("docx", "pdf"):
+                for idioma in IDIOMAS_DO_GOLDEN:
+                    if idioma != mensagens.IDIOMA_PADRAO and documento not in DOCUMENTOS_TRADUZIDOS:
+                        continue
+                    nomes.append(nome_do_entregavel(base.nome, documento, formato_, idioma))
+    return tuple(nomes)
+
+
+def construir_analise(raiz: Path, base: "Base", idioma: str = ""):
     """A analise de UMA base do golden, pelo caminho do produto. Devolve `(service, id, pasta)`.
 
     POR QUE ISTO E UMA FUNCAO, e nao o corpo do laco de `montar_documentos`: desde o passo 7 ha DOIS
@@ -486,7 +557,13 @@ def construir_analise(raiz: Path, base: "Base"):
     # devolve o caminho do CSV, base de cruzamento devolve o descritor inteiro (tabelas mais chave).
     # Um campo "tipo" na `Base` seria uma segunda fonte para a mesma escolha, e o construtor ja a diz.
     fonte = origem if isinstance(origem, dict) else {"tipo": "arquivo", "caminho": str(origem)}
-    doc = service.create(base.nome.capitalize(), fonte, base.mascaras)
+    # O NOME DA ANALISE E O MESMO NOS DOIS IDIOMAS, e isso e decisao e nao descuido. Ele e DADO
+    # AUTORAL -- o usuario o escolhe ao criar a analise -- e nao texto do produto: traduzi-lo seria
+    # defeito, porque "Vendas Q4 Nordeste" tem de sair assim no relatorio em ingles. E usar o MESMO
+    # nome nos dois lados e o que faz a comparacao medir idioma: com nomes diferentes, parte da
+    # diferenca entre o entregavel PT e o EN seria o nome, e nao a traducao.
+    doc = service.create(base.nome.capitalize(), fonte, base.mascaras,
+                         idioma=idioma or None)
     if doc.get("focos"):
         service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
     for pergunta in base.perguntas:
@@ -524,7 +601,44 @@ def montar_documentos(raiz: Path) -> dict[str, Path]:
                 # asercao de SUBSTRING ("relatório completo") em test_jornada.
                 service.build_report(doc["id"], formato, str(destino), "resumo", resumo=True)
                 arquivos[f"{base.nome}-resumo.{formato}"] = destino / f"resumo.{formato}"
+
+    # OS TRADUZIDOS VEM DEPOIS DE TODOS OS DO IDIOMA PADRAO, e a ordem e exigencia e nao preferencia:
+    # o id da analise entra na trilha de auditoria, que e encadeada por hash, e o hash sai impresso no
+    # dossie. Construir a analise inglesa antes de uma portuguesa desloca a sequencia de ids e muda o
+    # `sha256` de dossies que nao mudaram uma palavra -- medido, e foi assim que o golden ficou
+    # vermelho em arquivo que a PR C nao deveria poder tocar. Veja `congelar`.
+    #
+    # UMA ANALISE POR IDIOMA, e nao uma analise com dois: o idioma MORA NA ANALISE (`doc["idioma"]`)
+    # desde o passo 6, entao a segunda analise e a forma honesta de medir -- ela percorre o mesmo
+    # caminho de criacao, gravacao e leitura que a de um cliente de verdade.
+    for base in BASES:
+        for idioma in IDIOMAS_DO_GOLDEN:
+            if idioma != mensagens.IDIOMA_PADRAO:
+                _montar_traduzidos(raiz, base, idioma, arquivos)
     return arquivos
+
+
+def _montar_traduzidos(raiz: Path, base: "Base", idioma: str, arquivos: dict[str, Path]) -> None:
+    """Os entregaveis de UMA base num idioma que nao e o padrao. So `DOCUMENTOS_TRADUZIDOS`.
+
+    A pasta e OUTRA (`<base>-<idioma>`), porque `construir_analise` cria um cofre proprio por pasta e
+    duas analises no mesmo cofre compartilhariam identificacao e tema -- o que misturaria as duas
+    leituras justamente onde a comparacao precisa que elas sejam independentes.
+    """
+    documentos = [d for d in base.documentos if d in DOCUMENTOS_TRADUZIDOS]
+    if not documentos:
+        return
+    pasta_do_idioma = raiz / f"{base.nome}-{idioma}"
+    pasta_do_idioma.mkdir(parents=True, exist_ok=True)
+    service, analise, pasta = construir_analise(pasta_do_idioma, base, idioma)
+    destino = pasta / "saida"
+    destino.mkdir(exist_ok=True)
+    for formato_ in ("docx", "pdf"):
+        for documento in documentos:
+            service.build_report(analise, formato_, str(destino), documento,
+                                 resumo=(documento == "resumo"))
+            arquivos[nome_do_entregavel(base.nome, documento, formato_, idioma)] = (
+                destino / f"{documento}.{formato_}")
 
 
 # ---------------------------------------------------------------------------------------------

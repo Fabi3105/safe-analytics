@@ -143,10 +143,11 @@ FURO_DECLARADO = (
      "mesma PR: tests/test_revisao_do_catalogo.py, que carrega rotulo de mes dos dois catalogos "
      "porque e deles que a varredura do ano tira os tokens.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
-    ("tests/golden/*.txt", 30,
-     "o golden dos TRINTA entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando os dez "
-     "resumos executivos e os dois entregaveis da quinta base entraram; mais os quatro da sexta base, "
-     "a analise por campo comum, nesta PR): e TEXTO DE DOCUMENTO, nao codigo, e nao vai para o cliente "
+    ("tests/golden/*.txt", 42,
+     "o golden dos QUARENTA E DOIS entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando "
+     "os dez resumos executivos e os dois entregaveis da quinta base entraram; mais os quatro da sexta "
+     "base; mais os doze resumos em `en-US` da PR C): e TEXTO DE DOCUMENTO, nao codigo, e nao vai para "
+     "o cliente "
      "-- o que vai e o documento de que ele e copia. MEDIDO: ele nao carrega rotulo ENTRE ASPAS, que e "
      "a forma que esta guarda procura; o veredito aparece no texto corrido do dossie, sem aspa em "
      "volta.",
@@ -1291,9 +1292,9 @@ PARTICAO_MEDIDA = {
     # ingles, commit 1), scripts/revisao_do_catalogo.py (a pagina que o dono abre para revisar o
     # catalogo ingles frase a frase) e tests/test_revisao_do_catalogo.py (a guarda dessa pagina). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da
     # enumeracao derivada que o caso compara, refeita sobre esta arvore.
-    "universo": 223,   # git ls-files, tudo que esta versionado
+    "universo": 235,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 139,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 151,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos

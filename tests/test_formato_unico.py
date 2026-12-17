@@ -719,9 +719,9 @@ PARTICAO_MEDIDA = {
     # a frase), `tests/test_revisao_do_catalogo.py` (a guarda de que a pagina mostra a frase que o
     # produto imprime) e `src/safe_analytics/catalogo/en-US.json` (o catalogo aprovado pelo dono). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da enumeracao derivada
     # que o caso compara, refeita sobre esta arvore.
-    "universo": 223,   # git ls-files, tudo que esta versionado
+    "universo": 235,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 141,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 153,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -787,11 +787,14 @@ FORA_DA_VARREDURA = (
      "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato. SAO DOIS desde a "
      "PR C (`pt-BR` e `en-US`), e a medida vale para os dois: nenhum carrega convencao de locale, e o "
      "parser continua rejeitando formatacao embutida nos dois."),
-    ("tests/golden/*.txt", 30, "sim",
+    ("tests/golden/*.txt", 42, "sim",
      "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
      "quando os dez resumos executivos e os dois entregaveis da quinta base entraram; os quatro "
-     "ultimos sao os da sexta base, a analise por campo comum, nesta PR.",
+     "ultimos sao os da sexta base, a analise por campo comum. SAO QUARENTA E DOIS desde a PR C: os doze "
+     "novos sao os resumos em `en-US`, um por base e por formato, e eles carregam numero formatado na "
+     "convencao INGLESA (`1,400.00`, `+14,774.7%`) -- a outra metade do que esta varredura existe para "
+     "ver, e que ate aqui nenhum arquivo comparado continha.",
      "nao sai: o golden e feito do texto que se quer prender"),
     ("frontend/prova/*.mjs", 1, "nao",
      "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "

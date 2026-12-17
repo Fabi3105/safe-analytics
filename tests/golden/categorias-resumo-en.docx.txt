@@ -1,0 +1,72 @@
+word/document.xml	  Safe Analytics
+word/document.xml	Data Analysis Report
+word/document.xml	Categorias
+word/document.xml	Prepared for: EMPRESA_SINTETICA_Y
+word/document.xml	Analyst: PESSOA_SINTETICA_Z · CARGO_SINTETICO_X · CONTATO_SINTETICO_W
+word/document.xml	Issued on: 12/31/2026 23:45
+word/document.xml	Executive summary
+word/document.xml	Period analyzed: Jul/2025 to Dec/2026 (18 complete months).
+word/document.xml	Indicator
+word/document.xml	Value
+word/document.xml	Recent months
+word/document.xml	Target
+word/document.xml	What it measures
+word/document.xml	Effective orders
+word/document.xml	1,300.00 orders
+word/document.xml	+0.9%, improved (Oct to Dec/2026 against Oct to Dec/2025)
+word/document.xml	-
+word/document.xml	Number of distinct orders in the period.
+word/document.xml	Revenue in the period
+word/document.xml	R$ 20,400.98
+word/document.xml	+55.5%, improved (Oct to Dec/2026 against Oct to Dec/2025)
+word/document.xml	-
+word/document.xml	Sum of Valor venda. It is an amount of money, not a count.
+word/document.xml	Average ticket per order
+word/document.xml	R$ 15.69 ± 0.40
+word/document.xml	+54.1%, improved (Oct to Dec/2026 against Oct to Dec/2025)
+word/document.xml	-
+word/document.xml	Revenue divided by the number of orders. The margin of error (95%) shows how much the number can vary by chance alone.
+word/document.xml	Customers
+word/document.xml	90.00 customers
+word/document.xml	+5.0%, improved (Oct to Dec/2026 against Oct to Dec/2025)
+word/document.xml	-
+word/document.xml	Distinct customers who bought in the period.
+word/document.xml	Customers who bought more than once
+word/document.xml	100.00% ± 0.00%
+word/document.xml	+3.7 pp, improved (Oct to Dec/2026 against Oct to Dec/2025)
+word/document.xml	-
+word/document.xml	Percentage of customers with two or more orders. The margin of error (95%) shows how much the number can vary by chance alone.
+word/document.xml	Main findings
+word/document.xml	1. Where the sales volume is
+word/document.xml	The top 5 of 9 categories add up to 75.7% of sales. The leaders are CATALFA, CATBETA, CATGAMA.
+word/document.xml	Why it matters: 
+word/document.xml	Shows where an improvement in operations or in the offer reaches more sales.
+word/document.xml	Suggested next step: 
+word/document.xml	Prioritize stock, price and delivery actions in these categories.
+word/document.xml	Caution: 
+word/document.xml	In orders with several items, the category of the highest-value item is used.
+word/document.xml	Revenue by category (top 12, % of total)
+word/document.xml	2. Sales are rising
+word/document.xml	From May/2026 to Dec/2026, the typical change was 16.6% per month.
+word/document.xml	Why it matters: 
+word/document.xml	The recent direction is the best signal of the result for the coming months.
+word/document.xml	Suggested next step: 
+word/document.xml	Identify the groups that explain most of the movement before adjusting targets.
+word/document.xml	Revenue (R$) per month (complete months)
+word/document.xml	3. Projection for the coming months
+word/document.xml	If the pattern of the recent months continues, revenue for Jan/2027 to Mar/2027 should be around R$ 1.5 thousand per month, within a likely range of R$ 0.00 to R$ 3.2 thousand.
+word/document.xml	Why it matters: 
+word/document.xml	Gives an objective reference for targets, purchasing and cash in the coming months.
+word/document.xml	Suggested next step: 
+word/document.xml	Compare the projection with the target for the period and revise the plan if the range falls below it.
+word/document.xml	Caution: 
+word/document.xml	Linear trend of the recent months. With fewer than 30 months, or without a clear gain from the seasonal rule, seasonality is not included; promotions and market shifts are not either.
+word/document.xml	Revenue (R$): actual and projection for the next 3 months
+word/document.xml	Limits of this reading
+word/document.xml	The actions are suggestions for validation and do not prove a causal relationship.
+word/document.xml	Dataset analyzed
+word/document.xml	Records analyzed: 1,300
+word/document.xml	Last update of the analysis: 2026-12-31 23:45:07 UTC
+word/document.xml	This is the executive summary. The full report, with every result, the data quality, the analyst's decisions and the queries for checking, is with the analyst in charge.
+word/document.xml	Source hash: cf53058bbbf97e7e9bca00dc954ee44de24750f1700862395269e8caf69d97ec · data version 2
+word/footer1.xml	  Generated with Safe Analytics  ·  Confidential document
