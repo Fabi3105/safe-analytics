@@ -1288,11 +1288,23 @@ def test_o_catalogo_entra_no_pacote_instalado():
         f"o catalogo esta em {relativo}, fora da pasta que o wheel leva"
     )
     # E os arquivos estao VERSIONADOS: arquivo ignorado nao entra no wheel, e a falha so apareceria
-    # no pacote.
+    # no pacote -- `mensagens` carrega o catalogo no IMPORT, entao seria "nao abre", nao "sem traducao".
+    #
+    # A CONFERENCIA E POR IDIOMA E DERIVADA, e nao um nome escrito aqui. Ate a PR C esta linha dizia
+    # `== [f"{relativo}/pt-BR.json"]`, e o `en-US.json` a derrubou no primeiro commit em que entrou na
+    # arvore: a guarda estava certa sobre o que media e cega sobre a existencia de um segundo idioma.
+    # Agora os dois conjuntos sao comparados nos DOIS SENTIDOS -- idioma que o produto CARREGA e nao
+    # esta versionado nao chegaria ao pacote, e arquivo versionado que o produto NAO carrega seria
+    # catalogo orfao viajando dentro do wheel.
     versionados = subprocess.run(["git", "ls-files", "-z", relativo], cwd=RAIZ, check=True,
                                  capture_output=True).stdout.decode("utf-8").split("\0")
     nomes = sorted(nome for nome in versionados if nome)
-    assert nomes == [f"{relativo}/pt-BR.json"], f"o catalogo versionado e {nomes}"
+    esperados = sorted(f"{relativo}/{idioma}.json" for idioma in mensagens.CATALOGOS)
+    assert nomes == esperados, (
+        f"o catalogo versionado e {nomes} e o produto carrega {esperados}. Idioma carregado e nao "
+        f"versionado nao entra no wheel; arquivo versionado que ninguem carrega viaja a toa."
+    )
+    assert nomes, "nenhum catalogo versionado: a conferencia nao mede nada"
 
 
 def test_os_idiomas_disponiveis_sao_derivados_dos_arquivos():
