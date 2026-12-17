@@ -716,11 +716,12 @@ PARTICAO_MEDIDA = {
     # ano num pseudo-idioma que agrupa sempre. Os DOIS da PR C sao
     # `tests/test_vazamento_de_portugues.py` (o anti-vazamento de portugues no ingles, commit 1) e
     # `scripts/revisao_do_catalogo.py` (a pagina que o dono abre para revisar o catalogo ingles frase
-    # a frase). Os numeros abaixo NAO sao a soma de 219 com dois -- eles saem da enumeracao derivada
+    # a frase) e `tests/test_revisao_do_catalogo.py` (a guarda de que a pagina mostra a frase que o
+    # produto imprime). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da enumeracao derivada
     # que o caso compara, refeita sobre esta arvore.
-    "universo": 221,   # git ls-files, tudo que esta versionado
+    "universo": 222,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 139,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 140,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -750,7 +751,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 65, "sim",
+    ("tests/*.py", 66, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -766,7 +767,9 @@ FORA_DA_VARREDURA = (
      "`tests/test_vazamento_de_portugues.py`, que carrega numero formatado em portugues dentro das "
      "cenas plantadas do proprio instrumento (`Registros analisados: 1.234` de um lado e "
      "`Records analyzed: 1,234` do outro) -- as duas convencoes escritas lado a lado sao o material "
-     "de que a cena e feita.",
+     "de que a cena e feita. O 66o entrou na mesma PR: `tests/test_revisao_do_catalogo.py`, que "
+     "carrega o ano nas DUAS convencoes (`nov/2.025` e `Nov/2,025`) porque e a forma agrupada que ele "
+     "existe para proibir na pagina de revisao.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "

@@ -48,8 +48,10 @@ USO:
 from __future__ import annotations
 
 import argparse
+import ast
 import html
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -206,6 +208,78 @@ CARIMBOS_EN = {"num_carimbo": "2026-12-31 23:45:07", "num_momento": "12/31/2026 
 # `cod_*` sem ramo é código cru que a mensagem imprime como texto.
 EXEMPLOS_DE_CODIGO = {"cod_hash": "3f2a9c1b", "cod_acao": "Mascarar"}
 
+# ------------------------------------------------------------------------------------------------
+# O ESTADO DE MILHAR DO EXEMPLO VEM DO PRODUTO, E NÃO DESTA PÁGINA
+#
+# O DEFEITO QUE ESTE BLOCO CONSERTA, medido e não suposto. A coluna de exemplo escrevia o número
+# chamando `formato.numero(valor, casas, idioma=idioma)` **sem `milhar`**, isto é, no estado PADRÃO.
+# Medido: o padrão AGRUPA nos dois idiomas (`2.025` em `pt-BR`, `2,025` em `en-US`), enquanto
+# `formato.NUNCA` -- o estado que os quatro sítios do ano passam -- escreve `2025` nos dois. Então a
+# página mostrava `nov/2.025` e `Nov/2,025` numa chave que o produto imprime `nov/2025` nos vinte
+# entregáveis que ela alcança. Era defeito DA PÁGINA, e página de revisão que mostra frase diferente
+# da que o produto imprime gasta a única revisão humana que este passo tem.
+#
+# POR QUE DERIVADO E NÃO DECLARADO À MÃO. Uma linha `("periodo.rotulo_do_mes", "num_ano"): NUNCA`
+# consertaria o caso de hoje e envelheceria calada: o dia em que um sítio do produto trocar de estado,
+# a página voltaria a mostrar outra frase. Derivando das chamadas do próprio produto, ela acompanha.
+# Medido nesta árvore: três pares são deriváveis e NENHUM é ambíguo.
+#
+# O QUE A DERIVAÇÃO NÃO ALCANÇA, dito para ninguém contar com o que não existe: argumento que o
+# produto monta por `str(...)` em vez de por `formato.numero(...)` não tem estado literal para ler --
+# são os onze de `SENTIDO_DO_ARGUMENTO_VIVO` em `tests/test_catalogo_do_resumo.py`, que a PR C ainda
+# vai consertar. Esses caem no padrão declarado abaixo.
+# ------------------------------------------------------------------------------------------------
+
+# O estado do exemplo quando o produto não tem chamada literal para ler. `False` é o estado de
+# GRANDEZA: em português escreve exatamente o texto de hoje e em inglês agrupa pela convenção, que é
+# o que a decisão 2 do dono quer para grandeza. Designação sem chamada literal fica neste padrão e
+# aparece na página como o produto a imprime hoje -- inclusive o defeito, se houver.
+MILHAR_PADRAO_DO_EXEMPLO = False
+
+CHAMADAS_DE_MENSAGEM = ("especificacao", "t", "renderizar")
+CHAMADAS_DE_FORMATO = ("numero", "percentual", "inteiro")
+
+
+def estados_de_milhar_do_produto() -> dict[tuple[str, str], object]:
+    """O estado de `milhar` que o PRODUTO passa a cada `(chave, argumento)`, derivado por `ast`.
+
+    Par com mais de um estado no fonte fica FORA do mapa, de propósito: dois sítios que discordam são
+    notícia do produto, e a página não escolhe por eles -- ela cai no padrão e o diz no aviso.
+    """
+    achados: dict[tuple[str, str], set] = {}
+    for caminho in sorted((RAIZ / "src" / "safe_analytics").glob("*.py")):
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.Call) or not no.args:
+                continue
+            if getattr(no.func, "attr", getattr(no.func, "id", "")) not in CHAMADAS_DE_MENSAGEM:
+                continue
+            primeiro = no.args[0]
+            if not (isinstance(primeiro, ast.Constant) and isinstance(primeiro.value, str)):
+                continue
+            for kw in no.keywords:
+                if not (kw.arg or "").startswith("num_") or not isinstance(kw.value, ast.Call):
+                    continue
+                alvo = getattr(kw.value.func, "attr", getattr(kw.value.func, "id", ""))
+                if alvo not in CHAMADAS_DE_FORMATO:
+                    continue
+                bruto = next((k.value for k in kw.value.keywords if k.arg == "milhar"), None)
+                estado = MILHAR_PADRAO_DO_EXEMPLO
+                if isinstance(bruto, ast.Constant):
+                    estado = bruto.value
+                elif bruto is not None and ast.unparse(bruto).endswith("NUNCA"):
+                    estado = formato.NUNCA
+                achados.setdefault((primeiro.value, kw.arg), set()).add(estado)
+    return {par: next(iter(estados)) for par, estados in achados.items() if len(estados) == 1}
+
+
+ESTADOS_DE_MILHAR = estados_de_milhar_do_produto()
+
+
+def milhar_do_exemplo(chave: str, nome: str):
+    """O estado de milhar deste argumento NESTA chave. Do produto quando ele diz; padrão quando não."""
+    return ESTADOS_DE_MILHAR.get((chave, nome), MILHAR_PADRAO_DO_EXEMPLO)
+
 # O MESMO NOME DE ARGUMENTO SIGNIFICA COISAS DIFERENTES EM CHAVES DIFERENTES, e isso é medida e não
 # suposição: `num_minimo` é o limite inferior do intervalo de confiança em `negocio.correlacao.margem`
 # (−0,95) e é o MÍNIMO DE REGISTROS DE UM GRUPO em `resumo.grupos_pequenos.aviso` e em `sigilo.nota`.
@@ -253,18 +327,19 @@ def _argumentos(nos: list, idioma: str, ramos: dict, chave: str = "") -> dict:
 
 
 def _valor_de_exemplo(nome: str, idioma: str, chave: str = "", ramos: dict | None = None):
+    milhar = milhar_do_exemplo(chave, nome)
     if (chave, nome) in EXEMPLOS_POR_CHAVE:
         escolhido = EXEMPLOS_POR_CHAVE[(chave, nome)]
         if isinstance(escolhido, dict):
             ramo = "one" if "one" in (ramos or {}).values() else "other"
             escolhido = escolhido[ramo]
         valor, casas = escolhido
-        return formato.numero(valor, casas, idioma=idioma)
+        return formato.numero(valor, casas, milhar=milhar, idioma=idioma)
     if nome in CARIMBOS:
         return (CARIMBOS_EN if idioma == INGLES else CARIMBOS)[nome]
     if nome in VALORES_DE_NUMERO:
         valor, casas = VALORES_DE_NUMERO[nome]
-        texto = formato.numero(valor, casas, idioma=idioma)
+        texto = formato.numero(valor, casas, milhar=milhar, idioma=idioma)
         return f"{texto}%" if nome in ("num_taxa", "num_fatia", "num_faturamento", "num_fatia_c",
                                        "num_faturamento_c", "num_participacao", "num_quarto",
                                        "num_fieis", "num_recompras", "num_crescimento") else texto
@@ -441,6 +516,54 @@ atualizar();
 """
 
 
+# ------------------------------------------------------------------------------------------------
+# A CENA QUE ACENDE: ano agrupado na página gerada reprova a geração, nos DOIS idiomas.
+#
+# Ela existe porque este defeito já voltou uma vez por caminho diferente: a PR #23 consertou o ano
+# nos quatro sítios do produto, os seis resumos foram recontados em zero, e a COLUNA DE EXEMPLO desta
+# mesma página continuava imprimindo `nov/2.025` e `Nov/2,025` -- quem viu foi o Mestre, não o
+# instrumento. Agora o instrumento vê: a geração varre a própria saída e RECUSA gravar se achar ano
+# agrupado.
+#
+# O separador sai da CONVENÇÃO de cada idioma, não escrito à mão: idioma novo entra na varredura
+# sozinho, e idioma que troque de separador é acompanhado.
+# ------------------------------------------------------------------------------------------------
+
+PREFIXO_DO_MES = "periodo.mes."
+
+
+def _meses(catalogo: dict) -> list[str]:
+    """Os doze tokens de mês deste catálogo, DERIVADOS das chaves `periodo.mes.*`.
+
+    Derivados e não escritos à mão: o dono pode trocar `Jan` por `January` na revisão, e uma lista
+    à mão deixaria a varredura cega justamente na forma que ele escolheu.
+    """
+    return [valor for chave, valor in catalogo.items()
+            if chave.startswith(PREFIXO_DO_MES) and valor]
+
+
+def anos_agrupados(pagina: str, catalogos: dict[str, dict]) -> dict[str, list[str]]:
+    r"""As ocorrências de ANO com separador de milhar, por idioma. Vazio é o único resultado aceito.
+
+    POR QUE PELA FORMA `mês/ano` E NÃO POR "QUALQUER NÚMERO DE QUATRO DÍGITOS AGRUPADO". A primeira
+    versão desta varredura procurava `[12]<sep>\d{3}` na página inteira, e o controle negativo
+    mostrou que ela acusava também `1,234`, `1,114`, `1,100` e `1,370` -- que são GRANDEZA e agrupam
+    por decisão do dono. Guarda que reprova o certo acaba desligada; então ela procura a forma em que
+    o ano de fato aparece, e os tokens de mês saem do catálogo de cada idioma.
+
+    O que ela NÃO alcança, declarado: ano solto, fora da forma `mês/ano`. Hoje não existe nenhum --
+    `periodo.rotulo_do_mes` é a única chave do catálogo com `num_ano`, medido por varredura de todo
+    arquivo versionado, e é ela que compõe toda janela de período.
+    """
+    achados: dict[str, list[str]] = {}
+    for idioma in ("pt-BR", INGLES):
+        separador = re.escape(formato.CONVENCOES[idioma].milhar)
+        meses = "|".join(re.escape(mes) for mes in _meses(catalogos[idioma]))
+        padrao = re.compile(r"(?:" + meses + r")/[12]" + separador + r"[0-9]{3}(?![0-9])")
+        achados[idioma] = sorted(set(padrao.findall(pagina)))
+    return achados
+
+
 def _esc(texto: str) -> str:
     return html.escape(texto, quote=True)
 
@@ -529,10 +652,25 @@ def main(argv: list[str] | None = None) -> int:
     linhas = linhas_da_tabela(pt, catalogo_en.mensagens)
     documentos = {} if opcoes.sem_documentos else documentos_lado_a_lado(catalogo_en)
     pagina = montar_pagina(linhas, documentos, len(pt))
+
+    # A RECUSA VEM ANTES DA GRAVACAO: pagina com ano agrupado nao chega ao dono.
+    agrupados = anos_agrupados(pagina, {"pt-BR": pt, INGLES: catalogo_en.mensagens})
+    if any(agrupados.values()):
+        for idioma, achados in sorted(agrupados.items()):
+            if achados:
+                print(f"ano agrupado em {idioma}: {achados}", file=sys.stderr)
+        print("a pagina NAO foi gravada: o ano nao agrupa em idioma nenhum, e a coluna de exemplo "
+              "tem de mostrar a frase que o produto imprime", file=sys.stderr)
+        return 4
+
     opcoes.saida.parent.mkdir(parents=True, exist_ok=True)
     opcoes.saida.write_text(pagina, encoding="utf-8", newline="\n")
     print(f"{len(linhas)} linha(s) de {len(pt)} chave(s), {len(documentos)} base(s), "
           f"{len(pagina)} caracteres")
+    print("ano agrupado na pagina inteira: "
+          + ", ".join(f"{idioma} {len(a)}" for idioma, a in sorted(agrupados.items())))
+    print(f"estados de milhar derivados do produto: {len(ESTADOS_DE_MILHAR)} par(es) -- "
+          + ", ".join(f"{c}/{n}={e!r}" for (c, n), e in sorted(ESTADOS_DE_MILHAR.items())))
     return 0
 
 
