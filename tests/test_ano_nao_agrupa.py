@@ -77,8 +77,11 @@ def test_o_pseudo_idioma_que_agrupa_difere_do_de_p1_em_um_campo_so():
     """PISO DE CEGUEIRA DO INSTRUMENTO: se ele diferir em mais de um campo, mede mais de uma coisa.
 
     Motivo esperado, se falhar: alguem mexeu na convencao de (P1) ou nesta, e as duas deixaram de ser
-    a mesma convencao com um unico campo trocado. A partir dai, uma diferenca de texto entre os dois
-    artefatos pode vir do agrupamento OU do outro campo, e a prova para de discriminar.
+    a mesma convencao com um unico campo trocado -- a partir dai, uma diferenca de texto entre os dois
+    artefatos pode vir do agrupamento OU do outro campo, e a prova para de discriminar. OU a porta do
+    produto parou de separar os tres estados, que e a ultima assercao deste caso: ela e do PRODUTO e
+    nao do instrumento, e esta aqui por rodar antes de qualquer documento ser gerado. A mensagem de
+    cada assercao diz de qual dos dois ela e.
     """
     diferentes = [campo for campo in formato.Convencao._fields
                   if getattr(CONVENCAO_QUE_AGRUPA, campo) != getattr(CONVENCAO_DO_PSEUDO, campo)]
@@ -560,6 +563,41 @@ def test_a_forma_antiga_do_ano_e_a_de_d7c797c_lida_do_git():
     )
     assert "formato.NUNCA" not in fonte, (
         f"{COMMIT_ANTES_DO_CONSERTO} ja tinha o terceiro estado; a ancora esta no commit errado"
+    )
+
+
+def test_a_versao_de_negocio_subiu_em_relacao_a_d7c797c():
+    """O PINO DO AUMENTO DE VERSAO, e ele existe porque a MUTACAO MOSTROU QUE ELE FALTAVA.
+
+    Medido: com `BUSINESS_VERSION` revertida para o valor de `d7c797c`, a suite inteira do recorte de
+    formatacao ficava VERDE -- 447 casos passando. O caso da regeneracao nao segurava o aumento porque
+    ele rebaixa a versao gravada para `BUSINESS_VERSION - 1`, que e RELATIVO: com 11 ele grava 10, que
+    continua desatualizado, e `_update_business` roda do mesmo jeito. A cena provava que a regeneracao
+    ALCANCA o ano, e nao que a versao subiu -- e sem o aumento, analise criada ate `d7c797c` nunca
+    chega a regenerar: ela fica com `"milhar": false` no ano para sempre.
+
+    E a classe de defeito que esta serie existe para fechar: tabela derivada que nunca e comparada com
+    a referencia. Aqui a referencia vem de FORA do codigo sob teste -- o blob de `d7c797c` lido do git
+    --, e nao de `BUSINESS_VERSION - 1`, que e derivado do proprio valor que se quer medir.
+
+    Motivo esperado, se falhar: alguem reverteu o aumento, ou o commit sumiu da arvore (clone raso).
+    """
+    import subprocess
+
+    fonte = subprocess.run(
+        ["git", "show", f"{COMMIT_ANTES_DO_CONSERTO}:src/safe_analytics/negocio.py"],
+        capture_output=True, text=True, check=True, cwd=RAIZ, encoding="utf-8").stdout
+    achadas = [linha for linha in fonte.splitlines() if linha.startswith("BUSINESS_VERSION = ")]
+    assert len(achadas) == 1, (
+        f"{COMMIT_ANTES_DO_CONSERTO} tem {len(achadas)} linha(s) `BUSINESS_VERSION = `; a leitura da "
+        "ancora ficou ambigua e o pino perderia a referencia"
+    )
+    antes = int(achadas[0].split("=")[1].strip())
+    assert negocio.BUSINESS_VERSION > antes, (
+        f"`BUSINESS_VERSION` e {negocio.BUSINESS_VERSION} e em {COMMIT_ANTES_DO_CONSERTO} era {antes}. "
+        "A FORMA do que se grava mudou nesta PR (o ano passou de `milhar` falso para o terceiro "
+        "estado), entao sem o aumento `service._execute` nao considera a analise antiga desatualizada "
+        "e ela nunca regenera o ano."
     )
 
 
