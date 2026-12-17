@@ -122,9 +122,21 @@ RECORTE: dict[str, tuple[str, ...]] = {
     # O MODULO QUE ENTROU NA PR D. `indicadores.windows` monta a JANELA DA COMPARACAO ("out a dez/2026
     # contra out a dez/2025"), que `report._change_cell` imprime na coluna "Meses recentes" do resumo.
     # Ate `62c7703` ela era f-string em portugues dentro de `_label`, e o pseudo-idioma a contava na
-    # classe (v). As constantes entram junto porque GUARDAM chave de catalogo -- o mesmo motivo de
-    # `report.CHAVES_DO_CABECALHO`. `MONTHS` entra porque ela e a tabela de nome de mes que o catalogo
-    # substituiu e que `complete_period` ainda usa para o `rotulo` GRAVADO do periodo.
+    # classe (v).
+    #
+    # O QUE A TUPLA TEM, e ela e o que vale -- nao a prosa: as QUATRO funcoes que montam a janela
+    # (`windows` e as tres auxiliares `_label`, `_label_mensagens` e `_mes`), a CONSTANTE CONGELADA da
+    # legenda da margem (`MARGIN_CAPTION`, que e o texto GRAVADO dessa legenda) e as CINCO constantes
+    # que guardam chave de catalogo. As constantes entram porque um recorte que leia so o corpo das
+    # funcoes deixaria o literal delas fora da particao -- o mesmo motivo de
+    # `report.CHAVES_DO_CABECALHO`.
+    #
+    # `MONTHS` NAO ESTA AQUI, e a ausencia e deliberada: ela SAIU do produto nesta mesma PR, por ter
+    # ficado sem consumidor quando o nome do mes passou a vir de `periodo.mes.NN`. Esta frase existe
+    # porque uma versao anterior deste bloco descrevia `MONTHS` como se ela estivesse na tupla E
+    # afirmava que `complete_period` a lia -- duas coisas falsas de uma vez, achadas pela auditoria da
+    # PR #21. Medido: `complete_period` monta o `rotulo` gravado por `negocio._month`/`_janela`, que sao
+    # catalogo, desde a PR A1.
     "indicadores.py": ("windows", "_label", "_label_mensagens", "_mes", "MARGIN_CAPTION",
                        "CHAVE_DA_MARGEM", "CHAVE_DA_JANELA", "CHAVE_DO_INTERVALO", "CHAVE_DO_MES",
                        "CHAVE_DO_MES_COM_ANO"),

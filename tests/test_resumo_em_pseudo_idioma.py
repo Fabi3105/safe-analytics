@@ -604,31 +604,39 @@ def _texto_de_painel(doc: dict) -> set[str]:
 
 
 # ------------------------------------------------------------------------------------------------
-# O ACHADO DESTA PR, declarado com a medida.
+# A CLASSE (v): O QUE ELA E DEPOIS DA PR D, com a medida DESTA ARVORE.
 #
-# O PLANO NAO PREVIA A CLASSE (v), e ela e um terco do artefato numa das quatro bases. Medido nos
-# quatro resumos em .docx, contando PEDACOS que sobram depois do envelope (a unidade que a particao
-# classifica, e nao nos -- um no de tabela pode ter unidade e janela de comparacao juntos):
+# ESTE BLOCO FOI REESCRITO NA AUDITORIA DA PR #21, e o motivo e um achado: ate ali ele era o texto da
+# era de QUATRO bases, palavra por palavra -- falava em "uma das quatro bases", dizia que os cinco
+# pedacos de `vendas` eram "titulos de grafico de apoio" e citava contagens por NO ("2, 3, 1 e 20 de
+# 40, 41, 23 e 61") que nenhum instrumento re-media. A PR D remediu os VALORES logo abaixo e deixou a
+# PROSA intacta; o relatorio dela chegou a afirmar que esta reescrita tinha acontecido, e nao tinha.
+# As contagens por no SAIRAM em vez de ganhar instrumento: elas nao tem consumidor nenhum, e numero em
+# prosa sem quem o re-meca envelhece calado.
 #
-#     vendas     5 pedacos        (titulos de grafico de apoio)
-#     qualidade  6 pedacos
-#     pequena    1 pedaco
-#     negocio   29 pedacos        (cinco titulos de indicador, cinco legendas, cinco janelas de
-#                                  comparacao dentro da celula de variacao e as unidades)
+# O QUE A CLASSE (v) CONTA: pedacos que sobram do entregavel depois de tirar todo `[xx: ... ]`, e que
+# casam, por SUBSTRING, com algum texto de painel GRAVADO. A unidade e o PEDACO e nao o no -- um no de
+# tabela pode trazer unidade e janela de comparacao juntos.
 #
-# Pela contagem por NO do .docx -- a que o relatorio desta PR cita ao lado -- os numeros sao 2, 3, 1 e
-# 20 de 40, 41, 23 e 61 nos: 26 de 165 no total, um terco deles na base `negocio`.
+# A COMPOSICAO, medida nos seis resumos em .docx desta arvore, e ela e o que corrige a frase antiga:
 #
-# O plano poe a superficie de PAINEL fora do recorte do passo 6 -- `painel.jsx` (20 literais) e o
-# README/DAX do Power BI (25) estao na tabela de "fica de fora, declarado com motivo", com saida no
-# passo 8 ou 9. O que o plano nao disse e que o TITULO e a LEGENDA do painel, que a mesma superficie
-# escreve, chegam ao RESUMO: a tabela de indicadores imprime o titulo e a legenda de cada painel, e a
-# conclusao leva junto o grafico de apoio com o titulo dele por baixo.
+#     vendas      5   cinco ocorrencias de `R$` -- NAO "titulos de grafico de apoio", que era o que
+#                     este bloco dizia desde a PR A1. Nenhum titulo de painel de apoio chega ao resumo
+#                     desta base.
+#     qualidade   5   as mesmas cinco ocorrencias de `R$`
+#     pequena     0   a base nao tem moeda nem painel de negocio
+#     negocio    23   oito `2026` e seis `2025` (o ANO dentro da janela de comparacao, que sai
+#                     renderizado como numero), cinco `R$`, duas celulas de valor com a moeda dentro,
+#                     um rotulo de coluna (`valor venda`) e uma celula de percentual
+#     nivel      16   so fragmentos TECNICOS de nome de coluna (`municipio`, `escola`, `saude`,
+#                     `nota`, `gasto`), que sobram quando `relabel` troca o nome tecnico pelo rotulo do
+#                     catalogo dentro do texto da CONCLUSAO -- nao do painel
+#     categorias 24   a mesma composicao de `negocio`, mais uma celula de percentual
 #
-# A LEITURA ADOTADA, e ela e conservadora: texto de painel gravado e classe DECLARADA, com contagem
-# exata por entregavel e condicao de saida no passo 8 ou 9. Migrar a superficie de painel nesta PR
-# dobraria o recorte (titulo de painel e campo GRAVADO lido pela tela, pelo painel HTML e pelo pacote
-# do Power BI) e contrariaria a propria tabela de fora-de-escopo do plano.
+# NENHUM DESSES PEDACOS E TEXTO DE PAINEL, e e por isso que o pino de baixo
+# (`PAINEL_SEM_OUTRA_CLASSE`) existe ao lado deste: eles caem em (v) por COINCIDENCIA DE SUBSTRING com
+# um titulo ou uma legenda gravados, e cada um tem classe propria sem (v). O que sobra sem classe
+# nenhuma e so a MOEDA.
 PAINEL_MEDIDO = {
     "vendas": 5, "qualidade": 5, "pequena": 0, "negocio": 23, "nivel": 16, "categorias": 24,
 }
@@ -651,6 +659,20 @@ PAINEL_MEDIDO = {
 # A MOEDA, lida do PRODUTO e nao escrita aqui: escrever "R$" neste arquivo seria uma segunda fonte para
 # a mesma escolha.
 MOEDA_DO_RESIDUO = negocio.DEFAULT_CURRENCY
+
+# A PROPRIEDADE DE QUE O PINO ABAIXO DEPENDE, escrita e AFIRMADA -- achado da auditoria da PR #21.
+#
+# `classificar` devolve classe para todo pedaco que, depois de tirar numero e dado do cliente, nao tem
+# mais nenhum alfanumerico: pedaco de pontuacao pura nunca fica orfao. Entao o residuo so contem a
+# moeda porque o SIMBOLO DA MOEDA PADRAO TEM LETRA DENTRO (`R$`). Com uma moeda de simbolo puro --
+# `$`, `€` --, os mesmos pedacos passariam a ter classe e o pino cairia a zero SEM o produto ter
+# mudado: o numero mudaria de significado sem mudar de nome, que e a classe de defeito que esta serie
+# ja pagou varias vezes.
+#
+# A PROPRIEDADE E DERIVADA, e nao so escrita: `test_o_que_sobra_em_v_sem_outra_classe_e_so_a_moeda`
+# afirma que a moeda em uso tem alfanumerico ANTES de concluir qualquer coisa sobre o residuo. No dia
+# em que a moeda padrao mudar, e essa afirmacao que reprova -- nomeando a propriedade -- em vez de o
+# pino cair calado.
 
 PAINEL_SEM_OUTRA_CLASSE = {
     "vendas": 5, "qualidade": 5, "pequena": 0, "negocio": 7, "nivel": 0, "categorias": 7,
@@ -1043,6 +1065,15 @@ def test_o_que_sobra_em_v_sem_outra_classe_e_so_a_moeda(em_pseudo):
     do catalogo; se encolheu, a moeda passou a ter forma por idioma -- e ai a declaracao e que esta
     velha.
     """
+    # A PROPRIEDADE VEM PRIMEIRO: sem alfanumerico no simbolo, `classificar` daria classe aos pedacos
+    # da moeda e o residuo cairia a zero sem o produto ter mudado. Veja o comentario de
+    # `MOEDA_DO_RESIDUO`.
+    assert any(ch.isalnum() for ch in MOEDA_DO_RESIDUO), (
+        f"o simbolo da moeda padrao ({MOEDA_DO_RESIDUO!r}) nao tem alfanumerico. O pino abaixo so "
+        "mede residuo porque pedaco sem alfanumerico ganha classe em `classificar`: com simbolo puro "
+        "ele cairia a zero sem o produto ter mudado, e o numero mudaria de significado sem mudar de "
+        "nome. Remeca o residuo e reescreva a propriedade antes de reescrever o pino."
+    )
     medido = {}
     moeda_de_fora = {}
     for nome, geracao in sorted(em_pseudo.items()):
