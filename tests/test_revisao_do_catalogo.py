@@ -28,6 +28,7 @@ O QUE ESTE ARQUIVO PRENDE:
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -215,3 +216,71 @@ def test_toda_chave_do_catalogo_rende_exemplo_sem_estourar():
         f"{linhas} linha(s) para {len(PT)} chave(s): as combinacoes de ramo sumiram, e e dentro do "
         "ramo que a frase muda de sentido"
     )
+
+
+# ================================================================================================
+# AS PAGINAS RENDERIZADAS, lado a lado
+#
+# Nenhum caso aqui RASTERIZA: gerar os seis resumos nos dois idiomas e rasterizar as 38 paginas leva
+# minutos, e a suite inteira nao pode pagar isso por uma guarda. O que os casos medem e a MONTAGEM --
+# o pareamento, o aviso de divergencia e a queda sem rasterizador --, com bytes sinteticos no lugar
+# das imagens. A rasterizacao de verdade e exercida ao gerar a pagina, que e quando ela importa.
+# ================================================================================================
+
+PNG_SINTETICO = (b"\x89PNG\r\n\x1a\n" + b"nao e um PNG de verdade, e nao precisa ser: "
+                 b"o que esta medido aqui e a montagem, nao a imagem")
+
+
+def test_sem_rasterizador_a_pagina_sai_sem_imagens_e_diz_que_faltam(monkeypatch):
+    """A QUEDA E DECLARADA E NAO E ERRO: a tabela por frase e o nucleo e nao depende disto.
+
+    Falhar a geracao quando falta `pypdfium2` deixaria o dono sem a revisao inteira por causa da
+    parte de segunda ordem dela. Entao a pagina sai sem as imagens E DIZ, na propria pagina, que
+    elas faltam -- aviso silencioso aqui seria pior que imagem nenhuma.
+
+    Motivo esperado, se falhar: alguem fez a ausencia do rasterizador estourar, ou tirou o aviso.
+    """
+    monkeypatch.setattr(revisao, "_rasterizador", lambda: None)
+    paginas, avisos = revisao.paginas_renderizadas(
+        mensagens.Catalogo(revisao.INGLES, PT, {"resumo": []}))
+    assert paginas == {}
+    assert len(avisos) == 1 and "pypdfium2" in avisos[0], avisos
+    # E o aviso CHEGA A PAGINA, em vez de morrer na saida do terminal.
+    html = revisao.montar_pagina([], {}, len(PT), paginas, avisos)
+    assert "pypdfium2" in html and 'class="aviso"' in html
+
+
+def test_as_paginas_entram_pareadas_por_indice_e_legendadas():
+    """O PAREAMENTO E POR INDICE, e a legenda diz qual pagina de quantas.
+
+    Parear a pagina 2 do ingles com a 3 do portugues mostraria ao dono uma comparacao que nao existe.
+    O caso afirma a ordem (ingles primeiro, portugues depois, par a par) e a legenda.
+
+    Motivo esperado, se falhar: a montagem passou a intercalar de outro jeito, ou perdeu a legenda.
+    """
+    paginas = {"vendas": [(PNG_SINTETICO, PNG_SINTETICO), (PNG_SINTETICO, PNG_SINTETICO)]}
+    html = revisao.montar_pagina([], {"vendas": (["um"], ["dois"])}, len(PT), paginas, [])
+    legendas = re.findall(r'<figcaption>([^<]+)</figcaption>', html)
+    assert legendas == ["Inglês — página 1 de 2", "Português — página 1 de 2",
+                        "Inglês — página 2 de 2", "Português — página 2 de 2"], legendas
+    assert html.count('src="data:image/png;base64,') == 4
+    # E NADA DE FORA: imagem embutida e `data:`, nao `http`.
+    assert "http" not in html
+
+
+def test_paginacao_diferente_entre_idiomas_vira_aviso_e_nao_pareamento_errado():
+    """CENA PLANTADA: contagem diferente nos dois idiomas tem de APARECER, nao ser escondida.
+
+    A base rende tres paginas num idioma e duas no outro. O lugar vazio fica visivel e o par existe,
+    em vez de a terceira pagina inglesa ser comparada com coisa nenhuma em silencio.
+
+    Motivo esperado, se falhar: a montagem passou a truncar pela menor das duas listas, que e como
+    uma divergencia de paginacao deixa de ser vista.
+    """
+    paginas = {"nivel": [(PNG_SINTETICO, PNG_SINTETICO), (PNG_SINTETICO, PNG_SINTETICO),
+                         (PNG_SINTETICO, None)]}
+    html = revisao.montar_pagina([], {"nivel": (["um"], ["dois"])}, len(PT), paginas,
+                                 ["A base `nivel` rendeu 3 pagina(s) em ingles e 2 em portugues."])
+    assert html.count('class="vazio"') == 1, "a pagina sem par sumiu em vez de aparecer vazia"
+    assert html.count('src="data:image/png;base64,') == 5
+    assert 'class="aviso"' in html and "3 pagina(s) em ingles" in html

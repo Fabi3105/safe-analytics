@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import html
 import json
 import re
@@ -449,6 +450,112 @@ def documentos_lado_a_lado(catalogo_en: mensagens.Catalogo) -> dict[str, tuple[l
 
 
 # ------------------------------------------------------------------------------------------------
+# AS PAGINAS RENDERIZADAS, lado a lado -- o que a tabela por frase NAO cobre
+#
+# A tabela mede FRASE: ela pega "moderate" onde o metodo diz outra coisa. O que ela nao pega e o que
+# so aparece quando a pagina inteira esta diante do olho: fluxo de uma secao para a outra, a mesma
+# palavra repetida tres vezes em paragrafos vizinhos, registro que muda do titulo para a legenda. E
+# risco de segunda ordem, e a secao 5 do plano o cobre com a PAGINA RENDERIZADA, nao com a frase.
+#
+# O RASTERIZADOR E OPCIONAL E NAO E DEPENDENCIA DO PROJETO, e isso e deliberado. `pyproject.toml` NAO
+# ganha entrada nenhuma: a regra do repositorio -- "o projeto nao tem `pypdf` e nao ganha dependencia
+# por causa de teste" -- vale, e a pagina de revisao nao e teste nem produto, e um artefato
+# DESCARTAVEL gerado fora da arvore. Quem gera a pagina instala `pypdfium2` no proprio ambiente; sem
+# ele, a pagina sai COM a tabela e os textos e SEM as imagens, dizendo na propria pagina que elas
+# faltam. Falhar seria pior: a tabela por frase e o nucleo da revisao e nao pode depender disto.
+#
+# E TUDO ACONTECE EM PASTA DESCARTAVEL FORA DA ARVORE: os PDFs sao gerados num diretorio temporario,
+# rasterizados, e o diretorio e apagado. Nenhum entregavel e commitado, nenhum golden e gerado.
+# ------------------------------------------------------------------------------------------------
+
+# A escala e a paleta foram MEDIDAS, nao escolhidas por gosto: a 1.5 a pagina sai com 893x1263, que e
+# legivel na tela; e a pagina mais pesada das 38 (a segunda da base `nivel`, cheia de grafico) cai de
+# 257 KB em PNG direto para 81 KB com 128 cores, sem borrar o texto -- texto e preto sobre branco e
+# nao sente a reducao de paleta, so o degrade de grafico sente.
+ESCALA_DA_PAGINA = 1.5
+CORES_DA_PAGINA = 128
+
+
+def _rasterizador():
+    """O rasterizador, se houver um no ambiente. `None` quando nao ha -- e isso nao e erro."""
+    try:
+        import pypdfium2
+    except ImportError:
+        return None
+    return pypdfium2
+
+
+def _png_da_pagina(pagina) -> bytes:
+    """Uma pagina de PDF como PNG, com a paleta reduzida. Veja `ESCALA_DA_PAGINA`."""
+    import io
+
+    from PIL import Image
+
+    imagem = pagina.render(scale=ESCALA_DA_PAGINA).to_pil().convert("RGB")
+    reduzida = imagem.convert("P", palette=Image.ADAPTIVE, colors=CORES_DA_PAGINA)
+    buffer = io.BytesIO()
+    reduzida.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def paginas_renderizadas(catalogo_en: mensagens.Catalogo) -> tuple[dict, list[str]]:
+    """Os resumos em PDF das seis bases, pagina a pagina, nos dois idiomas. Devolve (paginas, avisos).
+
+    O PAREAMENTO E POR INDICE DE PAGINA, e por isso a contagem de paginas dos dois idiomas tem de
+    bater: parear a pagina 2 do ingles com a 3 do portugues mostraria ao dono uma comparacao que nao
+    existe. Medido nesta arvore: as seis bases tem a MESMA contagem nos dois idiomas (4, 3, 3, 2, 4,
+    3), o que ja e uma informacao para o dono -- a traducao nao mudou a paginacao. Se um dia nao
+    bater, a divergencia entra como AVISO na propria pagina, em vez de virar pareamento errado.
+    """
+    import shutil
+    import tempfile
+
+    from _pytest.monkeypatch import MonkeyPatch  # so em desenvolvimento; a pagina e ferramenta
+
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    pdfium = _rasterizador()
+    if pdfium is None:
+        return {}, ["Sem rasterizador de PDF no ambiente (`pypdfium2`): a pagina saiu com a tabela e "
+                    "os textos, e SEM as imagens das paginas. Instale `pypdfium2` e gere de novo "
+                    "para ter a leitura pagina a pagina."]
+
+    por_idioma: dict[str, dict[str, list[bytes]]] = {}
+    for idioma, catalogo in ((INGLES, catalogo_en), ("pt-BR", None)):
+        descartavel = Path(tempfile.mkdtemp(prefix="revisao-"))
+        patch = MonkeyPatch()
+        if catalogo is not None:
+            patch.setitem(mensagens.CATALOGOS, idioma, catalogo)
+        try:
+            pseudo._gerar(patch, descartavel, idioma)
+            por_idioma[idioma] = {}
+            for arquivo in sorted(descartavel.glob("*/saida/resumo.pdf")):
+                documento = pdfium.PdfDocument(arquivo)
+                por_idioma[idioma][arquivo.parent.parent.name] = [
+                    _png_da_pagina(documento[n]) for n in range(len(documento))]
+                documento.close()
+        finally:
+            patch.undo()
+            shutil.rmtree(descartavel, ignore_errors=True)
+
+    paginas: dict[str, list[tuple[bytes | None, bytes | None]]] = {}
+    avisos: list[str] = []
+    for base in sorted(set(por_idioma.get(INGLES, {})) | set(por_idioma.get("pt-BR", {}))):
+        em_ingles = por_idioma.get(INGLES, {}).get(base, [])
+        em_portugues = por_idioma.get("pt-BR", {}).get(base, [])
+        if len(em_ingles) != len(em_portugues):
+            avisos.append(
+                f"A base `{base}` rendeu {len(em_ingles)} pagina(s) em ingles e "
+                f"{len(em_portugues)} em portugues. As colunas desta base NAO estao pareadas pagina "
+                f"a pagina, e a diferenca de paginacao e, ela propria, coisa a revisar.")
+        total = max(len(em_ingles), len(em_portugues))
+        paginas[base] = [(em_ingles[n] if n < len(em_ingles) else None,
+                          em_portugues[n] if n < len(em_portugues) else None)
+                         for n in range(total)]
+    return paginas, avisos
+
+
+# ------------------------------------------------------------------------------------------------
 # A PAGINA. Sem rede, sem script de fora, sem imagem de fora.
 # ------------------------------------------------------------------------------------------------
 
@@ -478,6 +585,15 @@ textarea.mudou { border-color: #b26b00; background: #fffaf0; }
 .docs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; font-size: 12px; }
 .docs div { border: 1px solid #e3e3e0; padding: 10px 12px; background: #fff; overflow-x: auto; }
 .docs p { margin: 0 0 4px; white-space: pre-wrap; }
+.folhas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 12px; }
+.folhas figure { margin: 0; }
+.folhas figcaption { font-size: 11px; color: #555; padding: 4px 0; }
+.folhas img { width: 100%; height: auto; border: 1px solid #d5d5d1; background: #fff;
+              box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.folhas .vazio { border: 1px dashed #d5d5d1; min-height: 200px; display: flex; align-items: center;
+                 justify-content: center; color: #888; font-size: 12px; padding: 12px; }
+.aviso { background: #fff6e5; border: 1px solid #e3c98f; border-radius: 4px; padding: 10px 12px;
+         margin: 12px 0; font-size: 13px; }
 .barra { padding: 12px 32px; background: #1a1a1a; color: #fff; position: sticky; bottom: 0;
          display: flex; gap: 16px; align-items: center; }
 button { font: inherit; padding: 8px 16px; border-radius: 4px; border: 0; background: #fff;
@@ -568,7 +684,8 @@ def _esc(texto: str) -> str:
     return html.escape(texto, quote=True)
 
 
-def montar_pagina(linhas: list[dict], documentos: dict, total_de_chaves: int) -> str:
+def montar_pagina(linhas: list[dict], documentos: dict, total_de_chaves: int,
+                  paginas: dict | None = None, avisos: list[str] | None = None) -> str:
     partes = ["<!doctype html>", '<html lang="pt-BR">', "<head>",
               '<meta charset="utf-8">',
               '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -583,6 +700,8 @@ def montar_pagina(linhas: list[dict], documentos: dict, total_de_chaves: int) ->
         "taxa de 100%) e nenhum dado real. Mensagem com muitos ramos tem a tabela cortada em 12 "
         "linhas, por legibilidade.</p></header>")
     partes.append("<main>")
+    for aviso in (avisos or []):
+        partes.append(f'<div class="aviso">{_esc(aviso)}</div>')
 
     partes.append('<section><h2>Frase por frase</h2><table><thead><tr>'
                   "<th>Chave</th><th>Português</th><th>Inglês (editável)</th>"
@@ -614,7 +733,25 @@ def montar_pagina(linhas: list[dict], documentos: dict, total_de_chaves: int) ->
         partes.extend(f"<p>{_esc(item)}</p>" for item in ingles)
         partes.append("</div><div><strong>Português (como está hoje)</strong>")
         partes.extend(f"<p>{_esc(item)}</p>" for item in portugues)
-        partes.append("</div></div></section>")
+        partes.append("</div></div>")
+        folhas = (paginas or {}).get(nome) or []
+        if folhas:
+            partes.append(f"<h3>As {len(folhas)} página(s) do PDF, lado a lado</h3>"
+                          '<div class="folhas">')
+            for numero, (em_ingles, em_portugues) in enumerate(folhas, 1):
+                for rotulo, png in (("Inglês", em_ingles), ("Português", em_portugues)):
+                    legenda = f"{rotulo} — página {numero} de {len(folhas)}"
+                    if png is None:
+                        partes.append(f'<figure><figcaption>{_esc(legenda)}</figcaption>'
+                                      '<div class="vazio">esta página não existe neste idioma</div>'
+                                      "</figure>")
+                        continue
+                    dados = base64.b64encode(png).decode("ascii")
+                    partes.append(f'<figure><figcaption>{_esc(legenda)}</figcaption>'
+                                  f'<img alt="{_esc(legenda)}" src="data:image/png;base64,{dados}">'
+                                  "</figure>")
+            partes.append("</div>")
+        partes.append("</section>")
 
     partes.append("</main>")
     partes.append('<div class="barra"><button id="exportar">exportar correções</button>'
@@ -631,7 +768,9 @@ def main(argv: list[str] | None = None) -> int:
                             help="o catalogo en-US.json a revisar (padrao: o da pasta do produto)")
     analisador.add_argument("--saida", type=Path, required=True, help="o arquivo .html a gravar")
     analisador.add_argument("--sem-documentos", action="store_true",
-                            help="so a tabela, sem gerar os seis resumos (mais rapido)")
+                            help="so a tabela, sem gerar os seis resumos nem as imagens (mais rapido)")
+    analisador.add_argument("--sem-imagens", action="store_true",
+                            help="gera os textos dos seis resumos mas nao rasteriza as paginas")
     opcoes = analisador.parse_args(argv)
 
     caminho = opcoes.en or (mensagens.PASTA_DOS_CATALOGOS / f"{INGLES}.json")
@@ -651,7 +790,12 @@ def main(argv: list[str] | None = None) -> int:
 
     linhas = linhas_da_tabela(pt, catalogo_en.mensagens)
     documentos = {} if opcoes.sem_documentos else documentos_lado_a_lado(catalogo_en)
-    pagina = montar_pagina(linhas, documentos, len(pt))
+    # `--sem-documentos` implica sem imagens: sem os PDFs nao ha pagina para rasterizar.
+    if opcoes.sem_documentos or opcoes.sem_imagens:
+        paginas, avisos = {}, []
+    else:
+        paginas, avisos = paginas_renderizadas(catalogo_en)
+    pagina = montar_pagina(linhas, documentos, len(pt), paginas, avisos)
 
     # A RECUSA VEM ANTES DA GRAVACAO: pagina com ano agrupado nao chega ao dono.
     agrupados = anos_agrupados(pagina, {"pt-BR": pt, INGLES: catalogo_en.mensagens})
@@ -665,8 +809,15 @@ def main(argv: list[str] | None = None) -> int:
 
     opcoes.saida.parent.mkdir(parents=True, exist_ok=True)
     opcoes.saida.write_text(pagina, encoding="utf-8", newline="\n")
+    # DOIS numeros, porque sao duas coisas: cada PAR de pagina rende DUAS imagens (uma por idioma),
+    # e dizer so um dos dois faria a prosa afirmar metade do que a pagina carrega.
+    pares = sum(len(v) for v in paginas.values())
+    imagens = sum(1 for v in paginas.values() for par in v for folha in par if folha is not None)
     print(f"{len(linhas)} linha(s) de {len(pt)} chave(s), {len(documentos)} base(s), "
+          f"{pares} par(es) de pagina de PDF e {imagens} imagem(ns) embutida(s), "
           f"{len(pagina)} caracteres")
+    for aviso in avisos:
+        print(f"  aviso: {aviso}")
     print("ano agrupado na pagina inteira: "
           + ", ".join(f"{idioma} {len(a)}" for idioma, a in sorted(agrupados.items())))
     print(f"estados de milhar derivados do produto: {len(ESTADOS_DE_MILHAR)} par(es) -- "
