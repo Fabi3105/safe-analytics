@@ -4,6 +4,7 @@
 
 - **Motor isolado:** cada análise só lê a fonte escolhida. Rede, outros arquivos, extensões e mudança dessas regras ficam bloqueados.
 - **Somente leitura:** consultas passam por um validador. PostgreSQL, MySQL, MariaDB, Oracle, SQLite e DuckDB também recebem sessão de leitura no próprio banco.
+- **Função de serviço gerenciado:** o validador recusa, pelo nome qualificado (`esquema.função`), as funções que as extensões de RDS, Aurora, Azure Database, Cloud SQL, AlloyDB e Oracle Autonomous mandam dado para fora do banco — Lambda, S3, Blob Storage e serviços de IA —, as funções que controlam o próprio servidor e o nome de tabela de quatro partes, que lê de outro servidor. A lista fica em `FUNCOES_GERENCIADAS`, em `src/safe_analytics/sqlguard.py`, com a fonte de cada entrada. **Ela é por nome, logo finita**, e função definida pelo cliente pode ter qualquer nome: a testemunha que não depende da lista é o SQL executado, que o dossiê sempre traz. Veja [README.md](README.md#consulta-própria-num-banco-gerenciado-a-proteção-é-por-lista-e-a-lista-é-finita).
 - **Cofre:** análises, resultados e identidade visual ficam cifrados com AES-256-GCM e chave derivada da senha por scrypt.
 - **Credenciais:** senhas de banco ficam só na memória e somem ao encerrar.
 - **Aplicação local:** o servidor aceita apenas `127.0.0.1`, com link de uso único, cookie restrito, verificação de origem e bloqueio de conteúdo externo.

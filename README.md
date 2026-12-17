@@ -181,6 +181,31 @@ Com 50 milhões, a base precisa de cerca de 7 vezes a memória que o motor tem n
 | DuckDB | Implementado, com leitura de arquivo |
 | ODBC | Implementado, depende de um driver já existente na máquina |
 
+### Consulta própria num banco gerenciado: a proteção é por lista, e a lista é finita
+
+Quando você escreve a própria consulta em vez de escolher uma tabela, ela passa por um validador que
+só aceita uma leitura. Em **banco gerenciado** (Amazon RDS e Aurora, Azure Database, Cloud SQL e
+AlloyDB, Oracle Autonomous Database) o serviço instala extensões cujas funções mandam o conteúdo da
+consulta **para fora do banco** — para uma função de nuvem, para um bucket, para um contêiner de
+blobs ou para um serviço de IA. O validador recusa essas funções pelo **nome qualificado**
+(`esquema.função`, como `azure_openai.create_embeddings`), recusa as funções que controlam o próprio
+servidor (como `pg_terminate_backend` e `set_config`) e recusa nome de tabela de **quatro partes**,
+que no SQL Server lê de outro servidor por servidor vinculado. Nome de três partes
+(`banco.esquema.tabela`) continua valendo.
+
+**A lista mora em `src/safe_analytics/sqlguard.py`**, em `FUNCOES_GERENCIADAS`, com a fonte na
+documentação do serviço ao lado de cada entrada e a condição de entrada escrita acima dela.
+
+**O limite, dito antes que você descubra sozinho:** proteção por lista é **finita**. O serviço pode
+publicar uma extensão nova amanhã, e ela passa até que a entrada seja acrescentada. Pior: uma função
+definida pelo cliente pode ter **qualquer nome** — no Redshift, `CREATE EXTERNAL FUNCTION` liga um
+nome escolhido por quem a cria a uma função Lambda —, e nenhuma lista de nomes prevê um nome
+arbitrário. Por isso **a testemunha que não depende da lista é o dossiê**, que continua trazendo o
+**SQL executado** de cada painel e de cada resposta: quem revisa lê a consulta que rodou, mesmo que
+a lista não a tenha reconhecido. Na dúvida entre barrar e deixar passar, o validador **barra** — uma
+consulta legítima recusada é um aviso que você contorna reescrevendo a consulta; uma fuga que passa
+não aparece em lugar nenhum.
+
 ## Usar a versão portátil
 
 1. Copie a pasta `SafeAnalytics-0.22.0` inteira para um drive em NTFS ou exFAT.

@@ -5,17 +5,21 @@ import io
 import json
 import sqlite3
 from datetime import timedelta
+from pathlib import Path
 
 import duckdb
 import pytest
+import sqlglot
+from sqlglot import exp
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from safe_analytics.connectors import open_source
-from safe_analytics.databases import DatabaseConfig, list_tables, open_database
+from safe_analytics.databases import DATABASES, DatabaseConfig, list_tables, open_database
 from safe_analytics.privacy import apply_privacy, detect_personal, valid_cnpj, valid_cpf
 from safe_analytics.server import COOKIE, create_app
 from safe_analytics.service import Service, _now
+from safe_analytics import sqlguard
 from safe_analytics.sqlguard import UnsafeSQL, validate_select
 from safe_analytics.vault import Vault, WrongPassword
 
@@ -193,33 +197,55 @@ def _veredito_de_hoje(dialeto, sql):
 
 
 @pytest.mark.parametrize("dialeto, sql, veredito, hoje", CASOS_DE_NUVEM)
-def test_a_coluna_hoje_da_bateria_de_nuvem_descreve_o_validador(dialeto, sql, veredito, hoje):
-    """CARACTERIZACAO: a coluna `hoje` da tabela bate com o validador deste commit.
+def test_o_validador_segue_o_veredito_da_bateria_de_nuvem(dialeto, sql, veredito, hoje):
+    """ESTA PROVA E A INVERSAO da caracterizacao do commit anterior, que afirmava a coluna `hoje`.
 
-    Verde na `main` (d9e8f1b) por construcao: ela afirma o estado ATUAL, furo incluido. O commit
-    seguinte conserta o validador e INVERTE esta prova -- ela vira o veredito final, e a ordem fica
-    provada pelo historico e visivel no diff.
+    Aquela ficava verde na `main` (d9e8f1b) e vermelha neste commit em 37 dos 55 casos -- os 37
+    furos --, e e por isso que ela nao podia simplesmente virar esta: a ordem fica provada pelo
+    historico e a inversao aparece no diff. A coluna `hoje` continua na tabela porque ela e o
+    registro do que a `main` fazia, e `test_todo_furo_medido_da_bateria_de_nuvem_fechou` abaixo a
+    usa como referencia em vez de deixa-la virar prosa.
 
     NAO e `xfail`: `scripts/trava_ci.py` reprova QUALQUER `<skipped>` do JUnit XML, e o pytest grava
-    `xfail` como `<skipped type="pytest.xfail">`. Prova de ordem por `xfail` deixaria o CI vermelho
-    por construcao.
+    `xfail` como `<skipped type="pytest.xfail">`.
 
-    Motivo esperado, se falhar: alguem mexeu em `sqlguard.py` antes do commit do conserto, ou o
-    sqlglot mudou a forma que da ao nome qualificado.
+    Motivo esperado, se falhar num caso `barra`: alguem tirou uma entrada de
+    `FUNCOES_GERENCIADAS`, ou o sqlglot mudou a forma do nome qualificado. Num caso `ok`: o conserto
+    passou a barrar consulta legitima, que e o risco real desta mudanca.
     """
     medido = _veredito_de_hoje(dialeto, sql)
-    assert medido == hoje, (
-        f"a tabela diz que hoje o validador {hoje!r} esta consulta em {dialeto!r} e ele {medido!r}"
+    esperado = "barra" if veredito == "barra" else "passa"
+    assert medido == esperado, (
+        f"a tabela espera {esperado!r} desta consulta em {dialeto!r} e o validador {medido!r}"
     )
-    assert veredito in {"barra", "ok"}
+
+
+def test_todo_furo_medido_da_bateria_de_nuvem_fechou():
+    """Cada caso que a coluna `hoje` marca como `passa` devendo barrar TEM de barrar agora.
+
+    A prova e por CONJUNTO e nao por total: total de barrados maior convive com fechar um furo e
+    abrir um falso positivo. Aqui os dois lados sao nomeados -- o que tinha de fechar e o que tinha
+    de continuar aberto -- e a lista de cada lado sai da tabela.
+    """
+    furos = [c for c in CASOS_DE_NUVEM if c[2] == "barra" and c[3] == "passa"]
+    assert furos, "bateria sem furo: a tabela deixou de medir o que esta PR consertou"
+    ainda_passam = [c for c in furos if _veredito_de_hoje(c[0], c[1]) == "passa"]
+    assert not ainda_passam, f"furo que nao fechou: {[(c[0], c[1]) for c in ainda_passam]}"
+    legitimos = [c for c in CASOS_DE_NUVEM if c[2] == "ok"]
+    barrados_a_toa = [c for c in legitimos if _veredito_de_hoje(c[0], c[1]) == "barra"]
+    assert not barrados_a_toa, (
+        f"falso positivo: consulta legitima que o conserto passou a barrar "
+        f"{[(c[0], c[1]) for c in barrados_a_toa]}"
+    )
 
 
 def test_a_bateria_de_nuvem_tem_furo_medido_e_controle_dos_dois_lados():
     """A tabela so serve se ela MEDE: tem de haver furo e controle aceso dos dois lados.
 
     Furo = `veredito == "barra"` com `hoje == "passa"`. Sem nenhum, a PR nao tinha o que consertar.
-    Controle de falso positivo = caso `ok`, que hoje passa e TEM de continuar passando. Controle
-    negativo = caso que ja barra hoje, para que o conserto nao desligue o que ja funcionava.
+    Controle de falso positivo = caso `ok`, que a `main` ja passava e TEM de continuar passando.
+    Controle negativo = caso que ja barrava na `main`, para que o conserto nao desligue o que ja
+    funcionava.
 
     As contagens saem da tabela, nunca de numero escrito a mao: contagem narrada ao lado de tabela
     derivada envelhece sem nada que a reprove.
@@ -230,9 +256,7 @@ def test_a_bateria_de_nuvem_tem_furo_medido_e_controle_dos_dois_lados():
     assert furos, "bateria sem nenhum furo: nao ha o que consertar"
     assert legitimos, "bateria sem caso legitimo: sem controle de falso positivo"
     assert ja_barram, "bateria sem caso ja barrado: sem controle negativo"
-    # Todo caso `ok` passa hoje. Se um deles ja barrasse, a tabela estaria afirmando que o validador
-    # de hoje ja tem falso positivo, e isso seria outro achado, e nao este conserto.
-    assert all(c[3] == "passa" for c in legitimos), "caso legitimo da tabela ja barra hoje"
+    assert all(c[3] == "passa" for c in legitimos), "caso legitimo da tabela ja barrava na main"
     assert len(CASOS_DE_NUVEM) == len(furos) + len(legitimos) + len(ja_barram), (
         "a particao furo/legitimo/ja-barrado nao e total; ha caso com veredito fora de "
         '{"barra","ok"} ou coluna `hoje` fora de {"passa","barra"}'
@@ -242,6 +266,107 @@ def test_a_bateria_de_nuvem_tem_furo_medido_e_controle_dos_dois_lados():
     assert {c[0] for c in CASOS_DE_NUVEM} == {
         "postgres", "mysql", "tsql", "redshift", "odbc-sem-dialeto",
     }
+
+
+def test_toda_entrada_de_funcoes_gerenciadas_tem_fonte_no_comentario():
+    """Entrada sem fonte e lista a mao apresentada como completa, que e a classe que ja deu achado.
+
+    O conjunto nao e derivavel do codigo -- ele vem da documentacao de cada servico --, entao o que
+    segura a lista e a FONTE ao lado de cada bloco e a condicao de saida escrita. Esta prova nao
+    adivinha qual URL pertence a qual entrada: ela afirma a propriedade que da para medir, que e
+    nenhum bloco da tabela ficar sem documentacao citada, e cobra a condicao de saida pelas quatro
+    alineas.
+
+    Motivo esperado, se falhar: alguem acrescentou prefixo sem a fonte, ou apagou o bloco da
+    condicao de saida.
+    """
+    fonte = (Path(sqlguard.__file__)).read_text(encoding="utf-8")
+    cabeca = fonte.split("FUNCOES_GERENCIADAS: dict")[0]
+    corpo = fonte.split("FUNCOES_GERENCIADAS: dict")[1].split("def prefixos_gerenciados")[0]
+    # Uma fonte por FORNECEDOR, no minimo: cada um e uma familia de extensoes com documentacao
+    # propria, e um bloco sem link nenhum e exatamente o que esta prova existe para pegar.
+    for dominio in ("docs.aws.amazon.com", "learn.microsoft.com", "cloud.google.com",
+                    "postgresql.org", "docs.oracle.com"):
+        assert dominio in corpo, f"a tabela nao cita documentacao de {dominio}"
+    # A condicao de saida, pelas quatro alineas e pela regra do dono.
+    for marca in ("(a)", "(b)", "(c)", "(d)", "NA DUVIDA, BARRA"):
+        assert marca in cabeca, f"a condicao de saida perdeu {marca!r}"
+    # O limite declarado: lista por nome e finita, e UDF de nome escolhido pelo cliente e invisivel.
+    assert "CREATE EXTERNAL FUNCTION" in cabeca
+    # Nenhum prefixo vazio nem com espaco: prefixo vazio casa tudo e seria falha fechada total.
+    for prefixo in sqlguard.prefixos_gerenciados():
+        assert prefixo and prefixo == prefixo.strip() and " " not in prefixo, repr(prefixo)
+        assert prefixo == prefixo.lower(), repr(prefixo)
+
+
+def test_prefixos_gerenciados_valem_para_todo_dialeto_inclusive_sem_dialeto():
+    """A tabela e POR DIALETO para leitura e para fonte; o que se aplica e a UNIAO, e isto e medido.
+
+    O motivo esta escrito em `sqlguard.FUNCOES_GERENCIADAS` e tem dois pes no proprio produto:
+    `DATABASES["odbc"]` e `DATABASES["firebird"]` tem `"dialeto": None`, e o conector `postgresql`
+    alcanca Redshift, Cloud SQL e AlloyDB pelo mesmo protocolo do `pg8000`. Consultar a tabela so
+    pela chave do dialeto daria protecao nenhuma aos dois primeiros.
+
+    Prova que a uniao e mesmo a uniao: comparada com `set().union(...)` das proprias chaves, e nao
+    com uma lista escrita aqui. Tabela derivada que nunca e comparada com a referencia e guarda que
+    mede a si mesma.
+    """
+    uniao = set()
+    for prefixos in sqlguard.FUNCOES_GERENCIADAS.values():
+        uniao.update(prefixos)
+    assert uniao, "a tabela esvaziou"
+    dialetos = {v["dialeto"] for v in DATABASES.values()} | set(sqlguard.FUNCOES_GERENCIADAS)
+    assert None in dialetos, "nenhum tipo de DATABASES tem dialeto None; a premissa desta prova caiu"
+    for dialeto in dialetos:
+        assert set(sqlguard.prefixos_gerenciados(dialeto)) == uniao, dialeto
+    assert set(sqlguard.prefixos_gerenciados()) == uniao
+    # E a uniao vale na PRATICA, e nao so na funcao: a mesma fuga barra em todos eles.
+    for dialeto in dialetos:
+        with pytest.raises(UnsafeSQL):
+            validate_select("SELECT azure_openai.create_embeddings('d', texto) FROM t", dialeto)
+
+
+def test_o_nome_qualificado_sobe_a_cadeia_de_pontos_inteira():
+    """O mecanismo: `esquema.funcao` recomposto do `exp.Dot` ancestral, que e onde o esquema mora.
+
+    Os quatro casos sao as quatro formas que o sqlglot 30.40.0 entrega, medidas: sem esquema, com
+    esquema, com esquema entre aspas (que nao escapa) e com cadeia de tres partes antes do nome.
+    Esta prova e do MECANISMO, nao da lista: ela e a que os conectores de BigQuery, Snowflake e
+    Databricks vao herdar.
+    """
+    def qualificado(sql, dialeto="postgres"):
+        arvore = sqlglot.parse_one(sql, dialect=dialeto)
+        funcoes = [n for n in arvore.walk() if isinstance(n, exp.Func)]
+        assert funcoes, sql
+        return sqlguard._nome_qualificado(funcoes[0])
+
+    assert qualificado("SELECT invoke('x')") == "invoke"
+    assert qualificado("SELECT aws_lambda.invoke('x')") == "aws_lambda.invoke"
+    assert qualificado('SELECT "azure_openai"."create_embeddings"(\'d\', t) FROM t') == "azure_openai.create_embeddings"
+    assert qualificado("SELECT a.b.c.fn(1)") == "a.b.c.fn"
+
+
+def test_tabela_de_quatro_partes_barra_e_a_de_tres_passa():
+    """A marca de servidor externo e `node.this` ser um `exp.Dot`, e NAO `node.catalog` preenchido.
+
+    DIVERGENCIA MEDIDA do quadro que chegou com a tarefa, que dizia "tabela com QUATRO PARTES
+    (node.catalog preenchido) barra". Em `tsql`, `banco.esquema.tabela` -- tres partes, rotina em
+    SQL Server, Redshift e PostgreSQL -- TAMBEM preenche `catalog`. Barrar por `catalog` barraria
+    consulta legitima, que e o risco real desta PR. Com quatro partes, e so com quatro, o sqlglot
+    poe um `Dot` no lugar do nome.
+
+    `servidor.banco..tabela`, com o esquema vazio, e forma valida de servidor vinculado e cai na
+    mesma marca.
+    """
+    for dialeto in ("tsql", "postgres", "mysql"):
+        quatro = sqlglot.parse_one("SELECT col FROM srv.cat.esq.tab", dialect=dialeto)
+        tres = sqlglot.parse_one("SELECT col FROM cat.esq.tab", dialect=dialeto)
+        tabela_quatro = next(n for n in quatro.walk() if isinstance(n, exp.Table))
+        tabela_tres = next(n for n in tres.walk() if isinstance(n, exp.Table))
+        assert isinstance(tabela_quatro.this, exp.Dot), dialeto
+        assert not isinstance(tabela_tres.this, exp.Dot), dialeto
+        # E o `catalog` NAO separa as duas, que e o achado:
+        assert tabela_quatro.catalog and tabela_tres.catalog, dialeto
 
 
 def test_documentos():
