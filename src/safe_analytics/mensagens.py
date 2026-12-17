@@ -524,6 +524,21 @@ def _render_numero(spec: dict, idioma: str) -> str:
 # titulo do painel inline, que `relabel` resolve depois na leitura.
 PREFIXO_DE_COLUNA = "col_"
 
+# A FORMA DE UM NOME DE COLUNA DESTE PRODUTO: minuscula, digito e `_`, e nada mais. `cleaning.snake_case`
+# normaliza toda coluna para esta forma antes de a analise existir, entao texto do cliente -- que traz
+# espaco, acento ou maiuscula -- nao casa com ela.
+#
+# POR QUE ELA MORA AQUI, e nao so no teste de (P4): `service._irmao_de_painel` precisa dela para recusar
+# `col_*` que chega pela API com texto de cliente dentro, e a regra de (P4)
+# (`tests/test_frases_do_resumo._args_fora_da_regra`) precisa da mesma. Duas copias da mesma forma e onde
+# uma divergencia se esconde, e o teste la importa esta.
+NOME_DE_COLUNA = re.compile(r"[a-z0-9_]+")
+
+
+def e_nome_de_coluna(valor) -> bool:
+    """O valor tem a FORMA de um nome de coluna deste produto? Veja `NOME_DE_COLUNA`."""
+    return isinstance(valor, str) and bool(NOME_DE_COLUNA.fullmatch(valor))
+
 
 def rotulo_de_coluna(coluna, rotulos: dict | None, idioma: str = IDIOMA_PADRAO) -> str:
     """O rotulo de UMA coluna, no idioma, ja com a caixa do meio da frase.

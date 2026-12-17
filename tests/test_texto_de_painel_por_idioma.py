@@ -63,6 +63,7 @@ nenhum caminho de maquina em mensagem de assertiva.
 
 from __future__ import annotations
 
+import copy
 import inspect
 import subprocess
 from pathlib import Path
@@ -757,8 +758,14 @@ def test_level_panels_recebe_idioma():
     A PR A2 deu idioma a `level_labels`, nao a esta. No commit anterior esta linha afirmava a
     AUSENCIA do parametro.
 
-    Motivo esperado, se falhar: o parametro saiu, ou mudou de nome. Sem ele, as tres chamadas a
-    `level_labels` de dentro de `level_panels` voltariam a cair no portugues CALADO.
+    Motivo esperado, se falhar: o parametro saiu, ou mudou de nome. Sem ele, as chamadas a
+    `level_labels` de dentro de `level_panels` -- `CHAMADAS_DE_LEVEL_LABELS` delas -- voltariam a cair
+    no portugues CALADO.
+
+    A FRASE CITA A CONSTANTE em vez de repetir o numero, e isso e conserto da auditoria da PR #21: ela
+    dizia "as tres chamadas" dez linhas acima do proprio caso afirmar DUAS por igualdade sobre a
+    derivacao por `ast`. Numero repetido em prosa envelhece sozinho; numero citado pelo nome da
+    constante que o re-mede, nao.
     """
     parametros = tuple(inspect.signature(nivel.level_panels).parameters)
     assert parametros == ("profile", "nivel", "labels", "idioma"), (
@@ -1414,3 +1421,578 @@ def test_o_titulo_de_painel_editado_nao_e_traduzido_em_analise_noutro_idioma(tmp
             f"resumo.{formato_}: o titulo do analista saiu ENVOLVIDO pelo pseudo-idioma, ou seja, foi "
             "tratado como texto do catalogo -- ele e autoral"
         )
+
+
+# ================================================================================================
+# (A1) O SANEAMENTO DO IRMAO: por RENDERIZABILIDADE, e ANTES do `_save`
+# ================================================================================================
+#
+# O ACHADO QUE ESTES CASOS FECHAM, medido ponta a ponta pelo caminho da API na auditoria da PR #21:
+# `_irmao_de_painel` conferia so se as CHAVES EXISTIAM no catalogo. Especificacao com chave existente e
+# `args` INCOMPLETOS passava, era GRAVADA no cofre, e o `ValueError` de argumento faltando so estourava
+# DEPOIS do `_save` -- dali em diante TODA LEITURA daquela analise estourava o mesmo erro (tela,
+# relatorio e dossie), e a recuperacao exigia outro `update_panels` com lista limpa, que a tela nao
+# alcanca porque ela nao consegue carregar a analise para montar a lista.
+#
+# A REGRESSAO ERA INERTE EM `62c7703`: o `_validated_panels` de la montava o item sem `mensagens`, entao
+# a entrada da API era descartada por construcao. Foi a propria funcao de conserto desta PR que abriu a
+# superficie e a fechou pela metade.
+#
+# O CAMINHO EXERCITADO E O DA API, e nao o do produto: `service.update_panels`, que
+# `PUT /api/analises/{id}/paineis` expoe. E a LEITURA e conferida pela CADEIA INTEIRA
+# (`get` -> `_readable` -> `_texto_do_painel` -> `render`), nunca so pelo retorno do `update_panels`:
+# foi justamente na leitura seguinte que o defeito aparecia.
+
+# A base das cenas, e por que ela: `pequena` e a mais barata das seis (120 linhas) e o que se mede aqui
+# nao depende de nada que as outras tenham a mais -- o saneamento roda sobre a lista que a API manda,
+# e nao sobre o que a analise calculou.
+BASE_DA_API = "pequena"
+
+# A chave que as cenas usam, e ela precisa de DOIS argumentos (`col_valor` e `msg_frete`). A cena 1 a
+# manda SEM nenhum: chave que existe, especificacao que nao renderiza.
+CHAVE_COM_ARGS = "painel.vendas.legenda"
+# Uma chave que NAO existe no catalogo, para a cena 2. O sufixo diz o que ela e, e nenhum catalogo a tem.
+CHAVE_INEXISTENTE = "painel.chave.que.nao.existe.zz"
+# Uma chave SEM argumento nenhum, para a cena do irmao bem formado. O texto dela e distinto do titulo
+# gravado do painel de proposito: e essa diferenca que prova que a leitura veio do IRMAO.
+CHAVE_SEM_ARGS = "painel.clientes.titulo"
+
+# O texto de cliente que a cena do `col_*` manda. Ele tem espaco e maiuscula -- a cara de texto de
+# cliente --, e por isso a FORMA de nome de coluna o recusa.
+TEXTO_DE_CLIENTE = "Texto do cliente ZZ"
+# E A SONDA E O TEXTO SEM A PRIMEIRA LETRA, de proposito e medido: a resolucao de `col_*` passa pela
+# regra de caixa do meio da frase (`rotulos.inicial_minuscula`), entao o que chega ao titulo renderizado
+# e "texto do cliente ZZ", com inicial minuscula. Sondar o texto inteiro faria a cena medir a regra de
+# caixa em vez da fuga de dado.
+SONDA_DE_CLIENTE = TEXTO_DE_CLIENTE[1:]
+
+
+def _mandar_pela_api(service, analise: str, irmao, limpos: list[dict]) -> dict:
+    """Manda a lista de paineis de volta pela API com o irmao pedido no PRIMEIRO painel.
+
+    A lista sai da VISTA DE LEITURA (`service.get`), que e exatamente o que a tela recebe e reenvia --
+    nao de `doc["paineis"]`. Devolve o que ficou GRAVADO e o que a leitura seguinte produziu.
+
+    O COFRE E REPOSTO AO ESTADO LIMPO ANTES DE CADA CENA, e isso e conserto medido e nao zelo: com as
+    cenas em sequencia sobre a mesma analise, a primeira a deixar estado invalido no cofre fazia o
+    `service.get` das SEGUINTES estourar, e elas ficavam vermelhas por contagio em vez de por medida
+    propria. Cena que so e vermelha porque a anterior quebrou nao mede nada.
+    """
+    interno = service._load(analise)
+    interno["paineis"] = copy.deepcopy(limpos)
+    service._save(interno)
+    vista = service.get(analise)
+    paineis = [{"id": painel["id"], "titulo": painel["titulo"], "tipo": painel["tipo"],
+                "sql": painel["sql"], "visual": painel.get("visual")}
+               for painel in vista["paineis"]]
+    alvo = paineis[0]["id"]
+    paineis[0] = {**paineis[0], "mensagens": irmao}
+    estouro = ""
+    try:
+        service.update_panels(analise, paineis)
+    except Exception as erro:  # noqa: BLE001 -- o que importa e SE estourou e com que mensagem
+        estouro = f"{type(erro).__name__}: {erro}"
+    interno = service._load(analise)
+    gravado = next(painel for painel in interno["paineis"] if painel["id"] == alvo)
+    leitura, erro_de_leitura = None, ""
+    try:
+        lido = service.get(analise)
+        leitura = next(painel for painel in lido["paineis"] if painel["id"] == alvo)
+    except Exception as erro:  # noqa: BLE001
+        erro_de_leitura = f"{type(erro).__name__}: {erro}"
+    return {"alvo": alvo, "estouro": estouro, "gravado": gravado, "leitura": leitura,
+            "erro_de_leitura": erro_de_leitura}
+
+
+@pytest.fixture(scope="module")
+def pela_api(tmp_path_factory):
+    """Uma analise construida pelo caminho do produto, para as cenas da API baterem nela.
+
+    Cara: uma vez por modulo. As cenas rodam em sequencia sobre a mesma analise de proposito -- cada
+    uma manda a lista INTEIRA de volta, entao o estado que a anterior deixou nao atravessa.
+    """
+    from _pytest.monkeypatch import MonkeyPatch
+
+    patch = MonkeyPatch()
+    golden.congelar(patch)
+    raiz = tmp_path_factory.mktemp("pela-api")
+    service, analise, _pasta = golden.construir_analise(raiz / BASE_DA_API,
+                                                        _base_do_golden(BASE_DA_API))
+    try:
+        yield service, analise, copy.deepcopy(service._load(analise)["paineis"])
+    finally:
+        service.shutdown()
+        patch.undo()
+
+
+def test_a_premissa_das_cenas_da_api_esta_de_pe():
+    """GUARDA DE PREMISSA: as tres chaves das cenas tem de ser o que as cenas pensam que elas sao.
+
+    O QUE ESTA GUARDA PEGA: a cena 1 passando por motivo errado. Se `CHAVE_COM_ARGS` deixasse de pedir
+    argumento, ela renderizaria sem `args` e a cena 1 ficaria verde sem medir renderizabilidade
+    nenhuma; se `CHAVE_INEXISTENTE` passasse a existir, a cena 2 mediria outra coisa; e se
+    `CHAVE_SEM_ARGS` passasse a pedir argumento, a cena do irmao bem formado seria descartada e o caso
+    reprovaria no legitimo.
+
+    Motivo esperado, se falhar: o catalogo mudou debaixo das cenas.
+    """
+    chaves = mensagens.chaves(mensagens.IDIOMA_PADRAO)
+    assert CHAVE_COM_ARGS in chaves, f"{CHAVE_COM_ARGS} saiu do catalogo"
+    assert CHAVE_SEM_ARGS in chaves, f"{CHAVE_SEM_ARGS} saiu do catalogo"
+    assert CHAVE_INEXISTENTE not in chaves, f"{CHAVE_INEXISTENTE} entrou no catalogo"
+    # A chave da cena 1 PRECISA de argumento, e isso e afirmado pelo proprio render.
+    with pytest.raises(ValueError):
+        mensagens.t(CHAVE_COM_ARGS, mensagens.IDIOMA_PADRAO)
+    # A da cena do irmao bem formado NAO precisa de nenhum.
+    assert mensagens.t(CHAVE_SEM_ARGS, mensagens.IDIOMA_PADRAO)
+    # E o texto de cliente da cena do `col_*` nao pode ter a forma de nome de coluna, senao ela passaria
+    # e o caso mediria o contrario do que diz medir.
+    assert not mensagens.e_nome_de_coluna(TEXTO_DE_CLIENTE)
+
+
+def test_irmao_com_chave_existente_e_args_incompletos_nao_chega_ao_cofre(pela_api):
+    """CENA 1, O ACHADO: especificacao que NAO RENDERIZA e descartada, e o cofre fica INTACTO.
+
+    As tres metades importam e cada uma pega uma coisa: o campo descartado diz que o saneamento agiu;
+    o cofre intacto diz que ele agiu ANTES do `_save` (a versao anterior gravava e so depois estourava);
+    e a leitura seguinte OK diz que a analise nao ficou inacessivel -- que era o estrago de verdade,
+    porque dela nao havia volta pela tela.
+
+    Motivo esperado, se falhar: o saneamento voltou a conferir existencia de chave em vez de
+    renderizabilidade, ou passou a rodar depois do `_save`.
+    """
+    service, analise, limpos = pela_api
+    cena = _mandar_pela_api(service, analise,
+                            {"titulo": {"chave": CHAVE_COM_ARGS, "args": {}}}, limpos)
+    assert cena["estouro"] == "", (
+        f"`update_panels` estourou: {cena['estouro']}. A especificacao tinha de ser DESCARTADA pelo "
+        "saneamento, nao renderizada"
+    )
+    assert cena["gravado"].get("mensagens") is None, (
+        f"o irmao foi GRAVADO no cofre: {cena['gravado'].get('mensagens')!r}. Estado invalido nao pode "
+        "chegar ao cofre por caminho nenhum"
+    )
+    assert cena["erro_de_leitura"] == "", (
+        f"a leitura seguinte estourou: {cena['erro_de_leitura']}. Era este o estrago -- a analise ficava "
+        "inacessivel pela tela, pelo relatorio e pelo dossie, sem volta pela interface"
+    )
+    assert cena["leitura"] is not None and cena["leitura"]["titulo"], (
+        "a leitura devolveu painel sem titulo; a porta de tras (sem irmao, vale o gravado) nao agiu"
+    )
+
+
+def test_irmao_com_chave_inexistente_continua_descartado(pela_api):
+    """CENA 2: o comportamento que a PR JA TINHA nao se perde no conserto.
+
+    Sem este caso, trocar a conferencia de existencia por renderizabilidade poderia reabrir a porta da
+    chave inexistente -- e ela estoura `KeyError` na leitura, que e o mesmo estrago da cena 1.
+
+    Motivo esperado, se falhar: o saneamento deixou de recusar chave que nao existe. Renderizar PROVA
+    que a chave existe, entao isto so cai se o saneamento parar de renderizar.
+    """
+    service, analise, limpos = pela_api
+    cena = _mandar_pela_api(service, analise,
+                            {"titulo": {"chave": CHAVE_INEXISTENTE, "args": {}}}, limpos)
+    assert cena["estouro"] == "", f"`update_panels` estourou: {cena['estouro']}"
+    assert cena["gravado"].get("mensagens") is None, (
+        f"irmao com chave inexistente foi gravado: {cena['gravado'].get('mensagens')!r}"
+    )
+    assert cena["erro_de_leitura"] == "", f"a leitura seguinte estourou: {cena['erro_de_leitura']}"
+
+
+def test_irmao_bem_formado_sobrevive_e_renderiza(pela_api):
+    """CENA 3: o conserto nao pode virar "descarta tudo", e e este caso que o impede.
+
+    A prova de que ele RENDERIZOU, e nao so sobreviveu: o texto da chave e DIFERENTE do titulo que a
+    tela mandou, entao a leitura so pode ter saido do irmao.
+
+    Motivo esperado, se falhar: o saneamento ficou severo demais e passou a descartar irmao legitimo --
+    e ai a superficie inteira volta ao portugues gravado, que e o defeito que `_irmao_de_painel` existe
+    para consertar.
+    """
+    service, analise, limpos = pela_api
+    irmao = {"titulo": {"chave": CHAVE_SEM_ARGS, "args": {}}}
+    cena = _mandar_pela_api(service, analise, irmao, limpos)
+    assert cena["estouro"] == "", f"`update_panels` estourou: {cena['estouro']}"
+    assert (cena["gravado"].get("mensagens") or {}).get("titulo") == irmao["titulo"], (
+        f"o irmao bem formado nao sobreviveu: {cena['gravado'].get('mensagens')!r}"
+    )
+    assert cena["erro_de_leitura"] == "", f"a leitura seguinte estourou: {cena['erro_de_leitura']}"
+    esperado = mensagens.t(CHAVE_SEM_ARGS, mensagens.IDIOMA_PADRAO)
+    assert cena["leitura"]["titulo"] == esperado, (
+        f"a leitura devolveu {cena['leitura']['titulo']!r} e o irmao renderiza {esperado!r}; ele "
+        "sobreviveu mas nao foi renderizado"
+    )
+    assert cena["gravado"]["titulo"] != esperado, (
+        "o titulo GRAVADO e igual ao que o irmao renderiza, entao este caso nao distingue "
+        "'renderizou o irmao' de 'imprimiu o gravado' -- troque a chave da cena"
+    )
+
+
+def test_o_col_da_api_com_texto_de_cliente_e_descartado(pela_api):
+    """A METADE SECUNDARIA DO ACHADO: `col_*` que chega pela API nao carrega texto de cliente.
+
+    A especificacao desta cena RENDERIZA -- os dois argumentos estao la --, entao a conferencia de
+    renderizabilidade sozinha a deixaria passar, e `_argumento_renderizado` resolveria o `col_*`
+    colocando texto de cliente dentro do titulo renderizado. Quem a recusa e a FORMA de nome de coluna.
+
+    O QUE ESTE CASO PEGA e o que ELE NAO PEGA: ele pega texto de cliente (espaco, acento, maiuscula) no
+    caminho da API. Ele NAO pega um valor com a forma de nome de coluna que nao exista no perfil --
+    essa lacuna esta declarada em `service._irmao_de_painel`, com motivo e condicao de saida, e quem
+    cobra a existencia no perfil e
+    `test_o_col_so_carrega_nome_de_coluna_que_existe_no_perfil`, sobre o painel do PRODUTO.
+
+    Motivo esperado, se falhar: o saneamento deixou de conferir o valor de `col_*`.
+    """
+    service, analise, limpos = pela_api
+    spec = {"chave": CHAVE_COM_ARGS,
+            "args": {"col_valor": TEXTO_DE_CLIENTE, "msg_frete": {"chave": "lista.vazio", "args": {}}}}
+    # A PREMISSA DA CENA: esta especificacao RENDERIZA. Sem isto ela seria recusada pela conferencia de
+    # renderizabilidade e o caso nao mediria a forma de `col_*` coisa nenhuma.
+    assert SONDA_DE_CLIENTE in mensagens.render(spec, mensagens.IDIOMA_PADRAO), (
+        "a cena nao renderiza, entao ela seria recusada pela outra metade do saneamento e este caso "
+        "mediria a regra errada"
+    )
+    cena = _mandar_pela_api(service, analise, {"titulo": spec}, limpos)
+    assert cena["estouro"] == "", f"`update_panels` estourou: {cena['estouro']}"
+    assert cena["gravado"].get("mensagens") is None, (
+        f"`col_*` com texto de cliente foi gravado: {cena['gravado'].get('mensagens')!r}"
+    )
+    assert SONDA_DE_CLIENTE not in str(cena["leitura"]), (
+        f"o texto de cliente chegou a vista de leitura: {cena['leitura']!r}"
+    )
+
+
+def test_o_saneamento_recusa_por_renderizabilidade_e_nao_por_existencia_de_chave():
+    """O CASO QUE ACENDE SE O SANEAMENTO VOLTAR A OLHAR SO EXISTENCIA DE CHAVE.
+
+    As cenas acima passam pelo produto inteiro e sao caras; esta afirma a PROPRIEDADE direto na funcao,
+    e e ela que a proxima refatoracao vai encontrar primeiro. Sem ela, trocar `render` por uma
+    conferencia de chaves reabriria a porta em silencio -- as cenas da API diriam onde doi, mas nenhuma
+    diria QUAL regra se perdeu.
+
+    A PREMISSA VEM JUNTO e e o que impede o caso de passar pelo motivo errado: a especificacao da cena
+    tem TODAS as chaves no catalogo. Se ela fosse recusada por chave ausente, este caso ficaria verde
+    com a regra antiga em vigor.
+
+    Motivo esperado, se falhar: `_irmao_de_painel` deixou de renderizar para decidir.
+    """
+    from safe_analytics.service import _irmao_de_painel
+
+    spec = {"chave": CHAVE_COM_ARGS, "args": {}}
+    chaves = mensagens.chaves_da_especificacao(spec)
+    assert chaves and chaves <= mensagens.chaves(mensagens.IDIOMA_PADRAO), (
+        "a cena nao tem todas as chaves no catalogo; com a regra ANTIGA ela ja seria recusada, e este "
+        "caso passaria sem distinguir regra nenhuma"
+    )
+    assert _irmao_de_painel({"titulo": spec}) == {}, (
+        "o saneamento aceitou especificacao que nao renderiza: ele voltou a conferir existencia de "
+        "chave em vez de renderizabilidade"
+    )
+    # E O LADO DE CIMA: a mesma funcao ACEITA o que renderiza. Sem este par, "recusa tudo" passaria.
+    bem_formada = {"chave": CHAVE_SEM_ARGS, "args": {}}
+    assert _irmao_de_painel({"titulo": bem_formada}) == {"titulo": bem_formada}, (
+        "o saneamento recusou especificacao bem formada"
+    )
+
+
+# ================================================================================================
+# (A2) A INVARIANTE CENTRAL DA PR, provada COM DOIS IDIOMAS e nao com um so
+# ================================================================================================
+#
+# "O GRAVADO NAO MUDA DE VALOR" e a promessa desta PR, e a auditoria mediu que ela era verdadeira SO
+# POR HAVER UM IDIOMA. A tela recebe o painel JA RENDERIZADO e devolve a mesma lista; ate o conserto,
+# `_validated_panels` gravava o que recebeu. Medido na base `negocio`, ida-e-volta real
+# (`get` -> `update_panels`):
+#
+#     idioma pt-BR : titulos gravados que mudaram = 0 de 11   (renderizado e gravado coincidem)
+#     idioma nao-pt: titulos gravados que mudaram = 11 de 11
+#
+# E um segundo defeito da mesma ida-e-volta, em QUALQUER idioma: o irmao SUMIA, porque a tela nao o
+# manda de volta -- 11 paineis com irmao antes, 0 depois. O painel voltava ao portugues congelado ate
+# a proxima regeneracao, calado.
+#
+# NADA NA SUITE VERIA: o golden e a grade sao em `pt-BR`, onde renderizado e gravado coincidem, e
+# nenhum caso exercitava `get` -> `update_panels`. E a classe do pino relativo que esta serie ja pagou
+# duas rodadas para fechar -- afirmacao verdadeira so enquanto uma premissa vale, com a premissa nao
+# escrita -- e a premissa cairia na PR que ligasse o segundo idioma.
+#
+# O PONTO DE CORTE ESCOLHIDO, e o porque: `service._sem_eco_do_irmao`, chamado em `update_panels` e em
+# `update_visual`. Ele repoe do GRAVADO todo campo que o irmao possui quando o que chegou e o ECO da
+# leitura, e deixa passar -- como edicao autoral, soltando o irmao daquele campo -- o que for diferente.
+# Os outros dois pontos de corte considerados e por que nao: NAO DEVOLVER o renderizado no campo que a
+# tela reenvia desmontaria a propria PR (a tela e o relatorio leem esse campo); NAO GRAVAR NUNCA quando
+# ha irmao derrubaria a renomeacao pelo editor de SQL, que hoje funciona. O corte pelo ECO preserva as
+# duas: em portugues a leitura e o gravado coincidem, entao repor devolve valor IDENTICO, e renomeacao
+# continua diferindo da leitura e continua aceita.
+
+# As duas pontas da medida. `pt-BR` e o controle -- ele ja era 0 antes do conserto, e precisa continuar
+# 0, senao o conserto teria consertado uma ponta quebrando a outra.
+IDIOMAS_DA_IDA_E_VOLTA = ("pt-BR", "xx")
+
+# A base da medida, e por que ela: `negocio` e a que tem indicador de negocio com os onze paineis `n_*`,
+# que sao os que carregam irmao. Base sem indicador mediria a invariante sobre zero painel.
+BASE_DA_IDA_E_VOLTA = "negocio"
+
+# Quantos paineis com irmao a base tem. Unidade: painel `n_*` em `doc["paineis"]`. Re-medido pelos casos
+# abaixo, que afirmam este numero ANTES de concluir qualquer coisa sobre mudanca.
+PAINEIS_COM_IRMAO_NA_IDA_E_VOLTA = 11
+
+
+def _ida_e_volta(tmp_path, idioma: str, mexer=None) -> dict:
+    """Constroi a analise no idioma pedido, le pela tela e devolve a MESMA lista pela API.
+
+    `mexer(paineis)` altera a lista antes de devolve-la, para a cena da edicao de verdade.
+    """
+    from _pytest.monkeypatch import MonkeyPatch
+
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    patch = MonkeyPatch()
+    pseudo._registrar_pseudo(patch)
+    golden.congelar(patch)
+    service, analise, _pasta = golden.construir_analise(tmp_path / idioma,
+                                                        _base_do_golden(BASE_DA_IDA_E_VOLTA))
+    try:
+        interno = service._load(analise)
+        interno[mensagens.CAMPO_DO_IDIOMA] = idioma
+        service._save(interno)
+        antes = {painel["id"]: painel for painel in service._load(analise)["paineis"]
+                 if painel["id"].startswith("n_")}
+        vista = service.get(analise)
+        enviados = [{"id": painel["id"], "titulo": painel["titulo"], "tipo": painel["tipo"],
+                     "sql": painel["sql"], "visual": painel.get("visual")}
+                    for painel in vista["paineis"]]
+        if mexer is not None:
+            mexer(enviados)
+        service.update_panels(analise, enviados)
+        depois = {painel["id"]: painel for painel in service._load(analise)["paineis"]
+                  if painel["id"].startswith("n_")}
+        return {"antes": antes, "depois": depois, "enviados": enviados,
+                "vista": {painel["id"]: painel for painel in vista["paineis"]},
+                "service": service, "analise": analise}
+    finally:
+        service.shutdown()
+        patch.undo()
+
+
+@pytest.mark.parametrize("idioma", IDIOMAS_DA_IDA_E_VOLTA)
+def test_a_ida_e_volta_pela_tela_nao_reescreve_o_gravado(tmp_path, idioma):
+    """O EIXO DE (A2): o campo GRAVADO nao muda, e isso e afirmado COM DOIS IDIOMAS.
+
+    O caso em `xx` estava VERMELHO antes do conserto, medido: 11 de 11 titulos mudavam. O caso em
+    `pt-BR` ja estava verde e continua -- ele e o controle, e sem ele o conserto poderia ter arrumado
+    uma ponta quebrando a outra.
+
+    Motivo esperado, se falhar: o eco da tela voltou a gravar. Em `xx` o titulo gravado vira o texto
+    envolvido em `[xx: ... ]`; em `pt-BR` ele muda se a reposicao passar a repor a coisa errada.
+    """
+    cena = _ida_e_volta(tmp_path, idioma)
+    assert len(cena["antes"]) == PAINEIS_COM_IRMAO_NA_IDA_E_VOLTA, (
+        f"a base construiu {len(cena['antes'])} painel(eis) `n_*` e estao declarados "
+        f"{PAINEIS_COM_IRMAO_NA_IDA_E_VOLTA}; sem esta igualdade a comparacao abaixo seria entre dois "
+        "conjuntos vazios"
+    )
+    mudados = {painel_id: (painel["titulo"], cena["depois"].get(painel_id, {}).get("titulo"))
+               for painel_id, painel in sorted(cena["antes"].items())
+               if painel["titulo"] != cena["depois"].get(painel_id, {}).get("titulo")}
+    assert not mudados, (
+        f"{len(mudados)} de {len(cena['antes'])} titulo(s) GRAVADO(s) mudaram na ida-e-volta em "
+        f"{idioma!r}:\n"
+        + "".join(f"  {painel_id}:\n    antes : {a!r}\n    depois: {b!r}\n"
+                  for painel_id, (a, b) in list(mudados.items())[:5])
+    )
+
+
+@pytest.mark.parametrize("idioma", IDIOMAS_DA_IDA_E_VOLTA)
+def test_o_irmao_sobrevive_a_ida_e_volta_pela_tela(tmp_path, idioma):
+    """A OUTRA METADE DE (A2): o irmao nao some, mesmo a tela nao o devolvendo.
+
+    Medido antes do conserto, em QUALQUER idioma: 11 paineis com irmao antes da ida-e-volta, 0 depois.
+    O painel voltava ao portugues congelado ate a proxima regeneracao, sem nada ficar vermelho -- e em
+    `pt-BR` nem o titulo mudava, entao o unico sinal era o irmao ausente.
+
+    Motivo esperado, se falhar: a reposicao parou de carregar o irmao do gravado. O efeito nao aparece
+    no texto entregue em portugues; ele aparece no idioma seguinte, e por isso este caso mede o IRMAO e
+    nao o texto.
+    """
+    cena = _ida_e_volta(tmp_path, idioma)
+    com_irmao_antes = sorted(pid for pid, p in cena["antes"].items() if p.get("mensagens"))
+    com_irmao_depois = sorted(pid for pid, p in cena["depois"].items() if p.get("mensagens"))
+    assert len(com_irmao_antes) == PAINEIS_COM_IRMAO_NA_IDA_E_VOLTA, (
+        f"a base deixou {len(com_irmao_antes)} painel(eis) com irmao e estao declarados "
+        f"{PAINEIS_COM_IRMAO_NA_IDA_E_VOLTA}; sem esta igualdade a comparacao seria de nada"
+    )
+    assert com_irmao_depois == com_irmao_antes, (
+        f"painel(eis) que perderam o irmao na ida-e-volta em {idioma!r}: "
+        f"{sorted(set(com_irmao_antes) - set(com_irmao_depois))}"
+    )
+
+
+def test_a_renomeacao_de_verdade_continua_passando_e_solta_o_irmao(tmp_path):
+    """O CONSERTO NAO PODE VIRAR "congela tudo", e e este caso que o impede.
+
+    A reposicao distingue ECO de EDICAO: o que a tela devolve igual ao que recebeu e eco e nao grava; o
+    que vem diferente e renomeacao de verdade, vale, e SOLTA o irmao daquele campo -- porque o texto
+    deixou de ser derivado do catalogo e passou a ser autoral.
+
+    Sem este caso, repor sempre o gravado derrubaria a renomeacao pelo editor de SQL, que hoje
+    funciona, e ninguem veria -- o golden nao renomeia painel nenhum.
+
+    Motivo esperado, se falhar: a reposicao passou a repor tambem o que o analista escreveu, ou deixou
+    de soltar o irmao do campo renomeado (e ai o gravado e o irmao passariam a discordar, que e o
+    estado que a porta de tras nao sabe ler).
+    """
+    novo = "Titulo renomeado no editor ZZ"
+
+    def renomear(paineis: list[dict]) -> None:
+        """Renomeia o PRIMEIRO painel que carrega irmao, e nao o primeiro da lista.
+
+        Derivado e nao por indice: o primeiro da lista e o painel de FOCO, que nao tem irmao -- a cena
+        mediria a reposicao sobre um painel que ela nunca toca.
+        """
+        posicao = next(i for i, painel in enumerate(paineis) if painel["id"].startswith("n_"))
+        paineis[posicao] = {**paineis[posicao], "titulo": novo}
+
+    cena = _ida_e_volta(tmp_path, mensagens.IDIOMA_PADRAO, mexer=renomear)
+    alvo = next(painel["id"] for painel in cena["enviados"] if painel["titulo"] == novo)
+    assert alvo in cena["depois"], f"o painel renomeado ({alvo}) sumiu da analise"
+    assert cena["depois"][alvo]["titulo"] == novo, (
+        f"a renomeacao nao foi gravada: {cena['depois'][alvo]['titulo']!r}. A reposicao esta repondo "
+        "tambem o que o analista escreveu"
+    )
+    assert "titulo" not in (cena["depois"][alvo].get("mensagens") or {}), (
+        "o irmao do titulo continuou no painel renomeado: o gravado e o irmao passariam a discordar, e "
+        "a leitura imprimiria o do catalogo por cima do que o analista escreveu"
+    )
+    # E OS OUTROS PAINEIS NAO SE MEXEM: a cena edita UM, e o resto tem de continuar com irmao e com o
+    # mesmo texto. Sem isto, "a renomeacao passa" poderia estar verde porque TUDO passa.
+    intactos = [pid for pid in cena["antes"] if pid != alvo]
+    assert intactos, "a cena ficou sem painel de controle"
+    mexidos = [pid for pid in intactos
+               if cena["depois"][pid]["titulo"] != cena["antes"][pid]["titulo"]
+               or not cena["depois"][pid].get("mensagens")]
+    assert not mexidos, f"a renomeacao de um painel afetou outros: {mexidos}"
+
+
+def test_o_titulo_do_analista_continua_por_cima_depois_da_ida_e_volta(tmp_path):
+    """O AUTORAL SOBREVIVE A IDA-E-VOLTA, que e o terceiro eixo da invariante.
+
+    A reposicao compara o que chegou com a leitura QUE A TELA RECEBEU -- e essa leitura ja tem o texto
+    do analista por cima (`_painel_lido` aplica `_own_panel_text`). Se ela comparasse com a
+    renderizacao crua, o titulo do analista seria lido como edicao nova a cada ida-e-volta, e o irmao
+    seria solto sem ninguem ter editado nada.
+
+    Motivo esperado, se falhar: a comparacao do eco deixou de passar por `_own_panel_text`.
+    """
+    def editar(service, analise, alvo):
+        service.update_texts(analise, "painel", alvo, {"titulo": TITULO_DO_ANALISTA})
+
+    from _pytest.monkeypatch import MonkeyPatch
+
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    patch = MonkeyPatch()
+    pseudo._registrar_pseudo(patch)
+    golden.congelar(patch)
+    service, analise, _pasta = golden.construir_analise(tmp_path / "autoral",
+                                                        _base_do_golden(BASE_DA_IDA_E_VOLTA))
+    try:
+        interno = service._load(analise)
+        interno[mensagens.CAMPO_DO_IDIOMA] = pseudo.PSEUDO
+        service._save(interno)
+        alvo = next(painel["id"] for painel in interno["paineis"] if painel.get("mensagens"))
+        gravado_antes = next(painel["titulo"] for painel in interno["paineis"]
+                             if painel["id"] == alvo)
+        editar(service, analise, alvo)
+        vista = service.get(analise)
+        lido = next(painel for painel in vista["paineis"] if painel["id"] == alvo)
+        assert lido["titulo"] == TITULO_DO_ANALISTA, (
+            f"a leitura nao trouxe o titulo do analista: {lido['titulo']!r}"
+        )
+        service.update_panels(analise, [{"id": painel["id"], "titulo": painel["titulo"],
+                                         "tipo": painel["tipo"], "sql": painel["sql"],
+                                         "visual": painel.get("visual")}
+                                        for painel in vista["paineis"]])
+        depois = next(painel for painel in service._load(analise)["paineis"]
+                      if painel["id"] == alvo)
+        assert depois["titulo"] == gravado_antes, (
+            f"o titulo GRAVADO mudou com o texto do analista por cima: {depois['titulo']!r}, antes "
+            f"{gravado_antes!r}"
+        )
+        assert (depois.get("mensagens") or {}).get("titulo"), (
+            "o irmao foi solto so porque o analista tinha titulo proprio: a comparacao do eco deixou "
+            "de passar por `_own_panel_text`"
+        )
+        de_novo = next(painel for painel in service.get(analise)["paineis"]
+                       if painel["id"] == alvo)
+        assert de_novo["titulo"] == TITULO_DO_ANALISTA, (
+            f"depois da ida-e-volta a leitura perdeu o titulo do analista: {de_novo['titulo']!r}"
+        )
+    finally:
+        service.shutdown()
+        patch.undo()
+
+
+def test_a_troca_de_tipo_de_grafico_nao_reescreve_o_gravado(tmp_path):
+    """O SEGUNDO PONTO DE ENTRADA: `update_visual` tem a mesma classe de defeito que `update_panels`.
+
+    A auditoria mediu so `update_panels`, mas `update_visual` substitui `panel["visual"]` INTEIRO pelo
+    que a tela manda -- e a tela manda a legenda, a janela e a unidade JA RENDERIZADAS. Sem a mesma
+    reposicao, trocar o tipo de grafico de uma analise em outro idioma gravaria o texto renderizado por
+    cima do gravado, exatamente como a ida-e-volta de painel fazia.
+
+    O QUE ESTE CASO PEGA e o que ele NAO PEGA: ele pega o eco de `visual` gravando em `update_visual`.
+    Ele NAO pega o titulo -- `update_visual` nao o recebe da tela, e por isso o sitio arbitra so os
+    campos de `visual` (veja o parametro `campos` de `_sem_eco_do_irmao`).
+
+    Motivo esperado, se falhar: `update_visual` deixou de repor, ou passou a arbitrar tambem o titulo e
+    soltou o irmao dele a cada troca de tipo.
+    """
+    from _pytest.monkeypatch import MonkeyPatch
+
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    patch = MonkeyPatch()
+    pseudo._registrar_pseudo(patch)
+    golden.congelar(patch)
+    service, analise, _pasta = golden.construir_analise(tmp_path / "visual",
+                                                        _base_do_golden(BASE_DA_IDA_E_VOLTA))
+    try:
+        interno = service._load(analise)
+        interno[mensagens.CAMPO_DO_IDIOMA] = pseudo.PSEUDO
+        service._save(interno)
+        # O ALVO E DERIVADO: o primeiro painel de GRAFICO que tem irmao de legenda. Por nome fixo, um
+        # painel que saisse da base trocaria a cena em silencio.
+        alvo = next(painel for painel in interno["paineis"]
+                    if painel["tipo"] != "indicador"
+                    and "legenda" in (painel.get("mensagens") or {}))
+        antes = dict(alvo["visual"])
+        irmao_antes = dict(alvo["mensagens"])
+        lido = next(painel for painel in service.get(analise)["paineis"]
+                    if painel["id"] == alvo["id"])
+        assert lido["visual"]["legenda"] != antes["legenda"], (
+            "a leitura trouxe a MESMA legenda que esta gravada, entao esta cena nao distingue eco de "
+            "gravado -- ela precisa de uma analise em idioma que renderize diferente"
+        )
+        # O TIPO E DERIVADO do que o proprio produto considera compativel com os dados daquele painel:
+        # mandar o tipo de hoje pode ser recusado quando `clean_visual` muda o eixo, e a cena reprovaria
+        # por compatibilidade em vez de medir a reposicao.
+        from safe_analytics.analysis import compatible_charts
+
+        resultado = (interno.get("resultado") or {}).get("paineis", {}).get(alvo["id"]) or {}
+        tipos = compatible_charts({**alvo, "visual": lido["visual"]}, resultado)
+        assert tipos, f"o produto nao considera tipo nenhum compativel com {alvo['id']}; a cena perdeu o pe"
+        service.update_visual(analise, alvo["id"], sorted(tipos)[0], dict(lido["visual"]))
+        depois = next(painel for painel in service._load(analise)["paineis"]
+                      if painel["id"] == alvo["id"])
+        assert depois["visual"].get("legenda") == antes["legenda"], (
+            f"a legenda GRAVADA mudou na troca de tipo: {depois['visual'].get('legenda')!r}, antes "
+            f"{antes['legenda']!r}"
+        )
+        assert (depois.get("mensagens") or {}) == irmao_antes, (
+            f"o irmao mudou na troca de tipo: {depois.get('mensagens')!r}, antes {irmao_antes!r}"
+        )
+    finally:
+        service.shutdown()
+        patch.undo()
