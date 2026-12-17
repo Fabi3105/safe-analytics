@@ -698,7 +698,15 @@ def montar_pagina(linhas: list[dict], documentos: dict, total_de_chaves: int,
         "com o que mudou, montado nesta página, sem rede. Os exemplos usam argumentos sintéticos "
         "escolhidos no <strong>limite</strong> de cada ramo (correlação negativa, inclinação zero, "
         "taxa de 100%) e nenhum dado real. Mensagem com muitos ramos tem a tabela cortada em 12 "
-        "linhas, por legibilidade.</p></header>")
+        "linhas, por legibilidade.</p>"
+        '<p class="sub"><strong>O nome da análise não é traduzido, e isso é de propósito.</strong> '
+        "Ele é <em>dado autoral</em> — quem cria a análise é quem o escreve —, e não texto do "
+        "programa: se o analista chamar a análise de &ldquo;Vendas Q4 Nordeste&rdquo;, é assim que "
+        "ela tem de aparecer no relatório em inglês. Nos resumos abaixo ele sai em português porque "
+        "as bases de teste têm nome português, e isso é bom para a comparação: com as duas análises "
+        "usando o mesmo nome, qualquer diferença entre o documento em português e o em inglês é de "
+        "idioma e de mais nada. Vale o mesmo para o nome da empresa, o nome do analista e qualquer "
+        "nome de coluna que o programa não reconheça.</p></header>")
     partes.append("<main>")
     for aviso in (avisos or []):
         partes.append(f'<div class="aviso">{_esc(aviso)}</div>')

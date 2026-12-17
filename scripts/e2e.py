@@ -61,7 +61,9 @@ def main() -> int:
         print(f"  {'ok' if item['ok'] else 'FALHOU'}: {item['etapa']}" + (f" ({item['segundos']} s)" if item["ok"] else f" -> {item['erro']}"))
     print("erros de tela:", len(result["erros_de_tela"]), result["erros_de_tela"][:3])
     print("pedidos para fora do computador:", len(result["pedidos_externos"]), result["pedidos_externos"][:3])
-    expected = 18
+    # DEZENOVE desde a PR C: entrou o passo da analise em `en-US`, que escolhe o idioma na tela e
+    # confere pelo VALOR BRUTO de `GET /api/analises/{id}` que foi isso que ficou gravado.
+    expected = 19
     approved = not failed and len(result["etapas"]) == expected and not result["erros_de_tela"] and not result["pedidos_externos"]
     if not approved and (work / "e2e-falha.png").exists():
         print("imagem da falha (dentro da pasta temporaria do sistema):", caminho_curto(work / "e2e-falha.png"))

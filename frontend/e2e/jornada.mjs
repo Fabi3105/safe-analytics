@@ -224,6 +224,48 @@ try {
     await page.waitForFunction((n) => document.querySelectorAll('[data-testid="painel"]').length === n, before);
   });
 
+  await step("analise em ingles: a opcao da tela chega ao que fica gravado", async () => {
+    // A OPCAO E ALIMENTADA PELA API, entao a lista nao e escrita aqui: o teste pergunta quais idiomas
+    // o produto oferece e escolhe um que NAO seja o padrao. Com um codigo escrito no teste, o dia em
+    // que o produto parasse de oferecer `en-US` daria falha de "opcao inexistente" em vez de dizer que
+    // o idioma sumiu.
+    const oferecidos = await apiGet("/api/idiomas");
+    const outro = oferecidos.idiomas.find((code) => code !== oferecidos.padrao);
+    if (!outro) throw new Error("a API nao oferece nenhum idioma alem do padrao");
+
+    await newAnalysis();
+    await page.getByTestId("fonte-aba-arquivo").click();
+    await goTo(dados);
+    await marcarArquivo("vendas.csv").check();
+    await untilName();
+    // O NOME DA ANALISE E O MESMO NOS DOIS IDIOMAS, de proposito: ele e dado AUTORAL e nao texto do
+    // produto, entao ele NAO e traduzido -- e usar o mesmo nome e o que faz a comparacao medir idioma.
+    await page.getByTestId("analise-nome").fill("Vendas EN");
+    await page.getByTestId("idioma").selectOption(outro);
+    await page.getByTestId("analise-executar").click();
+    await page.getByTestId("tela-colunas").or(page.getByTestId("tela-foco")).first().waitFor();
+    if (await page.getByTestId("tela-colunas").count()) await page.getByTestId("colunas-continuar").click();
+    await page.getByTestId("tela-foco").waitFor();
+    await page.getByTestId("foco-padrao").click();
+    await page.getByTestId("painel").first().waitFor();
+
+    // A CONFERENCIA E PELO VALOR BRUTO DA API, e nao por texto na tela nem por dicionario: o que
+    // interessa e o que ficou GRAVADO na analise. Comparar o rotulo da tela mediria a tela.
+    const analises = await apiGet("/api/analises");
+    const criada = analises.find((item) => item.nome === "Vendas EN");
+    if (!criada) throw new Error("a analise em ingles nao aparece na lista da API");
+    const gravada = await apiGet(`/api/analises/${criada.id}`);
+    if (gravada.idioma !== outro) throw new Error(`a API devolveu idioma ${gravada.idioma}, esperado ${outro}`);
+    // E A OUTRA DIRECAO: a analise criada sem escolher idioma ficou com o padrao. Sem isto, um
+    // produto que gravasse `en-US` em tudo passaria neste passo.
+    const emPortugues = analises.find((item) => item.nome === "Vendas");
+    if (!emPortugues) throw new Error("nao achei a analise anterior para comparar");
+    const outraGravada = await apiGet(`/api/analises/${emPortugues.id}`);
+    if (outraGravada.idioma !== oferecidos.padrao) {
+      throw new Error(`a analise sem escolha ficou com ${outraGravada.idioma}, esperado ${oferecidos.padrao}`);
+    }
+  });
+
   await step("protecao de grupos pequenos", async () => {
     await page.getByTestId("sigilo-minimo").selectOption("5");
     await page.waitForFunction(() => {

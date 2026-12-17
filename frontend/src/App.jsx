@@ -925,6 +925,11 @@ function PrivacyStep({ source, initial, onBack, onNext }) {
   );
 }
 
+// O NOME DE CADA IDIOMA NA TELA, em portugues: a INTERFACE e portuguesa, e so o CONTEUDO da analise
+// muda de idioma. Codigo sem nome aqui aparece como o proprio codigo, em vez de sumir da lista -- a
+// lista de idiomas vem da API, e uma tela que escondesse o que nao conhece esconderia o idioma novo.
+const IDIOMA_NA_TELA = { "pt-BR": "Português (Brasil)", "en-US": "Inglês (Estados Unidos)" };
+
 const CLEANING = [
   ["padronizar_nomes", "Padronizar nomes de colunas", true, "Data de Venda vira data_de_venda. Facilita as consultas e não muda os valores."],
   ["aparar_espacos", "Remover espaços sobrando", true, "\" SP\" e \"SP\" passam a ser o mesmo valor nos agrupamentos. Inclui espaços invisíveis e espaços repetidos no meio do texto."],
@@ -952,8 +957,19 @@ function NewAnalysis({ onCreated, onCancel, modelId = "" }) {
   const [models, setModels] = useState([]);
   const [model, setModel] = useState(null);
   const [cleaning, setCleaning] = useState(() => Object.fromEntries(CLEANING.map(([key, , value]) => [key, value])));
+  // O IDIOMA DO CONTEUDO DA ANALISE. A lista vem de `GET /api/idiomas`, que a deriva dos catalogos em
+  // disco -- a tela nao conhece idioma nenhum por conta propria, e nao ha lista escrita aqui.
+  const [languages, setLanguages] = useState({ idiomas: [], padrao: "" });
+  const [language, setLanguage] = useState("");
   const { busy, error, run } = useAction();
   useEffect(() => { api.get("/api/analises").then(setModels).catch(() => {}); }, []);
+  useEffect(() => {
+    api.get("/api/idiomas").then((got) => {
+      setLanguages(got);
+      // O PADRAO VEM DA API, e nao de um literal: quem decide qual e o padrao e o produto.
+      setLanguage((old) => old || got.padrao || "");
+    }).catch(() => {});
+  }, []);
   const pickModel = (id) => run(async () => {
     if (!id) { setModel(null); return; }
     const loaded = await api.get(`/api/analises/${id}`);
@@ -964,7 +980,7 @@ function NewAnalysis({ onCreated, onCancel, modelId = "" }) {
   });
   useEffect(() => { if (modelId) pickModel(modelId); }, [modelId]); // eslint-disable-line react-hooks/exhaustive-deps
   const create = () => run(async () => {
-    const doc = await api.post("/api/analises", { nome: name, fonte: source, decisoes: decisions, higienizacao: cleaning, objetivo: goal || null, modelo: model?.id || null });
+    const doc = await api.post("/api/analises", { nome: name, fonte: source, decisoes: decisions, higienizacao: cleaning, objetivo: goal || null, modelo: model?.id || null, idioma: language || null });
     onCreated(doc.id);
   });
   return (
@@ -987,6 +1003,16 @@ function NewAnalysis({ onCreated, onCancel, modelId = "" }) {
         <section className="card stack">
           <h2>3. Objetivo, higienização e execução</h2>
           <label>Nome da análise<input data-testid="analise-nome" value={name} autoFocus maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
+          {languages.idiomas.length > 1 && (
+            <label>Idioma do relatório
+              <select data-testid="idioma" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                {languages.idiomas.map((code) => <option key={code} value={code}>{IDIOMA_NA_TELA[code] || code}</option>)}
+              </select>
+            </label>
+          )}
+          {languages.idiomas.length > 1 && (
+            <p className="muted small">Vale para o resumo executivo entregue ao gestor. O relatório completo e o dossiê de auditoria continuam em português. O <b>nome da análise</b> acima sai como você escrever, em qualquer idioma: ele é seu, não é texto do programa.</p>
+          )}
           <label>O que você precisa responder? <span className="muted small">(recomendado)</span>
             <textarea rows={2} maxLength={500} value={goal} placeholder="Ex.: por que a nota dos clientes caiu em 2018 e onde agir primeiro?" onChange={(e) => setGoal(e.target.value)} />
           </label>
