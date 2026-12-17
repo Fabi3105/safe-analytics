@@ -1636,10 +1636,13 @@ def test_o_col_da_api_com_texto_de_cliente_e_descartado(pela_api):
     renderizabilidade sozinha a deixaria passar, e `_argumento_renderizado` resolveria o `col_*`
     colocando texto de cliente dentro do titulo renderizado. Quem a recusa e a FORMA de nome de coluna.
 
-    O QUE ESTE CASO PEGA e o que ELE NAO PEGA: ele pega texto de cliente (espaco, acento, maiuscula) no
-    caminho da API. Ele NAO pega um valor com a forma de nome de coluna que nao exista no perfil --
-    essa lacuna esta declarada em `service._irmao_de_painel`, com motivo e condicao de saida, e quem
-    cobra a existencia no perfil e
+    O QUE ESTE CASO PEGA e o que ELE NAO PEGA: ele pega o que tem ESPACO, ACENTO ou MAIUSCULA no
+    caminho da API. Ele NAO pega `snake_case` nem digito puro -- a forma os aceita, e eles PODEM
+    carregar dado de pessoa; veja `FORMAS_DE_COLUNA`, que descreve a forma pelo que ela faz. O que
+    protege o campo nao e a forma ser inocente: e quem chama ja controlar o titulo, que ele escreve
+    direto, sem irmao nenhum. E ele NAO pega valor com a forma de nome de coluna que nao exista no
+    perfil -- essa lacuna esta declarada em `service._irmao_de_painel`, com motivo e condicao de saida,
+    e quem cobra a existencia no perfil e
     `test_o_col_so_carrega_nome_de_coluna_que_existe_no_perfil`, sobre o painel do PRODUTO.
 
     Motivo esperado, se falhar: o saneamento deixou de conferir o valor de `col_*`.
@@ -1996,3 +1999,46 @@ def test_a_troca_de_tipo_de_grafico_nao_reescreve_o_gravado(tmp_path):
     finally:
         service.shutdown()
         patch.undo()
+
+
+# O que a FORMA de nome de coluna aceita e o que ela recusa, escrito como CENA e nao como adjetivo.
+# Cada entrada e (valor, aceita). Os tres primeiros sao o achado da reconferencia da PR #21: a forma
+# admite digito puro e `snake_case` qualquer, e os dois PODEM carregar dado de pessoa. Nenhum valor
+# aqui e dado real -- sao formas sinteticas escolhidas para exercitar a regra.
+FORMAS_DE_COLUNA = (
+    ("valor_venda", True),
+    ("123456789", True),
+    ("cpf_12345678900", True),
+    ("nome_da_pessoa_zz", True),
+    ("Valor de venda", False),
+    ("coluna com espaco", False),
+    ("acentuação", False),
+    ("", False),
+)
+
+
+def test_a_forma_de_nome_de_coluna_aceita_o_que_ela_aceita():
+    """A FORMA E DESCRITA PELO QUE ELA FAZ, nao pelo que seria conveniente dizer que ela faz.
+
+    O ACHADO QUE ESTE CASO PRENDE: a declaracao da lacuna de `col_*` dizia que o que passa pelo
+    saneamento "nao e texto de cliente". Medido na reconferencia da PR #21, isso e FALSO -- a forma
+    `[a-z0-9_]+` admite digito puro e `snake_case` qualquer, e os dois podem carregar dado de pessoa.
+    O que protege o campo nao e a forma ser inocente: e QUEM CHAMA JA CONTROLAR O TITULO, que ele pode
+    escrever direto, sem irmao nenhum. A capacidade que o `col_*` acrescenta e zero.
+
+    Com esta tabela, a frase da declaracao passa a ter instrumento: se alguem apertar a forma achando
+    que ela filtra dado de pessoa, as tres primeiras linhas reprovam e dizem que o filtro nunca foi
+    esse; se alguem a afrouxar, as cinco ultimas reprovam.
+
+    Motivo esperado, se falhar: `mensagens.NOME_DE_COLUNA` mudou. Remeca a tabela E releia a
+    declaracao de `service._irmao_de_painel`, porque as duas falam da mesma regra.
+    """
+    errados = [(valor, aceita) for valor, aceita in FORMAS_DE_COLUNA
+               if mensagens.e_nome_de_coluna(valor) is not aceita]
+    assert not errados, (
+        "a forma de nome de coluna mudou de comportamento nestas cenas (valor, aceita esperado): "
+        f"{errados}"
+    )
+    # E A TABELA TEM OS DOIS LADOS: so aceites, ou so recusas, nao distinguiria regra nenhuma.
+    assert any(aceita for _valor, aceita in FORMAS_DE_COLUNA)
+    assert any(not aceita for _valor, aceita in FORMAS_DE_COLUNA)

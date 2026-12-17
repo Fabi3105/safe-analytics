@@ -358,15 +358,28 @@ def _irmao_de_painel(irmao) -> dict:
     invalido nao chega ao cofre por caminho nenhum.
 
     O VALOR DE `col_*` TAMBEM E CONFERIDO, pela FORMA de nome de coluna (`mensagens.e_nome_de_coluna`).
-    Sem isso, `col_*` vindo da API carregaria qualquer texto e `_argumento_renderizado` o resolveria --
-    texto de cliente entrando no titulo renderizado. A forma recusa o que tem espaco, acento ou
-    maiuscula, que e a cara de texto de cliente.
+    Sem isso, `col_*` vindo da API carregaria QUALQUER texto e `_argumento_renderizado` o resolveria
+    para dentro do titulo renderizado.
+
+    O QUE A FORMA ACEITA, dito pelo que a medida sustenta e nao pelo que seria conveniente: ela aceita
+    `[a-z0-9_]+`, e isso inclui DIGITO PURO (`123456789`) e `snake_case` qualquer (`cpf_12345678900`,
+    `nome_da_pessoa_zz`) -- formas que PODEM carregar dado de pessoa. A versao anterior desta
+    declaracao dizia que o que passa "nao e texto de cliente"; isso esta ERRADO, e foi medido na
+    reconferencia da PR #21: os tres exemplos acima passam o saneamento e chegam ao titulo renderizado.
+    A forma so recusa o que tem espaco, acento ou maiuscula.
+
+    ENTAO O QUE PROTEGE NAO E A FORMA SER INOCENTE, E SIM QUEM CHAMA JA CONTROLAR O CAMPO. Quem manda
+    `col_*` pela API e quem ja manda `titulo` pela mesma chamada: ele pode escrever o que quiser no
+    titulo DIRETAMENTE, sem irmao nenhum. A capacidade que o `col_*` acrescenta e, portanto, ZERO -- ele
+    nao abre caminho que o chamador nao tivesse. O papel da forma e outro e mais modesto: ela mantem o
+    `args` gravado dentro da classe que (P4) cobra (nome tecnico, nunca prosa), para o cofre nao
+    guardar portugues fora do catalogo.
 
     LACUNA DECLARADA, com motivo e condicao de saida: um valor com a FORMA de nome de coluna e que nao
-    exista no perfil daquela analise PASSA por aqui. Ele nao e texto de cliente -- resolve para si
-    mesmo, que e nome tecnico --, e a conferencia contra o perfil nao cabe neste ponto porque
-    `_validated_panels` roda tambem em `create`, antes de existir perfil. Quem cobra a existencia no
-    perfil e `tests/test_texto_de_painel_por_idioma.py::test_o_col_so_carrega_nome_de_coluna_que_existe_no_perfil`,
+    exista no perfil daquela analise PASSA por aqui. A conferencia contra o perfil nao cabe neste ponto
+    porque `_validated_panels` roda tambem em `create`, antes de existir perfil. Quem cobra a existencia
+    no perfil e
+    `tests/test_texto_de_painel_por_idioma.py::test_o_col_so_carrega_nome_de_coluna_que_existe_no_perfil`,
     sobre o painel do PRODUTO. A condicao de saida: no dia em que o saneamento receber o documento (e
     portanto o perfil), a conferencia de existencia entra aqui e a lacuna fecha.
     """
@@ -864,6 +877,56 @@ class Service:
         e continua sendo aceita. Quem afirma isso sao o golden dos trinta entregaveis e a grade
         congelada; quem afirma o idioma nao portugues e
         `tests/test_texto_de_painel_por_idioma.py::test_a_ida_e_volta_pela_tela_nao_reescreve_o_gravado`.
+
+        ================================================================================================
+        AS DUAS PREMISSAS DESTE CORTE, escritas porque elas sao CONSEQUENCIA CONHECIDA e nao surpresa
+        ================================================================================================
+
+        O corte compara o que chegou com a leitura RECALCULADA AGORA. Se algo que entra nessa leitura
+        mudar entre a tela ler e a tela devolver, a comparacao nao reconhece o eco, trata o valor como
+        edicao e SOLTA o irmao daquele campo. As duas formas disso acontecer foram MEDIDAS na
+        reconferencia da PR #21:
+
+          1. O IDIOMA DA ANALISE TROCADO NO INTERVALO. A leitura sai num idioma e volta comparada com
+             outro: NENHUM campo e reconhecido, e todo painel com irmao perde o irmao -- quantos sao
+             esta pinado em
+             `tests/test_texto_de_painel_por_idioma.py::PAINEIS_COM_IRMAO_NA_IDA_E_VOLTA`, e nao
+             repetido aqui. INALCANCAVEL HOJE, e isto e medido e nao suposto:
+             `mensagens.CAMPO_DO_IDIOMA` so e escrito
+             em `create` (um unico sitio no modulo) e NAO HA endpoint que o troque -- `/api/idiomas` so
+             lista. O dia em que houver seletor de idioma, esta premissa cai, e o conserto natural e o
+             mesmo de sempre: a comparacao passa a ser contra a leitura NO IDIOMA EM QUE A TELA LEU, e
+             nao no idioma de agora.
+          2. O ROTULO DE COLUNA RENOMEADO NO INTERVALO (`update_labels`). So o campo que cita aquele
+             rotulo deixa de ser reconhecido -- os outros continuam sendo eco, porque a leitura deles
+             nao mudou. ALCANCAVEL HOJE, sem mudanca de texto entregue, e ele se cura sozinho: a proxima
+             regeneracao devolve o irmao, porque `_update_business` reconstroi os paineis `n_*`.
+
+        O DANO DAS DUAS E MINUSCULO e o segundo se cura sozinho -- o mecanismo NAO muda por causa
+        delas. O que elas nao podiam continuar sendo e CALADAS: foi exatamente essa classe -- afirmacao
+        verdadeira so enquanto uma premissa vale, com a premissa nao escrita -- que bloqueou esta PR.
+
+        ================================================================================================
+        O QUE ESTE CORTE CUSTOU, declarado: a analise JA ENVENENADA perdeu o caminho de volta
+        ================================================================================================
+
+        Esta funcao RENDERIZA o irmao gravado para montar a leitura. Entao, se o cofre ja tiver um irmao
+        malformado, `update_panels` estoura junto com a leitura -- e era justamente por `update_panels`
+        que, no head anterior ao conserto de `_irmao_de_painel`, uma analise envenenada se recuperava.
+        Medido na reconferencia, com o cofre envenenado A MAO: `get` estoura, `update_panels` com lista
+        limpa estoura tambem, e o irmao malformado continua la.
+
+        RAIO DE POPULACAO: ZERO, e e por isso que nada foi consertado aqui. Depois do conserto de
+        `_irmao_de_painel`, NENHUM caminho de escrita admite irmao malformado -- o saneamento o descarta
+        antes do `_save`, e ele roda nos tres caminhos que gravam painel (`create`, `update_panels` e
+        `choose_focus`). O estado que perdeu a recuperacao so existe se alguem escrever no cofre por
+        fora do produto.
+
+        CONDICAO DE SAIDA, e ela e a razao de esta declaracao existir: no dia em que QUALQUER caminho de
+        escrita voltar a admitir irmao malformado -- um saneamento afrouxado, um sitio novo que grave
+        painel sem passar por `_validated_panels`, uma migracao de cofre --, a recuperacao por
+        `update_panels` tem de voltar junto. Armadilha latente sem condicao de saida escrita e a forma
+        que "declarado" assume quando ninguem vai reler.
         """
         irmao = gravado.get("mensagens") or {}
         if not irmao:
@@ -2223,6 +2286,24 @@ class Service:
             # edicao nenhuma sobrescrevia o titulo AUTORAL com o texto da regra, porque a reposicao
             # devolve o gravado e o sincronismo copiava esse valor para dentro de `textos.painel`.
             recebidos = {panel["id"]: panel.get("titulo") for panel in clean}
+            # O `else panel` E A PORTA EM QUE GRAVADO E ESPECIFICACAO PODEM DEIXAR DE CORRESPONDER, e
+            # ela esta declarada aqui porque a reconferencia da PR #21 procurou essa divergencia na
+            # porta ERRADA. Ela nao esta em `update_visual` -- medido: ele nao tem parametro `titulo` e
+            # `clean_visual` descarta a chave --, e sim no painel NOVO e no painel SEM IRMAO GRAVADO:
+            # sem contraparte no cofre, nao ha o que repor, entao o `titulo` e o irmao que chegam valem
+            # os dois, e nada exige que um renderize o outro.
+            #
+            # MEDIDO: painel novo com titulo proprio e irmao de outra chave grava os dois, e a LEITURA
+            # mostra o do irmao -- o campo gravado fica com o texto do cliente e o leitor ve outra coisa.
+            #
+            # NADA A CONSERTAR, e o motivo e que a divergencia e AUTOINFLIGIDA: quem a produz e o mesmo
+            # chamador que ja escolhe o titulo, e ele a faz consigo mesmo. O painel do PRODUTO nao cai
+            # nela, porque `negocio._panel` e `nivel._painel_de_nivel` derivam o texto gravado da
+            # propria especificacao -- e e isso que
+            # `tests/test_texto_de_painel_por_idioma.py::test_todo_painel_das_superficies_migradas_tem_irmao_mensagens`
+            # afirma folha por folha. A condicao de saida: se um dia o painel da API passar a ser lido
+            # como se fosse do produto (por exemplo, entrando na grade), a correspondencia tem de ser
+            # exigida aqui.
             clean = [self._sem_eco_do_irmao(panel, stored[panel["id"]], labels_do_painel,
                                             idioma_do_painel, textos_do_painel, versao_do_painel)
                      if panel["id"] in stored else panel for panel in clean]

@@ -9,7 +9,8 @@ que nao toca o artefato passa verde com o artefato errado.
 ENTAO AQUI O INSTRUMENTO E O PRODUTO. O teste monta, em memoria, um catalogo `xx` a partir do
 `pt-BR.json` envolvendo CADA SEGMENTO LITERAL de cada mensagem -- dentro de cada ramo de `plural` e de
 `select` -- em `[xx:` ... `]`, registra `xx` em `formato.CONVENCOES` e em `mensagens.CATALOGOS`, e
-gera o resumo em PDF e em DOCX das QUATRO bases do golden com `idioma=xx`, relogio congelado, pelo
+gera o resumo em PDF e em DOCX de CADA BASE DE (P1) -- `bases_do_pseudo_idioma()`, derivada de
+`golden.BASES` -- com `idioma=xx`, relogio congelado, pelo
 mesmo extrator de `tests/golden_documentos.py`. Depois classifica cada no de texto.
 
 Um literal esquecido no fonte aparece aqui como no EM PORTUGUES, sem o envelope e sem classe. E
@@ -44,7 +45,9 @@ os valores da base e nao contra a forma.
 
 E O ALCANCE DE (P1) E PUBLICADO COMO NUMERO EXATO, nao como promessa: `sys.setprofile` mede quantas
 funcoes do recorte executaram durante a geracao com `xx`, e o numero e pinado por igualdade. Medido:
-as quatro bases alcancam TRES das doze funcoes de conclusao. Funcao do recorte que (P1) nao alcanca e
+as bases de (P1) alcancam `ALCANCE_DO_PSEUDO["conclusoes_alcancadas"]` das
+`ALCANCE_DO_PSEUDO["conclusoes_no_recorte"]` funcoes de conclusao. Funcao do recorte que (P1) nao
+alcanca e
 furo declarado com motivo, e a rede dela e a grade de `tests/test_frases_do_resumo.py`.
 """
 
@@ -147,7 +150,7 @@ def _nomes(nos: list) -> set[str]:
 
 
 # ================================================================================================
-# A GERACAO DOS OITO RESUMOS EM `xx`
+# A GERACAO DOS RESUMOS EM `xx` -- um por base de (P1), em dois formatos
 # ================================================================================================
 
 class Geracao(NamedTuple):
@@ -290,7 +293,7 @@ def _gerar(monkeypatch, raiz: Path, idioma: str) -> dict[str, Geracao]:
 
 @pytest.fixture(scope="module")
 def em_pseudo(tmp_path_factory):
-    """Os oito resumos em `xx`. Caro: uma vez por modulo."""
+    """Os resumos em `xx`, um por base de (P1) e em dois formatos. Caro: uma vez por modulo."""
     from _pytest.monkeypatch import MonkeyPatch
 
     patch = MonkeyPatch()
@@ -303,7 +306,7 @@ def em_pseudo(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def em_portugues(tmp_path_factory):
-    """Os mesmos oito resumos em `pt-BR`, para o controle positivo da outra direcao."""
+    """Os mesmos resumos em `pt-BR`, para o controle positivo da outra direcao."""
     from _pytest.monkeypatch import MonkeyPatch
 
     patch = MonkeyPatch()
@@ -753,8 +756,8 @@ DECLARADO_MEDIDO = {
 def test_toda_sobra_declarada_tem_contagem_exata_motivo_e_saida(em_pseudo):
     """A classe (iv) e DIVIDA COM ENDERECO: contagem que nao fecha reprova nomeando o entregavel.
 
-    Motivo esperado, se falhar: um texto declarado passou a aparecer mais (ou menos) vezes nos oito
-    entregaveis. Declaracao sem contagem seria "deixa passar" com outro nome.
+    Motivo esperado, se falhar: um texto declarado passou a aparecer mais (ou menos) vezes nos
+    entregaveis de (P1). Declaracao sem contagem seria "deixa passar" com outro nome.
     """
     medido = {}
     for nome, geracao in sorted(em_pseudo.items()):
@@ -798,7 +801,8 @@ def test_toda_sobra_declarada_tem_contagem_exata_motivo_e_saida(em_pseudo):
 #
 # O QUE ELA E DEPOIS DA MIGRACAO, e isto e MEDIDO e diverge do que o plano previa. O plano dizia que
 # (iii-b) "encolhe de proposito: o que vinha de `friendly_name` passa a vir do catalogo e vira (i); o
-# residuo e so token desconhecido e rotulo autoral". Medido nas cinco bases do golden, o residuo NAO
+# residuo e so token desconhecido e rotulo autoral". Medido na PR do rotulo por idioma, quando o
+# golden tinha cinco bases, o residuo NAO
 # e so isso e NAO encolheu nestes entregaveis: as colunas destas bases quase nao tocam `PHRASES` nem
 # `PORTUGUESE` -- os rotulos delas vem da porta FINAL de `_word` (token que nenhuma tabela conhece,
 # devolvido como esta) e de `UPPER` (sigla, que e gaveta NEUTRA e por desenho nao vai ao catalogo).
@@ -1106,8 +1110,8 @@ def test_o_que_sobra_em_v_sem_outra_classe_e_so_a_moeda(em_pseudo):
 # gravavam a string pronta (`"2.214,4"`, `"75,7%"`) dentro de `mensagens[campo].args.num_*`, no cofre.
 #
 # A MEDIDA TINHA DIVERGIDO DO PLANO, e a divergencia vai no corpo da PR: o plano dizia que o defeito
-# chegava ao resumo "das bases com conclusao numerica (`negocio`, `categorias`)"; medido, ele chegava
-# as CINCO bases do golden, nos dois formatos.
+# chegava ao resumo "das bases com conclusao numerica (`negocio`, `categorias`)"; medido na PR A1,
+# quando o golden tinha cinco bases, ele chegava a TODAS elas, nos dois formatos.
 #
 # AGORA O NUMERO SAI DA ESPECIFICACAO, escrito por `formato` no idioma da renderizacao, e a contagem e
 # ZERO. A classe `ii-pt` saiu de `classificar` junto: numero com separador de `pt-BR` dentro de um
@@ -1261,7 +1265,7 @@ def test_chave_removida_do_pseudo_idioma_deixa_a_particao_vermelha(tmp_path_fact
     E a bateria que o plano pede. Sem ela, "todo no tem classe" poderia ser verdade por a particao ser
     larga demais -- e particao que concorda com qualquer documento nao mede nada.
 
-    A chave escolhida e `resumo.secao.resumo_executivo`, que as quatro bases imprimem: com ela
+    A chave escolhida e `resumo.secao.resumo_executivo`, que TODAS as bases de (P1) imprimem: com ela
     ausente, `mensagens.t` cai no `pt-BR` e o no sai em portugues, NU.
     """
     chave = "resumo.secao.resumo_executivo"
@@ -1294,8 +1298,8 @@ def test_chave_removida_do_pseudo_idioma_deixa_a_particao_vermelha(tmp_path_fact
 ALCANCE_DO_PSEUDO = {
     # `funcoes_alcancadas` conta CHAMADA (por `sys.setprofile`); `conclusoes_alcancadas` conta o que
     # CHEGOU AO ARTEFATO. Os dois numeros sao diferentes de proposito e a diferenca e o achado:
-    # `build_business` chama as doze regras dentro de `try`, entao as doze executam -- e so TRES
-    # produzem conclusao nas quatro bases do golden.
+    # `build_business` chama as doze regras dentro de `try`, entao as doze executam -- e so
+    # `conclusoes_alcancadas` delas produzem conclusao nas bases do golden.
     # 51 -> 53 no passo 7: `sigilo.protect_view` e a constante da chave dela entraram no recorte.
     # 53 -> 70 na PR A2: `nivel.py` entrou inteiro (dez corpos do fecho, quatro funcoes chamadas de
     # fora do modulo e tres constantes de chave).
@@ -1307,7 +1311,8 @@ ALCANCE_DO_PSEUDO = {
     # 31 -> 32 no passo 7: `sigilo.protect_view` entrou no recorte e o rastreio o ve, porque o servico
     # o CHAMA em toda geracao. O alcance aqui e de CHAMADA: nenhuma base do golden liga o minimo de
     # grupo (`minimo_celula`), entao `protect_view` devolve a copia de exibicao na primeira linha e a
-    # nota de protecao NAO chega a entregavel nenhum destas cinco bases. Quem prende o texto dela e
+    # nota de protecao NAO chega a entregavel nenhum das bases daquela rodada. Quem prende o texto
+    # dela e
     # `tests/test_grupos_pequenos.py`, que liga a protecao e le o documento.
     # 32 -> 43 na PR A2: a sexta base EXERCITA ONZE corpos novos do recorte, MEDIDOS pelo rastreio e
     # nao supostos -- `level_reading`, `level_labels`, `choose_measures`, `_cross_sql`,
@@ -1336,23 +1341,30 @@ ALCANCE_DO_PSEUDO = {
     "conclusoes_alcancadas": 4,
 }
 
-# As funcoes de conclusao que as quatro bases do golden NAO executam, cada uma com o motivo MEDIDO.
+# As funcoes de conclusao que as bases do golden NAO executam, cada uma com o motivo MEDIDO.
+#
+# A CARDINALIDADE SAIU DAQUI, e a saida e conserto da reconferencia da PR #21: estes motivos diziam
+# "as quatro bases" desde a era de quatro, e atravessaram DUAS PRs que acrescentaram base sem que
+# ninguem os relesse. O que cada motivo afirma -- que a coluna nao existe -- continua medido e vale
+# para as bases `tipo: arquivo`; a SEXTA e `tipo: cruzamento` e nao chega a chamar `build_business`,
+# entao nenhuma destas funcoes roda nela por outro motivo ainda.
+# Quem guarda o TAMANHO do conjunto e o pino de `ALCANCE_DO_PSEUDO`, nao esta prosa.
 # A rede delas e a grade de `tests/test_frases_do_resumo.py`, que executa a funcao de verdade contra
 # a frase de 5754e46 -- e a particao abaixo cobra o caso nomeado para cada uma.
 FORA_DO_ALCANCE: dict[str, str] = {
-    "_delay": "as quatro bases nao tem coluna de data de entrega nem de data prometida, entao nao ha "
+    "_delay": "as bases nao tem coluna de data de entrega nem de data prometida, entao nao ha "
               "atraso para medir",
-    "_concentration": "as quatro bases do golden nao tem coluna de vendedor, e sem vendedor a "
+    "_concentration": "as bases do golden nao tem coluna de vendedor, e sem vendedor a "
                       "conclusao nem roda",
     "_repeat": "so a base `negocio` tem cliente e pedido juntos, e nela a recompra e de 100%, acima "
                "do corte de 20% que a conclusao exige",
-    "_freight": "as quatro bases do golden nao tem coluna de frete, e o frete e condicao da conclusao",
-    "_losses": "as quatro bases nao tem coluna de situacao com valor de cancelamento dentro",
+    "_freight": "as bases do golden nao tem coluna de frete, e o frete e condicao da conclusao",
+    "_losses": "as bases nao tem coluna de situacao com valor de cancelamento dentro",
     "_abc": "a curva ABC precisa de produto ou categoria com valor; na base `negocio` o total de "
             "itens da classe fica abaixo do minimo de 20",
     "_rfm": "o segmento de alto valor sem retorno nao se forma nas bases do golden: nenhuma delas "
             "tem cliente que gastou muito e sumiu",
-    "_themes": "nenhuma das quatro bases do golden tem coluna de comentario ou texto livre",
+    "_themes": "nenhuma das bases do golden tem coluna de comentario ou texto livre",
 }
 
 
