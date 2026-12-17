@@ -17,7 +17,7 @@ _FORBIDDEN_NAMES = (
     "Grant", "Revoke", "LoadData", "Kill", "Refresh", "Cache", "Uncache", "Describe", "Show",
 )
 FORBIDDEN = tuple(getattr(exp, name) for name in _FORBIDDEN_NAMES if hasattr(exp, name))
-BLOCKED_FUNCTIONS = ("read_", "scan_", "sniff_", "parquet_", "glob", "getenv", "query", "load_", "install_", "pg_read", "pg_ls", "lo_", "dblink", "xp_", "sp_", "openrowset", "opendatasource", "utl_", "dbms_", "sleep", "benchmark", "pg_sleep", "duckdb_", "pragma_", "current_setting", "which_secret")
+BLOCKED_FUNCTIONS = ("read_", "scan_", "sniff_", "parquet_", "glob", "getenv", "query", "load_", "install_", "pg_read", "pg_ls", "lo_", "dblink", "xp_", "sp_", "openrowset", "opendatasource", "openquery", "utl_", "dbms_", "sleep", "benchmark", "pg_sleep", "duckdb_", "pragma_", "current_setting", "which_secret")
 
 # ------------------------------------------------------------------------------------------------
 # FUNCAO DE SERVICO GERENCIADO: a lista, a condicao de saida, e a fonte de cada entrada
@@ -36,6 +36,28 @@ BLOCKED_FUNCTIONS = ("read_", "scan_", "sniff_", "parquet_", "glob", "getenv", "
 # nome simples barraria consulta legitima; barrar `azure_openai.` exige recompor o nome QUALIFICADO,
 # que e o que `_nome_qualificado` faz. Esse mecanismo e o que os conectores de BigQuery, Snowflake e
 # Databricks vao reusar: a tabela abaixo ganha uma chave, e nada mais muda.
+#
+# A ANCORA E O LADO DIREITO DO NOME, e esta linha e conserto de um furo MEDIDO, nao desenho de
+# primeira. A primeira versao comparava com `startswith` sobre a cadeia INTEIRA, e um qualificador a
+# mais a esquerda desligava a regra: `aws_lambda.invoke(...)` barrava e
+# `meubanco.aws_lambda.invoke(...)` PASSAVA, porque a cadeia passava a comecar por `meubanco`. A
+# auditoria mediu entrada por entrada: a regra morria em 42 DOS 42 PREFIXOS, e o validador so
+# continuava barrando UM deles (`sp_invoke_external_rest_endpoint`) porque o `sp_` de
+# `BLOCKED_FUNCTIONS` pega o nome simples dela por acidente.
+#
+# POR QUE A CADEIA INTEIRA NAO PODIA SER A ANCORA, dito como propriedade e nao como caso: num nome
+# qualificado de SQL a funcao e SEMPRE o ultimo segmento e o esquema e SEMPRE o imediatamente
+# anterior. O que vier mais a esquerda e banco, catalogo ou servidor vinculado -- e e exatamente a
+# parte que quem contorna controla. Entao `_alvos_gerenciados` corta a cadeia pela DIREITA e devolve
+# so duas formas: o nome simples e `esquema.funcao`. Qualificador a esquerda deixa de poder desligar
+# a regra porque deixa de ser olhado -- e a profundidade (um, dois, tres ou quatro qualificadores)
+# some como variavel, em vez de virar mais uma coluna de bateria.
+#
+# O PRECO, declarado: cortar pela direita AUMENTA a superficie de falso positivo. Coisas que antes
+# escapavam por acidente -- qualquer chamada com um qualificador a esquerda -- passam a ser olhadas.
+# E por isso que `aws_` deixou de ser prefixo de FAMILIA nesta mesma rodada (veja o bloco do
+# `mysql`) e que a bateria legitima inteira foi remedida DEPOIS do conserto, e nao antes: os numeros
+# de antes foram medidos contra um casador que nao casava.
 #
 # A CONDICAO DE SAIDA, escrita porque lista a mao sem criterio e lista que ninguem consegue conferir.
 # Entra aqui o nome que, PELA DOCUMENTACAO DO PROPRIO SERVICO (citada entrada por entrada):
@@ -77,20 +99,23 @@ BLOCKED_FUNCTIONS = ("read_", "scan_", "sniff_", "parquet_", "glob", "getenv", "
 #     protocolo. `dialeto == "postgres"` nao diz qual servidor esta do outro lado.
 #
 # Nenhuma entrada da tabela e nome plausivel em outro dialeto -- sao todos esquemas de fornecedor
-# (`aws_`, `azure_`, `google_ml`, `dbms_cloud`) ou nomes de funcao de servidor --, entao aplicar a
-# uniao nao cria falso positivo. `prefixos_gerenciados` devolve a uniao para QUALQUER dialeto,
-# inclusive `None`, e `tests/test_plataforma.py` mede isso em vez de confiar nesta prosa.
+# nomeados um a um ou nomes de funcao de servidor --, entao aplicar a uniao nao cria falso positivo.
+# `prefixos_gerenciados` devolve a uniao para QUALQUER dialeto, inclusive `None`, e
+# `tests/test_plataforma.py` mede isso em vez de confiar nesta prosa.
 #
-# UMA ASSIMETRIA QUE A UNIAO CRIA, dita para nao enganar quem le a lista por fornecedor. O bloco do
-# `mysql` traz `aws_` -- prefixo de FAMILIA, porque no Aurora MySQL o esquema vira sublinhado dentro
-# do nome simples --, e na uniao ele cobre TODO esquema `aws_*`, inclusive os sete que o bloco do
-# `postgres` lista um a um. Esses sete continuam escritos la porque e neles que mora a FONTE, que e o
-# que torna a lista conferivel. Azure e Google NAO tem prefixo de familia: `azure_` e `google_` so
-# estao cobertos pelos esquemas nomeados, entao extensao `azure_*` nova passa ate alguem acrescentar
-# a entrada. Isso NAO e descuido disfarcado de desenho: e a mesma finitude declarada acima, e esta
-# escrita aqui para que ninguem leia a cobertura da Azure como se fosse a da AWS. Ampliar para
-# `azure_` e `google_` e decisao do dono, nao deste arquivo: ela barraria por familia sem fonte por
-# entrada, que e justamente a disciplina que esta tabela existe para manter.
+# NENHUMA ENTRADA E PREFIXO DE FAMILIA DE FORNECEDOR, e isto foi DECIDIDO contra a tentacao oposta.
+# `aws_`, `azure_` e `google_` NAO sao namespaces reservados: o PostgreSQL so reserva `pg_`
+# (https://www.postgresql.org/docs/current/ddl-schemas.html), a Azure reserva nomes de banco e de
+# papel e nao de esquema, e o Google so declara reservar o esquema `ai` no AlloyDB. Logo um esquema
+# `aws_billing` ou uma funcao `aws_custo_mensal` do CLIENTE sao legitimos, e barra-los atinge quem o
+# produto existe para servir -- medido: com `aws_` como familia, `aws_custo_mensal(valor)` e
+# `aws_billing.total(valor)` barravam.
+#
+# ISSO NAO CONTRADIZ "NA DUVIDA, BARRA". Ali a duvida e se uma funcao CONHECIDA e fuga, e a regra
+# manda barrar. Aqui nao ha duvida nenhuma: esta medido que o namespace nao e reservado, entao a
+# largura nao atinge uma funcao duvidosa -- atinge o cliente. A consequencia e que extensao nova de
+# qualquer fornecedor passa ate alguem acrescentar a entrada, e isso e a mesma FINITUDE ja declarada
+# acima, que o README diz ao usuario e que o dossie cobre trazendo o SQL executado.
 # ------------------------------------------------------------------------------------------------
 
 FUNCOES_GERENCIADAS: dict[str, tuple[str, ...]] = {
@@ -190,6 +215,22 @@ FUNCOES_GERENCIADAS: dict[str, tuple[str, ...]] = {
         # pg_stat_file le metadado de arquivo do servidor. `pg_read` e `pg_ls` ja estao em
         # BLOCKED_FUNCTIONS; este nao comeca por nenhum dos dois. Mesma pagina.
         "pg_stat_file",
+        # --- pg_cron: A UNICA ENTRADA QUE DERRUBA A TESTEMUNHA DE ULTIMA INSTANCIA ---
+        #
+        # `cron.schedule('* * * * *', '<SQL>')` AGENDA SQL ARBITRARIO a partir de um SELECT, e
+        # `cron.schedule_in_database(...)` faz o mesmo apontando outro banco.
+        # https://github.com/citusdata/pg_cron -- e nao e extensao de nicho: a Aurora PostgreSQL a
+        # oferece desde 2021
+        # (https://aws.amazon.com/about-aws/whats-new/2021/06/amazon-aurora-postgresql-supports-pg-cron-extension-for-scheduling-database-jobs)
+        # e a Azure a libera por `azure.extensions`.
+        #
+        # POR QUE ELA NAO E MAIS UMA FUGA NA LISTA. Todo o resto desta tabela tem, atras de si, a
+        # testemunha que sobrevive a qualquer falha de lista: "o dossie traz o SQL EXECUTADO", entao
+        # quem revisa le a consulta mesmo que a lista nao a tenha reconhecido. SQL AGENDADO roda
+        # DEPOIS -- fora da consulta, fora da sessao e fora do dossie. Ela e a unica entrada que
+        # derruba a ultima instancia, e nao so a primeira. O prefixo cobre `schedule`,
+        # `schedule_in_database`, `unschedule` e `alter_job`, que sao as quatro funcoes do esquema.
+        "cron.",
     ),
     "mysql": (
         # Aurora MySQL expoe as funcoes nativas lambda_sync e lambda_async, SEM esquema: o nome
@@ -197,11 +238,15 @@ FUNCOES_GERENCIADAS: dict[str, tuple[str, ...]] = {
         # https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.NativeLambda.html
         "lambda_sync", "lambda_async",
         # Aurora machine learning no MySQL tambem usa nome simples, com sublinhado no lugar do
-        # ponto: aws_bedrock_invoke_model, aws_comprehend_detect_sentiment (e _confidence) e
-        # aws_sagemaker_invoke_endpoint. O prefixo `aws_` cobre os tres e e o mesmo prefixo que, no
-        # nome QUALIFICADO, ja cobre os esquemas aws_* do PostgreSQL.
+        # ponto. Os nomes sao ESTES, um a um, como a pagina os escreve -- e nao o prefixo de familia
+        # `aws_`, que estava aqui ate esta rodada e que produzia falso positivo MEDIDO
+        # (`aws_custo_mensal(valor)` e `aws_billing.total(valor)` barravam): `aws_` nao e namespace
+        # reservado em lugar nenhum, entao a largura atingia esquema e funcao do proprio cliente. O
+        # terceiro cobre tambem `aws_comprehend_detect_sentiment_confidence`, que a mesma pagina
+        # documenta.
         # https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/mysql-ml.html
-        "aws_",
+        "aws_bedrock_invoke_model", "aws_sagemaker_invoke_endpoint",
+        "aws_comprehend_detect_sentiment",
     ),
     "tsql": (
         # `sp_invoke_external_rest_endpoint` manda carga para endpoint HTTPS, e a propria pagina da
@@ -273,6 +318,47 @@ def _nome_qualificado(node: exp.Func) -> str:
     return ".".join([*prefixo, nome])
 
 
+def _alvos_gerenciados(node: exp.Func) -> tuple[str, ...]:
+    """O LADO DIREITO do nome qualificado: `(nome_simples,)` ou `(nome_simples, "esquema.nome")`.
+
+    E a ancora da comparacao, e ela existe porque a cadeia INTEIRA nao serve: num nome qualificado de
+    SQL a funcao e sempre o ultimo segmento e o esquema sempre o imediatamente anterior, e tudo o que
+    vier mais a esquerda -- banco, catalogo, servidor vinculado -- e justamente o que quem contorna
+    controla. Cortando pela direita, a PROFUNDIDADE do qualificador deixa de existir como variavel:
+    um, dois, tres ou quatro qualificadores dao o mesmo par de alvos.
+
+    Duas formas e o bastante, e isso e propriedade e nao escolha: nenhuma entrada da tabela tem mais
+    de dois segmentos, e `tests/test_plataforma.py` mede isso em vez de confiar nesta frase.
+
+    AS DUAS FORMAS DE AST, e nao uma: no `SELECT` o esquema vem de um `exp.Dot` ancestral; no `FROM`
+    ele vem de `Table.db`. Sao caminhos diferentes do sqlglot para a MESMA chamada, e o segundo
+    passava inteiro antes desta rodada.
+    """
+    partes = _nome_qualificado(node).split(".")
+    pai = node.parent
+    if isinstance(pai, exp.Table) and pai.this is node and pai.db:
+        # FUNCAO QUE DEVOLVE TABELA, CHAMADA NO `FROM`. Achado desta rodada, e NAO consequencia da
+        # ancora: `SELECT * FROM aws_lambda.invoke('a')` passava mesmo SEM qualificador nenhum.
+        # Medido no AST: no `FROM`, o sqlglot nao monta `Dot` nenhum -- ele poe a funcao em
+        # `Table.this` e o ESQUEMA em `Table.db` (e o qualificador a esquerda em `Table.catalog`).
+        # Entao a cadeia de pontos que `_nome_qualificado` sobe simplesmente nao existe, e o nome
+        # qualificado saia como `invoke`.
+        #
+        # NAO E CANTO RARO: e a forma que a propria documentacao da AWS usa no exemplo dela
+        # (`SELECT * from aws_lambda.invoke(...)`), porque `aws_lambda.invoke` devolve um registro
+        # com `status_code` e `payload`. Vale igual para `aws_s3.table_import_from_s3` e para
+        # `cron.schedule`. `LATERAL` nao era afetado, porque ali a forma volta a ser um `Dot` --
+        # e e por isso que medir `LATERAL` nao cobria esta.
+        #
+        # `Table.catalog` fica de fora de proposito: ele e o qualificador a esquerda, que e
+        # exatamente o que a ancora pela direita existe para ignorar.
+        partes = [pai.db.lower(), *partes]
+    simples = partes[-1]
+    if len(partes) == 1:
+        return (simples,)
+    return (simples, f"{partes[-2]}.{simples}")
+
+
 def validate_select(sql: str, dialect: str, allowed_tables: set[str] | None = None) -> str:
     """Aceita uma unica consulta SELECT. Com allowed_tables, limita as tabelas lidas."""
     try:
@@ -294,7 +380,7 @@ def validate_select(sql: str, dialect: str, allowed_tables: set[str] | None = No
             name = (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).lower()
             if name.startswith(BLOCKED_FUNCTIONS):
                 raise UnsafeSQL("A consulta usa uma funcao bloqueada.")
-            if _nome_qualificado(node).startswith(gerenciadas):
+            if any(alvo.startswith(gerenciadas) for alvo in _alvos_gerenciados(node)):
                 raise UnsafeSQL("A consulta usa uma funcao de servico gerenciado de nuvem.")
         if isinstance(node, exp.Table):
             # NOME DE QUATRO PARTES. Em SQL Server, `servidor.banco.esquema.tabela` le de OUTRO

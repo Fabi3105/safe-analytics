@@ -7,7 +7,7 @@
 - **Como roda:** pacote portátil para Windows, aberto de um drive externo sem instalar nada, com cofre local cifrado em AES-256-GCM e chave derivada por scrypt; mais de 1000 testes automatizados e um teste de ponta a ponta na tela.
 
 <!-- A contagem exata da suíte fica só na linha abaixo, e é dela que a trava do CI tira o piso para reprovar suíte que encolhe; a frase visível acima não é lida. -->
-<!-- testes-automatizados: 1924 -->
+<!-- testes-automatizados: 2101 -->
 
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Testes](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml/badge.svg)](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml)
@@ -205,6 +205,20 @@ arbitrário. Por isso **a testemunha que não depende da lista é o dossiê**, q
 a lista não a tenha reconhecido. Na dúvida entre barrar e deixar passar, o validador **barra** — uma
 consulta legítima recusada é um aviso que você contorna reescrevendo a consulta; uma fuga que passa
 não aparece em lugar nenhum.
+
+**A exceção dessa testemunha, e ela tem nome: SQL agendado.** O dossiê registra o SQL que *aquela*
+consulta executou. Uma função de agendamento — `cron.schedule`, do `pg_cron`, que a Aurora e a Azure
+oferecem — recebe outro comando SQL como texto e o executa **depois**, fora da consulta, fora da
+sessão e fora do dossiê. Ela é a única classe que derruba não só a lista, mas também a testemunha de
+última instância, e por isso está barrada por nome. O limite que fica: se um serviço publicar **outra**
+extensão de agendamento, ela passa até que a entrada seja acrescentada, e dessa vez o dossiê não
+cobre a falha. Se o seu banco tem agendador no próprio servidor, trate o dossiê como prova do que a
+análise leu, e não como prova de tudo o que o servidor executou.
+
+**Os namespaces de fornecedor não são barrados por família**, e isso é decisão medida, não descuido.
+`aws_`, `azure_` e `google_` não são nomes reservados em banco nenhum — o PostgreSQL só reserva
+`pg_` —, então um esquema `aws_billing` ou uma função `aws_custo_mensal` seus são legítimos e
+continuam passando. A lista nomeia os esquemas de cada extensão um a um, com a fonte ao lado.
 
 ## Usar a versão portátil
 
