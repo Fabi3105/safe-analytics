@@ -264,6 +264,15 @@ try {
     if (outraGravada.idioma !== oferecidos.padrao) {
       throw new Error(`a analise sem escolha ficou com ${outraGravada.idioma}, esperado ${oferecidos.padrao}`);
     }
+
+    // DEVOLVE A TELA PARA A ANALISE ANTERIOR, e isto nao e cosmetico: os passos desta jornada
+    // compartilham a analise ABERTA, e o proximo deles muda o minimo de grupo e depois confere que a
+    // escolha ficou salva. Sem esta volta, ele mudaria o minimo da analise INGLESA e conferiria na
+    // portuguesa -- e falharia com "a escolha nao ficou salva", que e uma mensagem verdadeira sobre a
+    // analise errada. Medido: foi exatamente o que aconteceu quando este passo entrou.
+    await page.getByTestId("nav-home").click();
+    await page.getByTestId("home-analise-Vendas").click();
+    await page.getByTestId("painel").first().waitFor();
   });
 
   await step("protecao de grupos pequenos", async () => {
