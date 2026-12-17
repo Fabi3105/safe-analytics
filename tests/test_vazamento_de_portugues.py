@@ -84,23 +84,76 @@ def normalizar(texto: str) -> str:
 
 
 def expressao_do_segmento(segmento: str) -> re.Pattern:
-    """O segmento como expressao TOLERANTE A QUEBRA DE LINHA, e por que ela precisa existir.
+    """O segmento como expressao TOLERANTE A QUEBRA DE LINHA e PRESA A FRONTEIRA DE PALAVRA.
 
-    `report.build_pdf` quebra a linha no meio da frase: uma frase do catalogo vira tres ou quatro
-    itens na sequencia extraida, e procurar a string literal nao acharia nenhuma delas. Entao cada
-    corrida de espaco do segmento vira `\\s+`, e espaco na borda vira `\\s`. Sem isto, AV1 ficaria
-    verde sobre um PDF inteiro em portugues -- a forma mais cara de cegueira, porque o PDF e o que o
-    cliente mais abre.
+    QUEBRA DE LINHA: `report.build_pdf` quebra a linha no meio da frase, e uma frase do catalogo
+    vira tres ou quatro itens na sequencia extraida -- procurar a string literal nao acharia
+    nenhuma delas. Cada corrida de espaco vira uma classe de espaco, e espaco na borda tambem.
+    Sem isto, AV1 ficaria verde sobre um PDF inteiro em portugues, que e a forma mais cara de
+    cegueira, porque o PDF e o que o cliente mais abre.
+
+    FRONTEIRA DE PALAVRA, e ela e MEDIDA e nao precaucao. Sem ela, a varredura sobre os doze
+    entregaveis INGLESES acusava SETE segmentos, e QUATRO eram o segmento portugues aparecendo
+    DENTRO de uma palavra inglesa legitima: `mar` em "margin", `out` em "about", `set` dentro de
+    outra palavra, e `Categoria` dentro de um rotulo maior. Com a fronteira sobram TRES, e os
+    tres tem explicacao DERIVADA -- veja `homografos_do_ingles` e `rotulos_humanizados`.
+
+    Acusar substring dentro de palavra faz a guarda reprovar o ingles CORRETO, e guarda que
+    reprova o certo acaba desligada em vez de consertada.
     """
     corpo = r"\s+".join(re.escape(parte) for parte in segmento.split())
     if segmento[:1].isspace():
         corpo = r"\s" + corpo
+    elif segmento[:1].isalnum():
+        corpo = r"\b" + corpo
     if segmento[-1:].isspace():
         corpo = corpo + r"\s"
+    elif segmento[-1:].isalnum():
+        corpo = corpo + r"\b"
     return re.compile(corpo)
 
 
 SEGMENTOS_PT = segmentos_do_catalogo()
+
+INGLES = "en-US"
+
+# Quantos entregaveis de resumo o golden prende POR IDIOMA, derivado de bases x formatos.
+RESUMOS_NO_GOLDEN_EM_INGLES = 12
+
+# Os dois conjuntos de exclusao, pinados por TAMANHO. Eles sao derivados (veja as funcoes), e o pino
+# existe porque exclusao que cresce esconde vazamento: pequena e derivada ela e honesta, grande ela
+# vira carta branca.
+HOMOGRAFOS_DO_INGLES = 5
+ROTULOS_HUMANIZADOS = 6
+
+
+def segmentos_do_texto(texto: str) -> set[str]:
+    """Os segmentos literais de UMA mensagem, pela mesma regra de `segmentos_do_catalogo`."""
+    achados: set[str] = set()
+
+    def andar(nos: list) -> None:
+        for no in nos:
+            if isinstance(no, mensagens._Literal):
+                achados.add(no.texto)
+            elif isinstance(no, (mensagens._Plural, mensagens._Selecao)):
+                for corpo in no.ramos.values():
+                    andar(corpo)
+
+    andar(mensagens.analisar(texto))
+    return {segmento for segmento in achados
+            if sum(letra.isalpha() for letra in segmento) >= MINIMO_DE_LETRAS}
+
+
+def partes_do_nome_do_golden(nome: str) -> tuple[str, str]:
+    """`(documento, idioma)` de um nome de entregavel, pela regra de `golden`."""
+    import golden_documentos as golden
+
+    miolo = nome.rsplit(".", 1)[0]
+    for idioma in golden.IDIOMAS_DO_GOLDEN:
+        sufixo = golden.sufixo_do_idioma(idioma)
+        if sufixo and miolo.endswith(sufixo):
+            return miolo[: -len(sufixo)].split("-", 1)[1], idioma
+    return miolo.split("-", 1)[1], mensagens.IDIOMA_PADRAO
 
 # O ENVELOPE do pseudo-idioma, lido de volta: o conteudo de cada `[xx: ... ]` e EXATAMENTE um
 # segmento do catalogo que chegou ao artefato. E essa a derivacao INDEPENDENTE contra a qual o
@@ -471,3 +524,373 @@ def test_os_rotulos_de_coluna_tem_texto_em_todo_idioma_disponivel():
                           if f"{rotulos.PREFIXO_DA_COLUNA}{coluna}"
                           not in mensagens.CATALOGOS[idioma].mensagens)
         assert not faltando, f"{idioma}: sem texto para {len(faltando)} coluna(s): {faltando[:5]}"
+
+
+# ================================================================================================
+# (f-EN) A VARREDURA DO INGLES: zero segmento portugues nos doze entregaveis que esta PR acrescenta
+#
+# E a afirmacao central sobre o que esta PR entrega. Ate aqui o arquivo trazia o INSTRUMENTO e os
+# controles positivos sobre o portugues -- prova de que a busca ENXERGA --, e isso era tudo o que dava
+# para provar antes de o ingles existir. Agora o ingles existe, sao doze arquivos comparados byte a
+# byte dentro de um repositorio publico, e "nenhum portugues vazou neles" precisa de testemunha.
+#
+# A VARREDURA RODA SOBRE OS ENTREGAVEIS, NAO SOBRE O CATALOGO. Catalogo e a FONTE; artefato e o que o
+# cliente abre. Um catalogo inteiramente ingles ainda entrega portugues se um sitio do produto imprime
+# literal, se uma chave cai para o `pt-BR` por estar ausente, ou se um texto GRAVADO no cofre nunca
+# passou pelo catalogo -- e nada disso aparece lendo o `en-US.json`.
+#
+# O LADO LIDO E O GOLDEN COMMITADO, e nao uma geracao nova: sao os mesmos bytes que o cliente
+# receberia, congelados na arvore, e a igualdade entre eles e o que o produto gera hoje e prendida por
+# `test_o_texto_do_entregavel_e_o_mesmo_do_golden_gravado`. Ler o golden faz esta varredura custar
+# zero segundo de geracao; a falsificacao abaixo, que PRECISA de geracao, a paga uma vez.
+# ================================================================================================
+
+
+def entregaveis_em_ingles() -> tuple[str, ...]:
+    """Os entregaveis em idioma nao-padrao, DERIVADOS da enumeracao do golden.
+
+    Nunca uma lista de nomes: base nova, formato novo ou IDIOMA novo entram nesta varredura sozinhos.
+    """
+    import golden_documentos as golden
+
+    return tuple(nome for nome in golden.entregaveis_do_golden()
+                 if golden.sufixo_do_idioma(INGLES) in nome.rsplit(".", 1)[0])
+
+
+def texto_do_golden(nome: str) -> str:
+    """O texto de um entregavel, lido do golden commitado e sem o prefixo de parte."""
+    import golden_documentos as golden
+
+    return "\n".join(linha.split("\t", 1)[1] for linha in golden.ler(nome))
+
+
+def homografos_do_ingles() -> set[str]:
+    """Segmentos portugueses que o PROPRIO INGLES APROVADO contem como palavra. DERIVADO.
+
+    E o ponto cego honesto da varredura por identidade de segmento: `data` e palavra portuguesa (dia do
+    calendario) E palavra inglesa (dado), e `UTC` e a mesma sigla nos dois idiomas. Achar um deles no
+    artefato ingles NAO e evidencia de vazamento -- o ingles que o dono aprovou escreve essas mesmas
+    letras, e a varredura nao tem como distinguir a origem.
+    #
+    A LISTA E DERIVADA DO CATALOGO INGLES, nao escrita a mao, e a diferenca importa: uma lista a mao
+    seria o lugar onde alguem acrescenta `Faturamento` num dia apertado. Derivando, so entra aqui o que
+    o texto APROVADO PELO DONO de fato contem -- e se uma frase inglesa mudar, a lista muda junto.
+    """
+    return {normalizar(segmento) for segmento in SEGMENTOS_PT
+            if expressao_do_segmento(segmento).search(_ingles_aprovado())}
+
+
+def _ingles_aprovado() -> str:
+    """O catalogo ingles COMO ESTA NO DISCO, e nao como esta em `mensagens.CATALOGOS`.
+
+    A DIFERENCA E O ACHADO QUE A FALSIFICACAO PEGOU, e ela pegou contra mim. A primeira versao destas
+    exclusoes lia `mensagens.CATALOGOS[INGLES]`, que a cena de falsificacao CORROMPE de proposito: com
+    isso, o portugues plantado entrava na lista de permitidos e a varredura engolia exatamente o que a
+    cena punha para ela achar. Os quatro segmentos plantados eram encontrados e os quatro eram
+    excluidos -- verde perfeito, medindo nada.
+
+    Lendo do disco, a exclusao fala do texto que o DONO APROVOU, que e o unico ingles que tem o direito
+    de absolver um segmento. Nenhum `monkeypatch` alcanca este caminho, e e esse o ponto.
+    """
+    import json
+
+    arquivo = mensagens.PASTA_DOS_CATALOGOS / f"{INGLES}.json"
+    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    return "\n".join(dados["mensagens"].values())
+
+
+def rotulos_humanizados(geracoes) -> set[str]:
+    """Segmentos que o PRODUTO escreve ao humanizar nome de coluna, em ingles. DERIVADO, chamando-o.
+
+    E a classe (iii-b) de (P1), ja declarada como furo desde o passo 6: nome de coluna que o cliente
+    escreveu em portugues e que nenhuma tabela conhece sai como esta -- `Valor venda`, `Nota`, `Gasto`.
+    A varredura acharia `Valor` ali e chamaria de vazamento, e nao e: e o nome que o cliente deu a
+    coluna dele, pela mesma razao pela qual o nome da ANALISE tambem nao e traduzido.
+
+    A exclusao e por REGRA e nao por lista: ela pergunta ao produto (`rotulos.friendly_name` sobre as
+    colunas do perfil, em `en-US`) quais rotulos ele monta, e exclui o que couber dentro de um deles.
+    """
+    rotulos_do_produto: set[str] = set()
+    for geracao in geracoes.values():
+        rotulos_do_produto |= set(geracao.colunas)
+        rotulos_do_produto |= {rotulos.friendly_name(coluna, idioma=INGLES)
+                               for coluna in geracao.colunas}
+    return {normalizar(segmento) for segmento in SEGMENTOS_PT
+            if any(expressao_do_segmento(segmento).search(rotulo)
+                   for rotulo in rotulos_do_produto)}
+    # NOTA DE USO, e ela e consequencia do mesmo achado: esta funcao chama o PRODUTO
+    # (`rotulos.friendly_name`), entao ela so diz a verdade com o catalogo APROVADO instalado. Quem a
+    # chamar de dentro de uma cena que corrompe o catalogo recebe os rotulos da cena, e nao os do
+    # produto -- veja `_ingles_aprovado`. A falsificacao abaixo a chama DEPOIS de desfazer a cena.
+
+
+# QUANTOS SEGMENTOS A VARREDURA EXAMINA, pinado por IGUALDADE -- o eixo de NAO-VACUIDADE.
+#
+# "Zero segmento portugues achado" e verdade trivial quando o conjunto examinado esta vazio, e conjunto
+# vazio e exatamente o que uma derivacao quebrada produz. Este numero e `len(SEGMENTOS_PT)` x
+# `len(entregaveis_em_ingles())`, remedido pelo caso, e ele cai a zero no instante em que a derivacao
+# do catalogo ou a enumeracao dos entregaveis parar de medir.
+SEGMENTOS_EXAMINADOS_NO_INGLES = 5436
+
+# O CONTROLE POSITIVO DA MESMA VARREDURA, do outro lado: quantos segmentos ela acha nos doze resumos
+# PORTUGUESES. Sem ele, "zero no ingles" nao distinguiria "o ingles esta limpo" de "a busca parou de
+# achar qualquer coisa". Medido nesta arvore, pinado por igualdade.
+SEGMENTOS_ACHADOS_NO_PORTUGUES = 808
+
+
+def test_a_varredura_do_ingles_alcanca_os_entregaveis_e_a_conta_e_pinada():
+    """EIXO 2 -- NAO-VACUIDADE: quantos segmentos a varredura examina, por IGUALDADE.
+
+    Motivo esperado, se falhar: o catalogo portugues ganhou ou perdeu frase (muda `SEGMENTOS_PT`), ou
+    a enumeracao dos entregaveis ingleses encolheu. O segundo e o perigoso: com ela vazia, o caso
+    abaixo passaria sem abrir um arquivo.
+    """
+    arquivos = entregaveis_em_ingles()
+    assert len(arquivos) == RESUMOS_NO_GOLDEN_EM_INGLES, (
+        f"a varredura alcanca {len(arquivos)} entregavel(is) em ingles e o declarado e "
+        f"{RESUMOS_NO_GOLDEN_EM_INGLES}: {sorted(arquivos)}"
+    )
+    examinados = len(SEGMENTOS_PT) * len(arquivos)
+    assert examinados == SEGMENTOS_EXAMINADOS_NO_INGLES, (
+        f"a varredura examina {len(SEGMENTOS_PT)} segmento(s) em {len(arquivos)} entregavel(is) = "
+        f"{examinados}, e o declarado e {SEGMENTOS_EXAMINADOS_NO_INGLES}"
+    )
+    # E OS ARQUIVOS EXISTEM E TEM TEXTO: enumeracao que aponta para arquivo vazio nao varre nada.
+    for nome in arquivos:
+        texto = texto_do_golden(nome)
+        assert len(texto) > 500, f"{nome}: o golden tem {len(texto)} caracteres"
+
+
+def test_nenhum_segmento_portugues_nos_entregaveis_em_ingles():
+    """(f-EN) A AFIRMACAO CENTRAL: zero segmento portugues nos doze entregaveis ingleses.
+
+    As duas exclusoes sao DERIVADAS e nao listas -- `homografos_do_ingles` pergunta ao catalogo que o
+    dono aprovou, `rotulos_humanizados` pergunta ao produto. Cada achado que sobrar depois delas e
+    portugues que vazou, e o vermelho nomeia o entregavel e o segmento.
+
+    Motivo esperado, se falhar: uma chave do `en-US.json` caiu para o portugues (ausente, e `t()` cai
+    no padrao por desenho), um sitio do produto imprimiu literal portugues, ou um texto GRAVADO no
+    cofre chegou ao documento sem passar pelo catalogo.
+    """
+    from _pytest.monkeypatch import MonkeyPatch
+
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    import tempfile
+
+    patch = MonkeyPatch()
+    try:
+        geracoes = pseudo._gerar(patch, Path(tempfile.mkdtemp(prefix="av-en-")), INGLES)
+    finally:
+        patch.undo()
+
+    permitidos = homografos_do_ingles() | rotulos_humanizados(geracoes)
+    vazamentos: dict[str, list[str]] = {}
+    for nome in entregaveis_em_ingles():
+        achados = segmentos_pt_achados(texto_do_golden(nome)) - permitidos
+        if achados:
+            vazamentos[nome] = sorted(achados)
+    assert not vazamentos, (
+        "segmento(s) PORTUGUES dentro de entregavel em ingles: "
+        + "; ".join(f"{nome}: {itens}" for nome, itens in sorted(vazamentos.items()))
+        + ". Cada um e texto que o cliente leria em portugues num documento que ele pediu em ingles."
+    )
+    # E AS EXCLUSOES NAO SAO CARTA BRANCA: elas sao pequenas, derivadas e nao-vazias. Conjunto vazio
+    # faria a subtracao acima nao tirar nada (bom), mas conjunto GRANDE esconderia vazamento de
+    # verdade -- entao o tamanho dos dois e pinado.
+    assert len(homografos_do_ingles()) == HOMOGRAFOS_DO_INGLES, (
+        f"os homografos derivados do ingles aprovado sao {sorted(homografos_do_ingles())}, "
+        f"{len(homografos_do_ingles())} e nao {HOMOGRAFOS_DO_INGLES}"
+    )
+    assert len(rotulos_humanizados(geracoes)) == ROTULOS_HUMANIZADOS, (
+        f"os segmentos vindos de rotulo humanizado sao {sorted(rotulos_humanizados(geracoes))}, "
+        f"{len(rotulos_humanizados(geracoes))} e nao {ROTULOS_HUMANIZADOS}"
+    )
+
+
+def test_a_mesma_varredura_acha_portugues_nos_resumos_em_portugues():
+    """CONTROLE POSITIVO da varredura do ingles: ela nao e uma busca que nao acha nada.
+
+    O caso acima diz "zero no ingles". Sozinho, ele nao distingue "o ingles esta limpo" de "a busca
+    parou de funcionar" -- e os dois dao zero. Este roda A MESMA FUNCAO nos doze resumos PORTUGUESES
+    e exige a contagem medida.
+
+    Motivo esperado, se falhar: a expressao do segmento parou de casar (e ai o caso de cima ficou
+    verde a vazio), ou o portugues entregue mudou de vocabulario.
+    """
+    import golden_documentos as golden
+
+    em_portugues = [nome for nome in golden.entregaveis_do_golden()
+                    if partes_do_nome_do_golden(nome) == ("resumo", mensagens.IDIOMA_PADRAO)]
+    assert len(em_portugues) == RESUMOS_NO_GOLDEN_EM_INGLES, (
+        f"{len(em_portugues)} resumo(s) em portugues; o controle compara um por entregavel ingles"
+    )
+    achados = sum(len(segmentos_pt_achados(texto_do_golden(nome))) for nome in em_portugues)
+    assert achados == SEGMENTOS_ACHADOS_NO_PORTUGUES, (
+        f"a varredura achou {achados} segmento(s) nos resumos portugueses e o declarado e "
+        f"{SEGMENTOS_ACHADOS_NO_PORTUGUES}. Com zero, o caso do ingles seria verde a vazio."
+    )
+
+
+def test_segmento_portugues_plantado_no_catalogo_ingles_deixa_a_varredura_vermelha():
+    """EIXO 1 -- FALSIFICACAO: a varredura PRECISA reprovar quando o portugues esta la.
+
+    A cena planta o texto PORTUGUES numa chave do `en-US` EM MEMORIA, REGERA os seis resumos ingleses
+    pelo caminho do produto, e exige que a varredura fique vermelha NOMEANDO a chave e o entregavel.
+    Sem esta metade, "zero segmento achado" nao distingue "o ingles esta limpo" de "a varredura nao
+    roda" -- e este arquivo ja viu um canario parar de medir por caminho parecido.
+
+    A CHAVE ESCOLHIDA E A DO AVISO DE TAMANHO DO NIVEL, por uma razao medida: o portugues dela tem
+    frase longa e marcadores de sobra, entao a cena nao depende de nenhuma sutileza da expressao -- se
+    a varredura nao pegar ISTO, ela nao pega nada.
+
+    Motivo esperado, se falhar: a varredura parou de ler os entregaveis, ou a regeneracao parou de
+    usar o catalogo que a cena corrompeu.
+    """
+    from _pytest.monkeypatch import MonkeyPatch
+
+    import test_resumo_em_pseudo_idioma as pseudo
+
+    import tempfile
+
+    chave = "nivel.aviso_tamanho"
+    em_portugues = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens[chave]
+    catalogo = mensagens.CATALOGOS[INGLES]
+    plantado = catalogo._replace(mensagens={**catalogo.mensagens, chave: em_portugues})
+
+    patch = MonkeyPatch()
+    patch.setitem(mensagens.CATALOGOS, INGLES, plantado)
+    try:
+        geracoes = pseudo._gerar(patch, Path(tempfile.mkdtemp(prefix="av-planta-")), INGLES)
+        # O TEXTO E COLHIDO DENTRO DA CENA; as EXCLUSOES sao calculadas FORA dela, logo abaixo. Com as
+        # exclusoes calculadas aqui dentro, elas falariam do catalogo corrompido e absolveriam
+        # justamente o portugues que a cena plantou -- medido, e foi assim na primeira versao deste
+        # caso: os quatro segmentos plantados eram achados e os quatro eram excluidos.
+        textos = {nome: texto_do_entregavel(geracao, "docx")
+                  for nome, geracao in geracoes.items()}
+    finally:
+        patch.undo()
+
+    permitidos = homografos_do_ingles() | rotulos_humanizados(geracoes)
+    acusados: dict[str, list[str]] = {}
+    for nome, texto in textos.items():
+        achados = segmentos_pt_achados(texto) - permitidos
+        if achados:
+            acusados[nome] = sorted(achados)
+
+    # A CENA SO VALE SE A BASE QUE IMPRIME A CHAVE FOR ACUSADA: `nivel.aviso_tamanho` so sai na base
+    # de cruzamento, e exigir acusacao nas seis seria exigir o que o produto nao faz.
+    assert "nivel" in acusados, (
+        f"a varredura NAO acusou o portugues plantado em {chave!r}. Entregaveis acusados: "
+        f"{sorted(acusados)}. Com ela cega, 'zero segmento no ingles' nao significa nada."
+    )
+    # E O VERMELHO NOMEIA O SEGMENTO, nao so o arquivo: sem o segmento, quem le o vermelho nao sabe
+    # por onde comecar.
+    do_portugues = segmentos_pt_achados(em_portugues)
+    assert set(acusados["nivel"]) & do_portugues, (
+        f"a varredura acusou a base `nivel` mas nenhum segmento de {chave!r}: {acusados['nivel']}"
+    )
+    # E AS OUTRAS CINCO BASES CONTINUAM LIMPAS: a cena planta UMA chave, e acusacao em base que nao a
+    # imprime seria a varredura reagindo a outra coisa.
+    assert set(acusados) == {"nivel"}, (
+        f"a cena plantou uma chave que so a base de cruzamento imprime, e foram acusadas {sorted(acusados)}"
+    )
+
+
+# ================================================================================================
+# O QUE ESTA VARREDURA NAO PEGA, COM CONTAGEM
+#
+# Instrumento que nao diz o proprio ponto cego afirma mais do que mede. Os numeros abaixo sao medidos
+# sobre esta arvore e re-medidos pelo caso: eles dizem de QUANTAS chaves a varredura por identidade de
+# segmento nao tem como falar, e por que.
+#
+# A PARTICAO, sobre as 397 chaves do catalogo:
+#
+#   368  DISTINGUIVEIS -- tem ao menos um segmento literal de 3+ letras que o ingles nao contem.
+#    29  CEGAS PARA (AV1) -- nao produzem segmento literal de 3+ letras nenhum. Nao e coincidencia de
+#        texto: e por CONSTRUCAO, porque o valor delas e so argumento, pontuacao ou palavra curta
+#        (`de`, `da`, `do`, `UF`, `p.p.`).
+#     1  dessas 29 ainda e alcancada por (AV2), o instrumento de marcador: `nivel.rotulo.percentual_de`
+#        tem ` de ` no portugues e ` of ` no ingles.
+#    28  RESIDUO -- nem (AV1) nem (AV2) alcancam. E este o ponto cego, e ele se parte em dois:
+#          20  sao IDENTICAS nos dois idiomas, e por isso NAO HA O QUE DETECTAR: o valor delas e
+#              argumento e pontuacao (`{dado_categoria}`, `, `, `{num_valor} {msg_unidade}`). Chave
+#              identica nos dois catalogos nao pode vazar portugues -- ela nao tem portugues.
+#           8  DIFEREM entre os idiomas e sao curtas demais para a regra das tres letras. ESTAS SAO O
+#              PONTO CEGO DE VERDADE, e estao nomeadas uma a uma em `CEGAS_POR_SEREM_CURTAS`.
+#
+# CONDICAO DE SAIDA, para as oito: elas sairiam do ponto cego se a regra das tres letras caisse -- e
+# ela nao cai, porque segmento de uma ou duas letras casa dentro de palavra inglesa legitima e a
+# guarda passaria a reprovar o certo (medido: `mar`, `out`, `set`). O caminho que as alcanca e outro
+# instrumento, por CHAVE e nao por segmento: comparar, chave a chave, o texto renderizado nos dois
+# idiomas e exigir que difira onde o catalogo difere. Isso e trabalho proprio e nao entra nesta PR.
+# ================================================================================================
+
+CEGAS_POR_SEREM_CURTAS = {
+    "lista.e": "` e ` contra ` and `: uma letra",
+    "nivel.rotulo.uf": "`UF` contra `State (UF)`: duas letras, e o ingles contem a sigla",
+    "painel.unidade.escala": "`de ` contra `of `: duas letras",
+    "periodo.janela": "` a ` contra ` to `: uma letra",
+    "resumo.variacao.pontos_percentuais": "`p.p.` contra `pp`: duas letras",
+    "rotulos.preposicao.da": "`da` contra `of`: duas letras",
+    "rotulos.preposicao.de": "`de` contra `of`: duas letras",
+    "rotulos.preposicao.do": "`do` contra `of`: duas letras",
+}
+
+PARTICAO_DA_CEGUEIRA = {
+    "distinguiveis": 368,
+    "cegas_para_av1": 29,
+    "alcancadas_por_av2": 1,
+    "residuo": 28,
+    "residuo_identico_nos_dois_idiomas": 20,
+    "residuo_curto_demais": 8,
+}
+
+
+def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
+    """O instrumento DIZ do que ele nao fala, com contagem -- e a particao fecha por aritmetica.
+
+    Sem isto, "zero segmento portugues no ingles" seria lido como "nada em portugues no ingles", que e
+    mais do que a medida sustenta: 29 das 397 chaves nao produzem segmento nenhum para comparar.
+
+    Motivo esperado, se falhar: o catalogo mudou de forma -- chave nova so com argumento entra nas
+    cegas, frase que encurtou entra no residuo. Os numeros se remedem aqui, no mesmo commit.
+    """
+    portugues = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens
+    ingles = mensagens.CATALOGOS[INGLES].mensagens
+    medido = {"distinguiveis": 0, "cegas_para_av1": 0, "alcancadas_por_av2": 0, "residuo": 0,
+              "residuo_identico_nos_dois_idiomas": 0, "residuo_curto_demais": 0}
+    curtas = []
+    for chave, texto in portugues.items():
+        if segmentos_do_texto(texto):
+            medido["distinguiveis"] += 1
+            continue
+        medido["cegas_para_av1"] += 1
+        if any(marcador in texto and marcador not in ingles[chave]
+               for marcador in MARCADORES_PT):
+            medido["alcancadas_por_av2"] += 1
+            continue
+        medido["residuo"] += 1
+        if texto == ingles[chave]:
+            medido["residuo_identico_nos_dois_idiomas"] += 1
+        else:
+            medido["residuo_curto_demais"] += 1
+            curtas.append(chave)
+    assert medido == PARTICAO_DA_CEGUEIRA, (
+        "a particao da cegueira mudou (medido x declarado): "
+        + ", ".join(f"{chave}: medido {medido[chave]}, declarado {PARTICAO_DA_CEGUEIRA[chave]}"
+                    for chave in sorted(medido) if medido[chave] != PARTICAO_DA_CEGUEIRA[chave])
+    )
+    # A PARTICAO FECHA POR ARITMETICA, e nao por promessa.
+    assert medido["distinguiveis"] + medido["cegas_para_av1"] == len(portugues)
+    assert medido["alcancadas_por_av2"] + medido["residuo"] == medido["cegas_para_av1"]
+    assert (medido["residuo_identico_nos_dois_idiomas"] + medido["residuo_curto_demais"]
+            == medido["residuo"])
+    # E AS OITO SAO NOMEADAS, nao so contadas: numero sem nome nao diz de que ele e feito.
+    assert sorted(curtas) == sorted(CEGAS_POR_SEREM_CURTAS), (
+        f"as chaves curtas medidas sao {sorted(curtas)} e as declaradas sao "
+        f"{sorted(CEGAS_POR_SEREM_CURTAS)}"
+    )
+    for chave, motivo in CEGAS_POR_SEREM_CURTAS.items():
+        assert chave in portugues, f"{chave} declarada e fora do catalogo"
+        assert len(motivo) > 20, f"{chave}: motivo curto demais"
