@@ -7,7 +7,7 @@
 - **Como roda:** pacote portátil para Windows, aberto de um drive externo sem instalar nada, com cofre local cifrado em AES-256-GCM e chave derivada por scrypt; mais de 1000 testes automatizados e um teste de ponta a ponta na tela.
 
 <!-- A contagem exata da suíte fica só na linha abaixo, e é dela que a trava do CI tira o piso para reprovar suíte que encolhe; a frase visível acima não é lida. -->
-<!-- testes-automatizados: 1861 -->
+<!-- testes-automatizados: 2101 -->
 
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Testes](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml/badge.svg)](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml)
@@ -180,6 +180,45 @@ Com 50 milhões, a base precisa de cerca de 7 vezes a memória que o motor tem n
 | SQLite | Testado |
 | DuckDB | Implementado, com leitura de arquivo |
 | ODBC | Implementado, depende de um driver já existente na máquina |
+
+### Consulta própria num banco gerenciado: a proteção é por lista, e a lista é finita
+
+Quando você escreve a própria consulta em vez de escolher uma tabela, ela passa por um validador que
+só aceita uma leitura. Em **banco gerenciado** (Amazon RDS e Aurora, Azure Database, Cloud SQL e
+AlloyDB, Oracle Autonomous Database) o serviço instala extensões cujas funções mandam o conteúdo da
+consulta **para fora do banco** — para uma função de nuvem, para um bucket, para um contêiner de
+blobs ou para um serviço de IA. O validador recusa essas funções pelo **nome qualificado**
+(`esquema.função`, como `azure_openai.create_embeddings`), recusa as funções que controlam o próprio
+servidor (como `pg_terminate_backend` e `set_config`) e recusa nome de tabela de **quatro partes**,
+que no SQL Server lê de outro servidor por servidor vinculado. Nome de três partes
+(`banco.esquema.tabela`) continua valendo.
+
+**A lista mora em `src/safe_analytics/sqlguard.py`**, em `FUNCOES_GERENCIADAS`, com a fonte na
+documentação do serviço ao lado de cada entrada e a condição de entrada escrita acima dela.
+
+**O limite, dito antes que você descubra sozinho:** proteção por lista é **finita**. O serviço pode
+publicar uma extensão nova amanhã, e ela passa até que a entrada seja acrescentada. Pior: uma função
+definida pelo cliente pode ter **qualquer nome** — no Redshift, `CREATE EXTERNAL FUNCTION` liga um
+nome escolhido por quem a cria a uma função Lambda —, e nenhuma lista de nomes prevê um nome
+arbitrário. Por isso **a testemunha que não depende da lista é o dossiê**, que continua trazendo o
+**SQL executado** de cada painel e de cada resposta: quem revisa lê a consulta que rodou, mesmo que
+a lista não a tenha reconhecido. Na dúvida entre barrar e deixar passar, o validador **barra** — uma
+consulta legítima recusada é um aviso que você contorna reescrevendo a consulta; uma fuga que passa
+não aparece em lugar nenhum.
+
+**A exceção dessa testemunha, e ela tem nome: SQL agendado.** O dossiê registra o SQL que *aquela*
+consulta executou. Uma função de agendamento — `cron.schedule`, do `pg_cron`, que a Aurora e a Azure
+oferecem — recebe outro comando SQL como texto e o executa **depois**, fora da consulta, fora da
+sessão e fora do dossiê. Ela é a única classe que derruba não só a lista, mas também a testemunha de
+última instância, e por isso está barrada por nome. O limite que fica: se um serviço publicar **outra**
+extensão de agendamento, ela passa até que a entrada seja acrescentada, e dessa vez o dossiê não
+cobre a falha. Se o seu banco tem agendador no próprio servidor, trate o dossiê como prova do que a
+análise leu, e não como prova de tudo o que o servidor executou.
+
+**Os namespaces de fornecedor não são barrados por família**, e isso é decisão medida, não descuido.
+`aws_`, `azure_` e `google_` não são nomes reservados em banco nenhum — o PostgreSQL só reserva
+`pg_` —, então um esquema `aws_billing` ou uma função `aws_custo_mensal` seus são legítimos e
+continuam passando. A lista nomeia os esquemas de cada extensão um a um, com a fonte ao lado.
 
 ## Usar a versão portátil
 

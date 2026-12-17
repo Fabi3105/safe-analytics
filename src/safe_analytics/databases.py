@@ -25,7 +25,11 @@ DATABASES: dict[str, dict[str, Any]] = {
     "firebird": {"nome": "Firebird", "dialeto": None, "porta": 3050, "leitura_no_banco": False},
     "sqlite": {"nome": "SQLite", "dialeto": "sqlite", "porta": None, "leitura_no_banco": True},
     "duckdb": {"nome": "DuckDB", "dialeto": "duckdb", "porta": None, "leitura_no_banco": True},
-    "odbc": {"nome": "ODBC (driver já existente)", "dialeto": None, "porta": None, "leitura_no_banco": True},
+    # `readonly=True` do pyodbc e SUGESTAO AO DRIVER, nao imposicao do banco: o driver pode
+    # ignora-la em silencio. Por isso a marca e falsa, e e ela que acende o aviso de tela
+    # ("use um usuario com permissao apenas de leitura"). Conferida contra o SECURITY.md em
+    # tests/test_plataforma.py::test_a_marca_de_leitura_no_banco_concorda_com_o_security_md.
+    "odbc": {"nome": "ODBC (driver já existente)", "dialeto": None, "porta": None, "leitura_no_banco": False},
 }
 BATCH_SIZE = 50_000
 
