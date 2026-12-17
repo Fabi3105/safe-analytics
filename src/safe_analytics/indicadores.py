@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import mensagens
+from . import formato, mensagens
 
 Z95 = 1.96
 RECENT = 3
@@ -51,12 +51,17 @@ def _mes(iso: str, com_ano: bool) -> dict:
     O ANO E NUMERO SEM AGRUPAMENTO, como em `negocio._month`: `2.026` nao e ano em lingua nenhuma. A
     chave do mes e a mesma do periodo (`periodo.mes.NN`): duas tabelas de nome de mes no catalogo
     seriam duas fontes para a mesma escolha.
+
+    E A REGRA PASSOU A SER CUMPRIDA, e nao so escrita: ate `d7c797c` esta linha dizia `milhar=False`,
+    que em `en-US` a convencao do idioma sobrepoe -- o ano saia `Jan/2,025` no documento, medido pela
+    PR C. `formato.NUNCA` e o estado que nenhuma convencao sobrepoe. Veja o bloco de `NUNCA` em
+    `formato.py` e o inventario por sentido em `tests/test_formato_unico.py`.
     """
     mes = mensagens.especificacao(f"{CHAVE_DO_MES}{iso[5:7]}")
     if not com_ano:
         return mes
     return mensagens.especificacao(CHAVE_DO_MES_COM_ANO, msg_mes=mes,
-                                   num_ano=mensagens.numero(int(iso[:4]), 0, milhar=False))
+                                   num_ano=mensagens.numero(int(iso[:4]), 0, milhar=formato.NUNCA))
 
 
 def _label_mensagens(start: str, end: str) -> dict:

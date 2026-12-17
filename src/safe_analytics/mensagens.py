@@ -462,23 +462,44 @@ def _numero_puro(valor):
         return float(valor)
 
 
-def numero(valor: float, casas: int = 2, *, milhar: bool = True, minimo: int | None = None) -> dict:
+def _milhar_gravado(milhar) -> dict:
+    """O `milhar` como ele entra no JSON do cofre: ausente quando e o padrao, escrito quando nao e.
+
+    A COMPARACAO E `is True` E NAO A VERDADE DO VALOR, e isso e o defeito que o terceiro estado abriria
+    se fosse escrito de boa-fe. A forma anterior era `{} if milhar else {"milhar": False}`: ela
+    pergunta se o valor e VERDADEIRO, e `NUNCA` e um texto nao vazio, logo verdadeiro -- entao a
+    especificacao do ano sairia do cofre SEM `milhar` nenhum, cairia no padrao `True` na leitura e o
+    ano agruparia nos DOIS idiomas. Seria o mesmo defeito do passo 7, pior, e com o conserto aplicado.
+
+    Por isso ela e funcao com nome, chamada pelas duas formas, e tem caso proprio que a mede por
+    VALOR (`tests/test_catalogo_do_resumo.py::test_o_terceiro_estado_e_mesmo_gravado_e_nao_cai_no_padrao`)
+    em vez de ficar repetida em duas linhas de dicionario que ninguem le duas vezes.
+    """
+    formato.confere_milhar(milhar)  # recusa valor fora dos tres estados, na GRAVACAO e nao so na leitura
+    return {} if milhar is True else {"milhar": milhar}
+
+
+def numero(valor: float, casas: int = 2, *, milhar: bool | str = True, minimo: int | None = None) -> dict:
     """A ESPECIFICACAO de um numero: o valor e como arredonda-lo, sem convencao de idioma nenhuma.
 
     Os parametros sao os de `formato.numero`, nome por nome, de proposito: especificacao com
     vocabulario proprio precisaria de uma tabela de traducao, e tabela de traducao e onde uma
     divergencia se esconde. `milhar` e `minimo` so entram no dicionario quando NAO sao o padrao --
     o que e gravado fica o menor possivel, porque ele entra no JSON do cofre.
+
+    `milhar` TEM TRES ESTADOS, e o terceiro (`formato.NUNCA`) e o do ano: veja o bloco de `NUNCA` em
+    `formato.py`. A recusa de valor fora dos tres acontece AQUI, na gravacao, e nao so na leitura:
+    especificacao invalida gravada no cofre so estouraria quando alguem abrisse a analise.
     """
     return {"numero": _numero_puro(valor), "casas": casas,
-            **({} if milhar else {"milhar": False}),
+            **_milhar_gravado(milhar),
             **({} if minimo is None else {"minimo": minimo})}
 
 
-def percentual(valor: float, casas: int = 1, *, milhar: bool = True, minimo: int | None = None) -> dict:
+def percentual(valor: float, casas: int = 1, *, milhar: bool | str = True, minimo: int | None = None) -> dict:
     """A especificacao de um percentual JA EM PONTOS PERCENTUAIS. Veja `numero` e `formato.percentual`."""
     return {"percentual": _numero_puro(valor), "casas": casas,
-            **({} if milhar else {"milhar": False}),
+            **_milhar_gravado(milhar),
             **({} if minimo is None else {"minimo": minimo})}
 
 
@@ -498,6 +519,12 @@ def _render_numero(spec: dict, idioma: str) -> str:
     some do inventario inteiro -- a formatacao passaria a acontecer num sitio que nenhuma varredura
     enxerga, que e exatamente a classe de defeito que o passo 5 existiu para fechar.
     """
+    # O `milhar` GRAVADO PASSA DIRETO, e e por isso que o terceiro estado atravessa o cofre sem nenhuma
+    # traducao: `formato.numero` recebe os tres estados e `agrupamento` recusa qualquer outro. Uma
+    # tabela de conversao aqui seria a segunda fonte da mesma escolha -- e analise gravada ate
+    # `d7c797c` carrega `False` no ano, que e lido com o sentido que `False` tem, e nao com o do ano.
+    # Quem a conserta e a regeneracao por `BUSINESS_VERSION`, com caso proprio em
+    # `tests/test_ano_nao_agrupa.py`.
     forma = next(forma for forma in FORMAS_DE_NUMERO if forma in spec)
     valor = spec[forma]
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):

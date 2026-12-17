@@ -90,7 +90,20 @@ LOST_STATUS = re.compile(r"cancel|unavailable|indispon|estorn|recusad|denied|dev
 # O TEXTO EM PORTUGUES E O MESMO, e quem o afirma e a grade congelada de
 # `tests/test_texto_de_painel_por_idioma.py` (folha por folha, contra `62c7703`) mais o golden dos
 # trinta entregaveis, gravado antes da mudanca.
-BUSINESS_VERSION = 11
+#
+# 12 = passo 7, o conserto do ANO. O ano gravado passou de `{"milhar": false}` para
+# `{"milhar": "nunca"}` -- `False` deixa a convencao do idioma sobrepor e `en-US` agrupa sempre, entao
+# o ano saia `Jan/2,025`. A FORMA DO QUE SE GRAVA MUDOU, e e por isso que a versao sobe: sem ela, a
+# analise criada ate `d7c797c` guardaria `{"milhar": false}` no ano para sempre -- nos irmaos
+# `mensagens` dos paineis (a janela da comparacao) e nos `args` das conclusoes -- e o conserto
+# alcancaria so analise nova. Com ela, a proxima atualizacao de toda analise existente regenera
+# `negocio` e o ano ganha o estado novo sozinho.
+#
+# O PORTUGUES NAO MUDA EM NENHUMA DAS DUAS FORMAS, porque `pt-BR` nao agrupa sempre: `2024` sai `2024`
+# com `False` e com `"nunca"`. Quem afirma isso e o golden dos trinta entregaveis, mais
+# `tests/test_regeneracao_do_resumo.py`, mais o caso que mede a regeneracao do ano por VALOR em
+# `tests/test_ano_nao_agrupa.py`.
+BUSINESS_VERSION = 12
 SELLER_CAPTION = ("Vendedores ordenados do que mais vende para o que menos vende. Cada barra mostra quanto do total vem daquela faixa: "
                   "se os 10% maiores fazem a maior parte, o resultado depende de poucos.")
 # O simbolo aparece antes dos valores no painel e no relatorio. A ordem e a da lista na tela.
@@ -231,9 +244,14 @@ def _month(text: str) -> dict:
         "periodo.rotulo_do_mes",
         msg_mes=mensagens.especificacao(f"periodo.mes.{text[5:7]}"),
         # O ANO E NUMERO SEM AGRUPAMENTO, e isso vale em qualquer idioma: `2.024` nao e ano em
-        # lingua nenhuma. A forma de 5754e46 era `{text[:4]}`, e `numero(n, 0, milhar=False)` a
-        # reproduz caractere por caractere.
-        num_ano=mensagens.numero(int(text[:4]), 0, milhar=False))
+        # lingua nenhuma. A forma de 5754e46 era `{text[:4]}`, e `numero(n, 0, milhar=formato.NUNCA)`
+        # a reproduz caractere por caractere -- em portugues E em ingles.
+        #
+        # ATE `d7c797c` ERA `milhar=False`, QUE NAO CUMPRIA A LINHA ACIMA: `False` diz "este sitio nao
+        # agrupa" e deixa a convencao do idioma ter a ultima palavra, e `en-US` agrupa sempre. Medido
+        # pela PR C, o ano saia `Jan/2,025` no documento entregue. `NUNCA` e o estado que nenhuma
+        # convencao sobrepoe -- veja o bloco de `NUNCA` em `formato.py`.
+        num_ano=mensagens.numero(int(text[:4]), 0, milhar=formato.NUNCA))
 
 
 def _month_texto(text: str) -> str:

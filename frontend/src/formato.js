@@ -28,13 +28,16 @@ export const IDIOMA_PADRAO = "pt-BR";
 // 2026-12-15 (ate 81b789b o campo estava declarado como provisorio): carimbo tecnico segue ISO, porque o
 // `UTC` escrito ao lado ja diz que nao e hora local e porque assim ele continua ordenavel como texto.
 //
-// `agrupa_sempre` e O AGRUPAMENTO DE MILHAR COMO CONVENCAO DE IDIOMA, da mesma decisao. Vinte e um
-// sitios do produto em Python passam `milhar: false` porque a forma antiga deles nunca agrupava, e em
-// ingles isso entregaria `1234.5` dentro de frase inglesa. `numero` faz `milhar || modo.agrupa_sempre`:
-// nenhum sitio muda, o portugues fica identico e o ingles agrupa em toda parte. Nenhuma chamada da
-// TELA passa `milhar` hoje -- medido --, entao aqui ela nao muda texto nenhum; o campo nasce nos dois
-// runtimes de proposito, pelo mesmo motivo que `carimbo_utc` nasceu: campo que existe de um lado so
-// fica invisivel ate alguem medir, e foi assim que o `milhar` de `percentual` durou dois passos.
+// `agrupa_sempre` e O AGRUPAMENTO DE MILHAR COMO CONVENCAO DE IDIOMA, da mesma decisao. Os sitios do
+// produto em Python que passam `milhar: false` existem porque a forma antiga deles nunca agrupava, e em
+// ingles isso entregaria `1234.5` dentro de frase inglesa. Quem honra o campo e `agrupamento`, chamada
+// de dentro de `numero`: nenhum sitio de GRANDEZA muda, o portugues fica identico e o ingles agrupa em
+// toda parte. Quantos sitios sao de cada sentido nao se escreve aqui -- a contagem e derivada do fonte
+// e pinada em `tests/test_formato_unico.py`; ate `d7c797c` esta linha dizia "vinte e um" e a
+// derivacao mediu outro numero. Nenhuma chamada da TELA passa `milhar` hoje -- medido --, entao aqui
+// ela nao muda texto nenhum; o campo nasce nos dois runtimes de proposito, pelo mesmo motivo que
+// `carimbo_utc` nasceu: campo que existe de um lado so fica invisivel ate alguem medir, e foi assim
+// que o `milhar` de `percentual` durou dois passos.
 export const CONVENCOES = {
   "pt-BR": { milhar: ".", decimal: ",", data: "%d/%m/%Y", data_hora: "%d/%m/%Y %H:%M", carimbo: "%Y-%m-%d %H:%M:%S", csv_separador: ";", csv_decimal: ",", csv_bom: true, agrupa_sempre: false },
   // Relogio de 24 horas tambem em en-US: `%I:%M %p` imprimiria "PM", que e texto de interface em
@@ -48,6 +51,38 @@ export const convencao = (idioma = IDIOMA_PADRAO) => {
   const modo = CONVENCOES[idioma];
   if (!modo) throw new Error(`Idioma sem convenção de formato: ${idioma}. Conhecidos: ${Object.keys(CONVENCOES).sort().join(", ")}.`);
   return modo;
+};
+
+// O TERCEIRO ESTADO DE `milhar`, gemeo de `formato.NUNCA`.
+//
+// `milhar: false` colapsava DUAS INTENCOES, e `milhar || modo.agrupa_sempre` tratava as duas como a
+// primeira: (1) "a forma antiga deste sitio nao agrupava", que a convencao do idioma sobrepoe DE
+// PROPOSITO em `en-US`, e (2) "agrupar isto estaria errado em qualquer idioma", que e o ano. Medido na
+// PR C do passo 7: com o catalogo `en-US` no lugar, o ano saia `Jan/2,025` no documento entregue.
+//
+// ELE NASCE AQUI SEM CONSUMIDOR NA TELA, de proposito e pelo motivo de sempre nesta serie: o `milhar`
+// de `percentual` existiu de um lado so durante dois passos inteiros, porque a comparacao de API era
+// por nome. Nenhuma chamada da tela passa `milhar` hoje; quando passar, os tres estados ja estao dos
+// dois lados e `tests/test_formato.py` compara os dois motores no estado novo, por valor.
+export const NUNCA = "nunca";
+
+// Os tres estados, para quem precisar enumera-los sem repetir a lista.
+export const MILHAR = [true, false, NUNCA];
+
+/**
+ * Este numero agrupa o milhar? A PORTA UNICA, e o unico lugar que le `agrupa_sempre`.
+ *
+ * `true` agrupa sempre; `false` deixa a convencao do idioma decidir (sentido 1); `NUNCA` nao agrupa em
+ * idioma nenhum (sentido 2, o ano). Valor fora dos tres ESTOURA, como idioma desconhecido estoura: sem
+ * a recusa, `milhar: "nuncaa"` e verdadeiro em JavaScript e agruparia sempre, calado.
+ *
+ * A ordem das perguntas e a do gemeo em Python: os dois booleanos antes da comparacao com `NUNCA`.
+ */
+export const agrupamento = (milhar, modo) => {
+  if (milhar === true) return true;
+  if (milhar === false) return modo.agrupa_sempre;
+  if (milhar === NUNCA) return false;
+  throw new Error(`Agrupamento de milhar desconhecido: ${JSON.stringify(milhar)}. Conhecidos: true, false, ${JSON.stringify(NUNCA)}.`);
 };
 
 const dois = (valor) => String(valor).padStart(2, "0");
@@ -72,15 +107,16 @@ const formatador = (idioma, minimas, maximas, milhar) => {
  * por padrao e `casas` (nao tira nenhum). Os dois existem porque o produto tinha tres politicas de
  * arredondamento medidas, e junta-las numa so mudaria numero na tela -- veja o gemeo em Python.
  *
- * `milhar: false` diz que AQUELE SITIO nao agrupa, e a convencao do idioma tem a ultima palavra
- * (`agrupa_sempre`): em pt-BR ela e falsa e o sitio manda; em en-US ela e verdadeira e o numero agrupa
- * mesmo assim. Mesma regra do gemeo em Python, e `tests/test_formato.py` compara os dois motores numa
- * tabela cruzada que inclui `milhar: false` nos dois idiomas.
+ * `milhar` tem TRES estados -- veja `NUNCA`. `true` agrupa sempre; `false` diz que AQUELE SITIO nao
+ * agrupa e a convencao do idioma tem a ultima palavra (`agrupa_sempre`): em pt-BR ela e falsa e o
+ * sitio manda, em en-US ela e verdadeira e o numero agrupa mesmo assim; `NUNCA` nao agrupa em idioma
+ * nenhum, e e o que o ano usa. Mesma regra do gemeo em Python, e `tests/test_formato.py` compara os
+ * dois motores numa tabela cruzada que inclui os tres estados nos dois idiomas.
  */
 export const numero = (valor, casas = 2, { milhar = true, minimo = null, idioma = IDIOMA_PADRAO } = {}) => {
   const modo = convencao(idioma);
   const minimas = minimo === null || minimo > casas ? casas : minimo;
-  return formatador(idioma, minimas, casas, milhar || modo.agrupa_sempre).format(valor);
+  return formatador(idioma, minimas, casas, agrupamento(milhar, modo)).format(valor);
 };
 
 /** Inteiro com separador de milhar e nenhuma casa decimal: 97.905 em pt-BR. */

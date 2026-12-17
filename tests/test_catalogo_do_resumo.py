@@ -1690,26 +1690,92 @@ def test_o_dado_par_da_correlacao_nao_e_a_mesma_classe_e_a_medida_diz_por_que():
 #
 # DOS ONZE, TRES PODEM PASSAR DE MIL na pratica, e a diferenca importa para quem for consertar: a
 # contagem de grupos pequenos (`small_note`), os apontamentos de qualidade e, marginalmente, o numero
-# de colunas. Os outros oito sao numero de pagina, numero de conclusao, versao dos dados, meses do
-# periodo, regras ativas do analista e o `MIN_GROUP` (constante, 30) -- nenhum deles chega a mil num
-# documento que alguem leia.
+# de colunas. Os outros oito nao chegam a mil num documento que alguem leia.
+#
+# ================================================================================================
+# A CONDICAO DE SAIDA PRESCREVE O ESTADO POR SITIO, e nao um estado so para os onze
+#
+# ACHADO DA AUDITORIA DA PR DO ANO, rodada 1, e ele e sobre ESTE ARQUIVO e nao sobre o produto. Ate
+# `248de9b` a condicao de saida daqui prescrevia `formato.numero(n, 0, milhar=False, idioma=idioma)`
+# para os ONZE. Seguida a risca, ela RECRIA EXATAMENTE O DEFEITO QUE AQUELA PR CONSERTOU: `milhar=False`
+# diz "este sitio nao agrupa" e DEIXA A CONVENCAO DO IDIOMA SOBREPOR, e `en-US` agrupa sempre -- entao
+# os cinco que sao DESIGNACAO voltariam a sair agrupados em ingles, que e `Pagina 1,234` e
+# `a versao 1,234 dos dados`.
+#
+# Receita de conserto nao e prosa: ela e o que a proxima pessoa executa. Prescricao errada numa
+# condicao de saida e defeito com atraso, e o atraso aqui era de uma PR.
+#
+# A PARTICAO EM DOIS SENTIDOS E A MESMA DE `formato.NUNCA`: grandeza responde "quanto", e a convencao
+# do idioma tem a ultima palavra sobre ela; designacao responde "qual", e idioma nenhum a agrupa.
+#
+# COMO OS ONZE FORAM SEPARADOS, porque classificacao por leitura rapida nao e medida. A derivacao
+# devolve, para cada argumento, a CHAVE DE CATALOGO que ele alimenta, e e o TEXTO daquela chave que
+# decide -- ele esta no `pt-BR.json`, versionado, e nao na cabeca de quem classificou:
+#
+#   `Pagina {num_numero}`                                   -> designacao (qual pagina)
+#   `{num_numero}. {dado_titulo}`                           -> designacao (qual conclusao, ordinal)
+#   `Hash da fonte: {cod_hash} - versao {num_versao} ...`   -> designacao (qual versao)
+#   `Colunas: {num_quantidade}`                             -> grandeza (quantas colunas)
+#   `Apontamentos de qualidade: {num_quantidade}`           -> grandeza
+#   `... {num_regras} regra(s) ativa(s) ...`                -> grandeza
+#   `... ({num_meses} meses completos).`                    -> grandeza
+#   `{num_quantidade} grupo(s) tem menos de {num_minimo}
+#    registros`                                             -> grandeza (os DOIS: contagem e piso)
+#
+# A CHAVE ENTRA NA UNIDADE, e a unidade deixa de ser so o arquivo. A tabela abaixo e por
+# (arquivo, chave, argumento) e carrega QUANTAS chamadas cada tripla tem -- `resumo.conclusao.numerada`
+# e `resumo.hash_da_fonte` aparecem DUAS vezes cada (o ramo PDF e o ramo DOCX escrevem a mesma chave),
+# e e por isso que as nove triplas somam onze chamadas. Pinar so o total por arquivo nao discriminaria
+# um sitio de designacao virando grandeza, que e exatamente a troca que este bloco agora vigia.
+# ================================================================================================
 ARGUMENTOS_VIVOS_COM_STR = {
     "report.py": 11,
 }
+
+DESIGNACAO = "designacao"   # responde "qual": idioma nenhum agrupa
+GRANDEZA = "grandeza"       # responde "quanto": a convencao do idioma tem a ultima palavra
+
+# A classificacao, declarada e conferida por IGUALDADE DE CONJUNTO contra a derivacao. Tripla nova
+# reprova sem classificacao, e tripla que sumiu reprova tambem.
+SENTIDO_DO_ARGUMENTO_VIVO = {
+    ("report.py", "resumo.rodape.pagina", "num_numero"): (1, DESIGNACAO),
+    ("report.py", "resumo.conclusao.numerada", "num_numero"): (2, DESIGNACAO),
+    ("report.py", "resumo.hash_da_fonte", "num_versao"): (2, DESIGNACAO),
+    ("report.py", "resumo.base.colunas", "num_quantidade"): (1, GRANDEZA),
+    ("report.py", "resumo.base.apontamentos", "num_quantidade"): (1, GRANDEZA),
+    ("report.py", "resumo.base.correcoes", "num_regras"): (1, GRANDEZA),
+    ("report.py", "resumo.periodo.escopo", "num_meses"): (1, GRANDEZA),
+    ("report.py", "resumo.grupos_pequenos.aviso", "num_quantidade"): (1, GRANDEZA),
+    ("report.py", "resumo.grupos_pequenos.aviso", "num_minimo"): (1, GRANDEZA),
+}
+
+# E A CONDICAO DE SAIDA, agora com O ESTADO CERTO POR SENTIDO. Ela cita as constantes do produto em
+# vez de repetir o literal: `formato.NUNCA` muda de texto um dia, e uma receita que escreva `"nunca"`
+# a mao envelheceria sem nada reprovar.
 SAIDA_DOS_ARGUMENTOS_VIVOS = (
     "PR C do passo 7, junto com o anti-vazamento do ingles: so la existe resumo em `en-US` para medir "
-    "o efeito, e o conserto de cada um e `formato.numero(n, 0, milhar=False, idioma=idioma)`, que em "
-    "portugues escreve exatamente o mesmo texto de hoje e em ingles agrupa pela convencao"
+    "o efeito. O conserto de cada um e `formato.numero(n, 0, milhar=<estado>, idioma=idioma)`, e O "
+    "ESTADO DEPENDE DO SENTIDO, declarado em SENTIDO_DO_ARGUMENTO_VIVO: os seis de GRANDEZA levam "
+    "`milhar=False`, que em portugues escreve exatamente o mesmo texto de hoje e em ingles agrupa pela "
+    "convencao; os cinco de DESIGNACAO (numero de pagina, os dois ordinais de conclusao e as duas "
+    "versoes dos dados) levam `milhar=formato.NUNCA`, porque `milhar=False` seria SOBREPOSTO pela "
+    "convencao do idioma e entregaria `Pagina 1,234` em ingles -- isto e, recriaria o defeito do ano "
+    "num sitio novo"
 )
 
 
-def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str]]]:
+def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str, str]]]:
     """Todo `num_*=str(...)` passado a uma chamada de mensagem, por arquivo. Derivado por `ast`.
 
     A unidade e o ARGUMENTO e nao a linha: `report.small_note` monta dois (`num_quantidade` e
     `num_minimo`) na mesma chamada, e contar linha diria um.
+
+    A CHAVE DE CATALOGO VAI JUNTO desde a auditoria da PR do ano: e o TEXTO dela que separa designacao
+    de grandeza, e sem a chave a classificacao viraria leitura de quem olhou o fonte. Chamada cujo
+    primeiro argumento nao e literal devolve `"<sem chave literal>"`, que nao casa com classificacao
+    nenhuma e portanto reprova em vez de passar calada.
     """
-    achados: dict[str, list[tuple[int, str]]] = {}
+    achados: dict[str, list[tuple[int, str, str]]] = {}
     for caminho in sorted(PACOTE.glob("*.py")):
         arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
         for no in ast.walk(arvore):
@@ -1718,14 +1784,76 @@ def _argumentos_vivos_com_str() -> dict[str, list[tuple[int, str]]]:
             chamada = no.func.id if isinstance(no.func, ast.Name) else getattr(no.func, "attr", "")
             if chamada not in CHAMADAS_DE_MENSAGEM:
                 continue
+            chave = (no.args[0].value
+                     if no.args and isinstance(no.args[0], ast.Constant)
+                     and isinstance(no.args[0].value, str) else "<sem chave literal>")
             for palavra in no.keywords:
                 if not (palavra.arg or "").startswith("num_"):
                     continue
                 valor = palavra.value
                 if isinstance(valor, ast.Call) and isinstance(valor.func, ast.Name) \
                         and valor.func.id == "str":
-                    achados.setdefault(caminho.name, []).append((no.lineno, palavra.arg))
+                    achados.setdefault(caminho.name, []).append((no.lineno, palavra.arg, chave))
     return achados
+
+
+def _triplas_dos_argumentos_vivos() -> dict[tuple[str, str, str], int]:
+    """As triplas (arquivo, chave, argumento) com quantas chamadas cada uma tem."""
+    contagem: dict[tuple[str, str, str], int] = {}
+    for arquivo, itens in _argumentos_vivos_com_str().items():
+        for _linha, argumento, chave in itens:
+            tripla = (arquivo, chave, argumento)
+            contagem[tripla] = contagem.get(tripla, 0) + 1
+    return contagem
+
+
+def test_a_condicao_de_saida_prescreve_o_estado_certo_por_sitio():
+    """ACHADO DA AUDITORIA: a receita de conserto tem de dizer QUAL estado, e nao um estado so.
+
+    Ate `248de9b` a condicao de saida prescrevia `milhar=False` para os onze. Seguida a risca pela PR
+    seguinte, ela RECRIA o defeito do ano: `False` e sobreposto pela convencao do idioma, e os cinco
+    que sao DESIGNACAO sairiam agrupados em ingles.
+
+    A classificacao e conferida por IGUALDADE DE CONJUNTO contra a derivacao, e a derivacao traz a
+    CHAVE DE CATALOGO -- o texto dela, versionado em `pt-BR.json`, e o que decide o sentido.
+
+    Motivo esperado, se falhar: um `num_*=str(...)` novo entrou e ninguem disse de que sentido ele e,
+    ou um dos nove mudou de chave. Nos dois casos a decisao e "qual estado a receita prescreve para
+    ele", e ela e tomada aqui e nao na PR que for executar a receita.
+    """
+    medido = _triplas_dos_argumentos_vivos()
+    declarado = {tripla: quantas for tripla, (quantas, _sentido) in SENTIDO_DO_ARGUMENTO_VIVO.items()}
+    assert medido == declarado, (
+        f"as triplas (arquivo, chave, argumento) mudaram:\n  medido    {medido}\n  declarado "
+        f"{declarado}\nClassifique a tripla nova em SENTIDO_DO_ARGUMENTO_VIVO: designacao leva "
+        "`formato.NUNCA`, grandeza leva `False`."
+    )
+    assert sum(medido.values()) == ARGUMENTOS_VIVOS_COM_STR["report.py"], (
+        "a soma das triplas deixou de fechar com a contagem por arquivo"
+    )
+    # OS DOIS SENTIDOS EXISTEM, e nenhum e vazio: particao com um lado vazio nao discrimina nada.
+    por_sentido: dict[str, int] = {}
+    for tripla, (quantas, sentido) in SENTIDO_DO_ARGUMENTO_VIVO.items():
+        por_sentido[sentido] = por_sentido.get(sentido, 0) + quantas
+    assert por_sentido == {DESIGNACAO: 5, GRANDEZA: 6}, (
+        f"a particao por sentido mudou: {por_sentido}. Os cinco de designacao sao o numero de pagina, "
+        "os dois ordinais de conclusao e as duas versoes dos dados."
+    )
+    # E A RECEITA CITA OS DOIS ESTADOS, com o de designacao NOMEADO pela constante do produto. Sem
+    # isto, a condicao de saida volta a prescrever um estado so sem nada ficar vermelho.
+    assert "formato.NUNCA" in SAIDA_DOS_ARGUMENTOS_VIVOS, (
+        "a condicao de saida parou de prescrever o terceiro estado para designacao; seguida a risca "
+        "ela recria o defeito do ano"
+    )
+    assert DESIGNACAO.upper() in SAIDA_DOS_ARGUMENTOS_VIVOS.upper()
+    assert GRANDEZA.upper() in SAIDA_DOS_ARGUMENTOS_VIVOS.upper()
+    # E O PORQUE, AFIRMADO POR VALOR e nao narrado: seguir a receita ANTIGA num sitio de designacao
+    # entrega numero agrupado em ingles, e a receita nova nao.
+    assert formato.numero(1234, 0, milhar=False, idioma="en-US") == "1,234"
+    assert formato.numero(1234, 0, milhar=formato.NUNCA, idioma="en-US") == "1234"
+    # E em portugues as duas receitas coincidem, que e por que o erro da receita antiga seria invisivel
+    # ate o ingles chegar.
+    assert formato.numero(1234, 0, milhar=False) == formato.numero(1234, 0, milhar=formato.NUNCA) == "1234"
 
 
 def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida():
@@ -1741,6 +1869,14 @@ def test_o_furo_do_argumento_vivo_com_str_tem_contagem_exata_e_condicao_de_saida
     pacote inteiro e nao sobre o recorte.
     """
     medido = {arquivo: len(itens) for arquivo, itens in _argumentos_vivos_com_str().items()}
+    # A CHAVE DE CATALOGO DE CADA UM TEM DE SER LITERAL: chamada montada com chave em variavel sairia
+    # da classificacao por sentido sem nada ficar vermelho, e e a classificacao que a receita usa.
+    sem_chave = [(arquivo, linha, arg) for arquivo, itens in _argumentos_vivos_com_str().items()
+                 for linha, arg, chave in itens if chave == "<sem chave literal>"]
+    assert not sem_chave, (
+        f"argumento(s) vivo(s) em chamada sem chave literal: {sem_chave}. Sem a chave nao ha texto "
+        "para classificar o sentido, e a condicao de saida nao sabe que estado prescrever."
+    )
     assert medido == ARGUMENTOS_VIVOS_COM_STR, (
         f"os argumentos vivos montados com `str()` mudaram: medido {medido}, declarado "
         f"{ARGUMENTOS_VIVOS_COM_STR}.\n{SAIDA_DOS_ARGUMENTOS_VIVOS}"
@@ -1971,32 +2107,37 @@ def test_a_guarda_de_booleano_so_conhece_o_bool_do_python():
 
 
 # ================================================================================================
-# A GUARDA QUE ACENDE NA CHEGADA DO `en-US`: o ano nao agrupa, e a convencao do idioma agrupa
+# O ANO NAO AGRUPA EM IDIOMA NENHUM -- A INVERSAO DA GUARDA DE CHEGADA
 #
-# ACHADO DA RODADA 1 DA AUDITORIA DA PR #18, medido e HOJE INALCANCAVEL. `num_ano` e gravado como
-# `numero(int(ano), 0, milhar=False)` em tres sitios, com a razao escrita no proprio sitio: "2.024 nao
-# e ano em lingua nenhuma". `Convencao.agrupa_sempre` -- a porta unica da decisao do dono de
-# 2026-12-15 -- anula exatamente isso em `en-US`, e o ano sairia `2,024`.
+# ATE `d7c797c` ESTE BLOCO AFIRMAVA O DEFEITO. Ele se chamava
+# `test_quando_o_catalogo_en_us_chegar_o_ano_nao_pode_agrupar`, afirmava por VALOR que
+# `mensagens.render(numero(2024, 0, milhar=False), "en-US")` da `"2,024"`, e exigia que o catalogo
+# `en-US` ainda NAO existisse -- uma guarda de chegada, verde so enquanto o ingles nao chegasse, para
+# OBRIGAR a decisao em vez de virar nota que ninguem le. O proprio docstring dela escrevia a condicao
+# de saida: "se alguem consertou, esta guarda SAI daqui: ela existe para obrigar a decisao, e a decisao
+# foi tomada."
 #
-# A PORTA ESTA CERTA PARA TODOS OS OUTROS SITIOS `milhar=False`: contagens e a variacao `+14.774,7%`
-# viram `+14,774.7%` em ingles, que e a convencao correta. O ANO E A UNICA EXCECAO, e e a que o
-# comentario do sitio proibe.
+# A DECISAO FOI TOMADA (Mestre, 2026-12-17) E NAO ERA DE DESENHO: a regra ja estava escrita em TRES
+# sitios do produto -- `indicadores._mes`, `negocio._month` e `report._janela_do_periodo` --, e dizia
+# "`2.024` nao e ano em lingua nenhuma". O que faltava era o codigo cumpri-la. A guarda sai e no lugar
+# dela entra a PROVA POSITIVA, com as mesmas tres pernas: a contradicao vira equivalencia, os sitios
+# continuam derivados, e a terceira perna -- "ninguem ve isso hoje" -- vira a testemunha de documento
+# de `tests/test_ano_nao_agrupa.py`, que ve.
 #
-# NENHUMA TESTEMUNHA DE DOCUMENTO PODE VER ISSO HOJE, e por dois motivos medidos: nao existe
-# `en-US.json`, e o pseudo-idioma -- o unico instrumento que renderiza documento inteiro numa convencao
-# nao portuguesa -- declara `agrupa_sempre=False` de proposito, com justificativa escrita. Entao o ramo
-# verdadeiro de `agrupa_sempre` nao tem cena em documento nenhum, e a tabela unitaria de
-# `tests/test_formato.py` o FIXA COMO CORRETO.
+# E O CONSERTO FOI NO ANO, E NAO NA CONVENCAO, como a mensagem daquela guarda mandava: `agrupa_sempre`
+# continua `True` em `en-US`, e e dela que sai o `+14,774.7%` do aceite (h). Veja `formato.NUNCA`.
 #
-# ENTAO A GUARDA ACENDE NA CHEGADA, em vez de ser nota que ninguem le: ela afirma que o catalogo
-# `en-US` AINDA NAO EXISTE. No dia em que alguem acrescentar o arquivo, a suite fica VERMELHA e a
-# mensagem nomeia a decisao que tem de ser tomada -- em vez de o produto entregar `2,024` calado.
-#
-# SEM `xfail`, pelo motivo de sempre: o CI entrega o JUnit a `scripts/trava_ci.py`, que reprova
-# QUALQUER `<skipped>`, e o pytest grava `xfail` como `<skipped type="pytest.xfail">`.
-IDIOMA_QUE_FALTA = "en-US"
+# A ORDEM FICA PROVADA PELO HISTORICO e a inversao aparece no diff -- sem `xfail`, pelo motivo de
+# sempre: `scripts/trava_ci.py` reprova QUALQUER `<skipped>`, e o pytest grava `xfail` como
+# `<skipped type="pytest.xfail">`.
+IDIOMA_QUE_AGRUPA = "en-US"
 # 3 -> 4 na PR D: `indicadores._mes` grava o ano da JANELA DA COMPARACAO pela mesma forma e pelo
 # mesmo motivo. Ele nao foi SOMADO ao numero anterior: a derivacao por `ast` foi refeita.
+#
+# QUATRO CHAMADAS EM TRES FUNCOES, e a unidade esta dita porque as duas contagens sao verdadeiras:
+# `report._janela_do_periodo` escreve o ano do inicio e o do fim em chamadas separadas. "Os tres sitios
+# que escrevem ano" e "as quatro chamadas que escrevem ano" descrevem a mesma coisa por criterios
+# diferentes, e esta constante e a de CHAMADAS.
 SITIOS_DO_ANO = 4  # negocio._month, as duas pontas de report._janela_do_periodo e indicadores._mes
 
 
@@ -2014,69 +2155,90 @@ def _sitios_do_ano() -> list[tuple[str, int, str]]:
     return achados
 
 
-def test_quando_o_catalogo_en_us_chegar_o_ano_nao_pode_agrupar():
-    """GUARDA DE CHEGADA: ela e verde so enquanto `en-US` nao existe, e e isso que ela afirma.
+def test_o_ano_gravado_nao_agrupa_em_idioma_nenhum():
+    """A PROVA POSITIVA, pela especificacao que os sitios do ano GRAVAM, nos dois idiomas.
 
-    Motivo esperado, se falhar: alguem acrescentou `catalogo/en-US.json`. ENTAO A DECISAO E AGORA, e
-    ela esta escrita na mensagem: o ano NAO agrupa, mesmo com a convencao do idioma agrupando. O
-    conserto e dar ao ano uma forma que a convencao nao alcance -- `casas=0` com o valor ja em texto,
-    ou um campo proprio na especificacao -- e NAO tirar `agrupa_sempre`, que esta certo para os outros
-    vinte sitios.
+    A afirmacao e por VALOR e nao narrada: a mesma especificacao gravada sai `2024` em portugues e
+    `2024` em ingles, e a linha de baixo mostra que o ESTADO E QUEM FAZ A DIFERENCA -- a mesma
+    especificacao com `milhar=False` ainda sai `2,024` em ingles, porque `agrupa_sempre` continua
+    valendo para grandeza.
 
-    A contradicao e afirmada POR VALOR, e nao narrada: as duas linhas de `formato.numero` abaixo
-    mostram o ano saindo certo em portugues e errado em ingles com a MESMA especificacao gravada.
+    Motivo esperado, se falhar: alguem fez `NUNCA` passar pela porta de `False` (e o ano voltou a
+    agrupar em ingles), ou tirou `agrupa_sempre` (e ai o `+14,774.7%` do aceite (h) parou de sair, e o
+    caso certo para reprovar e o de `tests/test_formato.py`, nao este).
     """
-    pasta = mensagens.PASTA_DOS_CATALOGOS
-    arquivo = pasta / f"{IDIOMA_QUE_FALTA}.json"
-
-    # 1. A CONTRADICAO, por valor, com a especificacao que os tres sitios gravam.
-    do_ano = mensagens.numero(2024, 0, milhar=False)
-    assert mensagens.render(do_ano, "pt-BR") == "2024", "o ano deixou de sair certo em portugues"
-    assert mensagens.render(do_ano, IDIOMA_QUE_FALTA) == "2,024", (
-        "o ano parou de agrupar em `en-US`. Se alguem consertou, esta guarda SAI daqui: ela existe "
-        "para obrigar a decisao, e a decisao foi tomada."
+    do_ano = mensagens.numero(2024, 0, milhar=formato.NUNCA)
+    assert do_ano == {"numero": 2024, "casas": 0, "milhar": formato.NUNCA}, (
+        f"a especificacao gravada do ano mudou de forma: {do_ano}. Ela entra no JSON do cofre, e a "
+        "forma e o que analise antiga carrega."
     )
-    assert formato.CONVENCOES[IDIOMA_QUE_FALTA].agrupa_sempre is True
+    for idioma in sorted(formato.CONVENCOES):
+        assert mensagens.render(do_ano, idioma) == "2024", idioma
+    # E O ESTADO E QUEM FAZ A DIFERENCA: o sentido (1) continua sendo sobreposto em `en-US`.
+    assert mensagens.render(mensagens.numero(2024, 0, milhar=False), IDIOMA_QUE_AGRUPA) == "2,024"
+    assert formato.CONVENCOES[IDIOMA_QUE_AGRUPA].agrupa_sempre is True
 
-    # 2. OS TRES SITIOS, derivados, e todos com `milhar=False`.
+
+def test_o_terceiro_estado_e_mesmo_gravado_e_nao_cai_no_padrao():
+    """A ARMADILHA DA VERDADE DO VALOR, presa por caso proprio porque ela e silenciosa.
+
+    `mensagens.numero` grava `milhar` SO quando ele nao e o padrao, para o JSON do cofre ficar o menor
+    possivel. A forma de `d7c797c` perguntava pela VERDADE do valor (`{} if milhar else ...`), e
+    `NUNCA` e um texto nao vazio, logo verdadeiro: com ela, a especificacao do ano sairia do cofre SEM
+    `milhar` nenhum, cairia no padrao `True` na leitura, e o ano agruparia nos DOIS idiomas -- o mesmo
+    defeito, pior, e com o conserto aplicado.
+
+    Por isso `mensagens._milhar_gravado` pergunta `is True`, e este caso afirma as TRES saidas dela por
+    valor. A direcao que importa e a do meio: a chave tem de ESTAR la.
+
+    Motivo esperado, se falhar: alguem voltou a perguntar pela verdade do valor, ou mudou a regra de
+    omissao sem olhar o terceiro estado.
+    """
+    assert mensagens.numero(1234.5, 1) == {"numero": 1234.5, "casas": 1}, (
+        "o padrao parou de ser omitido; o JSON do cofre cresceu sem decisao"
+    )
+    assert mensagens.numero(1234.5, 1, milhar=False) == {"numero": 1234.5, "casas": 1, "milhar": False}
+    assert mensagens.numero(2024, 0, milhar=formato.NUNCA) == \
+        {"numero": 2024, "casas": 0, "milhar": formato.NUNCA}, (
+        "o terceiro estado nao foi gravado. Se ele cair no padrao, o ano agrupa nos dois idiomas."
+    )
+    # E O MESMO PARA `percentual`, que tem a regra de omissao repetida -- e por isso a funcao tem nome.
+    assert mensagens.percentual(2024, 0, milhar=formato.NUNCA) == \
+        {"percentual": 2024, "casas": 0, "milhar": formato.NUNCA}
+    # E A GRAVACAO RECUSA valor fora dos tres, na HORA DE GRAVAR e nao so na de ler: especificacao
+    # invalida dentro do cofre so estouraria quando alguem abrisse a analise.
+    for ruim in ("nuncaa", 1, None):
+        with pytest.raises(ValueError, match="Agrupamento de milhar desconhecido"):
+            mensagens.numero(2024, 0, milhar=ruim)
+
+
+def test_todo_sitio_que_escreve_ano_passa_pelo_terceiro_estado():
+    """OS SITIOS, derivados do fonte, e TODOS com `formato.NUNCA` -- nenhum com `False`.
+
+    E a perna que impede o conserto de valer para um sitio so: a derivacao acha todo `num_ano` do
+    pacote, e a asercao e sobre o conjunto INTEIRO. Um ano novo escrito com `milhar=False` reprova
+    aqui, nomeando o arquivo e a linha.
+
+    Motivo esperado, se falhar: um sitio do ano voltou a `milhar=False`, um ano novo entrou pela forma
+    antiga, ou um sitio do ano sumiu (e ai o rotulo de mes perdeu o ano em alguma superficie).
+    """
     sitios = _sitios_do_ano()
     assert len(sitios) == SITIOS_DO_ANO, (
         f"os sitios que gravam o ano mudaram: medido {len(sitios)}, declarado {SITIOS_DO_ANO}.\n"
         + "".join(f"  {arquivo_}:{linha}  {expressao}\n" for arquivo_, linha, expressao in sitios)
     )
-    sem_milhar = [s for s in sitios if "milhar=False" in s[2]]
-    assert len(sem_milhar) == SITIOS_DO_ANO, (
-        f"so {len(sem_milhar)} dos {len(sitios)} sitios do ano gravam `milhar=False`; a contradicao "
-        "mudou de forma e esta guarda precisa ser remedida"
+    fora = [s for s in sitios if "milhar=formato.NUNCA" not in s[2]]
+    assert not fora, (
+        "sitio(s) que escrevem ano SEM passar pelo terceiro estado:\n"
+        + "".join(f"  {arquivo_}:{linha}  {expressao}\n" for arquivo_, linha, expressao in fora)
+        + "`milhar=False` diz 'este sitio nao agrupa' e deixa a convencao do idioma ter a ultima "
+          "palavra; `en-US` agrupa sempre, e o ano sairia `Jan/2,025`. Use `formato.NUNCA`."
     )
-
-    # 3. A GUARDA DE CHEGADA. Enquanto o catalogo nao existe, nada disso alcanca documento nenhum.
-    assert IDIOMA_QUE_FALTA not in mensagens.CATALOGOS, (
-        f"o catalogo `{IDIOMA_QUE_FALTA}` entrou em `CATALOGOS` e esta guarda acendeu. DECIDA AGORA: "
-        "o ano NAO agrupa, mesmo com a convencao do idioma agrupando. Os tres sitios gravam "
-        "`numero(int(ano), 0, milhar=False)` com a razao escrita no proprio sitio (`2.024` nao e ano "
-        "em lingua nenhuma), e `Convencao.agrupa_sempre` anula isso em `en-US`, entregando `2,024`. "
-        "Nenhuma testemunha de documento ve: o pseudo-idioma declara `agrupa_sempre=False`. Conserte o "
-        "ANO, nao a convencao."
-    )
-    assert not arquivo.exists(), (
-        f"o arquivo `catalogo/{IDIOMA_QUE_FALTA}.json` existe e esta guarda acendeu. Mesma decisao da "
-        "assercao acima: o ano nao agrupa, e o conserto e no ano."
-    )
-    # O PISO DE CEGUEIRA QUE ESTAVA AQUI SAIU, por ser INALCANCAVEL -- achado da rodada 2 da auditoria.
-    #
-    # Ele afirmava que o catalogo do portugues tem de existir, "senao a ausencia do `en-US` seria a
-    # ausencia de tudo". A afirmacao esta certa e a assercao nunca podia disparar: medido numa copia
-    # descartavel fora do repositorio, sem `catalogo/pt-BR.json` o PRODUTO nem importa --
-    # `report.py` monta `DEFAULT_THEME` no corpo do modulo chamando `t("resumo.tema.titulo")`, e
-    # `mensagens.t` cai em `CATALOGOS[IDIOMA_PADRAO]`, que estoura `KeyError`. `import
-    # safe_analytics.report` sozinho ja estoura; a suite inteira para na COLETA, com 42 modulos de teste
-    # em erro, antes de qualquer assercao rodar.
-    #
-    # Entao a protecao real nao e uma assercao -- e a propria importacao, e ela vem ANTES. Afirmacao que
-    # nao pode disparar e pior que ausencia, porque parece cobertura: quem lesse o piso acreditaria que
-    # a pasta vazia esta vigiada por este caso, quando quem a vigia e o fato de nada carregar sem ela.
-    # Por isso aqui fica o que protege, dito e medido, e nao uma assercao de enfeite.
+    # E NENHUM DELES ESCREVE O LITERAL CRU em vez da constante: passar por fora da porta funciona (o
+    # produto aceita o texto) e tira o sitio do inventario por sentido, que e como um sitio some sem
+    # nada ficar vermelho.
+    cru = [s for s in sitios if 'milhar="nunca"' in s[2] or "milhar='nunca'" in s[2]]
+    assert not cru, f"sitio(s) do ano escrevendo o literal em vez de `formato.NUNCA`: {cru}"
 
 
 # ================================================================================================
