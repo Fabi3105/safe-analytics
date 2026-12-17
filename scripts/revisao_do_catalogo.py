@@ -206,15 +206,38 @@ CARIMBOS_EN = {"num_carimbo": "2026-12-31 23:45:07", "num_momento": "12/31/2026 
 # `cod_*` sem ramo é código cru que a mensagem imprime como texto.
 EXEMPLOS_DE_CODIGO = {"cod_hash": "3f2a9c1b", "cod_acao": "Mascarar"}
 
+# O MESMO NOME DE ARGUMENTO SIGNIFICA COISAS DIFERENTES EM CHAVES DIFERENTES, e isso é medida e não
+# suposição: `num_minimo` é o limite inferior do intervalo de confiança em `negocio.correlacao.margem`
+# (−0,95) e é o MÍNIMO DE REGISTROS DE UM GRUPO em `resumo.grupos_pequenos.aviso` e em `sigilo.nota`.
+# Com um valor só, a página mostrava "fewer than -0.95 records" ao dono -- frase sem sentido que
+# distrai de exatamente o que ele foi chamado para conferir.
+#
+# A sobrescrita é POR CHAVE E POR NOME, e vale para as duas colunas de exemplo. Ela não some com o
+# problema geral (nome de argumento que significa duas coisas), que é do produto e não desta página;
+# ela só impede que a página invente frase absurda onde o significado é conhecido.
+EXEMPLOS_POR_CHAVE = {
+    ("resumo.grupos_pequenos.aviso", "num_minimo"): (10.0, 0),
+    ("sigilo.nota", "num_minimo"): (10.0, 0),
+    ("nivel.o_que.robustez", "num_minimo"): (30.0, 0),
+    ("painel.nivel.ranking.titulo", "num_minimo"): (30.0, 0),
+    ("negocio.regiao_atraso.limite", "num_minimo"): (30.0, 0),
+    # O NÚMERO MOSTRADO TEM DE CONCORDAR COM O RAMO. Nestas duas chaves, quem escolhe o ramo é
+    # `n_total` e quem aparece na frase é outro argumento: com um valor fixo, a linha do ramo `one`
+    # saía "3 group has" e "12 row", e o dono leria uma frase que o produto nunca imprime. O valor
+    # é dado por ramo, e a página escolhe junto com o ramo.
+    ("resumo.grupos_pequenos.aviso", "num_quantidade"): {"one": (1.0, 0), "other": (3.0, 0)},
+    ("sigilo.nota", "num_total"): {"one": (1.0, 0), "other": (12.0, 0)},
+}
 
-def _argumentos(nos: list, idioma: str, ramos: dict) -> dict:
+
+def _argumentos(nos: list, idioma: str, ramos: dict, chave: str = "") -> dict:
     """Os argumentos de exemplo desta mensagem, no idioma pedido e com os ramos escolhidos."""
     args: dict = {}
 
     def andar(lista: list) -> None:
         for no in lista:
             if isinstance(no, mensagens._Argumento):
-                args[no.nome] = _valor_de_exemplo(no.nome, idioma)
+                args[no.nome] = _valor_de_exemplo(no.nome, idioma, chave, ramos)
             elif isinstance(no, mensagens._Contagem):
                 args[no.nome] = 1 if ramos.get(no.nome) == "one" else 2
             elif isinstance(no, mensagens._Plural):
@@ -229,7 +252,14 @@ def _argumentos(nos: list, idioma: str, ramos: dict) -> dict:
     return args
 
 
-def _valor_de_exemplo(nome: str, idioma: str):
+def _valor_de_exemplo(nome: str, idioma: str, chave: str = "", ramos: dict | None = None):
+    if (chave, nome) in EXEMPLOS_POR_CHAVE:
+        escolhido = EXEMPLOS_POR_CHAVE[(chave, nome)]
+        if isinstance(escolhido, dict):
+            ramo = "one" if "one" in (ramos or {}).values() else "other"
+            escolhido = escolhido[ramo]
+        valor, casas = escolhido
+        return formato.numero(valor, casas, idioma=idioma)
     if nome in CARIMBOS:
         return (CARIMBOS_EN if idioma == INGLES else CARIMBOS)[nome]
     if nome in VALORES_DE_NUMERO:
@@ -297,9 +327,9 @@ def linhas_da_tabela(pt: dict, en: dict) -> list[dict]:
         nos_en = mensagens.analisar(en[chave])
         for ramos in combinacoes_de_ramo(nos_pt):
             try:
-                exemplo_pt = mensagens._render(nos_pt, _argumentos(nos_pt, "pt-BR", ramos),
+                exemplo_pt = mensagens._render(nos_pt, _argumentos(nos_pt, "pt-BR", ramos, chave),
                                                "pt-BR", chave)
-                exemplo_en = mensagens._render(nos_en, _argumentos(nos_en, INGLES, ramos),
+                exemplo_en = mensagens._render(nos_en, _argumentos(nos_en, INGLES, ramos, chave),
                                                INGLES, chave)
             except Exception as erro:  # noqa: BLE001
                 exemplo_pt = exemplo_en = f"[nao foi possivel interpolar: {erro}]"
