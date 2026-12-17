@@ -49,6 +49,7 @@ import pytest
 # Um par nome="valor" dentro de uma tag, nas duas formas de aspa.
 _PAR_DE_ATRIBUTO = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
+from safe_analytics import mensagens
 from safe_analytics.rotulos_auditoria import RELEVANCIA, REPRODUCAO, ROTULOS, SEVERIDADE, SITUACAO
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -214,13 +215,14 @@ FURO_DECLARADO = (
      "exige que ele contenha todos os 23 rotulos e que nao ganhe funcao, classe nem desvio.",
      "nao sai: o mapa continua sendo a tabela de IDENTIDADE, e as guardas de premissa do passo 4 "
      "dependem dela; o que o passo 6 moveu foi o TEXTO, para o catalogo"),
-    ("src/safe_analytics/catalogo/*.json", 1,
+    ("src/safe_analytics/catalogo/*.json", 2,
      "o CATALOGO DE MENSAGENS: desde o passo 6 ele e a casa do TEXTO de exibicao, e varre-lo procurando "
      "rotulo reprovaria por definicao, como no mapa. A exclusao tem a mesma guarda propria, que exige "
      "que ele contenha os 23 rotulos, que continue sendo JSON valido e que o mapa e ele concordem -- "
      "esta ultima cobrada nos DOIS SENTIDOS em tests/test_catalogo_do_resumo.py.",
-     "passo 7: quando `en-US` entrar, a casa continua sendo esta e a guarda da igualdade passa a "
-     "valer por idioma"),
+     "CONDICAO CUMPRIDA NA PR C: `en-US.json` entrou, a casa continuou sendo esta, e a guarda passou "
+     "a valer por idioma -- o TEXTO portugues cobrado no catalogo portugues e a CHAVE cobrada em "
+     "todos. Sai quando o texto de exibicao deixar de morar em catalogo, que nao esta previsto."),
 )
 
 # Os sufixos que a varredura LE, e a linguagem de cada um. Achado da busca adversarial: com a lista
@@ -259,8 +261,19 @@ MAPA = "src/safe_analytics/rotulos_auditoria.py"
 #
 # E ele continua sendo SO DADO, como o mapa: `test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele`
 # cobra que nenhum dos dois ganhe logica.
-CATALOGO = "src/safe_analytics/catalogo/pt-BR.json"
-FORA_DA_VARREDURA_DE_ROTULO = (MAPA, CATALOGO)
+# OS CATALOGOS, DERIVADOS DA PASTA E NAO ESCRITOS A MAO, e isso e conserto de um defeito que a
+# chegada do `en-US` expos. Ate a PR C esta linha era `CATALOGO = ".../pt-BR.json"`, um nome so: no
+# dia em que o segundo catalogo entrou na arvore, ele ficou FORA da exclusao e, com isso, dentro da
+# varredura -- e a varredura procura rotulo entre aspas, que e exatamente o que um catalogo de texto
+# contem por definicao. Quem pegou foi o caso de canario por sufixo, que acusou `.json` sem canario
+# nomeando o arquivo novo; nenhuma lista a mao teria avisado.
+#
+# A pasta e a mesma que o produto le (`mensagens.PASTA_DOS_CATALOGOS`), entao catalogo de idioma novo
+# entra na exclusao sozinho, e a guarda abaixo passa a cobra-lo tambem.
+CATALOGOS = tuple(sorted(
+    str(arquivo.relative_to(RAIZ)).replace("\\", "/")
+    for arquivo in mensagens.PASTA_DOS_CATALOGOS.glob("*.json")))
+FORA_DA_VARREDURA_DE_ROTULO = (MAPA, *CATALOGOS)
 
 # Canarios: literais que a varredura TEM DE achar de verdade nos arquivos de verdade.
 #
@@ -984,9 +997,33 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
     fonte = (RAIZ / MAPA).read_text(encoding="utf-8")
     fora = sorted(rotulo for rotulo in ROTULOS if f'"{rotulo}"' not in fonte)
     assert not fora, f"rotulos que nao estao no mapa: {fora}"
-    do_catalogo = (RAIZ / CATALOGO).read_text(encoding="utf-8")
-    fora = sorted(rotulo for rotulo in ROTULOS if f'"{rotulo}"' not in do_catalogo)
-    assert not fora, f"rotulos que nao estao no catalogo: {fora}"
+    # A GUARDA PASSA A VALER POR IDIOMA, que e a condicao de saida que a PR B escreveu nesta mesma
+    # entrada -- e ela se parte em duas metades, porque as duas medem coisas diferentes:
+    #
+    #   - O TEXTO portugues dos rotulos esta no catalogo PORTUGUES, e so la. Cobrar o texto portugues
+    #     do `en-US.json` seria exigir que a traducao nao traduzisse, que e o avesso do que esta PR
+    #     faz; o ingles dos mesmos rotulos e cobrado contra `rotulos_auditoria.ENUMS` nos dois
+    #     sentidos em `tests/test_catalogo_do_resumo.py`, que e onde essa prova mora.
+    #   - A CHAVE esta em TODOS, e e ela que torna a exclusao honesta: catalogo excluido da varredura
+    #     precisa mesmo ser onde rotulo mora. Um `en-US.json` sem as chaves de rotulo estaria fora da
+    #     varredura sem ter o que esconder, e a exclusao viraria carta branca.
+    assert CATALOGOS, "nenhum catalogo na pasta: a exclusao ficaria sem sentido"
+    conteudo_dos_catalogos = {nome: (RAIZ / nome).read_text(encoding="utf-8") for nome in CATALOGOS}
+    do_padrao = f"{mensagens.PASTA_DOS_CATALOGOS.name}/{mensagens.IDIOMA_PADRAO}.json"
+    portugues = [nome for nome in CATALOGOS if nome.endswith(do_padrao)]
+    assert len(portugues) == 1, f"nao achei o catalogo padrao entre {CATALOGOS}"
+    fora = sorted(rotulo for rotulo in ROTULOS
+                  if f'"{rotulo}"' not in conteudo_dos_catalogos[portugues[0]])
+    assert not fora, f"rotulos que nao estao em {portugues[0]}: {fora}"
+    chaves_de_rotulo = sorted(
+        chave for chave in mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens
+        if chave.startswith("enum."))
+    assert chaves_de_rotulo, "nenhuma chave `enum.*` no catalogo: a cobranca abaixo nao mede nada"
+    for nome, conteudo in conteudo_dos_catalogos.items():
+        sem_chave = sorted(chave for chave in chaves_de_rotulo if f'"{chave}"' not in conteudo)
+        assert not sem_chave, (
+            f"{nome} nao tem {len(sem_chave)} chave(s) de rotulo ({sem_chave[:3]}...): ele esta "
+            "excluido da varredura sem ser onde rotulo mora")
 
     # A exclusao so e segura enquanto o arquivo excluido for DADO. Se ele ganhar logica, passa a
     # haver um lugar no produto onde decisao por rotulo nao e varrida por ninguem -- e o mapa viraria
@@ -1001,10 +1038,11 @@ def test_o_mapa_de_rotulos_fica_fora_da_varredura_e_so_ele():
     # O catalogo e JSON: ele nao TEM como ganhar logica, e e por isso que ele pode ficar de fora. O
     # que se confere nele e que ele continua sendo JSON -- um `.py` com o mesmo nome passaria a ser um
     # arquivo de produto nao varrido por ninguem.
-    assert CATALOGO.endswith(".json"), "o catalogo deixou de ser dado"
     import json as _json
 
-    _json.loads(do_catalogo)
+    for nome, conteudo in conteudo_dos_catalogos.items():
+        assert nome.endswith(".json"), f"{nome} deixou de ser dado"
+        _json.loads(conteudo)
 
 
 def _arquivos_por_sufixo() -> dict[str, list[str]]:
@@ -1253,9 +1291,9 @@ PARTICAO_MEDIDA = {
     # ingles, commit 1), scripts/revisao_do_catalogo.py (a pagina que o dono abre para revisar o
     # catalogo ingles frase a frase) e tests/test_revisao_do_catalogo.py (a guarda dessa pagina). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da
     # enumeracao derivada que o caso compara, refeita sobre esta arvore.
-    "universo": 222,   # git ls-files, tudo que esta versionado
+    "universo": 223,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 138,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 139,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos

@@ -1302,12 +1302,90 @@ def test_os_idiomas_disponiveis_sao_derivados_dos_arquivos():
     vazio para a superficie do resumo. Os dois sao decisao, nao acidente.
     """
     arquivos = sorted(p.stem for p in mensagens.PASTA_DOS_CATALOGOS.glob("*.json"))
-    assert arquivos == ["pt-BR"], f"catalogos em disco: {arquivos}"
-    assert mensagens.IDIOMAS_DISPONIVEIS == ("pt-BR",)
+    assert arquivos == ["en-US", "pt-BR"], f"catalogos em disco: {arquivos}"
+    # O VALOR NAO ESTA ESCRITO AQUI, e essa e a diferenca entre derivar e declarar: o que o caso
+    # afirma e que `IDIOMAS_DISPONIVEIS` E O CONJUNTO DOS ARQUIVOS SEM PENDENCIA, calculado na hora.
+    # Escrever a tupla faria o caso concordar com uma lista, e lista envelhece calada.
+    sem_pendencia = tuple(sorted(
+        idioma for idioma, catalogo in mensagens.CATALOGOS.items()
+        if not catalogo.pendentes.get(mensagens.SUPERFICIE_DO_RESUMO, ["nao declarado"])))
+    assert mensagens.IDIOMAS_DISPONIVEIS == sem_pendencia, (
+        f"disponiveis {mensagens.IDIOMAS_DISPONIVEIS}, derivado dos arquivos {sem_pendencia}")
+    assert tuple(arquivos) == mensagens.IDIOMAS_DISPONIVEIS, (
+        "ha catalogo em disco que NAO esta disponivel; hoje os dois conjuntos coincidem, e se um dia "
+        "divergirem e porque algum `pendentes.resumo` deixou de estar vazio -- decisao, nao acidente")
     assert CATALOGO.pendentes[mensagens.SUPERFICIE_DO_RESUMO] == []
     # Um catalogo com pendencia na superficie do resumo NAO entra. A cena e sintetica.
     with_pendencia = mensagens.Catalogo("xx-XX", {}, {"resumo": ["negocio.tendencia.titulo"]})
     assert not (not with_pendencia.pendentes.get(mensagens.SUPERFICIE_DO_RESUMO, ["nao declarado"]))
+
+
+def test_o_catalogo_em_ingles_foi_aprovado_na_forma_em_que_esta():
+    """(n) DO ACEITE: o dono aprovou, e o que esta preso e A FORMA EXATA que ele aprovou.
+
+    O ATO E DO DONO, O REGISTRO E DO CONSTRUTOR. Ele leu as 438 linhas da pagina de revisao -- 397
+    chaves, uma linha por ramo de `plural` e de `select` -- e aprovou com ZERO frase alterada. O que
+    este caso exige sao as duas metades, porque uma sozinha nao vale:
+
+      - `estado == "aprovado"`: enquanto a revisao corre o estado e `em_revisao` e ESTE CASO FICA
+        VERMELHO, e e por isso que a PR nasceu em rascunho e nao tinha como mesclar antes da leitura;
+      - o DIGESTO igual ao recalculado: "aprovado" sozinho seria uma palavra. O digesto diz QUE TEXTO
+        foi aprovado, e e ele que responde a condicao que o dono pos por escrito -- "conforme o uso
+        podemos voltar e alterar algo se necessario". Qualquer edicao posterior numa frase muda o
+        digesto, este caso fica vermelho e a revisao REABRE SOZINHA. Ninguem precisa lembrar de
+        reabri-la, e nao da para corrigir uma virgula depois do OK sem que apareca.
+
+    POR QUE SO O INGLES TEM CARIMBO, declarado: `pt-BR` nasceu com o produto e nao e traducao -- nao
+    ha o que um revisor aprovar nele. O caso cobra carimbo de todo catalogo que NAO seja o padrao, e
+    assim um idioma novo entra cobrado sozinho, sem ninguem precisar lembrar de acrescenta-lo aqui.
+
+    Motivo esperado, se falhar: uma frase do `en-US.json` foi editada depois do carimbo (e ai a
+    revisao reabriu, que e o comportamento certo), ou o estado voltou para `em_revisao`.
+    """
+    import datetime
+
+    traduzidos = sorted(set(mensagens.CATALOGOS) - {mensagens.IDIOMA_PADRAO})
+    assert traduzidos == [INGLES], f"catalogos traduzidos: {traduzidos}"
+    for idioma in traduzidos:
+        catalogo = mensagens.CATALOGOS[idioma]
+        revisao = catalogo.revisao
+        assert revisao, f"{idioma}: catalogo traduzido sem bloco de revisao"
+        assert revisao.get("estado") == mensagens.APROVADO, (
+            f"{idioma}: estado da revisao e {revisao.get('estado')!r}. Enquanto nao for "
+            f"{mensagens.APROVADO!r}, o idioma nao entrega documento a cliente nenhum.")
+        recalculado = mensagens.digesto_das_mensagens(catalogo.mensagens)
+        assert revisao.get("sha256_das_mensagens") == recalculado, (
+            f"{idioma}: o digesto gravado e {revisao.get('sha256_das_mensagens')!r} e o recalculado "
+            f"e {recalculado!r}. Alguma frase mudou DEPOIS do carimbo: a revisao reabriu, e o "
+            f"caminho e o dono aprovar a forma nova -- nao e regravar o digesto.")
+        datetime.date.fromisoformat(revisao["data"])
+    # E O PADRAO NAO TEM CARIMBO, de proposito: ele nao e traducao.
+    assert not mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].revisao
+
+
+def test_o_digesto_da_revisao_muda_quando_uma_frase_muda(monkeypatch):
+    """A NAO-VACUIDADE do caso acima: ele compara dois digestos e precisa provar que eles MEDEM.
+
+    A cena e sintetica -- uma frase editada em memoria -- e o que ela afirma e que o digesto muda e
+    que o caso de cima REPROVA. Sem ela, um digesto calculado sobre coisa nenhuma faria "aprovado na
+    forma em que esta" passar para sempre.
+
+    Motivo esperado, se falhar: a serializacao canonica parou de olhar o texto das mensagens.
+    """
+    catalogo = mensagens.CATALOGOS[INGLES]
+    antes = mensagens.digesto_das_mensagens(catalogo.mensagens)
+    alvo = "resumo.secao.resumo_executivo"
+    editado = {**catalogo.mensagens, alvo: catalogo.mensagens[alvo] + " "}
+    assert mensagens.digesto_das_mensagens(editado) != antes, (
+        "editar uma frase nao mudou o digesto; com isso, o carimbo nao prende forma nenhuma")
+    # E A ORDEM DE INSERCAO NAO ENTRA no digesto, porque a serializacao e canonica: o mesmo texto em
+    # outra ordem tem de dar o MESMO digesto, senao o carimbo reabriria a revisao por ruido.
+    ao_contrario = {chave: catalogo.mensagens[chave] for chave in reversed(list(catalogo.mensagens))}
+    assert mensagens.digesto_das_mensagens(ao_contrario) == antes
+    # E a cena REPRODUZ a reprovacao do caso de cima, em vez de so afirmar o digesto.
+    monkeypatch.setitem(mensagens.CATALOGOS, INGLES, catalogo._replace(mensagens=editado))
+    with pytest.raises(AssertionError, match="DEPOIS do carimbo"):
+        test_o_catalogo_em_ingles_foi_aprovado_na_forma_em_que_esta()
 
 
 def test_idioma_desconhecido_na_criacao_estoura_em_vez_de_cair_no_padrao():
@@ -1315,9 +1393,16 @@ def test_idioma_desconhecido_na_criacao_estoura_em_vez_de_cair_no_padrao():
     assert mensagens.idioma_aceito(None) == "pt-BR"
     assert mensagens.idioma_aceito("") == "pt-BR"
     assert mensagens.idioma_aceito("pt-BR") == "pt-BR"
-    for ruim in ("en-US", "de-DE", "xx", 7, []):
+    # `en-US` SAIU DA LISTA DE RECUSADOS nesta PR, e a troca de lado e o aceite (a) do plano: ele
+    # entrou porque o catalogo dele ficou completo, e nao porque alguem o escreveu em algum lugar.
+    assert mensagens.idioma_aceito(INGLES) == INGLES
+    for ruim in ("de-DE", "xx", "pt-PT", 7, []):
         with pytest.raises(ValueError, match="indispon"):
             mensagens.idioma_aceito(ruim)
+    # E A RECUSA CONTINUA MEDINDO: todo idioma disponivel e aceito, e nenhum recusado esta entre eles.
+    for disponivel in mensagens.IDIOMAS_DISPONIVEIS:
+        assert mensagens.idioma_aceito(disponivel) == disponivel
+    assert "de-DE" not in mensagens.IDIOMAS_DISPONIVEIS
 
 
 # ================================================================================================

@@ -716,12 +716,12 @@ PARTICAO_MEDIDA = {
     # ano num pseudo-idioma que agrupa sempre. Os DOIS da PR C sao
     # `tests/test_vazamento_de_portugues.py` (o anti-vazamento de portugues no ingles, commit 1) e
     # `scripts/revisao_do_catalogo.py` (a pagina que o dono abre para revisar o catalogo ingles frase
-    # a frase) e `tests/test_revisao_do_catalogo.py` (a guarda de que a pagina mostra a frase que o
-    # produto imprime). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da enumeracao derivada
+    # a frase), `tests/test_revisao_do_catalogo.py` (a guarda de que a pagina mostra a frase que o
+    # produto imprime) e `src/safe_analytics/catalogo/en-US.json` (o catalogo aprovado pelo dono). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da enumeracao derivada
     # que o caso compara, refeita sobre esta arvore.
-    "universo": 222,   # git ls-files, tudo que esta versionado
+    "universo": 223,   # git ls-files, tudo que esta versionado
     "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 140,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 141,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -780,11 +780,13 @@ FORA_DA_VARREDURA = (
     # `{x, number}` e `{x, date}`, com canario nos dois runtimes em tests/test_catalogo_do_resumo.py --,
     # e o unico numero que o catalogo escreve por conta propria e a contagem de um plural, que sai por
     # `formato.inteiro` em `mensagens._render` e esta no INVENTARIO acima, com contagem.
-    ("src/safe_analytics/catalogo/*.json", 1, "sim",
+    ("src/safe_analytics/catalogo/*.json", 2, "sim",
      "o catalogo de mensagens: DADO, e o `.json` nao e sufixo lido por esta varredura. Medido: ele nao "
      "carrega convencao de locale nenhuma, e nao poderia -- o parser rejeita formatacao embutida, e e "
      "esse o aceite (i) do passo 6.",
-     "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato"),
+     "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato. SAO DOIS desde a "
+     "PR C (`pt-BR` e `en-US`), e a medida vale para os dois: nenhum carrega convencao de locale, e o "
+     "parser continua rejeitando formatacao embutida nos dois."),
     ("tests/golden/*.txt", 30, "sim",
      "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "

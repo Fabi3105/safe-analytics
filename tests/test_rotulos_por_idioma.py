@@ -215,14 +215,32 @@ PORTUGUES_DA_AMOSTRA = {
     "vendedor_id": "Vendedor ID",
 }
 
-# O INGLES DA MESMA AMOSTRA, congelado do mesmo jeito. QUASE TUDO SAI EM PORTUGUES, e isso e a medida
-# central desta PR, nao um descuido: o texto catalogado (`rotulos.coluna.*`, `rotulos.palavra.*`, as
-# molduras) CAI no `pt-BR` porque `en-US.json` nao existe -- ele e da PR C --, e `mensagens.t` cai no
-# idioma padrao por desenho. O que a B produz SOZINHA e o caminho `_english`, que emite a CHAVE de
-# `ENGLISH` e nao consulta catalogo nenhum: nesta amostra, `status`.
+# O INGLES DA MESMA AMOSTRA, congelado do mesmo jeito. RECONGELADO NA PR C, e o motivo e o fim de uma
+# queda: ate a PR B este dicionario era DERIVADO do portugues com uma excecao (`status`), porque
+# `en-US.json` nao existia e `mensagens.t` caia no idioma padrao por desenho. A propria B escreveu a
+# condicao de saida disso. O catalogo ingles entrou, a queda acabou, e as seis colunas abaixo passaram
+# a sair do catalogo em vez de cair no portugues.
+#
+# AGORA ELE E LITERAL E NAO DERIVADO, e a troca importa: derivar do portugues faria a igualdade ser
+# dois caminhos de leitura do mesmo head, que e exatamente o que a regra 1 do mecanismo proibe. O lado
+# antigo tem de vir de FORA do produto, e e isto aqui.
+#
+# AS FORMAS MISTAS SAO MEDIDA E ESTAO DECLARADAS, nao descuido: `Nome municipality` e
+# `Average of Receita` saem meio em cada idioma porque `nome`, `receita` e `valor venda` sao TOKEN
+# PORTUGUES QUE NENHUMA TABELA CONHECE -- o furo (iii-b) que o roteiro declarou como risco 2 e que a B
+# registrou na gaveta "fora, com condicao de saida". O catalogo ingles traduz o que ele conhece
+# (`municipio` -> `municipality`, a moldura `Média de` -> `Average of`); o que ele nao conhece fica
+# como o cliente escreveu, porque nome de coluna do cliente nao se inventa.
 INGLES_DA_AMOSTRA = {
-    **{coluna: rotulo for coluna, rotulo in PORTUGUES_DA_AMOSTRA.items() if coluna != "status"},
+    **{coluna: rotulo for coluna, rotulo in PORTUGUES_DA_AMOSTRA.items()
+       if coluna not in ("status", "codigo_ibge", "id", "municipio", "nome_municipio", "regiao")},
+    # As seis que o catalogo ingles passou a alcancar. `status` ja era da B (caminho `_english`).
     "status": "Status",
+    "codigo_ibge": "Code ibge",
+    "id": "Code",
+    "municipio": "Municipality",
+    "nome_municipio": "Nome municipality",
+    "regiao": "Region",
 }
 
 # OS PLANTADOS, e cada grupo existe por uma medida. A amostra derivada das bases do golden NAO alcanca
@@ -271,28 +289,37 @@ PORTUGUES_DOS_PLANTADOS = {
     "store_city_id": "Cidade loja",
 }
 
-# O INGLES DOS MESMOS PLANTADOS, congelado. A leitura desta tabela e o inventario em forma de dado:
-# linha que repete o portugues e texto CATALOGADO caindo no padrao (PR C) ou item de gaveta NEUTRA
-# (sigla, token desconhecido); linha que muda e o caminho `_english`, que e o que a B produz sozinha.
+# O INGLES DOS MESMOS PLANTADOS, congelado. A leitura desta tabela e o inventario em forma de dado, e
+# ela MUDOU DE SENTIDO NA PR C: ate a B, linha que repetia o portugues era texto CATALOGADO caindo no
+# padrao, porque `en-US.json` nao existia. Agora o catalogo existe e essas linhas saem TRADUZIDAS --
+# as dez que mudaram estao agrupadas abaixo com o que cada uma prova. O que continua repetindo o
+# portugues e so a gaveta NEUTRA (sigla, token que nenhuma tabela conhece) e o que o catalogo nao
+# conhece, e ai a repeticao e a MEDIDA e nao mais uma espera.
 INGLES_DOS_PLANTADOS = {
-    # Molduras: catalogadas, caem no `pt-BR` ate a PR C. A CAIXA ja muda, porque caixa e GRAMATICA e
-    # mora em `GRAMATICAS` -- "Média de Receita", e nao "Média de receita".
-    "qtd_registros": "Quantidade de registros",
-    "receita_media": "Média de Receita",
-    "valor_venda_media": "Média de Valor venda",
+    # Molduras, agora de `rotulos.moldura.*` em ingles. A CAIXA ja mudava na B, porque caixa e
+    # GRAMATICA e mora em `GRAMATICAS`; o TEXTO da moldura e que passou a vir do catalogo ingles.
+    #
+    # AS TRES FORMAS MISTAS SAO O FURO (iii-b) DECLARADO, visivel: "Average of Receita",
+    # "Average of Valor venda" e "Average of UF" traduzem a MOLDURA e mantem o nome que o cliente deu
+    # a coluna. `receita`, `valor`, `venda` nao estao em tabela nenhuma, e nome de coluna do cliente
+    # nao se inventa -- e a mesma razao pela qual o nome da ANALISE tambem nao e traduzido.
+    "qtd_registros": "Number of records",
+    "receita_media": "Average of Receita",
+    "valor_venda_media": "Average of Valor venda",
     "produto_principal": "Produto",
-    "uf_media": "Média de UF",
-    "pib_media": "Média de PIB",
+    "uf_media": "Average of UF",
+    "pib_media": "Average of PIB",
     # `UPPER`: gaveta NEUTRA, identico nos dois idiomas.
     "cep": "CEP",
     "pib": "PIB",
     "m2": "M²",
-    # `rotulos.coluna.*`: catalogado, cai no `pt-BR` ate a PR C.
-    "area_m2": "Área (m²)",
-    "preco_m2": "Preço por m²",
-    "seller_state": "Estado do vendedor",
-    "customer_id": "Código do cliente no pedido",
-    "order_id": "Pedido",
+    # `rotulos.coluna.*`: catalogado, e agora em ingles. As duas entradas com `m²` dentro mantem o
+    # glifo WinAnsi, que e o que atravessa o extrator de texto do golden.
+    "area_m2": "Area (m²)",
+    "preco_m2": "Price per m²",
+    "seller_state": "Seller state",
+    "customer_id": "Customer code on the order",
+    "order_id": "Order",
     # `_english`: O QUE A B PRODUZ SOZINHA. A chave de `ENGLISH` sai, o valor nunca e lido, e nem
     # `MASCULINE` nem `FEMININE` sao consultadas -- nao ha `do`/`da` nenhum nestas dez linhas.
     "orders_total": "Orders total",
@@ -621,20 +648,45 @@ def test_em_ingles_nenhum_valor_de_english_aparece_em_rotulo(amostra_derivada):
     )
 
 
+# A UNICA ENTRADA DE `UPPER` QUE DEPENDE DO IDIOMA, e ela e medida e nao concessao.
+#
+# `id` SOZINHO NAO E RENDERIZADO COMO SIGLA. `_english` com `id` como unico token nao tem substantivo
+# para qualificar, e entao escreve a PALAVRA de `rotulos.moldura.codigo` -- "Código" em portugues,
+# "Code" em ingles. A regra "sigla nao se traduz" continua inteira: `id` nao sai em caixa alta em
+# idioma nenhum, porque nesse caminho ele nem chega a ser tratado como sigla.
+#
+# Ate a PR C isto nao aparecia, porque `t()` caia no portugues e os dois lados escreviam "Código".
+# A auditoria da B ja tinha nomeado esta mesma coluna como a testemunha de que montar o nome e ler o
+# texto sao duas coisas (veja o bloco de `COLUNAS_SEM_CATALOGO`); aqui ela aparece de novo, pelo
+# mesmo motivo, agora com efeito visivel.
+SIGLAS_QUE_DEPENDEM_DO_IDIOMA = {"id": ("Código", "Code")}
+
+
 def test_cada_sigla_de_upper_sai_igual_nos_dois_idiomas():
     """GAVETA NEUTRA DE `UPPER`: sigla nao se traduz, e as onze sao conferidas UMA A UMA.
 
-    Motivo esperado, se falhar: uma sigla passou a depender do idioma. O `m2` tem caso dentro deste:
-    ele e o unico que nao sai em caixa alta do proprio token, e o glifo `m²` e o que atravessa o
-    extrator de texto do golden.
+    A EXCECAO E `id`, DECLARADA EM `SIGLAS_QUE_DEPENDEM_DO_IDIOMA` com a medida ao lado: ele nao e
+    renderizado como sigla neste caminho, e sim como a palavra de `rotulos.moldura.codigo`.
+
+    Motivo esperado, se falhar: uma sigla passou a depender do idioma e nao esta declarada, ou `id`
+    parou de depender (e ai a declaracao e que esta sobrando). O `m2` tem caso dentro deste: ele e o
+    unico que nao sai em caixa alta do proprio token, e o glifo `m²` e o que atravessa o extrator de
+    texto do golden.
     """
     assert len(rotulos.UPPER) == 11, f"`UPPER` tem {len(rotulos.UPPER)} sigla(s) e o inventario diz 11"
     diferentes = {sigla: (rotulos.friendly_name(sigla),
                           rotulos.friendly_name(sigla, idioma=INGLES))
                   for sigla in sorted(rotulos.UPPER)
                   if rotulos.friendly_name(sigla) != rotulos.friendly_name(sigla, idioma=INGLES)}
-    assert not diferentes, f"sigla(s) que mudam de forma por idioma: {diferentes}"
+    assert diferentes == SIGLAS_QUE_DEPENDEM_DO_IDIOMA, (
+        f"sigla(s) que mudam de forma por idioma: {diferentes}, declarado "
+        f"{SIGLAS_QUE_DEPENDEM_DO_IDIOMA}"
+    )
+    # E AS OUTRAS DEZ SAO CONFERIDAS UMA A UMA pela igualdade acima: o conjunto declarado e pequeno e
+    # nomeado, entao sigla nova que passe a depender do idioma reprova aqui em vez de entrar calada.
+    assert len(rotulos.UPPER) - len(SIGLAS_QUE_DEPENDEM_DO_IDIOMA) == 10
     assert rotulos.friendly_name("m2") == "M²", "o glifo WinAnsi de `m2` mudou"
+    assert rotulos.friendly_name("m2", idioma=INGLES) == "M²"
 
 
 def test_as_quatorze_palavras_de_genero_nao_alteram_a_saida_em_ingles(monkeypatch):
@@ -861,19 +913,32 @@ def _colunas_sem_catalogo(colunas) -> set[str]:
     torna esta definicao uma MEDIDA e nao uma leitura do corpo das funcoes: rotulo que nao muda com o
     catalogo corrompido nao saiu do catalogo.
     """
-    corrompido = mensagens.Catalogo(
-        CATALOGO.idioma,
-        {chave: (f"{texto} CORROMPIDO" if chave.startswith(PREFIXO_DOS_ROTULOS) else texto)
-         for chave, texto in CATALOGO.mensagens.items()},
-        CATALOGO.pendentes,
-    )
+    # A CORRUPCAO TEM DE ALCANCAR O IDIOMA MEDIDO, E ISSO E CONSERTO DE UM DEFEITO DESTE INSTRUMENTO.
+    #
+    # Ate a PR C a cena corrompia SO o `pt-BR`, e funcionava por acidente: `en-US` nao tinha catalogo,
+    # `t()` caia no portugues, e corromper o portugues alcancava o rotulo ingles. No dia em que o
+    # `en-US.json` entrou na arvore a queda acabou, a corrupcao deixou de alcancar o que a cena mede, e
+    # TODA coluna passou a parecer independente de catalogo -- o conjunto saltou de 48 para 63 sem
+    # nada no produto ter mudado. Quem pegou foi o pino por igualdade de `COLUNAS_SEM_CATALOGO`; sem
+    # ele, a condicao de saida da gaveta teria ficado verde medindo coisa nenhuma.
+    #
+    # Agora a cena corrompe O IDIOMA MEDIDO **e** o padrao: os dois, porque `t()` pode cair de um para
+    # o outro, e "nao mudou" so significa "nao veio de catalogo" se nenhum dos dois caminhos restar.
+    def _corromper(catalogo):
+        return catalogo._replace(mensagens={
+            chave: (f"{texto} CORROMPIDO" if chave.startswith(PREFIXO_DOS_ROTULOS) else texto)
+            for chave, texto in catalogo.mensagens.items()})
+
+    alvos = {mensagens.IDIOMA_PADRAO, INGLES} & set(mensagens.CATALOGOS)
+    originais = {idioma: mensagens.CATALOGOS[idioma] for idioma in alvos}
     antes = {coluna: rotulos.friendly_name(coluna, idioma=INGLES) for coluna in colunas}
-    mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO] = corrompido
+    for idioma, catalogo in originais.items():
+        mensagens.CATALOGOS[idioma] = _corromper(catalogo)
     try:
         return {coluna for coluna in colunas
                 if rotulos.friendly_name(coluna, idioma=INGLES) == antes[coluna]}
     finally:
-        mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO] = CATALOGO
+        mensagens.CATALOGOS.update(originais)
 
 
 def test_a_regex_do_colapso_nao_casa_rotulo_ingles_que_esta_pr_produz(amostra_derivada):
@@ -945,15 +1010,24 @@ GRADE_DO_RAMO_DE_FONTES = (
     ("corte de prefixo: o apelido MAIS LONGO vence, e e por isso que a ordem e por tamanho",
      ["escola_nota", "cadastro_nome_municipio"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
      {"escola_nota": "Nota", "cadastro_nome_municipio": "Nome município"},
-     {"escola_nota": "Nota", "cadastro_nome_municipio": "Nome município"}),
+     # `Nome municipality` RECONGELADO na PR C: `municipio` esta em `rotulos.palavra.*` e o catalogo
+     # ingles o traduz; `nome` nao esta em tabela nenhuma e fica como o cliente escreveu. A forma
+     # mista e o furo (iii-b) declarado, e nao um defeito desta grade.
+     {"escola_nota": "Nota", "cadastro_nome_municipio": "Nome municipality"}),
     ("moldura de registros NA FORMA COM FONTE -- o ramo `sim` do `select`",
      ["escola_qtd_registros"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
      {"escola_qtd_registros": "Quantidade de registros de escola"},
-     {"escola_qtd_registros": "Quantidade de registros de Escola"}),
+     # RECONGELADO na PR C: a moldura vem do catalogo ingles. O apelido mantem a CAIXA porque
+     # `_tudo_minusculo` so age onde a gramatica tem `minuscula_no_meio`, que e o portugues -- e e por
+     # isso que o portugues escreve `escola` e o ingles `Escola`.
+     {"escola_qtd_registros": "Number of records from Escola"}),
     ("moldura de registros na forma SEM fonte -- o ramo `other`, o controle do de cima",
      ["qtd_registros"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
      {"qtd_registros": "Quantidade de registros"},
-     {"qtd_registros": "Quantidade de registros"}),
+     # RECONGELADO na PR C, e o par com a linha de cima e que da o sentido: `sim` escreve
+     # "Number of records from Escola" e `other` escreve "Number of records". Os dois ramos do
+     # `select` da moldura, em ingles, lado a lado.
+     {"qtd_registros": "Number of records"}),
     ("desempate `(fonte)` de labels_for -- o sitio que os goldens da sexta base ja imprimem",
      ["escola_nota", "saude_nota"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
      {"escola_nota": "Nota (escola)", "saude_nota": "Nota (saude)"},
@@ -973,7 +1047,10 @@ GRADE_DO_RAMO_DE_FONTES = (
     ("a moldura de media com o prefixo ja cortado, que e a forma que a sexta base imprime",
      ["escola_nota_media", "saude_gasto_media"], APELIDOS_DA_BASE_DE_CRUZAMENTO,
      {"escola_nota_media": "Média de nota", "saude_gasto_media": "Média de gasto"},
-     {"escola_nota_media": "Média de Nota", "saude_gasto_media": "Média de Gasto"}),
+     # RECONGELADO na PR C: a moldura `Média de` -> `Average of` vem do catalogo ingles, e `Nota` e
+     # `Gasto` ficam como o cliente nomeou a coluna -- o furo (iii-b) declarado, na forma que os
+     # goldens da sexta base de fato imprimem. A caixa ja era da B (`minuscula_no_meio`).
+     {"escola_nota_media": "Average of Nota", "saude_gasto_media": "Average of Gasto"}),
 )
 
 # Os quatro sitios, nomeados, e o trecho do titulo do caso que cobre cada um. Sitio sem caso reprova.

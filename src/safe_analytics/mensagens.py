@@ -45,6 +45,7 @@ os vetores que TEM de falhar o parse. Gramatica "igual" conferida a olho nao e g
 
 from __future__ import annotations
 
+import hashlib
 import json
 import operator
 import re
@@ -67,11 +68,46 @@ CAMPO_DO_IDIOMA = "idioma"
 
 
 class Catalogo(NamedTuple):
-    """Um catalogo lido do disco: as mensagens e o que ainda falta, por superficie."""
+    """Um catalogo lido do disco: as mensagens, o que ainda falta e o carimbo da revisao humana."""
 
     idioma: str
     mensagens: dict[str, str]
     pendentes: dict[str, list[str]]
+    # O CARIMBO DA REVISAO HUMANA, e ele e VAZIO para quem nao precisa de uma. O `pt-BR` nasceu com o
+    # produto e nao e traducao: nao ha o que um revisor aprovar nele. O `en-US` e traducao, e o dono
+    # leu frase a frase antes de ela virar entregavel -- veja `CHAVE_DA_REVISAO`.
+    revisao: dict = {}
+
+
+# ------------------------------------------------------------------------------------------------
+# O CARIMBO DA REVISAO HUMANA, e por que ele e um DIGESTO e nao um "sim".
+#
+# A traducao do resumo executivo nao pode ser aceita por "parece certo": frase certa de gramatica e
+# torta de estatistica passa em todo teste que este repositorio tem. Entao o dono le frase a frase, e
+# o que fica registrado nao e a aprovacao -- e A FORMA EXATA que ele aprovou, por `sha256` do bloco de
+# mensagens serializado canonicamente.
+#
+# E ISSO E O QUE RESPONDE A CONDICAO QUE ELE POS ("conforme o uso podemos voltar e alterar algo se
+# necessario"): qualquer edicao posterior numa frase muda o digesto, o caso de aprovacao fica VERMELHO
+# e a revisao REABRE sozinha. Ninguem precisa lembrar de reabrir; nao da para "corrigir uma virgula
+# depois do OK" sem que apareca.
+#
+# A SERIALIZACAO E CANONICA e mora AQUI, e nao no teste nem no construtor: duas definicoes de
+# "canonico" divergiriam em silencio e o digesto deixaria de significar o que promete. Chaves
+# ordenadas, sem espaco, sem escapar nao-ASCII -- as tres escolhas importam, porque qualquer uma
+# delas mudada muda o digesto de um catalogo que nao mudou de texto.
+# ------------------------------------------------------------------------------------------------
+
+CHAVE_DA_REVISAO = "revisao"
+APROVADO = "aprovado"
+EM_REVISAO = "em_revisao"
+
+
+def digesto_das_mensagens(mensagens_do_catalogo: dict[str, str]) -> str:
+    """O `sha256` do bloco de mensagens, serializado canonicamente. A FONTE UNICA da forma."""
+    canonico = json.dumps(mensagens_do_catalogo, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"))
+    return hashlib.sha256(canonico.encode("utf-8")).hexdigest()
 
 
 def _carregar() -> dict[str, Catalogo]:
@@ -82,7 +118,8 @@ def _carregar() -> dict[str, Catalogo]:
         idioma = dados["idioma"]
         if idioma != arquivo.stem:
             raise ValueError(f"Catálogo {arquivo.name} declara o idioma {idioma!r}.")
-        achados[idioma] = Catalogo(idioma, dict(dados["mensagens"]), dict(dados["pendentes"]))
+        achados[idioma] = Catalogo(idioma, dict(dados["mensagens"]), dict(dados["pendentes"]),
+                                   dict(dados.get(CHAVE_DA_REVISAO) or {}))
     return achados
 
 
