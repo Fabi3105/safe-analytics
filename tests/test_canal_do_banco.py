@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import ast
 import datetime as dt
+import importlib
 import inspect
 import ipaddress
 import re
@@ -55,7 +56,9 @@ from pathlib import Path
 
 import pytest
 
-from safe_analytics.databases import (CAMPOS_DE_CONEXAO, CAMPOS_SECRETOS, CANAL, CANAL_CLARO,
+from safe_analytics import databases
+from safe_analytics.databases import (PosturaIndisponivel, _frase_de_postura_indisponivel,
+                                      CAMPOS_DE_CONEXAO, CAMPOS_SECRETOS, CANAL, CANAL_CLARO,
                                       CANAL_NAO_SE_APLICA, CANAL_SEM_VERIFICAR, CANAL_VERIFICADO,
                                       DATABASES, POSTURA_PADRAO, POSTURAS, ROTULO_DE_POSTURA,
                                       AVISO_DE_POSTURA, DatabaseConfig, argumentos_de_conexao,
@@ -580,8 +583,19 @@ def test_firebird_nao_tem_tls_nenhum_e_o_produto_escreve_a_cifra_de_linha():
     """
     import firebirdsql
     pasta = Path(firebirdsql.__file__).resolve().parent
-    arquivos = sorted(pasta.glob("*.py"))
+    # RECURSIVO, e isso e conserto medido: esta varredura dizia "o pacote inteiro" e lia so a RAIZ
+    # (`glob`), deixando de fora o subpacote de assincronia. A auditoria varreu recursivo e achou
+    # limpo, entao nao havia defeito de comportamento -- havia DECLARACAO ACIMA DA MEDIDA, que e a
+    # classe mais repetida desta serie. Entre encolher a frase e alargar a varredura, alarguei a
+    # varredura: a frase e a que o produto precisa que seja verdade.
+    arquivos = sorted(pasta.rglob("*.py"))
     assert len(arquivos) >= 5, f"nao achei o fonte do `firebirdsql` para varrer: {len(arquivos)} arquivos"
+    # E a varredura TEM de alcancar mais que a raiz: subpacote que nasca depois nao pode ficar fora
+    # sem ninguem notar. Medido neste ambiente: o pacote tem subpasta com fonte dentro.
+    assert any(arquivo.parent != pasta for arquivo in arquivos), (
+        "a varredura do `firebirdsql` nao alcancou nenhum subpacote; ou o pacote ficou plano, e ai "
+        "esta afirmacao envelheceu, ou a varredura voltou a ler so a raiz"
+    )
     com_ssl = [a.name for a in arquivos if re.search(r"^\s*import ssl\b|^\s*from ssl import", a.read_text(encoding="utf-8", errors="replace"), re.M)]
     assert not com_ssl, (
         f"o `firebirdsql` passou a importar o modulo `ssl` ({com_ssl}): ele pode ter ganhado TLS, e a "
@@ -778,14 +792,25 @@ def test_a_flag_antiga_de_tls_nao_sobrevive_em_lugar_nenhum():
     # qualquer linha SEM a marca, aqui ou em qualquer outro arquivo, continua reprovando. Permitido
     # largo demais e falha aberta, que e pior que guarda ausente.
     #
-    # SAO TRES, e cada uma carrega a forma morta por um motivo diferente: a definicao do padrao (ele
-    # casa consigo mesmo), o controle positivo (que precisa conter o que mede) e a lista de entradas
+    # SAO CINCO, e cada uma carrega a forma morta por um motivo diferente: a definicao do padrao (ele
+    # casa consigo mesmo), o controle positivo (que precisa conter o que mede), a lista de entradas
     # invalidas de `normalizar_postura` (em que a palavra antiga e justamente o que tem de ser
-    # recusado). A contagem exata e o que impede a marca de virar quatro sem ninguem notar.
+    # recusado) e as DUAS cenas da configuracao gravada na forma anterior, que precisam alimentar o
+    # produto com a chave morta para provar que ele a DESCARTA em vez de honra-la. A contagem exata e
+    # o que impede a marca de virar seis sem ninguem notar.
+    #
+    # As duas ultimas entraram NESTA RODADA, e entraram PELA GUARDA: o caso da forma anterior nasceu
+    # alimentando o produto com a chave morta sem marca nenhuma, e esta guarda o reprovou -- com razao.
+    # A marca e a saida honesta; montar a chave por concatenacao, para a guarda nao enxerga-la, seria
+    # dobrar a guarda em vez de usa-la, e a guarda esta certa.
+    #
+    # E a guarda cobrou DUAS vezes: a primeira versao deste proprio comentario citava a forma viva como
+    # exemplo, sem marca, e reprovou tambem. Por isso aqui se fala da "chave morta" e nunca se a
+    # escreve -- comentario que exemplifica o proibido e mais uma ocorrencia do proibido.
     MARCA = "# flag-morta-de-proposito"
     marcadas = {numero for numero, linha in enumerate(ESTE_ARQUIVO.read_text(encoding="utf-8").splitlines(), 1)
                 if linha.rstrip().endswith(MARCA)}
-    assert len(marcadas) == 3, f"esperava TRES linhas marcadas neste arquivo e achei {len(marcadas)}: {sorted(marcadas)}"
+    assert len(marcadas) == 5, f"esperava CINCO linhas marcadas neste arquivo e achei {len(marcadas)}: {sorted(marcadas)}"
     permitido = {(ESTE_ARQUIVO.relative_to(RAIZ).as_posix(), numero) for numero in marcadas}
     achados = []
     for arquivo in versionados:
@@ -984,3 +1009,427 @@ def test_a_traducao_de_nomes_concorda_com_a_do_outro_arquivo():
     assert _NOME_NO_SECURITY_MD == ast.literal_eval(atribuicao.value)
     assert set(_NOME_NO_SECURITY_MD.values()) == set(DATABASES)
 
+
+# ------------------------------------------------------------------------------------------------
+# O REPASSE AO DRIVER: a postura calculada CHEGA ao connect de cada driver de rede
+#
+# POR QUE ESTA SECAO EXISTE, e e achado de auditoria sobre a propria prova desta PR. Ate `7b3cbe6` os
+# casos acima exercitavam `argumentos_de_conexao` e NUNCA chamavam `databases.connect`. MEDIDO, e
+# remedido nesta rodada restaurando a prova daquele commit em vez de herdar o numero: largar o
+# `**canal` de qualquer um dos cinco `connect` de rede deixava os 37 casos VERDES -- as cinco mutacoes
+# uma a uma, 37 passed cada, e as cinco juntas, 37 passed.
+#
+# O ALCANCE, dito com precisao, porque e aqui que a frase facil mente: `databases.connect` nao estava
+# sem chamador nenhum na suite -- `tests/test_plataforma.py` chega nele por `list_tables` e
+# `open_database`. So que SEMPRE com `tipo="sqlite"`, e o ramo de sqlite e justamente um dos que NAO
+# recebem `**canal`. Entao o que faltava nao era chamada de `connect`: era chamada de um `connect` DE
+# REDE, e dessas nao havia nenhuma. (`scripts/test_bancos.py` tambem importa de `databases`, e nao
+# entra na conta: `testpaths` e `tests`, entao a suite nao o coleta.)
+#
+# Instrumento que nao alcanca o que diz medir, no exato ponto que importa: o produto CALCULA a postura
+# certa (provado la em cima) e nada provava que ela CHEGA ao driver. Repasse que cai devolve o driver
+# ao padrao DELE, que e o defeito que esta PR conserta -- canal criptografado e nao autenticado --,
+# agora com os casos verdes e o dossie dizendo "verificado".
+#
+# COMO ESTA SECAO MEDE, e por que nao e a conta de novo: ela intercepta o `connect` DO DRIVER, manda
+# `databases.connect` rodar, e compara o que CHEGOU ao driver com o que `argumentos_de_conexao`
+# PROMETE -- os dois lados passam pela mesma canonicalizacao, entao divergencia entre eles reprova.
+# A conta nao e reimplementada em lugar nenhum daqui: se ela mudar, os dois lados mudam juntos e o
+# caso continua afirmando a IGUALDADE, que e a propriedade que interessa.
+# ------------------------------------------------------------------------------------------------
+def _config_de_teste(tipo: str, postura: str, pasta) -> DatabaseConfig:
+    """Uma configuracao sintetica do tipo pedido. Endereco de teste, nunca de maquina."""
+    return DatabaseConfig(tipo=tipo, host="127.0.0.1", banco="b", usuario="u", canal=postura,
+                          caminho=str(pasta / "base"), odbc="x")
+
+
+def _conexao_falsa():
+    """Conexao de mentira que aguenta o que `connect` faz depois de chamar o driver.
+
+    O produto executa a sessao de leitura logo apos conectar (`SET SESSION ...`), e em MySQL ele usa
+    o cursor como gerenciador de contexto. Sem isto, o caso morreria no lugar errado -- depois do
+    ponto que ele quer medir -- e a mensagem nao falaria do canal.
+    """
+    class _Cursor:
+        def __init__(self):
+            self.executado = []
+
+        def execute(self, sql, *resto):
+            self.executado.append(sql)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_lixo):
+            return False
+
+    class _Conexao:
+        def __init__(self):
+            self._cursor = _Cursor()
+
+        def cursor(self):
+            return self._cursor
+
+        def commit(self):
+            pass
+
+    return _Conexao()
+
+
+def _forma_do_argumento(valor):
+    """A FORMA de um argumento de canal, comparavel entre dois objetos diferentes.
+
+    Dois `SSLContext` montados pela mesma conta sao objetos distintos e nunca sao iguais por `==`;
+    o que precisa ser igual e o que eles FAZEM. Entao o contexto vira a tripla que decide o canal --
+    conferir o nome, o modo de verificacao, e quais raizes ele carrega -- e todo o resto passa como
+    esta. `False` e `None` NAO colapsam: sao valores diferentes para o `pg8000`, e essa diferenca e
+    metade desta PR.
+    """
+    if isinstance(valor, ssl.SSLContext):
+        raizes = tuple(sorted(item["subject"][0][0][1] for item in valor.get_ca_certs()))
+        return ("contexto-ssl", valor.check_hostname, int(valor.verify_mode), raizes)
+    return ("valor", repr(valor))
+
+
+def _forma(argumentos: dict) -> dict:
+    return {chave: _forma_do_argumento(valor) for chave, valor in argumentos.items()}
+
+
+# tipo -> (modulo do driver, atributo que `databases.connect` chama). O caminho e o que o PRODUTO
+# usa, verbatim: `pg8000.dbapi.connect`, e nao `pg8000.connect`.
+DRIVER_DO_TIPO = {
+    "postgresql": ("pg8000.dbapi", "connect"),
+    "mysql": ("pymysql", "connect"),
+    "sqlserver": ("pymssql", "connect"),
+    "oracle": ("oracledb", "connect"),
+    "firebird": ("firebirdsql", "connect"),
+}
+
+
+def _tipos_que_recebem_canal_no_fonte() -> set[str]:
+    """Os tipos cujo ramo de `connect` repassa `**canal`, DERIVADO por `ast` do fonte do produto.
+
+    E a referencia externa deste bloco: a lista nao e escrita aqui nem lida de `DRIVER_DO_TIPO`. Ramo
+    novo de rede que nasca sem repasse, ou com repasse e sem caso, reprova em
+    `test_todo_caminho_que_repassa_canal_tem_testemunha`.
+
+    A leitura e por ramo: dentro de `connect`, cada `if cfg.tipo == "<x>"` e o tipo daquele trecho, e
+    o trecho e vasculhado atras de chamada com `**canal`. O ramo final sem `if` e o `odbc`.
+    """
+    fonte = (RAIZ / "src" / "safe_analytics" / "databases.py").read_text(encoding="utf-8")
+    arvore = ast.parse(fonte)
+    funcao = next((no for no in arvore.body if isinstance(no, ast.FunctionDef) and no.name == "connect"), None)
+    assert funcao is not None, (
+        "`databases.connect` sumiu ou mudou de forma: esta derivacao perdeu o sitio em que o produto "
+        "repassa o canal, e NAO pode passar vazia"
+    )
+    com_repasse = set()
+    for no in funcao.body:
+        if not isinstance(no, ast.If):
+            continue
+        teste = ast.unparse(no.test)
+        if not teste.startswith("cfg.tipo == "):
+            continue
+        tipo = ast.literal_eval(teste.removeprefix("cfg.tipo == "))
+        for interno in ast.walk(no):
+            if isinstance(interno, ast.Call) and any(
+                    kw.arg is None and getattr(kw.value, "id", None) == "canal" for kw in interno.keywords):
+                com_repasse.add(tipo)
+    assert com_repasse, "a derivacao nao achou repasse nenhum; a leitura por ramo perdeu o fio"
+    return com_repasse
+
+
+def _o_que_chegou_ao_driver(monkeypatch, cfg: DatabaseConfig) -> dict:
+    """Manda `databases.connect` rodar com o driver interceptado e devolve os argumentos recebidos.
+
+    O gancho e o `connect` DO DRIVER, no caminho que o produto usa. Se o produto parar de chamar esse
+    caminho, o gancho nao e tocado e `chegou` fica vazio -- e o caso reprova dizendo isso, em vez de
+    passar por nao ter medido nada.
+    """
+    modulo, atributo = DRIVER_DO_TIPO[cfg.tipo]
+    importlib.import_module(modulo)
+    chegou: dict = {}
+
+    def gancho(*posicionais, **nomeados):
+        chegou.update(nomeados)
+        chegou["__chamado__"] = True
+        chegou["__posicionais__"] = len(posicionais)
+        return _conexao_falsa()
+
+    monkeypatch.setattr(f"{modulo}.{atributo}", gancho)
+    databases.connect(cfg)
+    assert chegou.pop("__chamado__", False), (
+        f"o produto nao chamou {modulo}.{atributo} para o tipo {cfg.tipo}: o gancho nao foi tocado, "
+        "entao este caso nao mediu nada -- conserte o gancho, nao o apague"
+    )
+    chegou.pop("__posicionais__", None)
+    return chegou
+
+
+def _universo_de_chaves_de_canal(tipo: str, pasta) -> set[str]:
+    """Todas as chaves que a conta escreve para este tipo, em QUALQUER postura dele. Derivado.
+
+    E o recorte do que conta como "argumento de canal" na comparacao de fronteira. Derivado da conta,
+    nunca listado: chave de canal nova nasce dentro do universo no mesmo dia em que nasce na conta, e
+    chave de OUTRA postura vazando para esta cai dentro do recorte e reprova.
+    """
+    chaves: set[str] = set()
+    for postura in (posturas_de(tipo) or (POSTURA_PADRAO,)):
+        chaves |= set(argumentos_de_conexao(_config_de_teste(tipo, postura, pasta)))
+    assert chaves, f"{tipo}: a conta nao escreve chave de canal nenhuma; o recorte ficaria vazio"
+    return chaves
+
+
+# Os pares (tipo, postura) que EXISTEM, derivados do produto: postura indisponivel levanta na
+# construcao da configuracao, e caso PULADO nao vale -- `scripts/trava_ci.py` reprova qualquer pulado.
+# O Firebird nao oferece postura nenhuma e entra com uma linha so, a que o produto normaliza.
+PARES_DE_REPASSE = tuple((tipo, postura)
+                         for tipo in sorted(DRIVER_DO_TIPO)
+                         for postura in (posturas_de(tipo) or (POSTURA_PADRAO,)))
+
+
+def test_os_pares_de_repasse_cobrem_cada_tipo_por_cada_postura_que_existe():
+    """Doze pares, e a conta fecha por tipo. Par que some leva a testemunha dele junto, sem reprovar.
+
+    A contagem nao e piso: ela e a soma das posturas DISPONIVEIS de cada caminho de rede -- tres em
+    PostgreSQL, MySQL e Oracle, duas em SQL Server (a verificada nao existe la, medido) e uma no
+    Firebird (que nao oferece nenhuma, e entra pela postura normalizada).
+
+    Motivo esperado, se falhar: postura que apareceu ou sumiu num tipo sem a tabela `CANAL` dizer, ou
+    caminho de rede novo.
+    """
+    por_tipo = {tipo: sum(1 for t, _ in PARES_DE_REPASSE if t == tipo) for tipo in DRIVER_DO_TIPO}
+    assert por_tipo == {"postgresql": 3, "mysql": 3, "oracle": 3, "sqlserver": 2, "firebird": 1}, por_tipo
+    assert len(PARES_DE_REPASSE) == 12, len(PARES_DE_REPASSE)
+    for tipo, postura in PARES_DE_REPASSE:
+        DatabaseConfig(tipo=tipo, host="127.0.0.1", canal=postura, odbc="x")  # nenhum par levanta
+
+
+@pytest.mark.parametrize(("tipo", "postura"), PARES_DE_REPASSE)
+def test_a_postura_chega_ao_connect_do_driver(tipo, postura, monkeypatch, tmp_path):
+    """O que CHEGA ao driver e exatamente o que a postura manda escrever -- por tipo e por postura.
+
+    Esta e a testemunha do REPASSE, e ela e de fronteira: o gancho fica no `connect` do driver, e o
+    caso compara o que chegou la com o que `argumentos_de_conexao` promete. Nao ha conta
+    reimplementada: os dois lados passam pela mesma canonicalizacao, e a afirmacao e a IGUALDADE.
+
+    A comparacao e de CONJUNTO DE CHAVES e de FORMA, nao de subconjunto: argumento de canal que
+    sumiu no caminho reprova, e argumento de canal A MAIS tambem. O recorte do que conta como
+    "argumento de canal" e o UNIVERSO do tipo -- a uniao das chaves que a conta escreve em QUALQUER
+    postura dele --, e nao as chaves desta postura: recortar pelas desta postura deixaria passar
+    chave de OUTRA postura vazando no caminho. Em Oracle isso tem dente de verdade: `em_claro` promete
+    duas chaves e o universo tem tres, entao `ssl_context` aparecendo numa conexao em claro reprova.
+    Os argumentos que nao sao de canal (usuario, senha, endereco, tempo limite) ficam de fora do
+    recorte porque nao pertencem a este universo, e nao por serem listados a mao.
+
+    Motivo esperado, se falhar: alguem largou o `**canal` do `connect` daquele tipo -- e ai o driver
+    volta ao padrao DELE, que e o defeito que esta PR conserta --, ou o produto passou a escrever no
+    driver coisa diferente do que a tabela `CANAL` declara.
+    """
+    cfg = _config_de_teste(tipo, postura, tmp_path)
+    prometido = argumentos_de_conexao(cfg)
+    universo = _universo_de_chaves_de_canal(tipo, tmp_path)
+    assert set(prometido) <= universo, (
+        f"{tipo}/{postura}: a postura promete {sorted(set(prometido) - universo)} fora do universo do "
+        "tipo; a derivacao do universo perdeu uma postura"
+    )
+    chegou = _o_que_chegou_ao_driver(monkeypatch, cfg)
+    doador = {chave: valor for chave, valor in chegou.items() if chave in universo}
+    assert set(doador) == set(prometido), (
+        f"{tipo}/{postura}: o driver recebeu as chaves de canal {sorted(doador)} e a postura manda "
+        f"escrever {sorted(prometido)}. Chave de canal que nao chega e repasse caido, e repasse caido "
+        "devolve o driver ao padrao dele."
+    )
+    assert _forma(doador) == _forma(prometido), (
+        f"{tipo}/{postura}: o que chegou ao driver nao e o que a postura promete.\n"
+        f"  chegou:    {_forma(doador)}\n"
+        f"  prometido: {_forma(prometido)}"
+    )
+
+
+# Os tipos em que a distincao se poe: DOIS ou mais posturas disponiveis. Derivado, e com a contagem
+# presa logo abaixo -- conjunto que encolhe em silencio faz o caso de distincao sumir sem reprovar.
+TIPOS_COM_ESCOLHA = tuple(tipo for tipo in sorted(DRIVER_DO_TIPO) if len(posturas_de(tipo)) >= 2)
+
+
+def test_os_tipos_com_escolha_de_postura_sao_quatro():
+    """A distincao se poe em QUATRO dos cinco caminhos de rede; no Firebird nao se poe, e por motivo.
+
+    Firebird fica de fora porque nao oferece postura nenhuma (o driver nao fala TLS, medido acima), e
+    nao porque alguem o esqueceu. Este caso e o que prende essa diferenca: tipo que ganhar escolha, ou
+    perder, muda o numero e reprova aqui.
+    """
+    assert TIPOS_COM_ESCOLHA == ("mysql", "oracle", "postgresql", "sqlserver"), TIPOS_COM_ESCOLHA
+    assert posturas_de("firebird") == (), "o Firebird passou a oferecer postura; remeca a declaracao"
+
+
+@pytest.mark.parametrize("tipo", TIPOS_COM_ESCOLHA)
+def test_as_posturas_chegam_ao_driver_DIFERENTES_umas_das_outras(tipo, monkeypatch, tmp_path):
+    """As posturas disponiveis chegam ao driver como coisas DISTINTAS. Sem isto, a igualdade e vazia.
+
+    Se as tres posturas chegassem iguais ao driver, o caso acima passaria comparando o mesmo valor
+    consigo mesmo em toda celula -- e um repasse constante, que ignorasse a escolha do analista,
+    passaria verde. Este caso e o que impede essa vacuidade: ele exige que o canal que chega MUDE com
+    a postura.
+
+    Motivo esperado, se falhar: o produto passou a mandar a mesma coisa ao driver em duas posturas,
+    ou a canonicalizacao parou de distinguir o que distingue o canal.
+    """
+    formas = {}
+    for postura in posturas_de(tipo):
+        cfg = _config_de_teste(tipo, postura, tmp_path)
+        formas[postura] = _forma(_o_que_chegou_ao_driver(monkeypatch, cfg))
+    assert len(formas) >= 2, f"{tipo}: menos de duas posturas disponiveis; a comparacao nao se poe"
+    distintas = {tuple(sorted(forma.items())) for forma in formas.values()}
+    assert len(distintas) == len(formas), (
+        f"{tipo}: duas posturas chegam IGUAIS ao driver: {formas}. A igualdade do caso de repasse "
+        "seria vazia, e um repasse que ignorasse a escolha do analista passaria verde."
+    )
+
+
+def test_todo_caminho_que_repassa_canal_tem_testemunha():
+    """Os cinco caminhos de rede sao DERIVADOS do fonte, e cada um tem caso de repasse.
+
+    Tres conjuntos, e eles tem de coincidir: (1) os tipos cujo ramo de `connect` repassa `**canal`,
+    lidos por `ast` do fonte do produto; (2) os tipos para os quais `argumentos_de_conexao` escreve
+    alguma coisa em alguma postura; (3) os tipos com gancho de driver nesta prova. Lista a mao
+    descarta em silencio o ramo novo, e e por isso que nenhum dos tres e escrito aqui.
+
+    Motivo esperado, se falhar: ramo de rede novo em `connect` sem repasse, com repasse e sem gancho,
+    ou tipo que deixou de escrever argumento de canal sem sair da tabela.
+    """
+    no_fonte = _tipos_que_recebem_canal_no_fonte()
+    escrevem = set()
+    for tipo in DATABASES:
+        for postura in POSTURAS:
+            try:
+                cfg = DatabaseConfig(tipo=tipo, host="127.0.0.1", canal=postura, odbc="x")
+            except ValueError:
+                continue  # postura indisponivel neste tipo: levanta, e isso ja tem caso proprio
+            if argumentos_de_conexao(cfg):
+                escrevem.add(tipo)
+    assert no_fonte == escrevem, (
+        f"o fonte repassa canal em {sorted(no_fonte)} e a conta escreve argumento para "
+        f"{sorted(escrevem)}. Tipo que escreve e nao repassa e repasse caido; tipo que repassa e nao "
+        "escreve e repasse morto."
+    )
+    assert no_fonte == set(DRIVER_DO_TIPO), (
+        f"caminho de rede sem testemunha de repasse: {sorted(no_fonte - set(DRIVER_DO_TIPO))}; "
+        f"gancho sem caminho no fonte: {sorted(set(DRIVER_DO_TIPO) - no_fonte)}"
+    )
+
+
+# ------------------------------------------------------------------------------------------------
+# O MOTIVO MEDIDO CHEGA A QUEM PRECISA DELE
+#
+# Escrever o motivo medido e depois troca-lo por "Dados invalidos." na porta e a mesma classe de
+# defeito desta PR, so que no texto: o produto sabe e nao diz. MEDIDO antes do conserto: o motivo da
+# postura indisponivel do SQL Server tem centenas de caracteres e o repasse de erro do servidor so
+# deixava passar `ValueError` com menos de 90 -- entao o analista lia "Dados invalidos.".
+#
+# QUEM LE ISTO, tipicamente, e alguem cuja fonte GRAVADA parou de abrir: ela foi salva antes de a
+# postura existir, cai no padrao (o mais forte) e o tipo dela nao sabe cumprir esse padrao. Falhar
+# fechado esta certo e nao se afrouxa -- o defeito era o silencio, nao a recusa.
+# ------------------------------------------------------------------------------------------------
+TIPOS_SEM_A_POSTURA_PADRAO = tuple(tipo for tipo in sorted(DATABASES)
+                                  if CANAL[tipo]["aplica"] and POSTURA_PADRAO in CANAL[tipo]["indisponivel"])
+
+
+def test_so_o_sql_server_nao_cumpre_a_postura_padrao():
+    """Um tipo so, e por medida: e nele que a fonte gravada na forma anterior para de abrir.
+
+    Derivado da tabela, nao escrito: tipo novo que entre sem cumprir o padrao aparece aqui e ganha
+    caso de mensagem junto, em vez de ficar sem aviso nenhum.
+    """
+    assert TIPOS_SEM_A_POSTURA_PADRAO == ("sqlserver",), TIPOS_SEM_A_POSTURA_PADRAO
+
+
+@pytest.mark.parametrize("tipo", TIPOS_SEM_A_POSTURA_PADRAO)
+def test_configuracao_na_forma_anterior_diz_o_que_houve_e_o_que_escolher(tipo):
+    """Fonte salva ANTES da postura: a recusa vem com o que aconteceu e com as opcoes que existem.
+
+    A forma anterior e a `conexao` sem `canal` nenhum -- e tambem a que ainda carrega o booleano
+    `tls`, que o produto descarta como qualquer chave desconhecida. Nos dois casos a postura cai no
+    padrao e o tipo nao sabe cumpri-la.
+
+    Motivo esperado, se falhar: alguem fez a recusa voltar a ser muda, ou tirou as opcoes da frase --
+    e ai o analista fica sabendo que nao pode, sem saber o que pode.
+    """
+    for anterior in ({"tipo": tipo, "host": "h", "banco": "b", "usuario": "u"},
+                     {"tipo": tipo, "host": "h", "banco": "b", "usuario": "u", "tls": True},  # flag-morta-de-proposito
+                     {"tipo": tipo, "host": "h", "banco": "b", "usuario": "u", "tls": False}):  # flag-morta-de-proposito
+        with pytest.raises(PosturaIndisponivel) as erro:
+            config_de(anterior)
+        frase = str(erro.value)
+        assert DATABASES[tipo]["nome"] in frase, f"a frase nao diz de que banco se trata: {frase}"
+        assert "precisa que você escolha" in frase, f"a frase nao diz o que aconteceu: {frase}"
+        for disponivel in posturas_de(tipo):
+            assert ROTULO_DE_POSTURA[disponivel] in frase, (
+                f"a frase nao oferece a postura {disponivel}, que existe neste tipo: {frase}"
+            )
+        assert CANAL[tipo]["indisponivel"][POSTURA_PADRAO] in frase, (
+            f"a frase perdeu o motivo medido: {frase}"
+        )
+
+
+@pytest.mark.parametrize("tipo", TIPOS_SEM_A_POSTURA_PADRAO)
+def test_o_motivo_chega_inteiro_pela_porta_do_servidor(tipo, tmp_path):
+    """O motivo atravessa o repasse de erro do servidor INTEIRO, e nao truncado nem trocado.
+
+    Vai pela porta que o analista usa (`POST /api/tabelas`), e nao pela excecao: mensagem certa que
+    nao atravessa a camada nao diz nada a ninguem -- foi exatamente esse o defeito.
+
+    O repasse generico de `ValueError` continua cortando em 90 caracteres, e isso esta certo: ele
+    protege de mensagem de motor, que pode citar dado. O que mudou e que esta classe tem caminho
+    proprio, porque o texto dela e montado so da tabela do produto.
+
+    Motivo esperado, se falhar: alguem tirou o ramo proprio do `_guard`, ou passou a truncar o motivo
+    para caber no limite generico -- que e o conserto que o dono proibiu.
+    """
+    from fastapi.testclient import TestClient
+    from safe_analytics.server import create_app
+    from safe_analytics.service import Service
+    from safe_analytics.vault import Vault
+
+    servico = Service(tmp_path / "pendrive" / "workspace")
+    try:
+        servico.vault = Vault.create(servico.workspace, "frase-de-teste-123")
+        cliente = TestClient(create_app(servico, "token-unico", 1), headers={"origin": "http://testserver"})
+        cliente.get("/entrar?t=token-unico", follow_redirects=False)
+        resposta = cliente.post("/api/tabelas", json={"conexao": {"tipo": tipo, "host": "h", "banco": "b", "usuario": "u"}})
+        assert resposta.status_code == 400, resposta.text
+        recebido = resposta.json()["detail"]
+        esperado = _frase_de_postura_indisponivel(tipo, POSTURA_PADRAO)
+        assert recebido == esperado, (
+            f"a mensagem nao chegou inteira.\n  chegou ({len(recebido)}): {recebido}\n"
+            f"  esperado ({len(esperado)}): {esperado}"
+        )
+        assert len(recebido) > 300, (
+            f"a mensagem chegou com {len(recebido)} caracteres: curta demais para ser o motivo medido"
+        )
+        assert "Dados inválidos" not in recebido
+    finally:
+        servico.shutdown()
+
+
+def test_a_tela_deriva_a_postura_padrao_do_produto():
+    """A tela NAO escreve o padrao: ela usa o que o produto publica em `canal.padrao`.
+
+    MEDIDO antes do conserto: `exigir_e_verificar` aparecia escrito a mao DUAS vezes no `App.jsx`,
+    sem ligacao com a constante -- o dia em que o padrao mudasse, a tela nao mudaria junto e ninguem
+    reprovaria.
+
+    Motivo esperado, se falhar: literal da postura de volta na tela, ou o produto parou de publicar o
+    padrao.
+    """
+    from safe_analytics.service import Service
+    for item in Service.database_types(None):
+        assert item["canal"]["padrao"] == POSTURA_PADRAO, item["tipo"]
+    jsx = (RAIZ / "frontend" / "src" / "App.jsx").read_text(encoding="utf-8")
+    vivos = [numero for numero, linha in enumerate(jsx.splitlines(), 1)
+             if POSTURA_PADRAO in linha and not linha.lstrip().startswith(("//", "*", "/*"))]
+    assert not vivos, (
+        f"a tela voltou a escrever a postura padrao a mao, nas linhas {vivos}; ela tem de vir de "
+        "`canal.padrao`"
+    )
+    assert "canal.padrao" in jsx, "a tela parou de usar o padrao publicado pelo produto"

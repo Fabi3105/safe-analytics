@@ -28,8 +28,9 @@ from .audit_checks import lineage, manual_changes, source_controls
 from .audit_report import build_audit_docx, build_audit_pdf
 from .cleaning import FORMATS, clean_source, export_clean, normalize_options, snake_case
 from .connectors import open_source
-from .databases import (AVISO_DE_POSTURA, CAMPOS_SECRETOS, CANAL, DATABASES, ROTULO_DE_POSTURA,
-                        DatabaseConfig, config_de, list_tables, open_database, posturas_de)
+from .databases import (AVISO_DE_POSTURA, CAMPOS_SECRETOS, CANAL, DATABASES, POSTURA_PADRAO,
+                        ROTULO_DE_POSTURA, DatabaseConfig, config_de, list_tables, open_database,
+                        posturas_de)
 from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .evidence import REGRA_DO_HASH, _canonical, build_dossier, hash_do_dossie
 from .insights import suggest_focus
@@ -109,6 +110,9 @@ def _canal_para_tela(tipo: str) -> dict:
     return {
         "aplica": bool(entry["aplica"]),
         "porque": entry["porque"],
+        # O PADRAO VIAJA, em vez de a tela escreve-lo a mao: eram dois literais la, sem ligacao com
+        # esta constante, e o dia em que o padrao mudasse a tela nao mudaria junto.
+        "padrao": POSTURA_PADRAO,
         "opcoes": [{"codigo": postura, "rotulo": ROTULO_DE_POSTURA[postura],
                     "aviso": AVISO_DE_POSTURA.get(postura, ""), "faz": entry["posturas"][postura]}
                    for postura in posturas_de(tipo)],

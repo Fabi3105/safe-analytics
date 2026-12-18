@@ -762,13 +762,23 @@ function SourceStep({ onNext }) {
   const [pattern, setPattern] = useState("");
   const [skipLines, setSkipLines] = useState(0);
   const [types, setTypes] = useState([]);
-  const [conn, setConn] = useState({ tipo: "postgresql", host: "localhost", porta: 5432, banco: "", usuario: "", senha: "", caminho: "", odbc: "", canal: "exigir_e_verificar", ca: "" });
+  // A postura inicial fica VAZIA e e preenchida pelo padrao que o produto publica (`canal.padrao`),
+  // no efeito abaixo. Escreve-la aqui era um literal sem ligacao com a constante do produto.
+  const [conn, setConn] = useState({ tipo: "postgresql", host: "localhost", porta: 5432, banco: "", usuario: "", senha: "", caminho: "", odbc: "", canal: "", ca: "" });
   const [tables, setTables] = useState(null);
   const [picked, setPicked] = useState("");
   const [sql, setSql] = useState("");
   const [preview, setPreview] = useState(null);
   const { busy, error, run } = useAction();
   useEffect(() => { api.get("/api/bancos").then(setTypes); }, []);
+  // O padrao do canal vem do produto, nunca escrito na tela: assim que os tipos chegam, a postura
+  // ainda nao escolhida recebe o padrao PUBLICADO para aquele tipo.
+  useEffect(() => {
+    const atual = types.find((item) => item.tipo === conn.tipo);
+    if (!conn.canal && atual?.canal?.aplica && (atual.canal.opcoes || []).some((o) => o.codigo === atual.canal.padrao)) {
+      setConn((old) => ({ ...old, canal: atual.canal.padrao }));
+    }
+  }, [types, conn.tipo, conn.canal]);
   useEffect(() => { setPreview(null); }, [file, skipLines, pickedFiles, picked, sql, mode]);
   const type = types.find((item) => item.tipo === conn.tipo);
   const set = (key, value) => { setConn((old) => ({ ...old, [key]: value })); setTables(null); };
@@ -842,7 +852,7 @@ function SourceStep({ onNext }) {
                     </select>
                   </label>
                 )}
-                {type?.canal?.aplica && conn.canal === "exigir_e_verificar" && (
+                {type?.canal?.aplica && conn.canal === type.canal.padrao && (
                   <label className="wide">Certificado da autoridade (CA), se o servidor usar um próprio
                     <input value={conn.ca} onChange={(e) => set("ca", e.target.value)} placeholder="Caminho do arquivo .pem (vazio usa os certificados do Windows)" />
                   </label>

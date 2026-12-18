@@ -160,6 +160,37 @@ def posturas_de(tipo: str) -> tuple[str, ...]:
     return tuple(postura for postura in POSTURAS if postura in disponivel)
 
 
+class PosturaIndisponivel(ValueError):
+    """A postura pedida nao existe neste tipo de banco, e a mensagem diz o que escolher.
+
+    TEM CLASSE PROPRIA porque a mensagem dela precisa CHEGAR INTEIRA ao analista. O repasse de erro
+    do servidor corta `ValueError` generico em 90 caracteres -- e com razao, porque mensagem de
+    motor pode citar dado --, e o motivo medido desta classe tem varias centenas. Escrever motivo
+    medido e troca-lo por "dados invalidos" na porta e a mesma classe de defeito que esta PR
+    conserta, so que no texto: o produto sabe e nao diz.
+
+    O texto dela NAO carrega dado nenhum: ele e montado so da tabela `CANAL` e dos rotulos do
+    produto. Por isso o repasse pode ser inteiro, e e por isso que ele e seguro.
+    """
+
+
+def _frase_de_postura_indisponivel(tipo: str, postura: str) -> str:
+    """O que aconteceu E o que escolher, nessa ordem, porque e nessa ordem que o analista precisa.
+
+    Quem le isto e, tipicamente, alguem cuja fonte GRAVADA parou de abrir: ela foi salva antes de a
+    postura existir, cai no padrao (o mais forte) e o tipo dela nao sabe cumprir esse padrao. Dizer
+    so "nao e possivel" deixa essa pessoa sem saida -- a fonte para de abrir, para de gerar dossie, e
+    a mensagem nao diz o que fazer.
+    """
+    disponiveis = ", ".join(f"«{ROTULO_DE_POSTURA[item]}»" for item in posturas_de(tipo))
+    return (
+        f"Esta fonte precisa que você escolha como a conexão com o {DATABASES[tipo]['nome']} deve ser "
+        f"feita. A opção «{ROTULO_DE_POSTURA[postura]}» não existe neste tipo de banco: "
+        f"{CANAL[tipo]['indisponivel'][postura]} "
+        f"Escolha uma destas e abra a fonte de novo: {disponiveis}."
+    )
+
+
 def normalizar_postura(tipo: str, canal: Any) -> str:
     """A postura escolhida, ou erro NOMEANDO o motivo. NUNCA rebaixa para uma postura mais fraca.
 
@@ -171,9 +202,9 @@ def normalizar_postura(tipo: str, canal: Any) -> str:
         return CANAL_NAO_SE_APLICA
     postura = canal or POSTURA_PADRAO
     if postura not in POSTURAS:
-        raise ValueError("Postura de canal inválida.")
+        raise ValueError("Postura de conexão inválida.")
     if postura in CANAL[tipo]["indisponivel"]:
-        raise ValueError(f"{ROTULO_DE_POSTURA[postura]}: não é possível neste tipo de banco. {CANAL[tipo]['indisponivel'][postura]}")
+        raise PosturaIndisponivel(_frase_de_postura_indisponivel(tipo, postura))
     return postura
 
 
