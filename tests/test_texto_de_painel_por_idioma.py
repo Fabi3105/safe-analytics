@@ -66,6 +66,7 @@ from __future__ import annotations
 import copy
 import inspect
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -96,6 +97,75 @@ COMMIT_DA_ANCORA = "62c7703"
 # copia dela aqui seria uma era a mais sem propriedade a mais, e a PR D nao a usa para nada: o texto
 # de painel de `81b789b` e o mesmo de `62c7703` nas cinco bases antigas (medido acima) e inexistente
 # na sexta.
+
+# ------------------------------------------------------------------------------------------------
+# A VERSAO QUE A ANCORA GRAVAVA, LIDA DO BLOB -- e nao `BUSINESS_VERSION - 1`
+# ------------------------------------------------------------------------------------------------
+#
+# A CLASSE QUE ESTA LEITURA FECHA, e ela ja custou TRES VEZES nesta serie: valor de cena derivado por
+# ARITMETICA sobre uma constante VIVA do produto, em vez de lido da ORIGEM da cena. Aritmetica sobre o
+# valor de hoje e RELATIVA: ela acompanha qualquer valor que a constante assuma, entao a cena nunca
+# para de valer e o aumento da constante deixa de ser medido por ela. Foi assim na PR A1
+# (`VERSAO_GRAVADA = BUSINESS_VERSION - 1`, uma rodada), de novo na A2, e na PR do ano -- onde deixou
+# uma mutacao sobreviver com 447 casos verdes.
+#
+# AQUI A MEDIDA E DIRETA, e ela nao e de estilo. Ate este commit as tres cenas deste arquivo escreviam
+# `negocio.BUSINESS_VERSION - 1`, que em `ffc3a87` vale 11 -- e 11 e a versao de `d7c797c`, NAO a de
+# `COMMIT_DA_ANCORA`, que gravava 10. A cena se declarava "a leitura na forma de `62c7703`" e escrevia
+# uma versao que `62c7703` nunca gravou: rotulo errado sobre a cena certa, verde, porque o unico efeito
+# do campo `versao` e ser DIFERENTE da atual. E MEDIDO que a forma relativa nao segurava nada: com
+# `BUSINESS_VERSION` revertida de 12 para os 10 da ancora, os 37 casos deste modulo continuavam VERDES.
+#
+# COM A LEITURA DA ORIGEM a cena passa a dizer o que ela e, e a mutacao morre nomeando: revertida a
+# constante para o valor da ancora, o documento da cena fica com `versao` IGUAL a atual,
+# `service._execute` nao o enxerga desatualizado, `_update_business` nao roda, e
+# `test_a_cena_de_regeneracao_esta_mesmo_na_forma_anterior` -- que e a guarda de premissa, e vem
+# primeiro de proposito -- reprova dizendo que nao houve regeneracao nenhuma.
+#
+# PREGUICOSA E SEM CAMINHO, pelas duas razoes que `tests/test_regeneracao_do_resumo.py` ja pagou em
+# rodada de auditoria: resolvida NA CHAMADA para que a COLETA termine mesmo em clone raso (clone
+# `--depth 1` quebrava na coleta com `CalledProcessError` nu, e o diagnostico sumia), e com o checkout
+# em `cwd=` em vez de `-C <caminho>` no `argv`, para que nenhuma mensagem de erro imprima o caminho
+# absoluto do checkout -- este repositorio e publico, e a regra e descrever a FORMA e nunca o valor.
+#
+# A QUEBRA DE LINHA VEM DE `golden.QUEBRA_DE_LINHA`, a mesma do golden: `str.splitlines()` quebraria
+# tambem em U+2028 e companhia, e a leitura de ancora nao pode depender disso.
+#
+# E A VOLTA DA FORMA RELATIVA A ESTE ARQUIVO E BARRADA POR VARREDURA EXECUTAVEL, nao por este
+# comentario: `tests/test_ano_nao_agrupa.py` lista este arquivo em `ARQUIVOS_COM_A_CLASSE` e varre o
+# fonte dele por FICHA, reprovando com o nome do arquivo e a linha. A varredura mora la, com o controle
+# positivo e o negativo dela, porque uma copia aqui seria uma segunda implementacao da mesma guarda --
+# e guarda duplicada diverge. Este comentario e so o ponteiro para ela.
+@lru_cache(maxsize=1)
+def versao_gravada_na_ancora() -> int:
+    """A `BUSINESS_VERSION` que `COMMIT_DA_ANCORA` declarava, lida do BLOB daquele commit.
+
+    UMA FONTE PARA AS TRES CENAS deste arquivo (os dois canarios de corrupcao e a fixture de
+    regeneracao). Nenhuma delas deriva valor da constante de hoje.
+
+    Uma unica linha do fonte daquele commit, achada pelo nome da constante: se ela sumir, mudar de nome
+    ou aparecer duas vezes, isto ESTOURA pela assertiva em vez de devolver um numero plausivel --
+    numero plausivel aqui seria pior que numero nenhum.
+
+    Motivo esperado, se falhar: CLONE RASO (no CI, `fetch-depth: 0` ausente no checkout; localmente, um
+    clone com `--depth`), ou historico reescrito. Nos dois casos a ancora some e a cena voltaria a ser
+    sobre o head.
+    """
+    lido = subprocess.run(["git", "show", f"{COMMIT_DA_ANCORA}:src/safe_analytics/negocio.py"],
+                          cwd=RAIZ, capture_output=True)
+    assert lido.returncode == 0, (
+        f"o fonte de `negocio.py` nao pode ser lido em {COMMIT_DA_ANCORA}. A causa mais provavel e "
+        "CLONE RASO: no CI, `fetch-depth: 0` ausente no passo de checkout; localmente, um clone com "
+        "`--depth`. O caminho do checkout NAO entra nesta mensagem, de proposito."
+    )
+    achadas = [linha for linha in golden.QUEBRA_DE_LINHA.split(lido.stdout.decode("utf-8"))
+               if linha.startswith("BUSINESS_VERSION = ")]
+    assert len(achadas) == 1, (
+        f"{COMMIT_DA_ANCORA} tem {len(achadas)} linha(s) `BUSINESS_VERSION = `; a leitura da ancora "
+        "ficou ambigua, e um numero plausivel aqui seria pior que numero nenhum"
+    )
+    return int(achadas[0].split("=", 1)[1].strip())
+
 
 # ------------------------------------------------------------------------------------------------
 # A GRADE (F): o texto de painel que `62c7703` produz, LITERAL CONGELADO, copiado de `doc["paineis"]`
@@ -499,7 +569,10 @@ def _cena_de_rotulo_corrompido(tmp_path, nome: str, alvo=None) -> dict:
 
         patch.setattr(Service, "_labels", staticmethod(com_sentinela))
         velho = service._load(analise)
-        velho["negocio"]["versao"] = negocio.BUSINESS_VERSION - 1
+        # A VERSAO VEM DA ORIGEM, lida do blob de `COMMIT_DA_ANCORA`: a cena se declara a leitura
+        # na forma daquele commit, entao e aquele commit quem diz qual versao ela gravava.
+        # `BUSINESS_VERSION - 1` seria relativo e acompanharia a constante de hoje.
+        velho["negocio"]["versao"] = versao_gravada_na_ancora()
         service._save(velho)
         service.refresh(analise)
         doc = service._load(analise)
@@ -962,7 +1035,10 @@ def regeneradas(tmp_path_factory):
                 "titulo": TITULO_DO_ANALISTA,
                 "versao": (doc.get("resultado") or {}).get("versao"),
             }
-            doc["negocio"]["versao"] = negocio.BUSINESS_VERSION - 1
+            # A VERSAO VEM DA ORIGEM: o que `COMMIT_DA_ANCORA` GRAVAVA, lido do blob. Com
+            # `BUSINESS_VERSION - 1` a cena declarava 11 -- a versao de `d7c797c` -- e a
+            # mutacao da constante sobrevivia; veja `versao_gravada_na_ancora`.
+            doc["negocio"]["versao"] = versao_gravada_na_ancora()
             service._save(doc)
             service.refresh(analise)
             depois = service._load(analise)
@@ -1329,7 +1405,10 @@ def _cena_de_catalogo_corrompido(tmp_path, nome: str, prefixo: str) -> dict:
                                              _MensagensComSentinela(original.mensagens),
                                              original.pendentes))
             velho = service._load(analise)
-            velho["negocio"]["versao"] = negocio.BUSINESS_VERSION - 1
+            # A VERSAO VEM DA ORIGEM, lida do blob de `COMMIT_DA_ANCORA`: a cena se declara a leitura
+            # na forma daquele commit, entao e aquele commit quem diz qual versao ela gravava.
+            # `BUSINESS_VERSION - 1` seria relativo e acompanharia a constante de hoje.
+            velho["negocio"]["versao"] = versao_gravada_na_ancora()
             service._save(velho)
             service.refresh(analise)
             doc = service._load(analise)
