@@ -611,8 +611,17 @@ def _versao_gravada_em(commit: str) -> int:
 # arquivos a unica familia achada sao os TETOS DERIVADOS de `tests/test_identidade_total.py`
 # (`TETO_DA_FRASE - 40`, `(TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40`, `TETO_DE_ITENS + 4`). Eles sao
 # OUTRA FORMA: nao ha commit de ancora de onde ler, porque a cena deles nao reproduz o que um commit
-# gravou -- ela e relativa ao teto DE PROPOSITO, para continuar estourando o teto que valer. Proibir
-# forma neles aqui seria decidir por eles sem medida, e eles tem item proprio.
+# gravou. Proibir forma neles aqui seria decidir por eles sem medida, e eles tem item proprio.
+#
+# E ESSE ITEM FOI MEDIDO DEPOIS, UM A UM -- os tres seguem fora desta varredura, mas o motivo que
+# ficava escrito aqui valia para UM so. Esta linha dizia que a cena dos tres "e relativa ao teto DE
+# PROPOSITO, para continuar estourando o teto que valer"; conferido sitio por sitio com o teto
+# trocado no fonte do produto, isso descreve apenas `TETO_DE_ITENS + 4`, onde o relativo esta na
+# ENTRADA. Nos outros dois o relativo e um LIMIAR e a cena e fixa: `TETO_DA_FRASE - 40` e canario de
+# saturacao, que reprova -- corretamente -- quando a cena para de saturar, e o limite derivado do
+# outro e folga de quase oito vezes, que sobrevive aos dois tetos que ele nomeia serem desligados.
+# A ausencia de ancora valeu para os tres; o "de proposito" nao. O motivo e a condicao de saida de
+# cada um ficam agora ao lado do proprio sitio, em `tests/test_identidade_total.py`.
 #
 # E ELA NAO E A ARVORE INTEIRA pelo mesmo motivo: arquivo que nao tem a classe nao ganha guarda.
 FORMA_RELATIVA_PROIBIDA = "BUSINESS_VERSION - 1"

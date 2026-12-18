@@ -1422,6 +1422,27 @@ def test_a_frase_da_divergencia_tem_teto_e_nomeia_o_corte(dossie_gerado, tmp_pat
         )
         assert "parecer.checklist_codigo" in frase, f"{cena}: a frase perdeu o nome do campo"
         # 2. Tamanho decidido por nos, com teto por valor e por numero de itens.
+        #
+        # TETO DERIVADO, CONFERIDO -- E ESTE NAO MEDE O QUE DIZ MEDIR. Sem ancora, como os outros
+        # dois: procurado e nao achado (este modulo nao le artefato commitado nenhum, e as tres
+        # entradas acima sao construidas), entao nao e caso de ler ORIGEM. So que o relativo aqui
+        # nao e entrada que acompanha o teto: e um LIMITE SUPERIOR, e medido ele nao prende nada.
+        #   - o segmento medido fica entre 92 e 98 caracteres contra um limite de 784: folga de
+        #     ~690, quase oito vezes o que se mede;
+        #   - com o teto POR VALOR desligado no fonte do produto, esta linha continua VERDE nas
+        #     tres cenas; quem acusa, e so em uma das tres, e o aviso de corte do item 3 abaixo;
+        #   - com o teto POR ITEM desligado no fonte do produto, o caso INTEIRO continua verde: o
+        #     dicionario de 200 itens sai com os 200 e nada aqui percebe.
+        # O motivo esta medido: quem segura este segmento NAO e nenhum dos dois tetos que a
+        # expressao nomeia, e sim `TETO_DA_FRASE`, atraves de `corte = max(folga // 2,
+        # TETO_DO_VALOR)` (~221 caracteres). O limite acompanha os tetos que nao mandam e e cego
+        # para o teto que manda -- e por isso a mensagem "o teto nao foi aplicado" promete mais do
+        # que a linha entrega.
+        # CONDICAO DE SAIDA: enquanto `(TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40` for maior que
+        # `TETO_DA_FRASE`, esta linha NAO PODE reprovar, porque o segmento e parte de uma frase
+        # presa naquele teto. Hoje sao 784 contra 700. Apertar o limite -- ou prende-lo ao teto que
+        # de fato manda -- e decisao a medir, e de proposito nao entra na PR que escreveu este
+        # bloco: ela conferiu a FORMA dos tres sitios e nao consertou mecanismo nenhum.
         teto = len(frase.split("Gravado: ")[1].split(". Recalculado")[0])
         assert teto <= (TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40, (
             f"{cena}: o trecho do valor gravado tem {teto} caracteres e o teto nao foi aplicado"
@@ -1590,6 +1611,19 @@ def test_o_corte_e_nomeado_no_nivel_em_que_acontece():
     # Lista fundo: o mesmo, dito como lista.
     assert "lista com 3 item(ns)" in texto_do_cofre({"a": {"b": {"c": [1, 2, 3]}}})
     # Itens descartados por nivel, nomeando quantos sobraram.
+    #
+    # TETO DERIVADO, CONFERIDO: aqui o relativo esta na ENTRADA, e e a forma certa. A cena pede
+    # `TETO_DE_ITENS + 4` itens, entao ela estoura o teto QUE VALER, e o excedente e sempre 4 --
+    # por isso o esperado logo abaixo pode trazer o 4 literal sem acompanhar constante nenhuma.
+    # Nao ha commit de ancora de onde ler, e isso foi procurado: este modulo nao le artefato
+    # commitado nenhum (nem `tests/golden`, nem `tests/fixtures`, nem blob por `git show`), e os
+    # campos que as cenas plantam nem existem no dossie de fixture. A cena nao reproduz o que um
+    # commit gravou: ela CONSTROI o estouro.
+    # MEDIDO, com o teto trocado no fonte do produto para 2, 3, 9 e 20: o caso segue VERDE nos
+    # quatro, que e o que se espera de cena que acompanha o teto -- cena que morresse aqui teria
+    # parado de acompanhar.
+    # CONDICAO DE SAIDA: so deixa de valer se o excedente parar de ser constante -- se o esperado
+    # passar a depender do teto, ou se o aviso deixar de nomear quantos sobraram.
     muitos = texto_do_cofre({"fora": {f"k{i}": i for i in range(TETO_DE_ITENS + 4)}})
     assert f"e mais 4 ({AVISO_DE_CORTE})" in muitos, f"o corte por itens no nivel de dentro nao foi dito: {muitos!r}"
     # E valor que nao e dicionario, lista nem escalar nunca sai por `str()`, que para objeto e `repr`.
@@ -1598,6 +1632,10 @@ def test_o_corte_e_nomeado_no_nivel_em_que_acontece():
 
     assert texto_do_cofre(Estranho()) == f"valor de tipo Estranho ({AVISO_DE_CORTE})"
     # Controle: o que cabe e plano nao recebe aviso nenhum.
+    # Achado de borda da conferencia dos tetos derivados: este controle e o unico ponto do caso que
+    # NAO acompanha o teto -- sao dois itens fixos --, entao ele exige `TETO_DE_ITENS >= 2`. Com o
+    # teto em 1 e so ele que reprova, e reprovar esta certo: com teto de 1 item nao existe cena
+    # plana de dois itens que caiba, e o controle precisa de uma que caiba.
     assert AVISO_DE_CORTE not in texto_do_cofre({"conforme": 3, "atencao": 0})
 
 
@@ -1826,6 +1864,22 @@ def test_o_orcamento_do_teto_conta_o_sufixo_de_tipo():
     )
     assert "(tipo inesperado: list)" in frase, "o sufixo caiu junto com o conteudo"
     # E a cena de fato satura: sem saturar, ela mediria folga e nao o orcamento.
+    #
+    # TETO DERIVADO, CONFERIDO: relativo e a forma certa aqui, mas pelo motivo que a medida achou,
+    # e nao pelo que se supunha. O que e relativo e o LIMIAR; a cena acima e FIXA (oito chaves de
+    # cento e poucos caracteres), entao ela nao acompanha o teto -- quem acompanha e este piso. O
+    # caso e um canario de saturacao: ele reprova quando a cena deixa de saturar o orcamento, em
+    # vez de deixar a cena medir folga em silencio.
+    # Nao ha commit de ancora, e isso foi procurado (ver o sitio do corte por itens, acima): este
+    # modulo nao le artefato commitado nenhum, entao a cena nao reproduz o que um commit gravou.
+    # MEDIDO, com `TETO_DA_FRASE` trocado no fonte do produto: o caso MORRE a partir de 1578,
+    # porque a frase bruta tem 1538 caracteres, cabe inteira e para de saturar -- e morrer ali e o
+    # CERTO: e exatamente a cena ter deixado de medir o orcamento. Verde em 800 e em 1400 (a frase
+    # sai no teto, cravada). Abaixo de 442 quem reprova e o OUTRO lado do caso, a garantia
+    # `len(frase) <= TETO_DA_FRASE`, porque `corte` tem piso em `TETO_DO_VALOR` e a frase nao desce
+    # mais do que isso -- defeito do mecanismo so se algum dia o teto da frase for apertado ate la.
+    # CONDICAO DE SAIDA: a cena vale na janela `442 <= TETO_DA_FRASE <= 1577`. Fora dela, aumente a
+    # entrada acima ate a frase bruta voltar a passar do teto; nao mexa neste piso de 40.
     assert len(frase) > TETO_DA_FRASE - 40, (
         f"a cena nao satura o orcamento ({len(frase)} de {TETO_DA_FRASE}); ela mediria folga"
     )
