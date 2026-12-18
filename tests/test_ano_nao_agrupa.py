@@ -591,35 +591,58 @@ def _versao_gravada_em(commit: str) -> int:
     return int(achadas[0].split("=")[1].strip())
 
 
-# A FORMA RELATIVA, PROIBIDA NESTE ARQUIVO E VARRIDA POR DERIVACAO.
+# A FORMA RELATIVA, PROIBIDA NOS ARQUIVOS QUE JA CARREGARAM A CLASSE E VARRIDA POR DERIVACAO.
 #
 # ACHADO DA AUDITORIA, rodada 1: a PR que consertou um pino relativo ESCREVEU OUTRO DA MESMA FORMA, no
 # arquivo que ela acrescentou. E a sub-classe de sempre -- o conserto arruma a copia que o achado citou
-# e deixa as irmas --, e por isso a proibicao nao e um comentario: ela e uma varredura sobre o PROPRIO
-# fonte deste modulo, que reprova nomeando a linha.
+# e deixa as irmas --, e por isso a proibicao nao e um comentario: ela e uma varredura sobre o fonte dos
+# modulos listados abaixo, que reprova nomeando o arquivo e a linha.
 #
-# A varredura e SO DESTE ARQUIVO de proposito. Os outros sitios relativos da arvore foram inventariados
-# e NAO sao desta PR: tres estao em arquivo ja mesclado e tres sao tetos derivados, com item proprio
-# aberto para depois. Proibir na arvore inteira aqui seria decidir por eles sem medida.
+# O SEGUNDO ARQUIVO ENTROU POR MEDIDA, e ela e a quarta ocorrencia da classe. Ate `ffc3a87`,
+# `tests/test_texto_de_painel_por_idioma.py` tinha TRES cenas escrevendo `negocio.BUSINESS_VERSION - 1`
+# -- que naquele commit vale 11, a versao de `d7c797c`, e nao os 10 que a ancora daquele modulo
+# (`62c7703`) gravava. MEDIDO: com `BUSINESS_VERSION` revertida de 12 para 10, os 37 casos daquele
+# modulo continuavam VERDES. As tres viraram leitura de blob, e o arquivo entrou nesta varredura junto,
+# porque fechar a classe num arquivo e deixa-la aberta no vizinho e exatamente a sub-classe acima.
+#
+# A VARREDURA CONTINUA SENDO SO DESTES DOIS ARQUIVOS, e isso e medida e nao timidez. O inventario foi
+# RE-DERIVADO sobre a arvore de `ffc3a87` por `ast` -- toda escrita em dado de cena cujo valor
+# referencia constante de modulo do produto, nos 52 modulos que tem constante --, e fora destes dois
+# arquivos a unica familia achada sao os TETOS DERIVADOS de `tests/test_identidade_total.py`
+# (`TETO_DA_FRASE - 40`, `(TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40`, `TETO_DE_ITENS + 4`). Eles sao
+# OUTRA FORMA: nao ha commit de ancora de onde ler, porque a cena deles nao reproduz o que um commit
+# gravou -- ela e relativa ao teto DE PROPOSITO, para continuar estourando o teto que valer. Proibir
+# forma neles aqui seria decidir por eles sem medida, e eles tem item proprio.
+#
+# E ELA NAO E A ARVORE INTEIRA pelo mesmo motivo: arquivo que nao tem a classe nao ganha guarda.
 FORMA_RELATIVA_PROIBIDA = "BUSINESS_VERSION - 1"
 
+# OS ARQUIVOS QUE A VARREDURA COBRE: os que JA CARREGARAM a classe, cada um com a rodada que pagou por
+# ele. Caminho relativo a raiz do repositorio -- nenhum caminho de maquina entra aqui.
+ARQUIVOS_COM_A_CLASSE = (
+    "tests/test_ano_nao_agrupa.py",              # a PR do ano: o pino nasceu relativo neste arquivo
+    "tests/test_texto_de_painel_por_idioma.py",  # tres cenas, consertadas na varredura de pinos
+)
 
-def test_nenhum_pino_deste_modulo_e_relativo_a_constante_viva():
-    """A VARREDURA DO PROPRIO ARQUIVO: nenhuma cena daqui faz aritmetica sobre a constante viva.
 
-    Motivo esperado, se falhar: alguem escreveu `BUSINESS_VERSION - 1` numa cena nova deste modulo. O
-    conserto e `_versao_gravada_em(<commit de ancora>)`: valor de cena vem da ORIGEM, e a cena passa a
-    reproduzir o que aquele commit gravava em vez de acompanhar a constante de hoje.
+def test_nenhum_pino_dos_modulos_da_classe_e_relativo_a_constante_viva():
+    """A VARREDURA: nenhuma cena dos modulos da classe faz aritmetica sobre a constante viva.
 
-    O CASO MEDE A SI MESMO: a forma proibida APARECE neste arquivo, em prosa, contando o achado -- e a
-    varredura tem de distinguir prosa de codigo. Ela conta ocorrencias em LINHA DE CODIGO (fora de
+    Motivo esperado, se falhar: alguem escreveu `BUSINESS_VERSION - 1` numa cena nova de um dos
+    arquivos de `ARQUIVOS_COM_A_CLASSE`. O conserto e ler a ORIGEM -- `_versao_gravada_em(<commit de
+    ancora>)` aqui, `versao_gravada_na_ancora()` no outro modulo --, e a cena passa a reproduzir o que
+    aquele commit gravava em vez de acompanhar a constante de hoje.
+
+    O CASO MEDE A SI MESMO: a forma proibida APARECE nos dois arquivos, em prosa, contando o achado --
+    e a varredura tem de distinguir prosa de codigo. Ela conta ocorrencias em LINHA DE CODIGO (fora de
     comentario e fora de literal de texto), e o controle positivo abaixo afirma que ela acha a forma
     quando ela esta mesmo no codigo.
+
+    A LISTA DE ARQUIVOS E CONFERIDA, nao suposta: arquivo que sumir ou mudar de nome reprova aqui em
+    vez de sair calado da varredura, que e como uma guarda deixa de medir sem ninguem notar.
     """
     import io
     import tokenize
-
-    fonte = Path(__file__).read_text(encoding="utf-8")
 
     alvo = FORMA_RELATIVA_PROIBIDA.split()  # ["BUSINESS_VERSION", "-", "1"]
 
@@ -636,9 +659,21 @@ def test_nenhum_pino_deste_modulo_e_relativo_a_constante_viva():
         return [crus[i][0] for i in range(len(crus) - len(alvo) + 1)
                 if [t for _l, t in crus[i:i + len(alvo)]] == alvo]
 
-    assert _em_codigo(fonte) == [], (
-        f"a forma relativa `{FORMA_RELATIVA_PROIBIDA}` voltou ao codigo deste modulo, na(s) linha(s) "
-        f"{_em_codigo(fonte)}. Use `_versao_gravada_em(<commit>)`: valor de cena vem da origem."
+    acusados: dict[str, list[int]] = {}
+    for relativo in ARQUIVOS_COM_A_CLASSE:
+        arquivo = RAIZ / relativo
+        assert arquivo.is_file(), (
+            f"{relativo} nao existe mais; a varredura perderia um arquivo da classe em silencio. "
+            "Atualize `ARQUIVOS_COM_A_CLASSE` ou devolva o arquivo."
+        )
+        linhas = _em_codigo(arquivo.read_text(encoding="utf-8"))
+        if linhas:
+            acusados[relativo] = linhas
+
+    assert acusados == {}, (
+        f"a forma relativa `{FORMA_RELATIVA_PROIBIDA}` voltou ao codigo de "
+        + ", ".join(f"{arquivo} (linha(s) {linhas})" for arquivo, linhas in sorted(acusados.items()))
+        + ". Leia a ORIGEM: valor de cena vem do blob do commit de ancora, nunca da constante de hoje."
     )
     # CONTROLE POSITIVO: a varredura ACHA a forma quando ela esta no codigo. Sem ele, o zero acima
     # poderia ser o de uma varredura que nao acha nada -- e e justamente uma varredura cega que deixou
