@@ -10,7 +10,7 @@ import time
 from datetime import date
 from decimal import Decimal
 
-from safe_analytics.databases import DatabaseConfig, connect, list_tables, open_database
+from safe_analytics.databases import CANAL_CLARO, DatabaseConfig, connect, list_tables, open_database
 from safe_analytics.privacy import apply_privacy, detect_personal
 from safe_analytics.profiler import profile_source
 from safe_analytics.sqlguard import UnsafeSQL
@@ -104,7 +104,10 @@ def check(name: str, target: dict) -> None:
     subprocess.run(["docker", "run", "-d", "--rm", "--name", container, "-p", f"127.0.0.1:{port}:{target['porta']}", *env, target["imagem"]],
                    check=True, capture_output=True, timeout=1800)
     try:
-        cfg = DatabaseConfig(tipo=target["tipo"], host="127.0.0.1", porta=port, banco=target["banco"], usuario=target["usuario"], senha=CREDENTIAL)
+        # Conteiner descartavel em 127.0.0.1, sem TLS: a postura e EM CLARO, e escrita aqui.
+        # Sem ela valeria o padrao do produto (exigir e verificar), que nao fecha contra estas
+        # imagens -- e cair sozinho para uma postura mais fraca e o que o produto nao faz.
+        cfg = DatabaseConfig(tipo=target["tipo"], host="127.0.0.1", porta=port, banco=target["banco"], usuario=target["usuario"], senha=CREDENTIAL, canal=CANAL_CLARO)
         seed(cfg)
         tables = [t["tabela"].lower() for t in list_tables(cfg)]
         assert "vendas" in tables, "tabela nao listada"

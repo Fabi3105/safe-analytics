@@ -127,7 +127,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 66,
+    ("tests/*.py", 67,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -141,7 +141,9 @@ FURO_DECLARADO = (
      "da PR C: tests/test_vazamento_de_portugues.py, que e feito dos SEGMENTOS do catalogo portugues "
      "-- rotulo de coluna incluido -- porque e isso que ele procura dentro do ingles. O 66o entrou na "
      "mesma PR: tests/test_revisao_do_catalogo.py, que carrega rotulo de mes dos dois catalogos "
-     "porque e deles que a varredura do ano tira os tokens.",
+     "porque e deles que a varredura do ano tira os tokens. O 67o entrou na PR da postura de canal: "
+     "tests/test_canal_do_banco.py, que fica aqui pela regra de familia -- o que ele congela e "
+     "postura de canal e campo de contexto TLS, e nao rotulo de enum nenhum.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/golden/*.txt", 42,
      "o golden dos QUARENTA E DOIS entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando "
@@ -370,15 +372,15 @@ PERMITIDOS = (
     # 1. HOMONIMOS: nove ocorrencias, medidas, nao estimadas.
     Permitido("src/safe_analytics/analysis.py", "Média", (83,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao do painel, nao severidade"),
-    Permitido("src/safe_analytics/audit_report.py", "Média", (237,), 1, HOMONIMO,
+    Permitido("src/safe_analytics/audit_report.py", "Média", (245,), 1, HOMONIMO,
               "homonimo: cabecalho da coluna da tabela descritiva do PDF"),
     Permitido("src/safe_analytics/evidence.py", "Média", (385,), 1, HOMONIMO,
               "homonimo: medida recomendada (Media ou Mediana), enum de outra coisa, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Média", (2176,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Média", (2203,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Alta", (2176,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Alta", (2203,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
-    Permitido("frontend/src/App.jsx", "Baixa", (2176,), 1, HOMONIMO,
+    Permitido("frontend/src/App.jsx", "Baixa", (2203,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
     Permitido("frontend/src/AuditPage.jsx", "Média", (266, 268), 2, HOMONIMO,
               "homonimo: cabecalho da coluna de media estatistica nas duas tabelas"),
@@ -402,7 +404,7 @@ PERMITIDOS = (
     Permitido("src/safe_analytics/evidence.py", "Não aplicável", (38,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
     # 3. OUTRO ENUM: o status da conciliacao, que o passo 6 converte junto com os rotulos legados.
-    Permitido("src/safe_analytics/audit_checks.py", "Divergente", (148, 160, 164), 3, OUTRO_ENUM,
+    Permitido("src/safe_analytics/audit_checks.py", "Divergente", (155, 167, 171), 3, OUTRO_ENUM,
               "status da conciliacao: enum proprio, com valores Conciliado / Explicado por ... / Divergente"),
 )
 
@@ -1292,9 +1294,10 @@ PARTICAO_MEDIDA = {
     # ingles, commit 1), scripts/revisao_do_catalogo.py (a pagina que o dono abre para revisar o
     # catalogo ingles frase a frase) e tests/test_revisao_do_catalogo.py (a guarda dessa pagina). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da
     # enumeracao derivada que o caso compara, refeita sobre esta arvore.
-    "universo": 235,   # git ls-files, tudo que esta versionado
+    # O 236o entrou na PR da POSTURA DE CANAL: `tests/test_canal_do_banco.py`.
+    "universo": 236,   # git ls-files, tudo que esta versionado
     "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 151,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 152,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos

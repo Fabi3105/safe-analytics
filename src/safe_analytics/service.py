@@ -28,7 +28,8 @@ from .audit_checks import lineage, manual_changes, source_controls
 from .audit_report import build_audit_docx, build_audit_pdf
 from .cleaning import FORMATS, clean_source, export_clean, normalize_options, snake_case
 from .connectors import open_source
-from .databases import DATABASES, DatabaseConfig, list_tables, open_database
+from .databases import (AVISO_DE_POSTURA, CAMPOS_SECRETOS, CANAL, DATABASES, ROTULO_DE_POSTURA,
+                        DatabaseConfig, config_de, list_tables, open_database, posturas_de)
 from .delivery import create_folder, deliver, inspect_folder, safe_filename
 from .evidence import REGRA_DO_HASH, _canonical, build_dossier, hash_do_dossie
 from .insights import suggest_focus
@@ -96,6 +97,24 @@ def _same_rows(before: list | None, after: list) -> bool:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _canal_para_tela(tipo: str) -> dict:
+    """A postura do canal como a TELA precisa dela: opcoes, aviso de cada uma e motivo de ausencia.
+
+    O que a tela mostra sai DAQUI, e nao de texto repetido no `App.jsx`: a caixa de hoje prometia
+    mais do que o produto cumpria, e dois textos sobre a mesma coisa divergem no primeiro conserto.
+    """
+    entry = CANAL[tipo]
+    return {
+        "aplica": bool(entry["aplica"]),
+        "porque": entry["porque"],
+        "opcoes": [{"codigo": postura, "rotulo": ROTULO_DE_POSTURA[postura],
+                    "aviso": AVISO_DE_POSTURA.get(postura, ""), "faz": entry["posturas"][postura]}
+                   for postura in posturas_de(tipo)],
+        "indisponivel": [{"codigo": postura, "rotulo": ROTULO_DE_POSTURA[postura], "porque": motivo}
+                         for postura, motivo in entry["indisponivel"].items()],
+    }
 
 
 def _business_kpis(panels: list[dict]) -> bool:
@@ -580,14 +599,15 @@ class Service:
 
     # Fontes
     def _config(self, fonte: dict, secret: dict | None = None) -> DatabaseConfig:
-        allowed = {"tipo", "host", "porta", "banco", "usuario", "caminho", "tls"}
-        values = {k: v for k, v in fonte.get("conexao", {}).items() if k in allowed}
-        return DatabaseConfig(**values, **(secret or {}))
+        # A lista de campos aceitos sai DERIVADA da dataclass (`CAMPOS_DE_CONEXAO`), e nao escrita
+        # aqui: a lista a mao descartava em silencio todo campo novo, e e exatamente por ela que o
+        # campo de certificado (`ca`) nao chegaria ao driver.
+        return config_de(fonte.get("conexao", {}), secret)
 
     @staticmethod
     def split_secret(fonte: dict) -> tuple[dict, dict]:
         clean = {**fonte, "conexao": dict(fonte.get("conexao", {}))}
-        secret = {key: clean["conexao"].pop(key) for key in ("senha", "odbc") if clean["conexao"].get(key)}
+        secret = {key: clean["conexao"].pop(key) for key in CAMPOS_SECRETOS if clean["conexao"].get(key)}
         return clean, secret
 
     def join_columns(self, tabela: dict) -> dict:
@@ -688,7 +708,8 @@ class Service:
         return open_database(self._config(fonte, secret), table=fonte.get("tabela"), schema=fonte.get("esquema"), sql=fonte.get("sql"))
 
     def database_types(self) -> list[dict]:
-        return [{"tipo": key, "nome": v["nome"], "porta": v["porta"], "arquivo": key in {"sqlite", "duckdb"}, "leitura_no_banco": v["leitura_no_banco"]} for key, v in DATABASES.items()]
+        return [{"tipo": key, "nome": v["nome"], "porta": v["porta"], "arquivo": key in {"sqlite", "duckdb"},
+                 "leitura_no_banco": v["leitura_no_banco"], "canal": _canal_para_tela(key)} for key, v in DATABASES.items()]
 
     def tables(self, conexao: dict) -> list[dict]:
         self.require_vault()

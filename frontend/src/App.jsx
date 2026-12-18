@@ -762,7 +762,7 @@ function SourceStep({ onNext }) {
   const [pattern, setPattern] = useState("");
   const [skipLines, setSkipLines] = useState(0);
   const [types, setTypes] = useState([]);
-  const [conn, setConn] = useState({ tipo: "postgresql", host: "localhost", porta: 5432, banco: "", usuario: "", senha: "", caminho: "", odbc: "", tls: false });
+  const [conn, setConn] = useState({ tipo: "postgresql", host: "localhost", porta: 5432, banco: "", usuario: "", senha: "", caminho: "", odbc: "", canal: "exigir_e_verificar", ca: "" });
   const [tables, setTables] = useState(null);
   const [picked, setPicked] = useState("");
   const [sql, setSql] = useState("");
@@ -811,7 +811,11 @@ function SourceStep({ onNext }) {
         <>
           <div className="grid-form">
             <label>Banco
-              <select value={conn.tipo} onChange={(e) => { const t = types.find((i) => i.tipo === e.target.value); setConn((o) => ({ ...o, tipo: t.tipo, porta: t.porta })); setTables(null); }}>
+              {/* Trocar de banco NAO carrega a postura para um tipo que nao a cumpre: quando ela nao
+                  existe no tipo novo, a escolha volta a vazio e o analista escolhe de novo. Cair
+                  para a postura mais forte DISPONIVEL seria o produto escolhendo "sem verificar"
+                  sozinho, que e exatamente o que esta PR proibe. */}
+              <select value={conn.tipo} onChange={(e) => { const t = types.find((i) => i.tipo === e.target.value); setConn((o) => ({ ...o, tipo: t.tipo, porta: t.porta, canal: (t.canal?.opcoes || []).some((x) => x.codigo === o.canal) ? o.canal : "" })); setTables(null); }}>
                 {types.map((t) => <option key={t.tipo} value={t.tipo}>{t.nome}</option>)}
               </select>
             </label>
@@ -826,12 +830,35 @@ function SourceStep({ onNext }) {
                 <label>{conn.tipo === "oracle" ? "Serviço" : "Base"}<input value={conn.banco} onChange={(e) => set("banco", e.target.value)} /></label>
                 <label>Usuário<input value={conn.usuario} autoComplete="off" onChange={(e) => set("usuario", e.target.value)} /></label>
                 <label>Senha<input type="password" value={conn.senha} autoComplete="off" onChange={(e) => set("senha", e.target.value)} /></label>
-                {["postgresql", "mysql"].includes(conn.tipo) && <label className="check"><input type="checkbox" checked={conn.tls} onChange={(e) => set("tls", e.target.checked)} />Exigir conexão criptografada (TLS)</label>}
+                {/* A postura do canal, e nao mais uma caixa de marcar. Os rotulos, os avisos e o que
+                    cada postura CUMPRE vem do produto (`/api/bancos` -> `canal`), nunca escritos aqui:
+                    a caixa antiga dizia "Exigir conexão criptografada (TLS)" e o produto nao conferia
+                    certificado nenhum em nenhum dos dois estados dela. */}
+                {type?.canal?.aplica && (
+                  <label className="wide">Conexão com o servidor
+                    <select data-testid="fonte-canal" value={conn.canal} onChange={(e) => set("canal", e.target.value)}>
+                      <option value="">Selecione...</option>
+                      {type.canal.opcoes.map((o) => <option key={o.codigo} value={o.codigo}>{o.rotulo}</option>)}
+                    </select>
+                  </label>
+                )}
+                {type?.canal?.aplica && conn.canal === "exigir_e_verificar" && (
+                  <label className="wide">Certificado da autoridade (CA), se o servidor usar um próprio
+                    <input value={conn.ca} onChange={(e) => set("ca", e.target.value)} placeholder="Caminho do arquivo .pem (vazio usa os certificados do Windows)" />
+                  </label>
+                )}
               </>
             )}
           </div>
+          {type?.canal?.aplica && (type.canal.opcoes.find((o) => o.codigo === conn.canal)?.aviso
+            ? <p className="notice warning"><b>Atenção:</b> {type.canal.opcoes.find((o) => o.codigo === conn.canal).aviso}</p>
+            : null)}
+          {type?.canal?.aplica && type.canal.indisponivel.map((item) => (
+            <p key={item.codigo} className="notice small">Neste banco não é possível {item.rotulo.toLowerCase()}: {item.porque}</p>
+          ))}
+          {type && !type.canal?.aplica && conn.tipo !== "sqlite" && conn.tipo !== "duckdb" && <p className="notice small">{type.canal?.porque}</p>}
           {type && !type.leitura_no_banco && <p className="notice warning"><b>Atenção:</b> neste banco, a proteção de somente leitura é feita pelo programa. Use um usuário com permissão apenas de leitura.</p>}
-          <div><button onClick={connect} disabled={busy}>{busy ? "Conectando..." : "Conectar e listar tabelas"}</button></div>
+          <div><button onClick={connect} disabled={busy || (type?.canal?.aplica && !conn.canal)}>{busy ? "Conectando..." : "Conectar e listar tabelas"}</button></div>
           {tables && (
             <div className="grid-form">
               <label className="wide">Tabela ({tables.length})
