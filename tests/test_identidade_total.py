@@ -1403,7 +1403,7 @@ def test_a_frase_da_divergencia_tem_teto_e_nomeia_o_corte(dossie_gerado, tmp_pat
     Motivo esperado, se falhar: o documento voltou a imprimir conteudo do cofre com forma e tamanho
     decididos pelo conteudo -- `repr` de dicionario, sem teto --, ou cortou sem dizer.
     """
-    from safe_analytics.identidade import AVISO_DE_CORTE, TETO_DE_ITENS, TETO_DO_VALOR
+    from safe_analytics.identidade import AVISO_DE_CORTE, TETO_DE_ITENS, TETO_DO_VALOR, texto_do_cofre
 
     service, analise, _ = dossie_gerado
     original = service.vault.read_json(f"auditorias/{analise}")
@@ -1421,31 +1421,47 @@ def test_a_frase_da_divergencia_tem_teto_e_nomeia_o_corte(dossie_gerado, tmp_pat
             f"{cena}: a frase voltou a imprimir repr de dicionario do cofre: {frase[:200]!r}"
         )
         assert "parecer.checklist_codigo" in frase, f"{cena}: a frase perdeu o nome do campo"
-        # 2. Tamanho decidido por nos, com teto por valor e por numero de itens.
+        # 2. Tamanho decidido por nos, e O LIMITE VEM DO QUE GOVERNA ESTE SEGMENTO.
         #
-        # TETO DERIVADO, CONFERIDO -- E ESTE NAO MEDE O QUE DIZ MEDIR. Sem ancora, como os outros
-        # dois: procurado e nao achado (este modulo nao le artefato commitado nenhum, e as tres
-        # entradas acima sao construidas), entao nao e caso de ler ORIGEM. So que o relativo aqui
-        # nao e entrada que acompanha o teto: e um LIMITE SUPERIOR, e medido ele nao prende nada.
-        #   - o segmento medido fica entre 92 e 98 caracteres contra um limite de 784: folga de
-        #     ~690, quase oito vezes o que se mede;
-        #   - com o teto POR VALOR desligado no fonte do produto, esta linha continua VERDE nas
-        #     tres cenas; quem acusa, e so em uma das tres, e o aviso de corte do item 3 abaixo;
-        #   - com o teto POR ITEM desligado no fonte do produto, o caso INTEIRO continua verde: o
-        #     dicionario de 200 itens sai com os 200 e nada aqui percebe.
-        # O motivo esta medido: quem segura este segmento NAO e nenhum dos dois tetos que a
-        # expressao nomeia, e sim `TETO_DA_FRASE`, atraves de `corte = max(folga // 2,
-        # TETO_DO_VALOR)` (~221 caracteres). O limite acompanha os tetos que nao mandam e e cego
-        # para o teto que manda -- e por isso a mensagem "o teto nao foi aplicado" promete mais do
-        # que a linha entrega.
-        # CONDICAO DE SAIDA: enquanto `(TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40` for maior que
-        # `TETO_DA_FRASE`, esta linha NAO PODE reprovar, porque o segmento e parte de uma frase
-        # presa naquele teto. Hoje sao 784 contra 700. Apertar o limite -- ou prende-lo ao teto que
-        # de fato manda -- e decisao a medir, e de proposito nao entra na PR que escreveu este
-        # bloco: ela conferiu a FORMA dos tres sitios e nao consertou mecanismo nenhum.
+        # O limite anterior -- `(TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40`, 784 caracteres --
+        # NAO PRENDIA NADA, e isso esta medido desligando teto por teto no fonte do produto e
+        # rodando a suite inteira em cada rodada:
+        #   - o segmento medido fica entre 92 e 98 caracteres contra 784: folga de quase oito vezes;
+        #   - com o teto POR VALOR desligado, quem acusa -- e so na cena "chave hostil" -- e o aviso
+        #     de corte do item 3 abaixo, nunca esta linha;
+        #   - com o teto POR ITEM desligado, as tres cenas ficam VERDES: o dicionario de 200 itens
+        #     sai com os 200 e nada aqui percebe;
+        #   - com o TETO DA FRASE desligado, que e justamente quem governa, as tres cenas tambem
+        #     ficam verdes. O limite era cego ao unico teto que o prende.
+        #
+        # QUEM GOVERNA: o segmento e parte de uma frase presa em `TETO_DA_FRASE`, e quem o corta e
+        # `corte = max(folga // 2, TETO_DO_VALOR)` -- o corte efetivo, COM O PISO QUE ELE TEM. Esse
+        # corte vale 221 caracteres, e e um teto que o segmento ALCANCA: basta o conteudo do cofre
+        # crescer. Por isso ele prende, e 784 nao prendia.
+        #
+        # O LIMITE E PEDIDO AO PRODUTO, e nao recalculado aqui. A sonda e A MESMA divergencia --
+        # mesmo campo e mesmo `tipo_inesperado`, logo exatamente o mesmo orcamento de folga -- com
+        # um gravado que estoura o teto da frase com certeza; o limite e o tamanho do segmento que o
+        # produto devolve cortado. Copiar a expressao do corte para ca faria este limite medir a si
+        # mesmo, que e a classe de defeito que esta serie ja pagou.
+        #
+        # E A SONDA TEM DE TER SIDO CORTADA PELA FRASE, conferido contra o texto do cofre sem esse
+        # teto. A marca de corte sozinha NAO serve de prova: o teto por valor e o teto por item
+        # tambem marcam corte, e as chaves da sonda estouram o teto por valor de todo jeito. Com o
+        # teto da frase desligado no fonte, os dois tamanhos empatam e esta conferencia reprova --
+        # e e assim que esta linha morre quando o que governa deixa de governar.
+        gravado_da_sonda = {f"{'K' * 70}-{i}": "V" * 70 for i in range(TETO_DE_ITENS + 2)}
+        sonda = dict(divergencias[0], gravado=gravado_da_sonda)
+        limite = len(frase_de_divergencia(sonda).split("Gravado: ")[1].split(". Recalculado")[0])
+        assert limite < len(texto_do_cofre(gravado_da_sonda)), (
+            f"{cena}: a sonda do limite saiu com {limite} caracteres, o mesmo tamanho que o texto "
+            f"do cofre sem o teto da frase: o teto da frase nao cortou, entao o limite abaixo nao e "
+            f"o corte efetivo e nao mede nada"
+        )
         teto = len(frase.split("Gravado: ")[1].split(". Recalculado")[0])
-        assert teto <= (TETO_DO_VALOR * 2 + 4) * TETO_DE_ITENS + 40, (
-            f"{cena}: o trecho do valor gravado tem {teto} caracteres e o teto nao foi aplicado"
+        assert teto <= limite, (
+            f"{cena}: o trecho do valor gravado tem {teto} caracteres, acima do corte efetivo da "
+            f"frase ({limite}): o teto da frase deixou de governar o tamanho deste segmento"
         )
         # 3. E o corte e NOMEADO sempre que houve corte.
         cortou = len(gravado) > TETO_DE_ITENS or any(len(str(c)) > TETO_DO_VALOR for c in gravado)
