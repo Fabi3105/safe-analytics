@@ -7,7 +7,7 @@
 - **Como roda:** pacote portátil para Windows, aberto de um drive externo sem instalar nada, com cofre local cifrado em AES-256-GCM e chave derivada por scrypt; mais de 1000 testes automatizados e um teste de ponta a ponta na tela.
 
 <!-- A contagem exata da suíte fica só na linha abaixo, e é dela que a trava do CI tira o piso para reprovar suíte que encolhe; a frase visível acima não é lida. -->
-<!-- testes-automatizados: 2101 -->
+<!-- testes-automatizados: 2161 -->
 
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Testes](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml/badge.svg)](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml)
@@ -180,6 +180,27 @@ Com 50 milhões, a base precisa de cerca de 7 vezes a memória que o motor tem n
 | SQLite | Testado |
 | DuckDB | Implementado, com leitura de arquivo |
 | ODBC | Implementado, depende de um driver já existente na máquina |
+
+### A conexão com o servidor: o programa escolhe a postura, não o driver
+
+Cada driver de banco tem um padrão diferente para criptografia, e nenhum deles é "criptografar ou
+não": o padrão do driver de PostgreSQL é tentar criptografar **sem conferir o certificado**, e o de
+MySQL é o mesmo. Por isso a escolha é do programa, e aparece na tela como três opções:
+
+- **Exigir conexão criptografada e conferir o certificado do servidor** — o padrão. Confere a cadeia
+  **e** o nome do servidor, e **levanta erro** se a conferência falhar: o programa nunca rebaixa a
+  conexão sozinho. A âncora é a lista de certificados do Windows; quando o serviço usa uma
+  autoridade própria (Amazon RDS, Cloud SQL e Redshift, por exemplo), informe o arquivo `.pem` dela
+  no campo de certificado.
+- **Exigir conexão criptografada sem conferir o certificado do servidor** — os dados vão
+  embaralhados, mas não há como saber se o servidor que respondeu é mesmo o seu, e quem estiver no
+  meio do caminho consegue ler o que passa.
+- **Conexão sem criptografia** — sem proteção nenhuma no caminho.
+
+A postura usada fica registrada no dossiê de auditoria, em toda conexão. **SQL Server não confere o
+certificado**, porque o driver não tem parâmetro para isso; SQLite e DuckDB leem arquivo local, sem
+canal de rede; em ODBC e Firebird o canal vem de fora do programa. O motivo de cada um está em
+[SECURITY.md](SECURITY.md).
 
 ### Consulta própria num banco gerenciado: a proteção é por lista, e a lista é finita
 

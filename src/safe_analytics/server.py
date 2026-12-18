@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from . import mapas, mensagens, progresso, seletor
 from .connectors import SUPPORTED
 from .correcoes import RuleError
+from .databases import PosturaIndisponivel
 from .service import Service
 from .sqlguard import UnsafeSQL
 from .vault import WrongPassword
@@ -43,6 +44,12 @@ def _guard(call: Callable, *args, **kwargs):
     except RuleError as error:
         # Mensagens das regras de correcao: citam colunas e contagens, nunca valores.
         raise HTTPException(400, str(error)[:300]) from error
+    except PosturaIndisponivel as error:
+        # CHEGA INTEIRA, e de proposito: o texto desta classe e montado so da tabela `CANAL` e dos
+        # rotulos do produto, nunca de dado nem de mensagem de motor, entao o motivo do corte de 90
+        # caracteres logo abaixo nao se aplica a ela. MEDIDO: o motivo tem varias centenas de
+        # caracteres e chegava ao analista como "Dados inválidos." -- o produto sabia e nao dizia.
+        raise HTTPException(400, str(error)) from error
     except ValueError as error:
         message = str(error) if len(str(error)) < 90 and type(error) is ValueError else "Dados inválidos."
         raise HTTPException(400, message) from error

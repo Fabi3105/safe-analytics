@@ -21,6 +21,7 @@ from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemp
 from . import formato
 from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
 from .identidade import CAMPO_DE_DIVERGENCIA, conta_como, frase_de_contagem, frase_de_divergencia, para_documento
+from .databases import ROTULO_DE_POSTURA
 from .rotulos_auditoria import DECISAO
 
 ACTIONS = {"mascarar": "Mascarada", "pseudonimizar": "Pseudonimizada", "remover": "Removida"}
@@ -134,6 +135,13 @@ def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
     for s in dossier["linhagem"]:
         if s.get("consulta"):
             out.append(("code", f"{s['tipo']}: {s['fonte']}", s["consulta"]))
+        # O canal ate o banco entra no dossie em TODA conexao, verificada ou nao: a testemunha e a
+        # particao, nao o sinalizador do caso ruim. Fonte de arquivo nao tem canal e nao imprime linha.
+        canal = s.get("canal")
+        if canal:
+            out.append(("p", f"Canal até o banco: {ROTULO_DE_POSTURA[canal['postura']]}. Certificado do servidor conferido: "
+                             + ("sim, contra a " + canal["ancora"] + "." if canal["verificado"] else "não.")
+                             + (" " + canal["observacao"] if not canal["governado_pelo_produto"] else "")))
     rec = dossier["conciliacao"]
     out.append(("h2", "Conciliação entre a fonte e a base analisada"))
     out.append(("p", f"Origem: {num(rec['linhas_origem'])} linhas. Duplicatas removidas: {num(rec['duplicatas_removidas'])}."

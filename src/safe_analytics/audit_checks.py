@@ -19,6 +19,7 @@ from . import formato
 from .analysis import default_panels, is_additive
 from .cleaning import numeric_text_sql
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
+from .databases import config_de, registro_do_canal
 from .negocio import STRAY_SHARE, complete_period
 from .identidade import conta_como, para_documento
 from .rotulos_auditoria import CHECKLIST, SEVERIDADE
@@ -61,7 +62,13 @@ def lineage(fonte: dict) -> list[dict]:
     budget = [MAX_HASH_BYTES]
     if fonte["tipo"] == "banco":
         conexao = fonte.get("conexao", {})
-        return [{"fonte": fonte.get("tabela") or "consulta", "tipo": f"Banco {conexao.get('tipo', '')}".strip(), "consulta": fonte.get("sql") or f"Tabela {fonte.get('tabela')}", "arquivos": []}]
+        # O CANAL entra no dossie pelo mesmo motivo que o SQL executado ja entra: o dossie e a
+        # testemunha que sobrevive a falha de lista. E entra em TODA conexao, inclusive nas
+        # verificadas -- registro que so aparece no caso ruim e sinalizador, nao e registro.
+        # Forma e nunca valor: postura e se conferiu, nada de endereco nem de caminho de arquivo.
+        return [{"fonte": fonte.get("tabela") or "consulta", "tipo": f"Banco {conexao.get('tipo', '')}".strip(),
+                 "consulta": fonte.get("sql") or f"Tabela {fonte.get('tabela')}", "arquivos": [],
+                 "canal": registro_do_canal(config_de(conexao))}]
     if fonte["tipo"] == "cruzamento":
         out = []
         for table in fonte["tabelas"]:
