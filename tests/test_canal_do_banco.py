@@ -741,7 +741,7 @@ def test_a_postura_padrao_e_a_mais_forte_e_nenhum_caminho_a_rebaixa():
         assert normalizar_postura("postgresql", entrada) == CANAL_VERIFICADO
         with pytest.raises(ValueError):
             normalizar_postura("sqlserver", entrada)
-    for invalido in ("tls", "sim", "preferir", True, "EXIGIR_E_VERIFICAR"):
+    for invalido in ("tls", "sim", "preferir", True, "EXIGIR_E_VERIFICAR"):  # flag-morta-de-proposito
         with pytest.raises(ValueError):
             normalizar_postura("postgresql", invalido)
 
@@ -760,7 +760,33 @@ def test_a_flag_antiga_de_tls_nao_sobrevive_em_lugar_nenhum():
     versionados = [RAIZ / nome for nome in saida.stdout.splitlines() if nome]
     assert len(versionados) > 100, f"a varredura leu {len(versionados)} arquivos versionados; algo esta errado"
     # Forma VIVA da flag, e nao a palavra: `tls` como campo, chave, atributo ou argumento.
-    vivo = re.compile(r"""(?<![\w.])tls\s*(?::\s*bool|=\s*(?:True|False|false|true)|\s*\)|,)|["']tls["']\s*:|\.tls\b""")
+    vivo = re.compile(r"""(?<![\w.])tls\s*(?::\s*bool|=\s*(?:True|False|false|true)|\s*\)|,)|["']tls["']\s*[:,]|\.tls\b""")  # flag-morta-de-proposito
+    # A VIRGULA da alternativa de chave entrou por MEDIDA do controle positivo la embaixo: a forma que
+    # a tela tinha de verdade era um `set` com a chave entre aspas e VIRGULA depois, e a primeira
+    # versao deste padrao -- que exigia dois-pontos -- NAO a enxergava. Guarda que nao pega a forma
+    # que existia no dia anterior nao e guarda, e foi o CONTROLE que disse isso, nao a leitura do padrao.
+    #
+    # A LINHA QUE DEFINE O PADRAO E PERMITIDA, e ela precisa disso porque o padrao CASA CONSIGO
+    # MESMO: a ultima alternativa dele contem, como TEXTO, um ponto seguido de `tls`.
+    #
+    # MEDIDO, e e achado do proprio instrumento: esta guarda passou VERDE na primeira execucao local
+    # e reprovou no primeiro CI. O motivo nao foi o CI ser diferente -- foi que, na hora da execucao
+    # local, o arquivo ainda nao estava versionado e `git ls-files` nao o enxergava. Guarda que varre
+    # o versionado e roda antes de o proprio arquivo ser versionado mede um universo sem ela dentro.
+    #
+    # O permitido e POR LINHA MARCADA, e so neste arquivo -- nao do arquivo inteiro: `tls` vivo em
+    # qualquer linha SEM a marca, aqui ou em qualquer outro arquivo, continua reprovando. Permitido
+    # largo demais e falha aberta, que e pior que guarda ausente.
+    #
+    # SAO TRES, e cada uma carrega a forma morta por um motivo diferente: a definicao do padrao (ele
+    # casa consigo mesmo), o controle positivo (que precisa conter o que mede) e a lista de entradas
+    # invalidas de `normalizar_postura` (em que a palavra antiga e justamente o que tem de ser
+    # recusado). A contagem exata e o que impede a marca de virar quatro sem ninguem notar.
+    MARCA = "# flag-morta-de-proposito"
+    marcadas = {numero for numero, linha in enumerate(ESTE_ARQUIVO.read_text(encoding="utf-8").splitlines(), 1)
+                if linha.rstrip().endswith(MARCA)}
+    assert len(marcadas) == 3, f"esperava TRES linhas marcadas neste arquivo e achei {len(marcadas)}: {sorted(marcadas)}"
+    permitido = {(ESTE_ARQUIVO.relative_to(RAIZ).as_posix(), numero) for numero in marcadas}
     achados = []
     for arquivo in versionados:
         if arquivo.suffix in {".png", ".jpg", ".ico", ".woff", ".woff2", ".zip", ".docx", ".gpkg"}:
@@ -769,12 +795,18 @@ def test_a_flag_antiga_de_tls_nao_sobrevive_em_lugar_nenhum():
             texto = arquivo.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        nome = arquivo.relative_to(RAIZ).as_posix()
         for numero, linha in enumerate(texto.splitlines(), 1):
-            if "mbedtls" in linha:
+            if "mbedtls" in linha or (nome, numero) in permitido:
                 continue
             if vivo.search(linha):
-                achados.append(f"{arquivo.relative_to(RAIZ).as_posix()}:{numero}")
+                achados.append(f"{nome}:{numero}")
     assert not achados, f"a flag `tls` continua viva em: {achados}"
+    # CONTROLE POSITIVO: o padrao TEM de enxergar as quatro formas vivas que o produto tinha. Sem
+    # isto, "zero achados" e indistinguivel de "o padrao parou de casar qualquer coisa" -- que e
+    # exatamente o risco de ter acabado de acrescentar um permitido a ele.
+    for cena in ("    tls: bool = False", '        "tls": True,', 'set("tls", e.target.checked)', "if cfg.tls else None"):  # flag-morta-de-proposito
+        assert vivo.search(cena), f"o padrao deixou de enxergar a forma viva: {cena!r}"
 
 
 def test_os_campos_de_conexao_saem_da_dataclass_e_incluem_o_certificado():
