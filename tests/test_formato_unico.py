@@ -724,9 +724,17 @@ PARTICAO_MEDIDA = {
     # caso compara, refeita sobre esta arvore.
     # Os TRES da PR do INSTANTE CARIMBADO: `src/safe_analytics/relogio.py`, que e fonte do produto e
     # por isso entra em `varridos`, e os dois arquivos de teste, que entram em `fora`.
-    "universo": 239,   # git ls-files, tudo que esta versionado
+    # Os 14 da PR DO INSTRUMENTO DE UNIVERSO (E1 do pos-passo 7) sao doze arquivos de teste
+    # (`tests/inventario_de_texto.py`, os seis `tests/pinos_*.py`, `tests/pseudo_idioma.py` e os quatro
+    # casos novos), um extrator de JavaScript (`tests/inventario_da_tela.cjs`, que estreia a extensao
+    # `.cjs` nesta particao e por isso ganhou entrada propria) e um script
+    # (`scripts/secao_de_idiomas.py`). Nenhum deles e codigo de produto -- aquela PR nao toca o produto
+    # --, e por isso `varridos` fica no que o instante carimbado deixou. Os numeros abaixo NAO sao a
+    # soma de 239 com catorze: eles saem da enumeracao derivada que o caso compara, refeita sobre esta
+    # arvore DEPOIS do rebase, e o rebase e justamente onde somar daria errado.
+    "universo": 253,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
-    "fora": 156,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 170,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -744,19 +752,20 @@ FORA_DA_VARREDURA = (
      "o mesmo modulo do lado da interface, pelo mesmo motivo e com a mesma guarda. Ele carrega o "
      "`Intl.NumberFormat` que formata o numero da tela.",
      "nao sai: mesmo motivo"),
-    ("scripts/*.py", 12, "sim",
+    ("scripts/*.py", 13, "sim",
      "ferramenta de desenvolvimento e de verificacao, nao entregue ao cliente. CARREGA convencao de "
      "proposito: `gerar_exemplo.py` escreve o CSV de demonstracao na convencao de LEITURA do produto e "
      "`teste_desempenho.py` imprime medicao no terminal do desenvolvedor. O 12o entrou na PR C: "
      "`revisao_do_catalogo.py`, que carrega as DUAS convencoes lado a lado de proposito -- a pagina de "
      "revisao mostra o mesmo valor escrito em portugues e em ingles, e e essa diferenca que o dono "
-     "precisa ver para conferir a frase.",
+     "precisa ver para conferir a frase. O 13o entrou na PR do instrumento de universo: "
+     "`secao_de_idiomas.py`, que gera a secao do README sobre o que sai em ingles.",
      "sem previsao: script nao vai para o cliente, e o caminho que cobre isto e a revisao de codigo"),
     ("scripts/teste_sandbox.ps1", 1, "nao",
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 69, "sim",
+    ("tests/*.py", 81, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -776,13 +785,22 @@ FORA_DA_VARREDURA = (
      "carrega o ano nas DUAS convencoes (`nov/2.025` e `Nov/2,025`) porque e a forma agrupada que ele "
      "existe para proibir na pagina de revisao. O 67o entrou na PR da postura de canal: "
      "`tests/test_canal_do_banco.py`, que nao carrega convencao de numero nenhuma e fica aqui pela mesma "
-     "regra de familia dos outros sessenta e seis. Os dois ultimos entraram na PR do INSTANTE "
-     "CARIMBADO e nenhum dos dois carrega convencao de numero: "
-     "`tests/test_relogio_do_produto.py` escreve data em ISO (`date(2030, 6, 15)` e deslocamento em "
-     "dias), que nao e convencao de idioma nenhuma, e `tests/test_dependencia_do_entregavel.py` "
-     "carrega numero de VERSAO (`2.5.5`), que nao passa por formatacao de numero -- os dois ficam "
-     "aqui pela mesma regra de familia dos outros sessenta e sete.",
+     "regra de familia dos outros sessenta e seis. Dois entraram na PR do INSTANTE CARIMBADO e nenhum "
+     "dos dois carrega convencao de numero: `tests/test_relogio_do_produto.py` escreve data em ISO "
+     "(`date(2030, 6, 15)` e deslocamento em dias), que nao e convencao de idioma nenhuma, e "
+     "`tests/test_dependencia_do_entregavel.py` carrega numero de VERSAO (`2.5.5`), que nao passa por "
+     "formatacao de numero. Os DOZE da PR do instrumento de universo entram pela mesma regra de "
+     "familia: `inventario_de_texto.py` (o universo e as gavetas), os seis `pinos_*.py` (um por "
+     "superficie), `pseudo_idioma.py` (o motor extraido do teste do resumo) e os quatro casos novos. "
+     "Nenhum deles carrega convencao de numero -- eles medem TEXTO --, e ficam aqui pela regra de "
+     "familia, nao por carregarem convencao.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
+    ("tests/*.cjs", 1, "nao",
+     "o EXTRATOR DE LITERAIS DA TELA, que a PR do instrumento de universo trouxe: ele chama o "
+     "`@babel/parser` de `frontend/node_modules` -- o mesmo parser que COMPILA a tela -- e devolve "
+     "cada literal com a linha e o papel estrutural. E instrumento de prova, nao vai para o cliente, "
+     "e nao formata numero nenhum: ele so le a arvore e imprime JSON.",
+     "nao sai: instrumento de prova nao e entregue, e o caminho que cobre isto e a revisao de codigo"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
      "a byte; eles contem `strftime` dentro do SQL gravado, e e assim que tem de ser) mais os vetores "
@@ -873,7 +891,7 @@ FORA_DA_VARREDURA = (
      "a licenca MIT, em ingles: texto juridico, que nao formata numero nem data.",
      "nao sai: licenca nao formata numero"),
 )
-ENTRADAS_FORA = 27
+ENTRADAS_FORA = 28
 
 
 def _arquivos_fora() -> dict[str, str]:
