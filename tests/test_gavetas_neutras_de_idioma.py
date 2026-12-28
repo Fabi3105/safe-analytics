@@ -32,6 +32,8 @@ terceiro a transformaria num plano. Ela nao e um plano.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from safe_analytics import mensagens, rotulos
 
 # A TESTEMUNHA DESTA CONDICAO, nomeada em constante para `rotulos.py` poder apontar para ela sem que o
@@ -111,20 +113,26 @@ def test_a_gaveta_do_tradutor_deixa_de_ser_neutra_quando_a_chave_nao_serve():
         "padrao e a CHAVE serve no outro; sem nenhum valor acentuado essa afirmacao perdeu a medida.")
 
 
-def test_rotulos_ainda_nao_aponta_para_a_condicao_de_saida():
-    """CARACTERIZACAO INVERTIDA: hoje `rotulos.py` declara a gaveta e NAO diz onde a condicao mora.
+def test_rotulos_aponta_para_a_condicao_de_saida_das_duas_gavetas():
+    """O CONSERTO, com a caracterizacao invertida: `rotulos.py` diz ONDE a condicao esta medida.
 
-    ESTE CASO AFIRMA O ESTADO ERRADO DE PROPOSITO, e por isso ele e verde na `main` de nascimento desta
-    PR. O comentario de `rotulos.py` diz "gaveta NEUTRA DE IDIOMA POR AUSENCIA" e para por ai: quem o
-    le fica sabendo que a gaveta existe e nao fica sabendo em que condicao ela cai, nem onde isso esta
-    medido. O commit que conserta poe o ponteiro no modulo e INVERTE este caso para exigi-lo.
+    ANTES DESTE COMMIT o modulo dizia "gaveta NEUTRA DE IDIOMA POR AUSENCIA" e parava por ai: quem o
+    lia ficava sabendo que a gaveta existia e nao ficava sabendo em que condicao ela cai, nem onde isso
+    estava medido. O caso anterior afirmava esse estado; este exige o oposto.
 
     POR QUE O PONTEIRO E CONFERIDO E NAO SO ESCRITO: ponteiro em prosa envelhece -- renomear a
     testemunha deixaria o comentario apontando para um caso que nao existe mais, e ninguem notaria. Com
     o nome vindo de `NOME_DA_TESTEMUNHA` e conferido contra o fonte, rename quebra o caso.
+
+    Motivo esperado, se falhar: a testemunha foi renomeada e o comentario de `rotulos.py` ficou para
+    tras, ou alguem tirou o ponteiro ao reescrever o comentario da gaveta.
     """
-    fonte = (rotulos.__file__ and open(rotulos.__file__, encoding="utf-8").read()) or ""
-    assert NOME_DA_TESTEMUNHA not in fonte, (
-        "`rotulos.py` ja aponta para a condicao de saida. Se o ponteiro foi posto, INVERTA este caso: "
-        "ele e a caracterizacao do estado anterior, e caracterizacao que sobrevive ao conserto deixa "
-        "de medir o conserto.")
+    fonte = Path(rotulos.__file__).read_text(encoding="utf-8")
+    assert NOME_DA_TESTEMUNHA in fonte, (
+        f"`rotulos.py` declara as duas gavetas como neutras e nao aponta para {NOME_DA_TESTEMUNHA!r}. "
+        f"Gaveta condicional sem ponteiro para quem a mede e afirmacao que apodrece calada.")
+    # E A OUTRA GAVETA TAMBEM APONTA: as duas condicoes sao independentes, e uma so apontada deixaria
+    # a outra como afirmacao geral.
+    assert fonte.count("tests/test_gavetas_neutras_de_idioma.py") == 2, (
+        "as duas gavetas neutras tem de apontar para a testemunha, uma cada: medido, o fonte cita o "
+        f"arquivo {fonte.count('tests/test_gavetas_neutras_de_idioma.py')} vez(es)")

@@ -2,7 +2,13 @@
   "idioma": "en-US",
   "origem": "d9e8f1b",
   "pendentes": {
-    "resumo": []
+    "resumo": [],
+    "relatorio": [],
+    "dossie": [],
+    "tela": [],
+    "painel": [],
+    "graficos": [],
+    "rotulo": []
   },
   "revisao": {
     "estado": "aprovado",

@@ -74,40 +74,34 @@ def test_a_superficie_nao_declarada_tira_o_idioma_da_oferta():
 def _oferta_com(catalogos: dict) -> tuple[str, ...]:
     """A oferta de idiomas que o PRODUTO calcularia para esses catalogos.
 
-    AQUI ESTA O PONTO DELICADO DESTE ARQUIVO, e ele esta escrito porque a pessoa seguinte vai querer
-    simplificar: enquanto a derivacao do portao estiver ESCRITA DENTRO da constante de modulo, nao ha
-    como um caso passar um catalogo sintetico por ela -- a constante foi calculada no import. Copiar a
-    expressao para ca faria a guarda medir a si mesma: o caso concordaria com a propria copia, e o dia
-    em que o produto mudasse a regra os dois ficariam verdes e discordantes.
-
-    Entao a funcao mora aqui em UMA linha so enquanto isso: ela declara o que o caso precisa. O commit
-    que conserta troca o corpo por uma chamada ao produto, e
-    `test_a_derivacao_do_portao_ainda_esta_escrita_dentro_da_constante` e a caracterizacao que marca a
-    troca.
+    UMA LINHA SO, E ELA CHAMA O PRODUTO. Ate o commit anterior a derivacao do portao estava ESCRITA
+    DENTRO da constante de modulo, e nao havia como um caso passar um catalogo sintetico por ela -- a
+    constante foi calculada no import. A unica alternativa seria copiar a expressao para ca, e copia
+    concorda consigo mesma: o caso ficaria verde e o dia em que o produto mudasse a regra os dois
+    ficariam verdes e discordantes. Com a derivacao nomeada no produto, os tres casos acima falam com
+    O PRODUTO.
     """
-    chamada = getattr(mensagens, "idiomas_sem_pendencia", None)
-    if chamada is not None:
-        return chamada(catalogos)
-    return tuple(sorted(
-        idioma for idioma, catalogo in catalogos.items()
-        if not catalogo.pendentes.get(mensagens.SUPERFICIE_DO_RESUMO, ["nao declarado"])))
+    return mensagens.idiomas_sem_pendencia(catalogos)
 
 
-def test_a_derivacao_do_portao_ainda_esta_escrita_dentro_da_constante():
-    """CARACTERIZACAO INVERTIDA: hoje a regra do portao nao tem nome, so a constante calculada.
+def test_a_derivacao_do_portao_tem_nome_que_um_caso_pode_chamar():
+    """O CONSERTO, com a caracterizacao invertida: a regra do portao e funcao, e a constante a usa.
 
-    ESTE CASO AFIRMA O ESTADO ERRADO DE PROPOSITO, e por isso ele e verde na `main` de nascimento desta
-    PR. `IDIOMAS_DISPONIVEIS` e uma expressao avaliada no import; nao ha funcao que um caso possa
-    chamar com um catalogo sintetico, e por isso os tres casos acima ainda falam com uma copia da
-    regra. O commit que conserta da nome a derivacao -- sem mudar o valor -- e INVERTE este caso.
+    ANTES DESTE COMMIT `IDIOMAS_DISPONIVEIS` era uma expressao avaliada no import e nada mais: nao
+    havia funcao que um caso pudesse chamar com catalogo sintetico, e os tres casos acima teriam de
+    falar com uma copia da regra. O caso anterior afirmava esse estado; este exige o oposto.
 
-    O VALOR NAO MUDA, e isso e exigencia: a constante continua sendo o mesmo que ela e hoje, calculada
-    pela funcao nova sobre os mesmos catalogos. Veja
-    `test_dar_nome_a_derivacao_nao_muda_a_oferta_de_hoje`.
+    AS DUAS METADES, e uma sozinha nao vale: a funcao existe E a constante sai dela. So a primeira
+    deixaria o produto com duas regras de portao -- a nomeada, que os casos exercitam, e a antiga, que
+    a API usa --, e essa divergencia e pior que a ausencia da funcao, porque ela passa verde.
+
+    Motivo esperado, se falhar: a funcao saiu, ou a constante voltou a ter expressao propria.
     """
-    assert not hasattr(mensagens, "idiomas_sem_pendencia"), (
-        "a derivacao do portao ja tem nome. INVERTA este caso e tire a copia da regra de "
-        "`_oferta_com`: caracterizacao que sobrevive ao conserto deixa de medir o conserto.")
+    assert callable(getattr(mensagens, "idiomas_sem_pendencia", None)), (
+        "a derivacao do portao nao tem nome. Sem ela, nenhum caso pode exercitar a regra com catalogo "
+        "sintetico, e o portao fica provado apenas por leitura do codigo.")
+    assert mensagens.IDIOMAS_DISPONIVEIS == mensagens.idiomas_sem_pendencia(mensagens.CATALOGOS), (
+        "a constante da API e a funcao nomeada discordam: ha duas regras de portao no produto")
 
 
 def test_dar_nome_a_derivacao_nao_muda_a_oferta_de_hoje():
@@ -125,16 +119,33 @@ def test_dar_nome_a_derivacao_nao_muda_a_oferta_de_hoje():
 # `pendentes` POR SUPERFICIE, DERIVADO
 # ================================================================================================
 
-def test_os_catalogos_ainda_declaram_pendencia_so_na_superficie_do_resumo():
-    """CARACTERIZACAO INVERTIDA: hoje os catalogos do disco so conhecem a superficie do resumo.
+def test_os_catalogos_declaram_as_superficies_com_pino_e_a_lista_de_cada_uma_e_a_derivada():
+    """O CONSERTO, com a caracterizacao invertida: as superficies declaradas sao as que tem pino.
 
-    ESTE CASO AFIRMA O ESTADO ERRADO DE PROPOSITO, e por isso ele e verde na `main` de nascimento. O
-    commit que conserta declara as superficies novas nos dois catalogos -- com lista DERIVADA -- e
-    inverte este caso para exigir que as superficies declaradas sejam exatamente as que tem pino.
+    ANTES DESTE COMMIT os catalogos do disco so conheciam a superficie do resumo, e as outras nao
+    tinham onde declarar pendencia. O caso anterior afirmava esse estado.
+
+    DUAS COISAS, e as duas por igualdade: o CONJUNTO de superficies declaradas e exatamente o resumo
+    mais as que tem arquivo de pinos, e a LISTA de cada superficie nova e exatamente a derivada.
+    Nenhuma das duas e escrita a mao aqui -- a primeira sai do glob dos pinos, a segunda da diferenca
+    de chaves. Superficie nova com pino entra sozinha nesta conta e reprova ate alguem a declarar.
+
+    A LISTA DO RESUMO NAO ENTRA NESTA COMPARACAO, e a ausencia e a regra do dono de 17/12: ela e a
+    lista do PORTAO, e quem a confere e
+    `test_vazamento_de_portugues.py::test_a_lista_de_pendentes_de_cada_catalogo_e_igual_a_derivada_do_portugues`.
+
+    Motivo esperado, se falhar: nasceu arquivo de pinos e ninguem declarou a superficie no catalogo, ou
+    uma superficie passou a ter chave faltando no catalogo traduzido -- e ai a lista dela deixa de ser
+    vazia, que e o movimento certo, e basta grava-la.
     """
+    esperadas = sorted({mensagens.SUPERFICIE_DO_RESUMO} | set(inv.pinos_por_superficie()))
     for idioma, catalogo in sorted(mensagens.CATALOGOS.items()):
-        assert sorted(catalogo.pendentes) == [mensagens.SUPERFICIE_DO_RESUMO], (
-            f"{idioma}: o catalogo ja declara superficie alem do resumo. INVERTA este caso.")
+        assert sorted(catalogo.pendentes) == esperadas, (
+            f"{idioma}: superficies declaradas {sorted(catalogo.pendentes)}, esperadas {esperadas}")
+        derivado = inv.pendentes_derivados(catalogo)
+        declarado = {superficie: catalogo.pendentes[superficie] for superficie in derivado}
+        assert declarado == derivado, (
+            f"{idioma}: `pendentes` por superficie declarado {declarado} e derivado {derivado}")
 
 
 def test_a_derivacao_de_pendentes_por_superficie_pega_a_chave_que_falta():
@@ -189,20 +200,26 @@ def test_a_derivacao_de_pendentes_nao_toca_a_superficie_do_resumo():
 # A SECAO DO README
 # ================================================================================================
 
-def test_a_secao_de_idiomas_do_readme_ainda_e_escrita_a_mao():
-    """CARACTERIZACAO INVERTIDA: hoje o README afirma em prosa o que sai em ingles.
+@sem_tela
+def test_a_secao_de_idiomas_do_readme_e_igual_a_derivada():
+    """O CONSERTO, com a caracterizacao invertida: a secao do README e DERIVADA, por IGUALDADE.
 
-    ESTE CASO AFIRMA O ESTADO ERRADO DE PROPOSITO, e por isso ele e verde na `main` de nascimento. A
-    secao existe, esta correta hoje e nao tem nada que a mantenha correta amanha -- e o repositorio e
-    publico, entao ela e promessa publica sem instrumento. O commit que conserta poe os marcadores, grava
-    a secao derivada e inverte este caso para comparar por IGUALDADE.
+    ANTES DESTE COMMIT o README afirmava em prosa o que sai e o que nao sai em ingles. A afirmacao
+    estava correta e nao tinha nada que a mantivesse correta -- e o repositorio e publico desde o
+    primeiro commit, entao ela e promessa publica sem instrumento, que e a forma mais cara de prosa
+    envelhecida que este repositorio pode ter.
+
+    POR IGUALDADE E NAO POR SUBSTRING: substring passaria com a secao certa mais uma linha velha
+    embaixo, que e exatamente como esse tipo de prosa apodrece -- ninguem apaga, so acrescenta.
+
+    Motivo esperado, se falhar: uma superficie ficou pronta (ou deixou de estar) e a secao nao foi
+    regerada. O conserto e uma linha: `python scripts/secao_de_idiomas.py --escrever`.
     """
     import secao_de_idiomas
 
-    texto = secao_de_idiomas.README.read_text(encoding="utf-8")
-    assert secao_de_idiomas.ABRE not in texto, (
-        "o README ja tem os marcadores da secao derivada. INVERTA este caso para a comparacao por "
-        "igualdade.")
+    assert secao_de_idiomas._do_readme() == secao_de_idiomas.secao(), (
+        "a secao de idiomas do README nao e a derivada. Rode "
+        "`python scripts/secao_de_idiomas.py --escrever`.")
 
 
 @sem_tela

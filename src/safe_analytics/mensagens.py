@@ -125,12 +125,29 @@ def _carregar() -> dict[str, Catalogo]:
 
 CATALOGOS = _carregar()
 
+
+def idiomas_sem_pendencia(catalogos: dict[str, Catalogo]) -> tuple[str, ...]:
+    """Os idiomas oferecidos: os que nao tem pendencia NA SUPERFICIE DO RESUMO, e so nela.
+
+    POR QUE ISTO E FUNCAO E NAO SO UMA EXPRESSAO DENTRO DA CONSTANTE. A regra e decisao do dono de
+    17/12 (opcao (a)): o portao le `pendentes.resumo` e mais nada, para que uma superficie nova
+    declarar pendencia NAO tire o idioma da oferta de carona -- o resumo, que o dono leu frase a frase
+    e aprovou por digesto, nao some da API por causa de uma superficie que ninguem prometeu ainda.
+    Regra desse peso precisa de um nome que um caso possa chamar com catalogo sintetico; escrita
+    dentro da constante, ela so podia ser conferida por uma COPIA dela no teste -- e copia concorda
+    consigo mesma. Veja `tests/test_portao_de_idioma.py`.
+
+    A AUSENCIA NAO VALE POR VAZIO: catalogo que nao declara a superficie do resumo fica FORA da oferta.
+    "Nao disse nada" e diferente de "declarou que nao falta nada", e ler a ausencia como lista vazia
+    poria um catalogo novo na API entregando documento meio traduzido.
+    """
+    return tuple(sorted(idioma for idioma, catalogo in catalogos.items()
+                        if not catalogo.pendentes.get(SUPERFICIE_DO_RESUMO, ["nao declarado"])))
+
+
 # DERIVADO dos arquivos, nunca escrito a mao: idioma cujo catalogo nao tem pendencia na superficie do
-# resumo. Hoje isso da `("pt-BR",)`, e `en-US` entra sozinho quando o passo 7 o declarar completo.
-IDIOMAS_DISPONIVEIS = tuple(
-    sorted(idioma for idioma, catalogo in CATALOGOS.items()
-           if not catalogo.pendentes.get(SUPERFICIE_DO_RESUMO, ["nao declarado"]))
-)
+# resumo. As outras superficies declaram a pendencia DELAS no mesmo campo e nao entram nesta conta.
+IDIOMAS_DISPONIVEIS = idiomas_sem_pendencia(CATALOGOS)
 
 
 def idioma_da_analise(doc) -> str:

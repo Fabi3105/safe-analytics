@@ -2,7 +2,13 @@
   "idioma": "pt-BR",
   "origem": "5754e46",
   "pendentes": {
-    "resumo": []
+    "resumo": [],
+    "relatorio": [],
+    "dossie": [],
+    "tela": [],
+    "painel": [],
+    "graficos": [],
+    "rotulo": []
   },
   "mensagens": {
     "lista.separador": ", ",
