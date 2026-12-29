@@ -156,9 +156,20 @@ PARTIDA = {
     # 2.125 nos, 1.783 fora do catalogo (84%). O resumo ja migrado esta DENTRO deste relatorio -- e
     # por isso ele nao da 100%: os 342 nos com envelope sao a parte que o passo 6 e o 7 entregaram.
     "relatorio": {"nos": 2125, "fora_do_catalogo": 1783},
-    # 3.765 nos, 3.503 fora (93%). E a superficie mais textual do produto, e a menos migrada: so os
-    # enums dela saem por codigo desde o passo 4.
-    "dossie": {"nos": 3765, "fora_do_catalogo": 3503},
+    # 3.839 nos, 3.071 fora (80%). ERA 3.765 e 3.503 (93%) ate `84b2dd1`, e esta linha e a ENTREGA da
+    # E3a medida no ARTEFATO: 432 nos a menos fora do catalogo, que sao o texto que o dossie GRAVA
+    # (criterios, checklist, achados, aptidao, parecer, divergencia, linhagem, conciliacao e trilha)
+    # passando a sair por chave.
+    #
+    # O TOTAL DE NOS SOBE 74, e isso nao e prosa nova: no pseudo-idioma cada segmento que vem do
+    # catalogo ganha o envelope `[xx: ... ]`, e uma frase que era UM no de texto corrido pode virar
+    # varios quando partes dela passam a ser mensagens distintas juntadas por chave. O que mede
+    # traducao e o SEGUNDO numero, e ele caiu.
+    #
+    # OS 3.071 QUE SOBRAM nao sao todos divida: o dossie imprime numero, data, hash, nome de coluna e
+    # nome de painel -- dado que nunca vai ao catalogo em idioma nenhum -- alem do que `audit_report`
+    # escreve na hora de imprimir (titulo de secao, cabecalho de tabela), que a E3b leva.
+    "dossie": {"nos": 3839, "fora_do_catalogo": 3071},
     # 1.170 nos, 1.158 fora (99%). Aqui o numero alto nao mede so traducao: o payload do painel e
     # majoritariamente DADO do cliente (nome de categoria, de regiao, valor), que nunca vai ao
     # catalogo em idioma nenhum. Dito em voz alta porque e a leitura errada mais facil desta tabela.

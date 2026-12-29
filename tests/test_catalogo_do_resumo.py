@@ -171,7 +171,15 @@ LITERAIS_DECLARADOS: dict[str, Declarado] = {
         "passo de UI, depois do 7"),
     # ---- As secoes que so o relatorio COMPLETO imprime.
     "Resumo": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
-    "Resultados": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
+    # A CONTAGEM CAIU PARA ZERO SEM O LITERAL SUMIR, e a declaracao FICA. `Resultados` continua
+    # escrito duas vezes em `report.py` (o titulo da secao do relatorio completo), mas desde a E3a ele
+    # e tambem o valor de `dossie.checklist.area.resultados`, e `classe()` resolve VALOR antes de
+    # DECLARADO. Tirar a entrada apagaria o registro de que aquele titulo ainda e portugues no sitio;
+    # deixa-la com a contagem medida mantem o registro e a conta fechada.
+    "Resultados": Declarado(0, DO_RELATORIO_COMPLETO + " Desde a E3a ele casa pela classe VALOR (ele "
+                               "virou tambem o rotulo de area do checklist do dossie), e por isso a "
+                               "contagem DESTA classe e zero -- o literal continua no fonte.",
+                            SAIDA_DO_RELATORIO),
     "Foco da análise": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
     "Aprofundamentos": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
     "Qualidade dos dados": Declarado(2, DO_RELATORIO_COMPLETO, SAIDA_DO_RELATORIO),
@@ -350,14 +358,28 @@ CLASSES_MEDIDAS = {
     # sobe com as 67 chaves novas (`painel.*` e `marca.assinatura`) mais as que os sitios de painel
     # agora citam. DECLARADO sobe quatro, que sao os rotulos de faixa de atraso escritos pelo SQL, e
     # cai dois, que sao as metades do titulo do painel de nivel que viraram chave.
-    TECNICO: 947,
+    # REMEDIDA NA E3a, e o movimento NAO vem do recorte do resumo: ele vem do CATALOGO. A classe de um
+    # literal do recorte depende do catalogo inteiro (`classe()` pergunta se o texto e chave, se e
+    # valor, se coincide com valor), entao acrescentar 223 valores novos reclassifica literais que
+    # ninguem tocou. Medido: tres literais do recorte passaram de TECNICO/DECLARADO para VALOR porque
+    # agora coincidem com um valor de `dossie.*`. A interseccao vazia entre superficies vale para
+    # ARQUIVO e nao para CONTAGEM -- e esta e a terceira tabela em que isso aparece.
+    TECNICO: 946,
     # 87 -> 75 com a saida de `indicadores.MONTHS`: os doze nomes de mes dela COINCIDIAM com o valor de
     # `periodo.mes.NN` no catalogo, e por isso caiam nesta classe e nao em TECNICO. Com a tabela fora do
     # produto, eles saem do recorte inteiro.
-    VALOR: 75,
+    # 75 -> 78: os tres literais acima. Dois sao `Resultados` (o titulo de secao do relatorio
+    # completo, que virou `dossie.checklist.area.resultados`) e um e `Correlação não prova causa.`
+    # (de `perguntas.py`, que virou `dossie.metodo.correlacao.causa` -- a mesma ressalva, escrita em
+    # duas superficies).
+    VALOR: 78,
     SQL: 224,
     CHAVE: 280,
-    DECLARADO: 45,
+    # 45 -> 43: as DUAS ocorrencias de `Resultados`, que saem de DECLARADO porque VALOR vem antes na
+    # ordem das classes. A declaracao delas continua em LITERAIS_DECLARADOS, com contagem zero e o
+    # motivo -- veja la: tirar a declaracao seria perder o registro de que aquele titulo de secao
+    # ainda e portugues escrito em `report.py`.
+    DECLARADO: 43,
     ESTILO: 41,
     MARCACAO: 6,
 }
@@ -658,11 +680,21 @@ CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "marca": 1, "negocio": 116, "nivel
                       # maquina de concordancia; o inventario das gavetas em
                       # `tests/test_rotulos_por_idioma.py` tem a medida de cada item com a unidade e o
                       # instrumento ao lado.
-                      "rotulos": 87}
+                      "rotulos": 87,
+                      # A FAMILIA QUE A E3a (mecanismo do dossie) ACRESCENTOU: 223 chaves do texto
+                      # que o dossie de auditoria GRAVA -- os seis criterios, os nove resultados
+                      # textuais de teste, as cinco dimensoes de aptidao, os motivos do parecer, as
+                      # tres causas de divergencia, os vinte e dois itens do checklist com area,
+                      # risco e recomendacao, a linhagem, as quatro situacoes da conciliacao e as 43
+                      # da trilha de eventos. Zero traducao: o portugues sai byte a byte, e o ingles
+                      # delas e a E3b. A `evidencia` de item de checklist NAO esta aqui -- ela e DADO
+                      # por decisao do dono (17/12) e fica na gaveta `dado` do inventario.
+                      "dossie": 223}
 # 215 ate `0def2ee`; 243 com as 27 chaves de `nivel.*` e `lista.espaco`, acrescentadas na PR A2; 330
-# com as 87 de `rotulos.*`. O total NAO e escrito a mao: a asercao o confere contra a soma das
-# familias E contra `len(CHAVES)`, que sai do arquivo de catalogo.
-CHAVES_MEDIDAS = 397
+# com as 87 de `rotulos.*`; 397 com as de `painel.*`; 620 com as 223 de `dossie.*` da E3a. O total NAO
+# e escrito a mao: a asercao o confere contra a soma das familias E contra `len(CHAVES)`, que sai do
+# arquivo de catalogo.
+CHAVES_MEDIDAS = 620
 
 
 def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
@@ -698,7 +730,30 @@ def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
 # com parenteses e a que o produto entrega desde antes do catalogo, e troca-la mudaria portugues
 # entregue -- que e o que nenhuma PR desta serie faz.
 # ------------------------------------------------------------------------------------------------
-CHAVES_COM_PARENTESES = {"resumo.base.correcoes", "resumo.protecao.por_coluna"}
+# A TERCEIRA entra com a E3a, pelo MESMO motivo das duas primeiras e com a mesma decisao: a leitura
+# de `_caution` do dossie escreve `coluna(s) precisam de revisao` desde antes do catalogo, e trocar a
+# forma por plural de verdade mudaria portugues ENTREGUE -- que e o que nenhuma PR desta serie faz. A
+# PR do dossie copiou a frase do sitio para a chave byte a byte, parentese incluido.
+#
+# (As outras formas com parentese que a E3a trouxe -- `item(ns)`, `painel(éis)`, `possível(is)` -- nao
+# casam com o padrao `\w+\(s\)` desta guarda e por isso nao entram neste conjunto. Isso e propriedade
+# do PADRAO e nao da decisao: a decisao vale para todas, e esta guarda so ve as de `(s)`.)
+CHAVES_COM_PARENTESES = {"resumo.base.correcoes", "resumo.protecao.por_coluna",
+                         "dossie.metodo.cuidado.leitura"}
+
+# E as que usam PLURAL DE VERDADE. Sao tres desde a E3a.
+#
+# A TERCEIRA e `dossie.criterio.temporal.resultado`, e ela nasceu com plural de verdade pelo mesmo
+# motivo que `sigilo.nota`: a forma antiga dela JA ERA uma escolha entre duas palavras
+# (`'mês' if meses == 1 else 'meses'`), e nao um parentese. Migrar um ternario de palavra para
+# `plural` nao muda o portugues entregue -- muda quem escolhe a palavra, do sitio para a gramatica.
+#
+# E o ramo dela NAO usa `#`: ele interpola `{num_meses}`, porque `#` chama `formato.inteiro`, que
+# AGRUPA milhar, e a f-string de `d5180c8` escrevia a contagem crua. Com `#`, um periodo de mais de
+# mil meses sairia `1.032 meses` onde o produto escrevia `1032 meses`. Medido pela cena `mil_meses`
+# de `tests/test_frases_do_dossie.py`.
+CHAVES_COM_PLURAL_DE_VERDADE = {"resumo.grupos_pequenos.aviso", "sigilo.nota",
+                                "dossie.criterio.temporal.resultado"}
 PARENTESES = re.compile(r"\w+\(s\)")
 
 
@@ -707,25 +762,41 @@ def test_as_formas_com_parenteses_sao_decisao_nos_dois_idiomas():
 
     O conjunto e pinado POR IGUALDADE nos dois sentidos: chave nova com `(s)` reprova (alguem escreveu
     uma forma com parenteses onde cabia plural de verdade) e chave que perdeu o `(s)` reprova tambem
-    (alguem "consertou" uma das duas e mudou o portugues entregue).
+    (alguem "consertou" uma das tres e mudou o portugues entregue). Foi assim que a terceira entrou:
+    a E3a nao a escolheu, ela reprovou aqui e a decisao foi registrada.
 
     E NENHUMA DAS DUAS USA `plural`: se usasse, o parentese seria decoracao em cima de uma regra que ja
     escolhe a palavra, e a frase sairia com as duas coisas.
 
     Vale para TODO catalogo que existir -- hoje so `pt-BR`; quando `en-US` entrar, a mesma prova cobra
-    `rule(s)` e `column(s)` nas mesmas duas chaves, sem `plural`.
+    `rule(s)` e `column(s)` nas mesmas chaves, sem `plural`. A terceira ainda nao existe em `en-US`:
+    ela esta em `pendentes.dossie`, e e por isso que este caso conta por catalogo e nao no total.
 
     Motivo esperado, se falhar: alguem trocou uma das duas por plural real, ou acrescentou uma forma
     com parenteses nova sem decidir.
     """
     for idioma, catalogo in sorted(mensagens.CATALOGOS.items()):
         achadas = {chave for chave, texto in catalogo.mensagens.items() if PARENTESES.search(texto)}
-        assert achadas == CHAVES_COM_PARENTESES, (
+        # A DECISAO SO SE COBRA SOBRE O QUE O CATALOGO TEM. Chave que o traduzido ainda nao tem e
+        # PENDENCIA DECLARADA, nao decisao desfeita: exigi-la aqui faria esta guarda reprovar toda PR
+        # de mecanismo que acrescente chave ao padrao antes de o ingles dela existir -- e a pendencia
+        # ja tem instrumento proprio (`pendentes.<superficie>`, derivado, em test_portao_de_idioma).
+        # Entao: o que esta no catalogo tem de ser exatamente a decisao INTERSECTADA com ele, e o que
+        # falta tem de estar na lista de pendencia daquele catalogo.
+        pendentes = {chave for lista in catalogo.pendentes.values() for chave in lista}
+        esperadas = {chave for chave in CHAVES_COM_PARENTESES
+                     if chave in catalogo.mensagens or chave not in pendentes}
+        assert achadas == esperadas, (
             f"{idioma}: as chaves com forma `(s)` mudaram.\n"
-            f"  so no catalogo: {sorted(achadas - CHAVES_COM_PARENTESES)}\n"
-            f"  so na decisao: {sorted(CHAVES_COM_PARENTESES - achadas)}"
+            f"  so no catalogo: {sorted(achadas - esperadas)}\n"
+            f"  so na decisao: {sorted(esperadas - achadas)}"
         )
-        assert len(achadas) == 2, f"{idioma}: o conjunto esta pinado em 2 e mediu {len(achadas)}"
+        faltando = sorted(CHAVES_COM_PARENTESES - achadas)
+        assert all(chave in pendentes for chave in faltando), (
+            f"{idioma}: chave(s) com forma `(s)` fora do catalogo E fora da pendencia: {faltando}")
+        assert len(achadas) + len(faltando) == 3, (
+            f"{idioma}: o conjunto esta pinado em 3 e mediu {len(achadas)} no catalogo mais "
+            f"{len(faltando)} em pendencia")
         for chave in sorted(achadas):
             assert "plural" not in catalogo.mensagens[chave], (
                 f"{idioma}:{chave} usa `plural` E forma com parenteses ao mesmo tempo"
@@ -736,7 +807,7 @@ def test_as_formas_com_parenteses_sao_decisao_nos_dois_idiomas():
     # `sigilo.nota`, que escolhe entre `linha` e `linhas` -- e ela nasceu ja com plural de verdade,
     # porque a forma antiga dela ja era um `if total == 1` e nao um parentese.
     com_plural = {chave for chave, texto in CATALOGO.mensagens.items() if "plural" in texto}
-    assert com_plural == {"resumo.grupos_pequenos.aviso", "sigilo.nota"}, (
+    assert com_plural == CHAVES_COM_PLURAL_DE_VERDADE, (
         f"as chaves com plural de verdade mudaram: {sorted(com_plural)}"
     )
 
@@ -764,6 +835,35 @@ def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
                                 "`f\"{PREFIXO_DA_COLUNA}{name}\"` em `rotulos._base`"),
         "rotulos.palavra.": (30, "as trinta palavras acentuadas de `rotulos.PORTUGUESE`, montadas "
                                  "por `f\"{PREFIXO_DA_PALAVRA}{token}\"` em `rotulos._word`"),
+        # ---- A E3a: as cinco familias do dossie montadas por codigo em tempo de execucao. Cada uma
+        # tem UM lugar que monta a chave, e a contagem e o que prende o tamanho dela.
+        "dossie.criterio.": (19, "os seis criterios, com `criterio`, `resultado` e `porque` cada "
+                                 "(mais a segunda forma do resultado de abrangencia temporal), "
+                                 "montados por `f\"dossie.criterio.{codigo}.{campo}\"` em "
+                                 "`evidence._criterio`"),
+        "dossie.metodo.": (50, "os nove sitios de `_result` com `metodo`, `hipotese`, `leitura` e as "
+                               "ressalvas de cada um, mais a ressalva de amostra, montados por "
+                               "`f\"dossie.metodo.{codigo}.{campo}\"` em `evidence._metodo`"),
+        "dossie.aptidao.": (10, "as cinco dimensoes de `fitness`, com `nome` e `leitura`, montadas "
+                                "por `f\"dossie.aptidao.{codigo}.{campo}\"` em `evidence._dimensao`"),
+        "dossie.divergencia.": (13, "as tres causas de divergencia com quatro campos cada (a forma "
+                                    "minuscula da causa e chave propria, porque a gramatica do "
+                                    "catalogo nao tem funcao de caixa), mais a frase da sintese"),
+        "dossie.checklist.": (74, "os vinte e dois itens com `pergunta` e, em dezenove deles, `risco` "
+                                  "e `recomendacao`, mais os catorze rotulos de area, montados por "
+                                  "`f\"dossie.checklist.{codigo}.{campo}\"` em `audit_checks._item`"),
+        "dossie.conciliacao.status.": (4, "as quatro situacoes de uma linha de conciliacao, montadas "
+                                          "por `f\"dossie.conciliacao.status.{codigo}\"` em "
+                                          "`audit_checks._situacao`"),
+        "dossie.trilha.evento.": (31, "os trinta e um nomes de evento da trilha, montados por "
+                                      "`f\"dossie.trilha.evento.{codigo}\"` em "
+                                      "`audit._mensagem_do_evento`"),
+        "dossie.trilha.destino.": (5, "os cinco destinos de exportacao, montados por "
+                                      "`f\"dossie.trilha.destino.{tipo}\"` em "
+                                      "`audit._mensagem_do_destino`"),
+        "dossie.trilha.detalhe.": (7, "os cinco pedacos de contagem do detalhe (montados por "
+                                      "`f\"dossie.trilha.detalhe.{sufixo}\"` em `audit._contagens`), "
+                                      "mais o pedaco de destino e o travessao do detalhe vazio"),
         # A PR D: a unidade do painel de pedidos e montada por `f"painel.unidade.{unit}"` em
         # `negocio.build_panels`, onde `unit` e `pedidos` ou `registros`. As outras tres chaves da
         # familia (`clientes`, `dias`, `escala`) sao citadas LITERALMENTE e `ast` as acha; a declaracao
@@ -2192,13 +2292,20 @@ ALCANCE_DA_GUARDA_DE_BOOLEANO = {
     # janela de comparacao (`indicadores._mes`), a escala da nota, o horizonte da projecao e o minimo
     # de registros do ranking de nivel. O conjunto ESTREITO sobe os mesmos quatro, e nenhum deles passa
     # expressao booleana: a condicao de saida da guarda continua apagada.
-    "chamadas_a_auxiliar_de_numero": 277,
+    # 277 -> 301 na E3a: vinte e quatro chamadas novas a `mensagens.numero`/`percentual`, todas em
+    # `evidence.py` e `audit.py`, onde o texto gravado do dossie passou a carregar especificacao
+    # numerica em vez de string ja formatada. Nenhuma delas passa expressao booleana: a condicao de
+    # saida da guarda continua apagada.
+    "chamadas_a_auxiliar_de_numero": 301,
     # UNIDADE: so as que CONSTROEM especificacao, resolvidas pelo corpo da auxiliar de cada modulo.
     # E o universo que a guarda de booleano de fato alcanca -- `negocio`, `report` e `sigilo`.
     # 63 -> 67: as mesmas quatro, agora tambem no conjunto ESTREITO -- `_comma` constroi
     # especificacao, entao a guarda de booleano de `_numero_puro` passa a alcanca-las. Nenhuma delas
     # passa expressao booleana (o caso abaixo reprova nomeando o sitio se alguma passar).
-    "sitios_construtores": 71,
+    # 71 -> 95 na E3a: as mesmas vinte e quatro chamadas novas, e todas CONSTRUTORAS -- elas montam a
+    # especificacao numerica que vai dentro do `args` gravado no dossie, que e exatamente o universo
+    # que a guarda de booleano alcanca. Nenhuma passa expressao booleana.
+    "sitios_construtores": 95,
 }
 
 # OBSERVACAO DATADA, e nao medida viva: o que chegou as construtoras durante a geracao dos 26

@@ -129,7 +129,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 82,
+    ("tests/*.py", 85,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -157,7 +157,7 @@ FURO_DECLARADO = (
      "plantadas da propria particao pelo mesmo motivo. O 82o entrou na PR do PERFIL REUSADO: "
      "tests/test_instante_do_perfil_reusado.py, que fica aqui pela regra de familia e congela o codigo "
      "de apontamento `datas_futuras` e nomes de CAMPO do perfil -- nenhum dos dois e rotulo de coluna "
-     "nem de enum, e o arquivo nao vai para o cliente.",
+     "nem de enum, e o arquivo nao vai para o cliente. Os TRES da E3a (mecanismo do dossie) entram pela mesma regra de familia: tests/ancora_do_dossie.py monta o pacote do sha de nascimento a partir dos blobs e nao escreve literal nenhum; tests/cenas_do_dossie.py e feito de ESTRUTURA sintetica de dossie, com rotulo de enum dentro (`Divergente`, `Conforme`) porque e assim que o cofre os grava; e tests/test_frases_do_dossie.py congela, por comparacao com a ancora, cada frase que o dossie grava -- ele e feito de frase, que e exatamente o material que esta guarda nao pode varrer. Nenhum dos tres vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -312,7 +312,12 @@ CANARIOS = (
     ("src/safe_analytics/evidence.py", "epsilon2"),
     ("src/safe_analytics/evidence.py", "checklist_codigo"),
     ("src/safe_analytics/audit_checks.py", "Conformidade próxima"),
-    ("src/safe_analytics/audit_checks.py", "Conciliado"),
+    # O canario da CAUDA de `audit_checks.py` trocou na E3a: `Conciliado` era rotulo de enum escrito
+    # no sitio, e a E3a o trocou pela chave `dossie.conciliacao.status.conciliado`. O canario precisa
+    # de um literal que EXISTA no arquivo, e na cauda dele -- a cauda e a janela silenciosa da
+    # paridade de aspas --, entao ele passou a ser a evidencia do item de replicacao, que e DADO e
+    # fica em portugues por decisao do dono (17/12).
+    ("src/safe_analytics/audit_checks.py", "Sem achados replicáveis por este teste."),
     ("frontend/src/AuditPage.jsx", "./api.js"),
     ("frontend/src/AuditPage.jsx", "card empty"),
     ("frontend/src/App.jsx", "./LogoEditor.jsx"),
@@ -392,9 +397,9 @@ PERMITIDOS = (
     # 1. HOMONIMOS: nove ocorrencias, medidas, nao estimadas.
     Permitido("src/safe_analytics/analysis.py", "Média", (83,), 1, HOMONIMO,
               "homonimo: nome da funcao de agregacao do painel, nao severidade"),
-    Permitido("src/safe_analytics/audit_report.py", "Média", (245,), 1, HOMONIMO,
+    Permitido("src/safe_analytics/audit_report.py", "Média", (304,), 1, HOMONIMO,
               "homonimo: cabecalho da coluna da tabela descritiva do PDF"),
-    Permitido("src/safe_analytics/evidence.py", "Média", (385,), 1, HOMONIMO,
+    Permitido("src/safe_analytics/evidence.py", "Média", (480,), 1, HOMONIMO,
               "homonimo: medida recomendada (Media ou Mediana), enum de outra coisa, catalogo do passo 6"),
     Permitido("frontend/src/App.jsx", "Média", (2213,), 1, HOMONIMO,
               "homonimo: relevancia de coluna por nota, enum so do frontend, catalogo do passo 6"),
@@ -423,9 +428,17 @@ PERMITIDOS = (
               "chave de parecer.checklist no cofre, congelada em 0.22"),
     Permitido("src/safe_analytics/evidence.py", "Não aplicável", (38,), 1, CHAVE_GRAVADA,
               "chave de parecer.checklist no cofre, congelada em 0.22"),
-    # 3. OUTRO ENUM: o status da conciliacao, que o passo 6 converte junto com os rotulos legados.
-    Permitido("src/safe_analytics/audit_checks.py", "Divergente", (155, 167, 171), 3, OUTRO_ENUM,
-              "status da conciliacao: enum proprio, com valores Conciliado / Explicado por ... / Divergente"),
+    # 3. OUTRO ENUM: NENHUM, desde a E3a -- e a ausencia e a noticia desta PR nesta tabela.
+    #
+    # Ate `84b2dd1` havia uma entrada aqui: as tres ocorrencias de `Divergente` em `audit_checks.py`,
+    # que eram o status da conciliacao escrito no sitio. A E3a as trocou por
+    # `dossie.conciliacao.status.*`, e com elas saiu tambem a comparacao `r["status"] == "Divergente"`
+    # que CONTAVA as colunas divergentes -- um numero que decide dois itens criticos do checklist e que
+    # passou a sair de `audit_checks.codigo_da_situacao`, por codigo.
+    #
+    # A CATEGORIA FICA DECLARADA mesmo vazia: ela e o terceiro motivo pelo qual um rotulo de enum pode
+    # estar escrito no fonte, e apagar a categoria junto com a ultima entrada dela faria o proximo
+    # rotulo de outro enum entrar sem nada para declarar.
 )
 
 # Os tres mecanismos de reprovacao, e o quarto estado, passar. Rotulo curto e estavel porque a
@@ -1169,13 +1182,20 @@ def test_todo_tipo_de_arquivo_das_raizes_esta_classificado():
 
 def test_o_inventario_de_excecao_e_exato_e_justificado():
     """Excecao sem contagem e sem motivo e porta aberta; com os dois, e divida declarada."""
-    assert len(PERMITIDOS) == 17, f"o inventario mudou de tamanho: {len(PERMITIDOS)} entradas"
+    # 17 -> 16 na E3a: a unica entrada da categoria OUTRO_ENUM saiu, porque as tres ocorrencias de
+    # `Divergente` em `audit_checks.py` viraram chave de catalogo. Entrada que sai e divida que acaba,
+    # e o numero cai -- e so por igualdade ele diz isso.
+    assert len(PERMITIDOS) == 16, f"o inventario mudou de tamanho: {len(PERMITIDOS)} entradas"
     por_categoria = {}
     for item in PERMITIDOS:
         assert item.contagem == len(item.linhas), f"{item.arquivo} {item.rotulo!r}: contagem {item.contagem} e {len(item.linhas)} linha(s)"
         assert len(item.justificativa) > 20, f"{item.arquivo} {item.rotulo!r}: justificativa curta demais"
         por_categoria[item.categoria] = por_categoria.get(item.categoria, 0) + item.contagem
-    assert por_categoria == {HOMONIMO: 9, CHAVE_GRAVADA: 8, OUTRO_ENUM: 3}, (
+    # `OUTRO_ENUM` SAIU da conta na E3a (3 -> 0), e por isso ele nao aparece mais aqui: as tres
+    # ocorrencias de `Divergente` em `audit_checks.py` viraram chave de catalogo. A CATEGORIA continua
+    # declarada no topo, vazia, porque ela e um dos tres motivos pelos quais um rotulo de enum pode
+    # estar escrito no fonte -- e o proximo que aparecer precisa de onde ser declarado.
+    assert por_categoria == {HOMONIMO: 9, CHAVE_GRAVADA: 8}, (
         f"as categorias do inventario mudaram de tamanho: {por_categoria}. Os nove homonimos de "
         "Media, Alta e Baixa foram medidos um por um; mudar o numero exige medir de novo."
     )
@@ -1332,9 +1352,17 @@ PARTICAO_MEDIDA = {
     # da nota acima, o numero NAO e a soma de 253 com um: esta PR nasceu sobre uma `main` que andou
     # debaixo dela e foi rebaseada, entao a enumeracao derivada foi REFEITA sobre esta arvore depois
     # do `git add` -- sem ele, `git ls-files` nao enxerga o arquivo novo.
-    "universo": 254,   # git ls-files, tudo que esta versionado
+    # Os 257 da E3a: tres arquivos de teste novos (`tests/ancora_do_dossie.py`,
+    # `tests/cenas_do_dossie.py`, `tests/test_frases_do_dossie.py`), nenhum deles fonte do
+    # produto -- entao `furo` sobe tres e `varridos` fica parado, porque a varredura so abre
+    # fonte do produto. E, pelo mesmo motivo das notas acima, o numero NAO e a soma de 254 com
+    # tres: esta PR nasceu sobre uma `main` que andou debaixo dela, foi rebaseada, e a enumeracao
+    # derivada foi REFEITA sobre esta arvore depois do `git add` -- sem ele, `git ls-files` nao
+    # enxerga arquivo novo.
+    "universo": 257,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
-    "furo": 169,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    # 169 -> 172 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
+    "furo": 172,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos

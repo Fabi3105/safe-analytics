@@ -61,12 +61,34 @@ ARQUIVOS: dict[str, Pendencia] = {
               "(as dezessete verbetes de `Help`, que sao paragrafo de explicacao, nao rotulo). E o "
               "maior sitio de texto do repositorio inteiro, e a razao de a E5 ser quatro PRs. "
               + CROMO, SAIDA),
+    # ESTE NUMERO CAIU POR CAUSA DE UMA PR DE OUTRA SUPERFICIE, e a causa e estrutural: a gaveta
+    # CATALOGO de `inventario_de_texto.gaveta` aceita COINCIDENCIA COM UM VALOR do catalogo, e ela
+    # e resolvida ANTES de FORA pelo arquivo. Entao toda chave nova de valor curto reclassifica,
+    # sozinha, literais escritos a mao que vivem em outras superficies.
+    #
+    # A INTERSECCAO VAZIA ENTRE SUPERFICIES VALE PARA ARQUIVO E NAO PARA CONTAGEM: nenhuma PR de
+    # superficie edita o arquivo de produto de outra, mas a que acrescenta valor ao catalogo move o
+    # pino da outra. O conserto e uma PR propria de instrumento (a gaveta passa a dizer se o
+    # literal e gemeo congelado ou homonimo, e homonimo continua contando como divida); ate la, o
+    # numero cai e a medida fica escrita aqui.
+    #
+    # MEDIDO NA E3a, por sitio: 285 -> 273, DOZE ocorrencias. Sao os titulos de secao e os rotulos de
+    # coluna que esta tela escreve por conta propria (`Integridade`, `Resultados`, `Reproducao`,
+    # `Origem`, `Risco`, `Tratamento`, `Metodo`, `Aptidao dos dados` duas vezes, o motivo de fonte
+    # alterada) mais dois membros dos conjuntos de rotulo legado (`Conciliado`, `Nao avaliado`). AS
+    # DOZE CONTINUAM ESCRITAS A MAO: conferido sitio a sitio, nenhuma delas le o valor do catalogo
+    # naquele ponto -- este arquivo nao tem UMA chamada a `t(`, porque a tela so entra no catalogo na
+    # E5. A divida delas continua existindo; o que mudou foi a gaveta em que a contagem a coloca.
     "AuditPage.jsx": Pendencia(
-        285, "a tela de auditoria: as nove secoes do dossie na tela, o registro do parecer do revisor "
+        273, "a tela de auditoria: as nove secoes do dossie na tela, o registro do parecer do revisor "
              "e o texto de divergencia de painel. Ela LE o dossie, que e a superficie E3 -- mas o "
              "texto daqui e dela, e por isso esta neste pino e nao no do dossie. " + CROMO, SAIDA),
+    # MEDIDO NA E3a, por sitio: 115 -> 114, UMA ocorrencia -- o rotulo `Metodo` da ficha tecnica, que
+    # virou tambem o valor de `dossie.checklist.area.metodo`. ELA CONTINUA ESCRITA A MAO: conferido no
+    # sitio, e um item de lista de rotulo de linha e nao uma chamada de mensagem. Veja a nota de causa
+    # em `AuditPage.jsx`, logo acima.
     "Perguntas.jsx": Pendencia(
-        115, "a tela de aprofundamento: a montagem da pergunta, a ficha tecnica na tela e os scripts "
+        114, "a tela de aprofundamento: a montagem da pergunta, a ficha tecnica na tela e os scripts "
              "de reproducao. Ela LE o relatorio completo, que e a superficie E4; o texto daqui e "
              "dela. " + CROMO, SAIDA),
     "mensagens.js": Pendencia(
@@ -110,8 +132,13 @@ ARQUIVOS: dict[str, Pendencia] = {
     "connectors.py": Pendencia(
         32, "os erros de leitura de arquivo e de pasta: padrao de nome invalido, nenhum arquivo "
             "compativel, cabecalho ausente. " + ERRO_DE_API, SAIDA),
+    # MEDIDO NA E3a, por sitio: 31 -> 30, UMA ocorrencia -- o passo `Significado das colunas
+    # confirmado` do checklist da jornada, que virou tambem o valor de
+    # `dossie.trilha.evento.papeis_confirmados`. ELA CONTINUA ESCRITA A MAO: conferido no sitio
+    # (`jornada.checklist`), e uma string de lista e nao uma chamada de mensagem. Veja a nota de causa
+    # em `AuditPage.jsx`.
     "jornada.py": Pendencia(
-        31, "os avisos da jornada guiada (`Os nomes das colunas parecem automaticos`, `A fonte nao "
+        30, "os avisos da jornada guiada (`Os nomes das colunas parecem automaticos`, `A fonte nao "
             "tem nenhuma linha`) e o comentario em portugues do SQL exportado. " + ERRO_DE_API,
         SAIDA),
     "correcoes.py": Pendencia(

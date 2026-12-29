@@ -21,13 +21,13 @@ from scipy import stats
 
 from . import __version__
 from . import estatistica as est
-from . import formato
+from . import mensagens
 from .analysis import MAX_ROWS, run_panel
-from .audit_checks import audit_points, build_checklist, integrity, manual_changes, reconcile, robustness, sensitivity, test_sample
+from .audit_checks import audit_points, build_checklist, codigo_da_area, integrity, manual_changes, reconcile, robustness, sensitivity, test_sample
 from .connectors import VIEW_NAME, Source
 from .insights import _monthly, _typical_months
 from .privacy import personal_columns
-from .identidade import para_documento
+from .identidade import mensagem_para_documento, para_documento
 from .rotulos_auditoria import AVALIACAO, FAIXA, RELEVANCIA, REPRODUCAO, SITUACAO
 
 # Chaves com que o dossie e GRAVADO no cofre, congeladas na versao 0.22. Escritas a mao, de
@@ -50,6 +50,65 @@ BANDS = {
 }
 BAND_NAMES = ("Desprezível", "Pequeno", "Moderado", "Grande")
 
+# ------------------------------------------------------------------------------------------------
+# AS CHAVES DE CATALOGO DO TEXTO QUE O DOSSIE GRAVA.
+#
+# O QUE MUDA E O QUE NAO MUDA. Cada campo de texto que este modulo grava no dossie passa a ter um
+# irmao `{chave, args}` ao lado, sob a chave `mensagens`, e o TEXTO GRAVADO continua em portugues
+# byte a byte -- renderizado da propria chave, em `pt-BR`. E a receita das conclusoes do passo 6
+# (`negocio._finding`), do nivel (A2) e dos paineis (D), e a decisao 1 do dono, de 17/12.
+#
+# E AQUI O MOTIVO PESA MAIS QUE NAS OUTRAS SUPERFICIES, porque o dossie tem SELO: `hash_do_dossie`
+# cobre os bytes GRAVADOS, antes da normalizacao. Regenerar o texto de um dossie antigo em outro
+# idioma quebraria o selo de toda revisao ja assinada -- so o irmao NOVO, em dossie NOVO, e
+# compativel. Dossie gravado sem irmao sai como esta (porta de tras em `audit_report`), e gerar
+# dossie novo continua sendo ato do auditor, nunca efeito de atualizacao de versao.
+# ------------------------------------------------------------------------------------------------
+# O PREFIXO LIDO DE VOLTA, e a unica constante de chave que sobra neste modulo.
+#
+# As chaves sao MONTADAS com o prefixo LITERAL dentro da f-string (`f"dossie.criterio.{codigo}..."`),
+# e nao a partir desta constante, e isso e exigencia do instrumento e nao estilo:
+# `tests/inventario_de_texto.chaves_por_modulo` deriva por `ast` as chaves que cada modulo cita, e de
+# uma f-string ela so entende o caso em que o PRIMEIRO pedaco e constante. Com o prefixo vindo de uma
+# variavel, as chaves desta superficie ficariam invisiveis para a derivacao -- e `pendentes.dossie` do
+# catalogo traduzido sairia VAZIO, fazendo `pendentes.dossie == []` da E3b ser verdade a vazio.
+#
+# Esta constante existe para o caminho CONTRARIO: recortar o codigo de dentro da chave gravada. Que
+# ela continua de acordo com o prefixo que os sitios escrevem e afirmado por comportamento, e nao por
+# leitura de fonte, em `tests/test_frases_do_dossie.py`.
+CHAVE_DO_CRITERIO = "dossie.criterio."
+
+# Atalho local. `_m("chave", arg=...)` e a especificacao de uma mensagem do catalogo -- o mesmo nome
+# que `negocio.py` e `nivel.py` ja usam, e um dos nomes que a derivacao de chaves por `ast` conhece.
+_m = mensagens.especificacao
+
+
+def _num(valor, casas: int = 2) -> dict:
+    """A especificacao numerica das frases do dossie: duas casas, com agrupamento de milhar.
+
+    ELA SUBSTITUI `_br`, que ate `d5180c8` era `formato.numero(value, digits)` e escrevia a string
+    PRONTA dentro da frase. String formatada congela a convencao de quem gravou dentro do cofre, e
+    nenhum idioma de saida a alcanca -- o defeito que o passo 7 mediu nas conclusoes e fechou. Com a
+    migracao, `_br` ficou sem UMA chamada e saiu junto com o import de `formato`: forma sem consumidor
+    e porta de tras, e esta em especial reabriria o buraco que a especificacao fecha.
+    """
+    return mensagens.numero(valor, casas)
+
+
+def _inteiro(valor) -> dict:
+    """A especificacao equivalente a `formato.inteiro`: zero casas, COM agrupamento de milhar."""
+    return mensagens.numero(valor, 0)
+
+
+def _contagem(valor) -> dict:
+    """A especificacao de um numero que a f-string interpolava CRU, logo SEM agrupamento de milhar.
+
+    A distincao em relacao a `_inteiro` e medida e nao estetica: `f"{n}"` escreve `1200` e
+    `formato.inteiro(n)` escreve `1.200`. Trocar um pelo outro mudaria o portugues entregue, que e o
+    que esta PR nao faz.
+    """
+    return mensagens.numero(valor, 0, milhar=False)
+
 
 def _q(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
@@ -60,10 +119,6 @@ def _clean(value):
         return None
     number = float(value)
     return number if math.isfinite(number) else None
-
-
-def _br(value: float, digits: int = 2) -> str:
-    return formato.numero(value, digits)
 
 
 def _band(value: float, kind: str) -> str:
@@ -93,14 +148,33 @@ def _wilson(successes: int, trials: int) -> dict | None:
     return {"nivel": CONFIDENCE, "inferior": float(interval.low), "superior": float(interval.high), "unidade": "proporcao"}
 
 
-def _result(item: dict, method: str, hypothesis: str, n: int, total: int, statistic: dict | None, p: float | None,
-            effect: dict, interval: dict | None, reading: str, caveats: list[str]) -> dict:
+def _metodo(codigo: str, campo: str, **args) -> dict:
+    """A especificacao de um campo de texto de um metodo. UM lugar monta a chave, e nao nove."""
+    return _m(f"dossie.metodo.{codigo}.{campo}", **args)
+
+
+def _result(item: dict, method: dict, hypothesis: dict, n: int, total: int, statistic: dict | None, p: float | None,
+            effect: dict, interval: dict | None, reading: dict, caveats: list) -> dict:
+    """Um achado avaliado. OS QUATRO CAMPOS DE TEXTO chegam como especificacao e saem nas duas formas.
+
+    `metodo`, `hipotese`, `leitura` e `ressalvas` sao GRAVADOS no dossie e impressos na secao 7 do
+    documento entregue. Eles continuam gravados em portugues byte a byte -- a porta de tras de quem
+    le um dossie sem irmao -- e o par `{chave, args}` vai ao lado, sob `mensagens`.
+
+    O QUE NAO MUDA NESTA PR, e esta dito para ninguem contar com o que nao existe: `efeito.nome`,
+    `efeito.banda` (de `BAND_NAMES`), `intervalo.unidade` e `sustentacao` (de `_classify`) continuam
+    literais em portugues. Eles nao sao os campos que a E3a nomeia, continuam na divida declarada de
+    `tests/pinos_dossie.py`, e a contagem la mede exatamente quanto sobrou.
+    """
     if total > n:
-        caveats = [*caveats, f"Teste feito em amostra determinística de {formato.inteiro(n)} de {formato.inteiro(total)} registros."]
+        caveats = [*caveats, _m("dossie.metodo.amostra", num_n=_inteiro(n), num_total=_inteiro(total))]
+    textos = mensagens.com_irmao({"metodo": method, "hipotese": hypothesis,
+                                  "leitura": reading, "ressalvas": caveats})
     return {
         "id": item["id"], "tipo": item["tipo"], "tipo_nome": item["tipo_nome"], "titulo": item["titulo"], "achado": item["por_que"],
-        "colunas": item["colunas"], "metodo": method, "hipotese": hypothesis, "n": n, "n_total": total, "estatistica": statistic,
-        "p": _clean(p), "p_ajustado": None, "efeito": effect, "intervalo": interval, "leitura": reading, "ressalvas": caveats,
+        "colunas": item["colunas"], "metodo": textos["metodo"], "hipotese": textos["hipotese"], "n": n, "n_total": total, "estatistica": statistic,
+        "p": _clean(p), "p_ajustado": None, "efeito": effect, "intervalo": interval, "leitura": textos["leitura"], "ressalvas": textos["ressalvas"],
+        "mensagens": textos["mensagens"],
     }
 
 
@@ -138,14 +212,19 @@ def _groups(con, item: dict, secondary: tuple[str, ...] = ()) -> dict | None:
     boots = [np.median(rng.choice(a, len(a))) - np.median(rng.choice(b, len(b))) for _ in range(BOOTSTRAP_RUNS)]
     low_ci, high_ci = np.percentile(boots, [2.5, 97.5])
     return _result(
-        item, "Kruskal-Wallis, com Mann-Whitney entre o maior e o menor grupo",
-        f"H0: a distribuição de {metric} é igual em todos os grupos de {dim}.", used, total,
+        item, _metodo("diferenca", "metodo"),
+        # O NOME DA COLUNA ENTRA COMO `dado_`, e nao como `col_`: `col_` resolve o rotulo humanizado
+        # na renderizacao, e a frase estatistica do dossie sempre citou o nome CRU. Trocar o prefixo
+        # mudaria o portugues entregue em toda hipotese e em toda leitura desta secao.
+        _metodo("diferenca", "hipotese", dado_medida=str(metric), dado_grupo=str(dim)), used, total,
         {"nome": "H", "valor": float(h), "gl": len(groups) - 1},
         float(p), {"nome": "ε² (variação explicada pelos postos)", "valor": epsilon, "banda": _band(epsilon, "epsilon2"), "regua": "epsilon2"},
         {"nivel": CONFIDENCE, "inferior": float(low_ci), "superior": float(high_ci), "unidade": f"diferença de medianas ({high} − {low})"},
-        f"{high} tem mediana {_br(medians[high])} e {low}, {_br(medians[low])}. A correlação bisserial entre esses dois grupos é {_br(biserial)}.",
-        ["Associação entre grupos não prova causa.", "Teste não paramétrico: não exige distribuição normal.",
-         *([f"{metric} vem da fonte {origin} e se repete nas linhas cruzadas. O teste usou só os {used} valores distintos, para não inflar a significância."] if origin else [])],
+        _metodo("diferenca", "leitura", dado_maior=str(high), num_mediana_maior=_num(medians[high]),
+                dado_menor=str(low), num_mediana_menor=_num(medians[low]), num_bisserial=_num(biserial)),
+        [_metodo("diferenca", "causa"), _metodo("diferenca", "nao_parametrico"),
+         *([_metodo("diferenca", "repeticao", dado_medida=str(metric), dado_fonte=str(origin),
+                    num_usados=_contagem(used))] if origin else [])],
     )
 
 
@@ -163,13 +242,18 @@ def _concentration(con, item: dict) -> dict | None:
     normalized = (hhi - 1 / len(shares)) / (1 - 1 / len(shares))
     top, top_share = rows[0][0], float(shares[0])
     effect = {"nome": "HHI normalizado (0 = igual, 1 = total concentração)", "valor": normalized, "banda": _band(normalized, "hhi"), "regua": "hhi"}
-    reading = f"{top} concentra {_br(top_share * 100, 1)}% do total. O índice HHI é {_br(hhi * 10000, 0)} em uma escala até 10.000."
+    # A leitura e a MESMA nos dois ramos, e por isso ela e uma chave so: `concentracao.leitura`. O
+    # que muda entre os ramos e o metodo, a hipotese e a ressalva, e cada ramo tem codigo proprio.
+    reading = _metodo("concentracao", "leitura", dado_maior=str(top),
+                      num_participacao=_num(top_share * 100, 1), num_hhi=_num(hhi * 10000, 0))
     if is_count:
         chi, p = stats.chisquare(values)
         total = int(values.sum())
-        return _result(item, "Qui-quadrado de aderência à distribuição uniforme, com intervalo de Wilson", f"H0: os registros se distribuem igualmente entre os grupos de {dim}.",
+        return _result(item, _metodo("concentracao_contagem", "metodo"),
+                       _metodo("concentracao_contagem", "hipotese", dado_grupo=str(dim)),
                        total, total, {"nome": "χ²", "valor": float(chi), "gl": len(values) - 1}, float(p), effect,
-                       {**_wilson(int(values[0]), total), "unidade": f"participação de {top}"}, reading, ["Grupos naturalmente desiguais também geram concentração."])
+                       {**_wilson(int(values[0]), total), "unidade": f"participação de {top}"}, reading,
+                       [_metodo("concentracao_contagem", "ressalva")])
     v = _q(label)
     data, total, n = _sample(con, [f"{d}::VARCHAR", f"{v}::DOUBLE"], f"{d} IS NOT NULL AND {v} IS NOT NULL AND isfinite({v}::DOUBLE)")
     labels, amounts = data["c0"].astype(str), np.asarray(data["c1"], dtype=float)
@@ -185,9 +269,10 @@ def _concentration(con, item: dict) -> dict | None:
         if whole > 0:
             boots.append(amounts[draw][flags[draw]].sum() / whole)
     low, high = np.percentile(boots, [2.5, 97.5])
-    return _result(item, "Índice HHI, com intervalo por bootstrap percentil", "Medida descritiva de concentração, sem teste de hipótese.", n, total, None, None, effect,
+    return _result(item, _metodo("concentracao_valor", "metodo"),
+                   _metodo("concentracao_valor", "hipotese"), n, total, None, None, effect,
                    {"nivel": CONFIDENCE, "inferior": float(low), "superior": float(high), "unidade": f"participação de {top}"}, reading,
-                   ["Concentração pode refletir o porte natural dos grupos."])
+                   [_metodo("concentracao_valor", "ressalva")])
 
 
 def _metric_from_label(label: str, profile: dict) -> dict | None:
@@ -216,21 +301,22 @@ def _trend(con, item: dict, profile: dict) -> dict | None:
     median = float(np.median(y))
     residual = y - (slope * x + _intercept)
     lag = float(np.corrcoef(residual[:-1], residual[1:])[0, 1]) if len(y) > 3 and np.std(residual[:-1]) and np.std(residual[1:]) else 0.0
-    caveats = ["Tendência passada não garante o comportamento futuro."]
+    caveats: list = [_metodo("tendencia", "futuro")]
     if abs(lag) > 0.4:
-        caveats.append(f"Autocorrelação dos resíduos de {_br(lag)}: o valor-p já foi corrigido por Yue e Wang." if not reading["sazonal"]
-                       else f"Autocorrelação dos resíduos de {_br(lag)}.")
+        caveats.append(_metodo("tendencia", "autocorrelacao_corrigida", num_lag=_num(lag))
+                       if not reading["sazonal"] else _metodo("tendencia", "autocorrelacao", num_lag=_num(lag)))
     if len(y) < 24:
-        caveats.append("Menos de 24 meses: não é possível separar tendência de sazonalidade anual.")
+        caveats.append(_metodo("tendencia", "poucos_meses"))
     elif reading["sazonal"]:
-        caveats.append("Sazonalidade confirmada: o teste compara cada mês com o mesmo mês dos outros anos.")
+        caveats.append(_metodo("tendencia", "sazonalidade"))
     pct = slope / median * 100 if median else 0
-    method = ("Mann-Kendall sazonal de Hirsch (τ de Kendall), com inclinação de Theil-Sen" if reading["sazonal"]
-              else "Mann-Kendall com correção de autocorrelação de Yue-Wang (τ de Kendall), com inclinação de Theil-Sen")
-    return _result(item, method, f"H0: não há tendência monotônica em {label} ao longo do tempo.", len(y), len(rows),
+    method = (_metodo("tendencia", "metodo_sazonal") if reading["sazonal"]
+              else _metodo("tendencia", "metodo"))
+    return _result(item, method, _metodo("tendencia", "hipotese", dado_medida=str(label)), len(y), len(rows),
                    {"nome": "τ", "valor": float(tau)}, float(p), {"nome": "|τ|", "valor": abs(float(tau)), "banda": _band(float(tau), "tau"), "regua": "tau"},
                    {"nivel": CONFIDENCE, "inferior": float(low), "superior": float(high), "unidade": "variação por mês"},
-                   f"A inclinação mediana é de {_br(slope)} por mês, cerca de {_br(pct, 1)}% do mês típico.", caveats)
+                   _metodo("tendencia", "leitura", num_inclinacao=_num(slope), num_percentual=_num(pct, 1)),
+                   caveats)
 
 
 def _atypical(con, item: dict, profile: dict) -> dict | None:
@@ -245,12 +331,16 @@ def _atypical(con, item: dict, profile: dict) -> dict | None:
     if not guess:
         return None
     gap = value / guess - 1
-    basis = "do esperado pela vizinhança e pela época do ano" if adjust else "do esperado pela vizinhança (mediana móvel de 7 meses)"
-    return _result(item, "Z-score modificado de Iglewicz-Hoaglin (limite 3,5) frente à mediana móvel" + (" e ao efeito do mês do ano" if adjust else ""),
-                   "Medida descritiva: identifica meses distantes do padrão, sem teste de hipótese.", len(rows), len(rows),
+    # O METODO E A BASE DA COMPARACAO SAO DUAS CHAVES CADA, e nao uma com concatenacao: ate `d5180c8`
+    # o metodo era um literal MAIS um sufixo opcional, e frase montada por soma de pedacos nao se
+    # traduz -- a ordem das partes e a concordancia mudam de lingua para lingua.
+    basis = _metodo("atipico", "base_ajustada" if adjust else "base")
+    return _result(item, _metodo("atipico", "metodo_ajustado" if adjust else "metodo"),
+                   _metodo("atipico", "hipotese"), len(rows), len(rows),
                    {"nome": "z modificado", "valor": float(z)}, None, {"nome": "Desvio frente ao esperado", "valor": abs(gap), "banda": _band(gap, "desvio"), "regua": "desvio"}, None,
-                   f"{month} ficou {_br(abs(gap) * 100, 1)}% {'acima' if gap > 0 else 'abaixo'} {basis}.",
-                   ["Verifique se é evento real, mudança de sistema ou erro de carga antes de concluir."])
+                   _metodo("atipico", "leitura", dado_mes=str(month), num_desvio=_num(abs(gap) * 100, 1),
+                           msg_direcao=_metodo("atipico", "acima" if gap > 0 else "abaixo"), msg_base=basis),
+                   [_metodo("atipico", "evento")])
 
 
 def _correlation(con, item: dict, secondary: tuple[str, ...] = ()) -> dict | None:
@@ -263,17 +353,20 @@ def _correlation(con, item: dict, secondary: tuple[str, ...] = ()) -> dict | Non
     pearson = stats.pearsonr(x, y)
     interval = pearson.confidence_interval(CONFIDENCE)
     spearman = stats.spearmanr(x, y)
-    caveats = ["Correlação não prova causa."]
+    caveats: list = [_metodo("correlacao", "causa")]
     repeated = _from_secondary(left, secondary) or _from_secondary(right, secondary)
     if repeated:
-        caveats.append(f"Uma das medidas vem da fonte {repeated} e se repete nas linhas cruzadas: as observações não são independentes e o valor-p pode estar subestimado.")
+        caveats.append(_metodo("correlacao", "repeticao", dado_fonte=str(repeated)))
     if abs(pearson.statistic - spearman.statistic) > 0.15:
-        caveats.append("Pearson e Spearman divergem: a relação pode não ser linear ou sofrer efeito de extremos.")
-    return _result(item, "Correlação de Pearson com intervalo de Fisher, conferida por Spearman", f"H0: não há correlação linear entre {left} e {right}.", n, total,
+        caveats.append(_metodo("correlacao", "divergem"))
+    return _result(item, _metodo("correlacao", "metodo"),
+                   _metodo("correlacao", "hipotese", dado_esquerda=str(left), dado_direita=str(right)), n, total,
                    {"nome": "r", "valor": float(pearson.statistic)}, float(pearson.pvalue),
                    {"nome": "|r|", "valor": abs(float(pearson.statistic)), "banda": _band(float(pearson.statistic), "r"), "regua": "r"},
                    {"nivel": CONFIDENCE, "inferior": float(interval.low), "superior": float(interval.high), "unidade": "r de Pearson"},
-                   f"Pearson {_br(pearson.statistic)}, Spearman {_br(spearman.statistic)}. A relação linear explica {_br(pearson.statistic ** 2 * 100, 1)}% da variação.", caveats)
+                   _metodo("correlacao", "leitura", num_pearson=_num(pearson.statistic),
+                           num_spearman=_num(spearman.statistic),
+                           num_explicada=_num(pearson.statistic ** 2 * 100, 1)), caveats)
 
 
 def _extremes(con, item: dict, profile: dict) -> dict | None:
@@ -289,19 +382,21 @@ def _extremes(con, item: dict, profile: dict) -> dict | None:
     if not n or not whole:
         return None
     share = (part or 0) / whole
-    return _result(item, "Cercas de Tukey (3 × intervalo interquartil), com intervalo de Wilson", "Medida descritiva: identifica valores muito distantes do centro.", n, n, None, None,
+    return _result(item, _metodo("extremos", "metodo"), _metodo("extremos", "hipotese"), n, n, None, None,
                    {"nome": "Peso dos extremos no total", "valor": share, "banda": _band(share, "peso"), "regua": "peso"},
                    {**_wilson(k, n), "unidade": "proporção de registros extremos"},
-                   f"{_br(k, 0)} registros extremos, {_br(k / n * 100)}% do total, somam {_br(share * 100, 1)}% do valor.",
-                   ["Extremos podem ser casos legítimos. Confirme antes de remover ou usar médias."])
+                   _metodo("extremos", "leitura", num_extremos=_num(k, 0),
+                           num_taxa=_num(k / n * 100), num_peso=_num(share * 100, 1)),
+                   [_metodo("extremos", "ressalva")])
 
 
 def _caution(item: dict, profile: dict) -> dict:
     flagged = [c for c in profile["detalhe_colunas"] if c["nome"] in item["colunas"]]
     worst = max((c["taxa_nulos"] for c in flagged), default=0)
-    return _result(item, "Regra de completude e consistência do perfil", "Limitação dos dados, sem teste de hipótese.", profile["linhas"], profile["linhas"], None, None,
+    return _result(item, _metodo("cuidado", "metodo"), _metodo("cuidado", "hipotese"), profile["linhas"], profile["linhas"], None, None,
                    {"nome": "Maior taxa de vazios", "valor": worst, "banda": _band(worst, "peso"), "regua": "peso"}, None,
-                   f"{len(flagged)} coluna(s) precisam de revisão antes de sustentar conclusões.", ["Conclusões que usem estas colunas devem citar a limitação."])
+                   _metodo("cuidado", "leitura", num_colunas=_contagem(len(flagged))),
+                   [_metodo("cuidado", "ressalva")])
 
 
 def evaluate_findings(source: Source, profile: dict, items: list[dict], chosen: list[str], secondary: tuple[str, ...] = ()) -> list[dict]:
@@ -327,9 +422,9 @@ def evaluate_findings(source: Source, profile: dict, items: list[dict], chosen: 
         except (duckdb.Error, ValueError, StopIteration, ZeroDivisionError, FloatingPointError):
             entry = None
         if entry is None:
-            entry = _result(item, "Não avaliado", "Os dados não atendem às condições mínimas do método.", 0, 0, None, None,
+            entry = _result(item, _metodo("nao_avaliado", "metodo"), _metodo("nao_avaliado", "hipotese"), 0, 0, None, None,
                             {"nome": "Sem medida", "valor": 0.0, "banda": "Desprezível", "regua": "peso"}, None,
-                            "Este ponto não pôde ser sustentado estatisticamente.", ["Trate como observação, não como conclusão."])
+                            _metodo("nao_avaliado", "leitura"), [_metodo("nao_avaliado", "ressalva")])
             entry["nao_avaliado"] = True
         entry["escolhido"] = item["id"] in chosen
         results.append(entry)
@@ -464,23 +559,38 @@ def hash_do_dossie(dossie: dict) -> str:
 
 
 # Causa provavel de uma divergencia, em linguagem simples, com o que o analista deve fazer.
-DIVERGENCE_CAUSES = {
-    "instavel": {
-        "causa": "Consulta instável",
-        "explicacao": "O painel deu respostas diferentes ao ser executado duas vezes seguidas, sem nenhuma mudança nos dados. Isso acontece quando a ordenação tem empates ou quando a consulta usa amostragem.",
-        "correcao": "Edite o painel e complete a ordenação com uma coluna que desempate (por exemplo, ORDER BY valor DESC, categoria), ou exclua o painel do relatório. Depois gere o dossiê de novo.",
-    },
-    "corte": {
-        "causa": "Resultado cortado",
-        "explicacao": f"O painel devolve mais de {formato.inteiro(MAX_ROWS)} linhas e só as primeiras {formato.inteiro(MAX_ROWS)} são guardadas. Sem uma ordenação completa, as linhas guardadas mudam a cada execução.",
-        "correcao": "Edite o painel para agrupar ou resumir o resultado (por exemplo, com GROUP BY) ou para limitar as linhas com uma ordenação completa. Se o painel não for necessário, exclua-o.",
-    },
-    "desatualizado": {
-        "causa": "Resultado guardado desatualizado",
-        "explicacao": "Recalculado agora, o painel dá sempre o mesmo resultado, mas diferente do que está guardado na análise. O resultado guardado veio de um cálculo anterior, feito antes de alguma mudança em colunas, período, higienização, painel ou versão do programa.",
-        "correcao": "Clique em Atualizar a análise, aqui no dossiê ou na tela da análise, e gere o dossiê de novo. Se a divergência continuar, revise o painel.",
-    },
-}
+#
+# OS TRES CODIGOS SAO A IDENTIDADE e ficam aqui; o TEXTO de cada um passa a vir do catalogo, por
+# `dossie.divergencia.<codigo>.{causa,causa_minuscula,explicacao,correcao}`. O diagnostico e GRAVADO
+# dentro do dossie (`reprodutibilidade.paineis[].diagnostico`), entao ele ganha irmao `mensagens` ao
+# lado, como todo campo gravado desta superficie.
+CAUSA_PADRAO = "desatualizado"
+CAMPOS_DA_CAUSA = ("causa", "explicacao", "correcao")
+# A FORMA MINUSCULA E CHAVE PROPRIA, e nao `.lower()` sobre o rotulo. Duas razoes medidas: a
+# gramatica do catalogo nao tem funcao de caixa (de proposito -- caixa e regra de lingua, e `lower()`
+# em turco baixa `I` para `ı`), e a frase da sintese insere a causa NO MEIO de uma oracao, onde cada
+# lingua decide a propria caixa. Com chave propria, o ingles da E3b escolhe; com `.lower()`, nao.
+SUFIXO_MINUSCULO = "_minuscula"
+
+# O limite de linhas guardadas entra como ARGUMENTO e nao dentro da frase: ele e numero do produto
+# (`analysis.MAX_ROWS`) e congela-lo no texto obrigaria a editar o catalogo -- em TODO idioma -- no
+# dia em que o limite mudar. Ate `d5180c8` ele era interpolado por f-string na importacao do modulo.
+ARGS_DA_CAUSA = {"corte": {"explicacao": {"num_limite": _inteiro(MAX_ROWS)}}}
+
+
+def _mensagens_da_causa(codigo: str) -> dict:
+    """Os tres campos de texto de uma causa de divergencia, como especificacao."""
+    extras = ARGS_DA_CAUSA.get(codigo, {})
+    return {campo: _m(f"dossie.divergencia.{codigo}.{campo}", **extras.get(campo, {}))
+            for campo in CAMPOS_DA_CAUSA}
+
+
+def _causa(codigo: str) -> dict:
+    """Uma causa provavel: os tres textos em portugues, com o irmao `mensagens` ao lado."""
+    return mensagens.com_irmao(_mensagens_da_causa(codigo))
+
+
+DIVERGENCE_CAUSES = {codigo: _causa(codigo) for codigo in ("instavel", "corte", CAUSA_PADRAO)}
 
 
 def _rows_changed(before: list, after: list) -> int:
@@ -510,6 +620,24 @@ def _diagnose(source: Source, panel: dict, before: dict, after: dict) -> dict:
     return {"codigo": cause, **DIVERGENCE_CAUSES[cause], "linhas_guardadas": len(stored), "linhas_agora": len(now), "linhas_diferentes": _rows_changed(stored, now)}
 
 
+def mensagem_de_divergencia(row: dict) -> dict:
+    """A frase curta da sintese como ESPECIFICACAO: qual painel, o que houve e como corrigir.
+
+    O CODIGO VEM DO DIAGNOSTICO e cai em `CAUSA_PADRAO` quando nao ha diagnostico -- exatamente o
+    `row.get("diagnostico") or DIVERGENCE_CAUSES["desatualizado"]` que `divergence_text` sempre fez.
+    Codigo gravado que nenhuma causa conhece tambem cai no padrao, em vez de estourar `KeyError` no
+    caminho que monta o parecer: um dossie que nao se consegue gerar e pior que um dossie que nomeia
+    a causa pelo padrao.
+    """
+    diagnostico = row.get("diagnostico") or {}
+    codigo = diagnostico.get("codigo")
+    if codigo not in DIVERGENCE_CAUSES:
+        codigo = CAUSA_PADRAO
+    return _m("dossie.divergencia.frase", dado_titulo=str(row.get("titulo", "")),
+              msg_causa=_m(f"dossie.divergencia.{codigo}.causa{SUFIXO_MINUSCULO}"),
+              msg_correcao=_m(f"dossie.divergencia.{codigo}.correcao"))
+
+
 def check_reproducibility(source: Source, doc: dict) -> dict:
     stored = doc["resultado"]["paineis"]
     same_source = source.sha256 == doc["resultado"]["fonte_hash"]
@@ -536,9 +664,21 @@ def check_reproducibility(source: Source, doc: dict) -> dict:
 
 
 def divergence_text(row: dict) -> str:
-    """Frase curta para a sintese: qual painel, o que aconteceu e como corrigir."""
-    d = row.get("diagnostico") or DIVERGENCE_CAUSES["desatualizado"]
-    return f"O painel “{row['titulo']}” deu um resultado diferente do guardado ({d['causa'].lower()}). {d['correcao']}"
+    """A MESMA frase em portugues, renderizada do irmao. O texto que o parecer grava."""
+    return mensagens.em_portugues(mensagem_de_divergencia(row))
+
+
+def _dimensao(codigo: str, nota: float, **args) -> dict:
+    """Uma dimensao da aptidao: `nome` e `leitura` por chave, com o texto portugues gravado ao lado.
+
+    A ORDEM DAS CHAVES E A DE `d5180c8` (`nome`, `nota`, `leitura`), e o irmao vem por ultimo: a
+    ordem nao entra no selo (ele serializa com `sort_keys`), mas entra no JSON que um auditor abre.
+    """
+    irmao = {"nome": _m(f"dossie.aptidao.{codigo}.nome"),
+             "leitura": _m(f"dossie.aptidao.{codigo}.leitura", **args)}
+    textos = mensagens.com_irmao(irmao)
+    return {"nome": textos["nome"], "nota": nota, "leitura": textos["leitura"],
+            "mensagens": textos["mensagens"]}
 
 
 def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
@@ -547,18 +687,23 @@ def fitness(profile: dict, cleaning: dict, joins: list[dict]) -> dict:
     completeness = 1 - (sum(c["taxa_nulos"] for c in columns) / len(columns) if columns else 0)
     clean_columns = sum(1 for c in columns if not any(p["severidade"] == "alerta" for p in c["problemas"]))
     dimensions = [
-        {"nome": "Completude", "nota": completeness * 100, "leitura": f"Em média, {formato.percentual(completeness * 100, 1, milhar=False)} das células analisadas estão preenchidas."},
-        {"nome": "Consistência", "nota": clean_columns / len(columns) * 100 if columns else 0, "leitura": f"{clean_columns} de {len(columns)} colunas sem apontamento grave."},
+        _dimensao("completude", completeness * 100,
+                  num_taxa=mensagens.percentual(completeness * 100, 1, milhar=False)),
+        _dimensao("consistencia", clean_columns / len(columns) * 100 if columns else 0,
+                  num_limpas=_contagem(clean_columns), num_colunas=_contagem(len(columns))),
     ]
     if profile["linhas_duplicadas"] is not None:
         unique = 1 - profile["linhas_duplicadas"] / rows
-        dimensions.append({"nome": "Unicidade", "nota": unique * 100, "leitura": f"{profile['linhas_duplicadas']} linhas totalmente duplicadas."})
+        dimensions.append(_dimensao("unicidade", unique * 100,
+                                    num_duplicadas=_contagem(profile["linhas_duplicadas"])))
     adjusted = cleaning.get("valores_anulados", 0)
     cells = rows * max(len(profile["detalhe_colunas"]), 1)
-    dimensions.append({"nome": "Validade", "nota": (1 - adjusted / cells) * 100, "leitura": f"{adjusted} valores inválidos ou de preenchimento foram tratados como ausentes."})
+    dimensions.append(_dimensao("validade", (1 - adjusted / cells) * 100,
+                                num_anulados=_contagem(adjusted)))
     if joins:
         coverage = min(item["taxa"] for item in joins)
-        dimensions.append({"nome": "Cobertura do cruzamento", "nota": coverage * 100, "leitura": f"A pior ligação encontra correspondência em {formato.percentual(coverage * 100, 1, milhar=False)} das linhas."})
+        dimensions.append(_dimensao("cobertura", coverage * 100,
+                                    num_taxa=mensagens.percentual(coverage * 100, 1, milhar=False)))
     score = sum(item["nota"] for item in dimensions) / len(dimensions)
     codigo = "alta" if score >= 90 else "adequada" if score >= 75 else "baixa" if score >= 60 else "insuficiente"
     return {"nota": score, "faixa": FAIXA[codigo], "codigo": codigo, "dimensoes": dimensions}
@@ -577,9 +722,22 @@ def _period(source: Source, profile: dict) -> dict | None:
     return {"coluna": col["nome"], "inicio": low.isoformat(), "fim": high.isoformat(), "meses": months}
 
 
-def _criterion(criterio: str, resultado: str, codigo: str, porque: str) -> dict:
-    """`codigo` decide; `avaliacao` e o texto para o leitor."""
-    return {"criterio": criterio, "resultado": resultado, "avaliacao": AVALIACAO[codigo], "codigo": codigo, "porque": porque}
+def _criterion(criterio: dict, resultado: dict, codigo: str, porque: dict) -> dict:
+    """`codigo` decide; `avaliacao` e o texto para o leitor.
+
+    OS TRES CAMPOS DE TEXTO CHEGAM COMO ESPECIFICACAO e saem gravados nos dois: o portugues, que e a
+    porta de tras, e o irmao `mensagens`, que `audit_report` renderiza no idioma da analise. A ordem
+    das chaves e a de `d5180c8`, com o irmao no fim.
+    """
+    textos = mensagens.com_irmao({"criterio": criterio, "resultado": resultado, "porque": porque})
+    return {"criterio": textos["criterio"], "resultado": textos["resultado"],
+            "avaliacao": AVALIACAO[codigo], "codigo": codigo, "porque": textos["porque"],
+            "mensagens": textos["mensagens"]}
+
+
+def _criterio(codigo: str, campo: str, **args) -> dict:
+    """A especificacao de um campo de texto de um criterio. UM lugar monta a chave, e nao seis."""
+    return _m(f"dossie.criterio.{codigo}.{campo}", **args)
 
 
 def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findings: list[dict], summary: dict, joins: list[dict]) -> list[dict]:
@@ -588,50 +746,150 @@ def _relevance_of_analysis(profile: dict, period: dict | None, fit: dict, findin
     rows = profile["linhas"]
     repro = summary["contagem_codigo"]
     criteria = [
-        _criterion("Volume de dados", f"{formato.inteiro(rows)} registros", "adequado" if rows >= 1000 else "atencao" if rows >= 100 else "insuficiente",
-                   "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados."),
-        _criterion("Abrangência temporal", f"{period['meses']} {'mês' if period['meses'] == 1 else 'meses'}" if period else "Sem coluna de data",
-                   "nao_aplicavel" if not period else "adequado" if period["meses"] >= 24 else "atencao", "Dois anos permitem separar tendência de sazonalidade anual."),
+        _criterion(_criterio("volume", "criterio"),
+                   _criterio("volume", "resultado", num_registros=_inteiro(rows)),
+                   "adequado" if rows >= 1000 else "atencao" if rows >= 100 else "insuficiente",
+                   _criterio("volume", "porque")),
+        _criterion(_criterio("temporal", "criterio"),
+                   # A CONTAGEM DE MESES E CRUA, como a f-string a escrevia: `plural` com `#` dentro
+                   # chamaria `formato.inteiro`, que AGRUPA -- `1.032 meses` onde `d5180c8` escreve
+                   # `1032 meses`. Entao `n_meses` escolhe o ramo e `num_meses` escreve o numero.
+                   _criterio("temporal", "resultado", n_meses=period["meses"],
+                             num_meses=_contagem(period["meses"])) if period
+                   else _criterio("temporal", "sem_data"),
+                   "nao_aplicavel" if not period else "adequado" if period["meses"] >= 24 else "atencao",
+                   _criterio("temporal", "porque")),
         # O rotulo da faixa sai por `para_documento`, nao por subscrito: este texto e GRAVADO no
         # dossie e impresso na secao 3 do documento entregue, entao rotulo congelado aqui chega ao
-        # cliente sem passar pela identidade -- o mesmo sitio que a trilha era.
-        _criterion("Aptidão dos dados", f"{formato.numero(fit['nota'], 1, milhar=False)} de 100 ({para_documento(fit, 'faixa')})", "adequado" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "insuficiente",
-                   "Resume completude, consistência, unicidade, validade e cobertura."),
-        _criterion("Sustentação dos achados", f"{len(supported)} de {len(selected)} com relevância alta ou moderada", "adequado" if supported else "atencao",
-                   "Considera significância após correção e tamanho do efeito."),
-        _criterion("Reprodutibilidade", f"{repro['reproduzido']} de {summary['total']} painéis reproduzidos",
+        # cliente sem passar pela identidade -- o mesmo sitio que a trilha era. O IRMAO sai por
+        # `mensagem_para_documento`, que e a mesma arvore de decisao com a chave no lugar do texto.
+        _criterion(_criterio("aptidao", "criterio"),
+                   _criterio("aptidao", "resultado",
+                             num_nota=mensagens.numero(fit["nota"], 1, milhar=False),
+                             msg_faixa=mensagem_para_documento(fit, "faixa")),
+                   "adequado" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "insuficiente",
+                   _criterio("aptidao", "porque")),
+        _criterion(_criterio("sustentacao", "criterio"),
+                   _criterio("sustentacao", "resultado", num_sustentados=_contagem(len(supported)),
+                             num_selecionados=_contagem(len(selected))),
+                   "adequado" if supported else "atencao",
+                   _criterio("sustentacao", "porque")),
+        _criterion(_criterio("reproducao", "criterio"),
+                   _criterio("reproducao", "resultado",
+                             num_reproduzidos=_contagem(repro["reproduzido"]),
+                             num_total=_contagem(summary["total"])),
                    "adequado" if repro["reproduzido"] == summary["total"] else "insuficiente" if repro["divergente"] else "atencao",
-                   "Os resultados foram recalculados a partir da fonte e comparados aos registrados."),
+                   _criterio("reproducao", "porque")),
     ]
     if joins:
         worst = min(item["taxa"] for item in joins)
-        criteria.append(_criterion("Cobertura do cruzamento", f"{formato.percentual(worst * 100, 1, milhar=False)} na pior ligação", "adequado" if worst >= 0.95 else "atencao" if worst >= 0.7 else "insuficiente",
-                                   "Baixa cobertura pode gerar viés: as linhas sem par podem ser diferentes das demais."))
+        criteria.append(_criterion(
+            _criterio("cobertura", "criterio"),
+            _criterio("cobertura", "resultado",
+                      num_taxa=mensagens.percentual(worst * 100, 1, milhar=False)),
+            "adequado" if worst >= 0.95 else "atencao" if worst >= 0.7 else "insuficiente",
+            _criterio("cobertura", "porque")))
     return criteria
 
 
-def _parecer(codigo: str, motivos: list[str]) -> dict:
-    """`codigo` e a identidade do parecer; `situacao` e o texto que o auditor le."""
-    return {"situacao": SITUACAO[codigo], "codigo": codigo, "motivos": motivos}
+def _parecer(codigo: str, motivos: list) -> dict:
+    """`codigo` e a identidade do parecer; `situacao` e o texto que o auditor le.
+
+    `motivos` chega como LISTA DE ESPECIFICACAO e e gravada nas duas formas: a lista de texto em
+    portugues (porta de tras) e a lista de especificacao sob `mensagens.motivos`. Elas sao
+    renderizadas item a item e nunca juntadas -- o documento imprime um marcador por motivo.
+    """
+    textos = mensagens.com_irmao({"motivos": motivos})
+    return {"situacao": SITUACAO[codigo], "codigo": codigo, "motivos": textos["motivos"],
+            "mensagens": textos["mensagens"]}
+
+
+def _sem_repetir(especificacoes: list) -> list:
+    """A lista sem motivos repetidos, pela ORDEM DE CHEGADA. O `dict.fromkeys` de `d5180c8`.
+
+    A DEDUPLICACAO E PELO TEXTO EM PORTUGUES, e nao pela especificacao: duas especificacoes podem
+    diferir num campo que nao chega ao leitor (um argumento numerico com a mesma forma) e duas iguais
+    sao dicionarios distintos, que nao sao hashaveis nem comparaveis por identidade. O que o parecer
+    nao pode ter e a MESMA FRASE duas vezes, e e a frase que se compara.
+
+    E ela so e chamada onde `d5180c8` tambem deduplicava -- no cruzamento dos motivos do parecer com
+    os itens bloqueantes do checklist. `_opinion` nao deduplica, e continua nao deduplicando:
+    acrescentar a deduplicacao la mudaria o parecer de uma analise com dois motivos iguais, que e
+    mudanca de portugues entregue.
+    """
+    vistos: set[str] = set()
+    saida: list = []
+    for especificacao in especificacoes:
+        texto = mensagens.em_portugues(especificacao)
+        if texto in vistos:
+            continue
+        vistos.add(texto)
+        saida.append(especificacao)
+    return saida
+
+
+def _motivo_do_criterio(item: dict) -> dict:
+    """`<criterio>: <resultado>.` como especificacao, reusando o IRMAO do proprio criterio.
+
+    O PAR VEM DO CRITERIO e nao e remontado: o motivo do parecer cita literalmente dois campos que o
+    criterio ja gravou, e remonta-los daria ao parecer uma chance de discordar do criterio que o
+    documento imprime tres secoes depois.
+    """
+    irmao = item.get(mensagens.CAMPO_DO_IRMAO) or {}
+    return _m("dossie.parecer.criterio",
+              msg_criterio=irmao.get("criterio", item["criterio"]),
+              msg_resultado=irmao.get("resultado", item["resultado"]))
+
+
+# A AREA de checklist cujo item critico NAO vira motivo de parecer, pelo mesmo motivo do criterio de
+# reproducao logo abaixo: a divergencia ja entra no parecer com o nome do painel e a correcao, e a
+# linha generica seria a mesma noticia duas vezes. E, como la, a comparacao era pelo TEXTO EM
+# PORTUGUES (`item["area"] != "Reprodução"`) e passa a ser por CODIGO, lido da chave do irmao.
+AREA_FORA_DO_PARECER = "reproducao"
+
+# O criterio cujo `insuficiente` NAO vira motivo de parecer: a divergencia de reproducao ja entra
+# com o nome do painel e a correcao, e a linha generica seria a mesma noticia duas vezes. A
+# comparacao e por CODIGO desde esta PR -- antes era pelo texto em portugues `"Reprodutibilidade"`,
+# que e o unico lugar do produto em que uma decisao dependia de um rotulo traduzivel.
+CRITERIO_FORA_DO_PARECER = "reproducao"
+
+
+def _codigo_do_criterio(item: dict) -> str:
+    """A identidade de um criterio, LIDA DA CHAVE do irmao -- nunca do rotulo em portugues.
+
+    ERA ESTE O UNICO SITIO do produto em que uma DECISAO dependia de texto traduzivel: `_opinion`
+    comparava `item["criterio"] != "Reprodutibilidade"` para nao repetir, como motivo generico, a
+    divergencia que ja entra com o nome do painel. No dia em que o criterio sair em ingles, aquela
+    comparacao daria falso para todo criterio e o parecer ganharia a linha repetida -- em silencio, e
+    so no idioma traduzido. A identidade agora sai da chave, que nao muda de lingua.
+
+    Criterio sem irmao (nao ha nenhum; `_relevance_of_analysis` sempre o grava) devolve vazio, que
+    nao e igual a codigo nenhum -- o lado conservador: o motivo entra, como entrava antes.
+    """
+    chave = ((item.get(mensagens.CAMPO_DO_IRMAO) or {}).get("criterio") or {}).get("chave", "")
+    if not chave.startswith(CHAVE_DO_CRITERIO):
+        return ""
+    return chave[len(CHAVE_DO_CRITERIO):].partition(".")[0]
 
 
 def _opinion(criteria: list[dict], chain_ok: bool, summary: dict) -> dict:
-    reasons = []
+    reasons: list = []
     if not chain_ok:
-        reasons.append("A trilha de auditoria apresenta alteração.")
-    reasons += [divergence_text(row) for row in summary["paineis"] if row["codigo"] == "divergente"]
-    reasons += [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["codigo"] == "insuficiente" and item["criterio"] != "Reprodutibilidade"]
+        reasons.append(_m("dossie.parecer.trilha_alterada"))
+    reasons += [mensagem_de_divergencia(row) for row in summary["paineis"] if row["codigo"] == "divergente"]
+    reasons += [_motivo_do_criterio(item) for item in criteria
+                if item["codigo"] == "insuficiente" and _codigo_do_criterio(item) != CRITERIO_FORA_DO_PARECER]
     if reasons:
         return _parecer("nao_apta", reasons)
-    warnings = [f"{item['criterio']}: {item['resultado']}." for item in criteria if item["codigo"] == "atencao"]
+    warnings: list = [_motivo_do_criterio(item) for item in criteria if item["codigo"] == "atencao"]
     if not summary["fonte_inalterada"]:
-        warnings.append("A fonte mudou desde a última atualização da análise.")
+        warnings.append(_m("dossie.parecer.fonte_mudou"))
     com_erro = summary["contagem_codigo"]["com_erro"]
     if com_erro:
-        warnings.append(f"{com_erro} painel(éis) com erro de execução.")
+        warnings.append(_m("dossie.parecer.paineis_com_erro", num_com_erro=_contagem(com_erro)))
     if warnings:
         return _parecer("apta_com_ressalvas", warnings)
-    return _parecer("apta", ["Todos os critérios objetivos foram atendidos."])
+    return _parecer("apta", [_m("dossie.parecer.tudo_atendido")])
 
 
 CRITERIA_TEXT = [
@@ -694,15 +952,26 @@ def build_dossier(doc: dict, source: Source, events: list[dict], chain: tuple, j
     dossier["pontos"] = audit_points(checklist)
     # O parecer considera tambem os procedimentos de auditoria, e nao so os testes estatisticos.
     # A divergencia de reproducao ja entra no parecer com o nome do painel e a correcao.
-    blocking = [f"{item['pergunta']} {item['evidencia']}" for item in checklist if item["codigo"] == "nao_conforme" and item["critico"] and item["area"] != "Reprodução"]
+    # A EVIDENCIA DO ITEM ENTRA COMO `dado_`, E ISSO E DECISAO DECLARADA: ela e montada A PARTIR DA
+    # BASE (contagens, nomes de coluna, meses) e nao tem conjunto finito de chaves, entao ela e DADO
+    # e dado nao se traduz. Ela esta na gaveta `dado` do inventario da E1, com o caso que afirma que
+    # nenhum literal de catalogo aparece nela. A `pergunta`, essa, vem do irmao do proprio item.
+    blocking = [_m("dossie.parecer.item_bloqueante",
+                   msg_pergunta=(item.get(mensagens.CAMPO_DO_IRMAO) or {}).get("pergunta", item["pergunta"]),
+                   dado_evidencia=str(item["evidencia"]))
+                for item in checklist
+                if item["codigo"] == "nao_conforme" and item["critico"]
+                and codigo_da_area(item) != AREA_FORA_DO_PARECER]
     if reproduction["contagem_codigo"]["divergente"] and dossier["parecer"]["codigo"] != "nao_apta":
-        dossier["parecer"].update(_parecer("nao_apta", [divergence_text(row) for row in reproduction["paineis"] if row["codigo"] == "divergente"]))
+        dossier["parecer"].update(_parecer("nao_apta", [mensagem_de_divergencia(row) for row in reproduction["paineis"] if row["codigo"] == "divergente"]))
     attention = sum(1 for item in checklist if item["codigo"] == "atencao")
     if blocking:
-        reasons = dossier["parecer"]["motivos"] if dossier["parecer"]["codigo"] == "nao_apta" else []
-        dossier["parecer"].update(_parecer("nao_apta", list(dict.fromkeys([*reasons, *blocking]))))
+        reasons = (dossier["parecer"].get(mensagens.CAMPO_DO_IRMAO) or {}).get("motivos", []) if dossier["parecer"]["codigo"] == "nao_apta" else []
+        dossier["parecer"].update(_parecer("nao_apta", _sem_repetir([*reasons, *blocking])))
     elif attention and dossier["parecer"]["codigo"] == "apta":
-        dossier["parecer"].update(_parecer("apta_com_ressalvas", [f"{attention} item(ns) do checklist em atenção. Veja os pontos de auditoria."]))
+        dossier["parecer"].update(_parecer("apta_com_ressalvas",
+                                           [_m("dossie.parecer.checklist_em_atencao",
+                                               num_atencao=_contagem(attention))]))
     # Contado por codigo. `checklist` repete os mesmos numeros sob a chave gravada no cofre, que nao
     # pode mudar; `checklist_codigo` e o irmao que o resto do programa le.
     por_codigo = {codigo: sum(1 for item in checklist if item["codigo"] == codigo) for codigo in CHAVE_GRAVADA_DE_CHECKLIST}

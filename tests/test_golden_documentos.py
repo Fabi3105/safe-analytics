@@ -1101,9 +1101,22 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
-    "formas_no_inventario": 41,   # tests/formato_sitios.py, derivado por `ast`
-    "formas_alcancadas": 24,      # medido pelo rastreio desta fixture, com as seis bases
+    "formas_no_inventario": 34,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_alcancadas": 17,      # medido pelo rastreio desta fixture, com as seis bases
 }
+
+# E CAIU DE NOVO NA E3a, DE 41/24 PARA 34/17, PELA MESMA CAUSA E COM A MESMA LEITURA. As SETE formas
+# que sairam do inventario sao as de `evidence.py`: elas formatavam o numero DENTRO da frase gravada no
+# dossie, e a E3a as trocou por ESPECIFICACAO. As sete eram TODAS alcancadas pelo golden (os seis
+# dossies imprimem criterio, aptidao e resultado de teste), e por isso os dois numeros caem sete.
+#
+# O DOCUMENTO NAO PERDEU COBERTURA -- ele imprime os mesmos numeros, com as mesmas casas, e o golden
+# continua comparando byte a byte (medido: 36 dos 42 entregaveis IDENTICOS e os 6 dossies com UM item
+# diferente, a linha do hash). O que mudou foi ONDE a casa decimal mora: ela saiu do fonte de
+# `evidence.py` e foi para a especificacao gravada, que `mensagens._render_numero` le na hora de
+# imprimir -- e essa forma ja esta em `FORMAS_SEM_CASAS_LITERAIS`, declarada como alcancada, porque
+# `_efetiva` nao consegue casa-la por valor. E a terceira vez que esta migracao de camada move esta
+# tabela, depois de `negocio._num`/`_pct` (passo 7) e de `nivel._comma` (A2).
 
 # O ALCANCE CAIU DE 26 PARA 24 NO PASSO 7, E A QUEDA E DO INSTRUMENTO E NAO DO DOCUMENTO. As duas
 # formas que sumiram sao `negocio._num` e `negocio._pct`, que formatavam o numero NA GRAVACAO; a

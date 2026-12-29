@@ -315,16 +315,6 @@ SITIOS.update({
                                      lambda: jornada.sql_bundle({"nome": "X", "paineis": []}).split("\n")[1]),
         grade=GRADE_DE_DATA, destino=ARTEFATO,
         nota="data de emissao no cabecalho do SQL entregue. Mesmo motivo do LEIA-ME"),
-    ("src/safe_analytics/evidence.py", "_result"): Sitio(
-        antigo=lambda n: f"Teste feito em amostra determinística de {_milhar(n)} de "
-                         f"{_milhar(n * 10)} registros.",
-        atual=lambda n: evidence._result({"id": "i", "tipo": "t", "tipo_nome": "T", "titulo": "x",
-                                          "por_que": "p", "colunas": []}, "m", "h", n, n * 10, None,
-                                         None, {}, None, "l", [])["ressalvas"][-1],
-        grade=tuple(v for v in GRADE_INTEIRA if v > 0), destino=ARTEFATO,
-        nota="ressalva de amostra deterministica do dossie. MEDIDO: ela nao aparece em NENHUM dos "
-             "catorze entregaveis, porque nenhuma base sintetica amostra -- entao a declaracao anterior "
-             "de 'coberto pelo golden' era falsa, e era texto meu e nao medicao da auditoria"),
     ("src/safe_analytics/audit_checks.py", "robustness"): Sitio(
         # A forma antiga daquele ramo: `f"r = {first:.2f} e {second:.2f} nas duas metades"` com a troca
         # do decimal sobre a frase inteira (que aqui nao tem outro ponto).
@@ -344,31 +334,18 @@ SITIOS.update({
         nota="o formatador geral do dossie. Medido pela auditoria: roda com casas 1, 2 e 3 porque os "
              "chamadores passam `digits` explicito, entao a grade cobre as tres"),
 
-    # ---- evidence.py
-    ("src/safe_analytics/evidence.py", "_br"): Sitio(
-        antigo=lambda v: _tres_trocas(v, 2), atual=lambda v: evidence._br(v), grade=GRADE,
-        destino=ARTEFATO, nota="numero do dossie com duas casas"),
-    ("src/safe_analytics/evidence.py", "fitness"): Sitio(
-        antigo=lambda v: (lambda c: f"Em média, {c * 100:.1f}% das células analisadas estão "
-                          f"preenchidas.".replace(".", ",", 1))(1 - (1 - v)),
-        atual=lambda v: evidence.fitness(_perfil_de_aptidao(v), {}, [])["dimensoes"][0]["leitura"],
-        grade=tuple(v for v in GRADE if 0 <= v <= 1) + (0.1234, 0.9999), destino=ARTEFATO,
-        nota="leitura da dimensao de completude, na aptidao dos dados do dossie"),
-    ("src/safe_analytics/evidence.py", "-"): Sitio(
-        antigo=lambda _: f"O painel devolve mais de {MAX_ROWS:,} linhas e só as primeiras "
-                         f"{MAX_ROWS:,} são guardadas. Sem uma ordenação completa, as linhas "
-                         f"guardadas mudam a cada execução.".replace(",", "."),
-        atual=lambda _: evidence.DIVERGENCE_CAUSES["corte"]["explicacao"], grade=(0,),
-        destino=ARTEFATO,
-        nota="causa 'corte' da reprodutibilidade, impressa no dossie por `audit_report.py:262`",
-        diverge_de_proposito=
-        "O `.replace(\",\", \".\")` antigo trocava TODA virgula da frase, inclusive a da oracao:\n"
-        "  27d43df: ...ordenação completa. as linhas guardadas mudam...  (ponto no meio da oracao)\n"
-        "  8458fd3: ...ordenação completa, as linhas guardadas mudam...  (a frase certa)\n"
-        "Reverter reintroduziria frase quebrada no dossie que o auditor le. A mudanca de texto esta "
-        "declarada no corpo da PR, e as tres causas ganharam asserção de frase inteira em "
-        "tests/test_frases_entregues.py.",
-        pino_de_valor="test_a_frase_do_corte_tem_a_virgula_da_oracao_e_o_numero_agrupado"),
+    # AS CINCO DECLARACOES DE `evidence.py` SAIRAM NA E3a, e a ausencia e o fato. O modulo deixou de
+    # chamar `formato`: cada numero dentro de frase gravada do dossie virou ESPECIFICACAO, e quem o
+    # escreve passou a ser `mensagens._render_numero`, na leitura, com o idioma da analise. Com isso o
+    # inventario derivado nao tem mais sitio de `evidence.py`, e declaracao para sitio inexistente e
+    # carta branca guardada -- o caso `test_a_particao_do_inventario_derivado_e_total` reprova por isso.
+    #
+    # Eram: `_br` (numero de duas casas), `fitness` (leitura de completude), `-` (a explicacao da causa
+    # `corte`), `_result` (a ressalva de amostra deterministica) e `_relevance_of_analysis` (sem caso,
+    # coberto pelo golden). A prova de equivalencia das CINCO frases nao sumiu: ela esta em
+    # `tests/test_frases_do_dossie.py`, que executa o codigo de `d5180c8` lido dos blobs daquele commit
+    # e compara, sobre a MESMA cena, campo a campo. E uma afirmacao mais forte do que a daqui -- esta
+    # comparava a EXPRESSAO de formatacao, aquela compara a FRASE INTEIRA que o cliente le.
 
     # ---- ficha.py
     ("src/safe_analytics/ficha.py", "multiplicity_note"): Sitio(
@@ -493,10 +470,6 @@ SEM_CASO: dict[tuple[str, str], SemCaso] = {
         "precisa de um dossie inteiro (conciliacao, integridade, reprodutibilidade, parecer, linhagem, "
         "robustez). O checklist e a secao 5 do dossie, impressa nos doze entregaveis, e a nota de "
         "aptidao aparece no texto comparado."),
-    ("src/safe_analytics/evidence.py", "_relevance_of_analysis"): SemCaso(
-        GOLDEN, ARTEFATO,
-        "precisa de seis estruturas (perfil, periodo, aptidao, achados, resumo, cruzamentos). Os "
-        "criterios de relevancia sao impressos na secao de parecer do dossie."),
     ("src/safe_analytics/audit_report.py", "build_audit_pdf"): SemCaso(
         GOLDEN, ARTEFATO,
         "a formatacao e `formato.data_hora(datetime.now())`, identica a de `report._credit_lines`, que "
@@ -577,10 +550,18 @@ def test_a_particao_do_inventario_derivado_e_total():
     # 36 -> 35 na PR A2: `nivel._comma` deixou de chamar `formato` (ele devolve especificacao), entao
     # ele saiu do inventario derivado e o caso dele saiu daqui junto -- com o endereco de quem passou a
     # prender a propriedade escrito no lugar, logo acima de `mensagens._render_numero`.
-    assert len(derivados) == 35, f"{len(derivados)} sitios derivados; o relatorio cita este numero"
+    # 35 -> 30 na E3a: os CINCO sitios de `evidence.py` sairam do inventario derivado, pela mesma
+    # migracao de camada de `nivel._comma` -- o modulo deixou de chamar `formato` e passou a gravar
+    # especificacao. Quem prende a propriedade deles agora esta nomeado na nota da secao, acima.
+    assert len(derivados) == 30, f"{len(derivados)} sitios derivados; o relatorio cita este numero"
     # 25 -> 26 no passo 6; 25 de novo na PR A2, pelo mesmo motivo.
-    assert len(SITIOS) == 25, f"{len(SITIOS)} sitios com caso; o relatorio cita este numero"
-    assert len(SEM_CASO) == 10, f"{len(SEM_CASO)} sitios sem caso; o relatorio cita este numero"
+    # 25 -> 21 na E3a: dos cinco sitios de `evidence.py` que sairam, QUATRO tinham caso (`_br`,
+    # `fitness`, `-` e `_result`) e um era `SemCaso` (`_relevance_of_analysis`) -- e e por isso que
+    # este numero cai quatro e o de baixo cai um.
+    assert len(SITIOS) == 21, f"{len(SITIOS)} sitios com caso; o relatorio cita este numero"
+    # 10 -> 9 na E3a: o `SemCaso` de `evidence._relevance_of_analysis` saiu junto com o
+    # sitio dele, que deixou de existir no inventario derivado.
+    assert len(SEM_CASO) == 9, f"{len(SEM_CASO)} sitios sem caso; o relatorio cita este numero"
 
 
 def test_o_atual_de_cada_caso_invoca_o_produto_e_nao_uma_reimplementacao():
@@ -740,9 +721,6 @@ DOMINIO_LIMITADO = {
                   "cem, entao o maior valor possivel e 100,0"),
     ("src/safe_analytics/report.py", "fatia_da_rosca"): (
         100.0, 1, "percentual da fatia da rosca: o `autopct` do matplotlib entrega a parte em 0..100"),
-    ("src/safe_analytics/evidence.py", "fitness"): (
-        100.0, 1, "completude: a fracao de celulas preenchidas esta em [0,1] e a chamada multiplica por "
-                  "cem"),
     ("src/safe_analytics/audit_checks.py", "robustness"): (
         1.0, 2, "coeficiente de correlacao: `corr()` do DuckDB devolve valor em [-1,1] por definicao, "
                 "entao o agrupamento de milhar nunca aparece neste sitio"),

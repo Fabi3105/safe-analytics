@@ -40,6 +40,7 @@ caso que o re-mede ao lado. Nenhum deles e soma de numero de PR anterior.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 import tempfile
 from pathlib import Path
 
@@ -144,7 +145,13 @@ RESUMOS_NO_GOLDEN_EM_INGLES = 12
 # Os dois conjuntos de exclusao, pinados por TAMANHO. Eles sao derivados (veja as funcoes), e o pino
 # existe porque exclusao que cresce esconde vazamento: pequena e derivada ela e honesta, grande ela
 # vira carta branca.
-HOMOGRAFOS_DO_INGLES = 5
+# 5 -> 6 na E3a, e o sexto NAO E TEXTO: ele e `acima`, que entrou em `SEGMENTOS_PT` como valor de
+# `dossie.metodo.atipico.acima` e que casa dentro do catalogo ingles no RAMO DE UM `select` --
+# `{cod_relacao, select, bem_acima{...} acima{...} other{...}}` de `negocio.rfm.o_que`. Nome de ramo
+# de `select` e CODIGO, nao frase: ele nunca chega ao documento. A derivacao le o texto CRU da
+# mensagem, e por isso ela enxerga nome de ramo -- propriedade medida e nao suposta, declarada aqui
+# porque o numero subiu por ela e nao por homografia de verdade.
+HOMOGRAFOS_DO_INGLES = 6
 ROTULOS_HUMANIZADOS = 6
 
 
@@ -478,9 +485,58 @@ def test_a_contagem_de_marcadores_por_resumo_pt_e_pinada_por_igualdade(em_portug
 # A LISTA DE PENDENTES E DERIVADA, e e ela que decide se um idioma entra em `IDIOMAS_DISPONIVEIS`
 # ================================================================================================
 
+@lru_cache(maxsize=1)
+def _chaves_do_recorte() -> frozenset[str]:
+    """As chaves de catalogo que o RECORTE DO RESUMO cita. O universo do portao, derivado.
+
+    DERIVADA DOS LITERAIS DO RECORTE, que e o mesmo instrumento com que
+    `tests/test_catalogo_do_resumo.py` classifica cada literal do resumo (a classe `chave de
+    catalogo`). Nenhuma chave e escrita aqui: o que decide e se o literal esta DENTRO do recorte.
+
+    O PREFIXO DE F-STRING CONTA PELA FAMILIA INTEIRA, pela mesma razao de
+    `inventario_de_texto.chaves_da_superficie`: `f"periodo.mes.{nn}"` deixa no fonte o literal
+    `periodo.mes.`, e cita doze chaves -- contar uma so faria onze chaves do resumo ficarem sem portao.
+    """
+    import recorte_do_resumo as rec
+
+    do_catalogo = set(mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens)
+    achadas: set[str] = set()
+    for literal in rec.literais_do_recorte():
+        texto = literal.texto
+        if texto in do_catalogo:
+            achadas.add(texto)
+        elif texto.endswith("."):
+            achadas |= {chave for chave in do_catalogo if chave.startswith(texto)}
+    return frozenset(achadas)
+
+
 def _chaves_faltando(idioma: str) -> list[str]:
-    """As chaves do portugues que este catalogo NAO tem. A derivacao, por idioma."""
-    referencia = set(mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens)
+    """As chaves DO RESUMO que este catalogo NAO tem. A derivacao do PORTAO, por idioma.
+
+    O RECORTE E O DO RESUMO, e nao o catalogo inteiro -- e esta e a DECISAO DO DONO de 17/12 (opcao
+    (a)) escrita em codigo. A frase dela esta em `mensagens.idiomas_sem_pendencia`: o portao le
+    `pendentes.resumo` e mais nada, "para que uma superficie nova declarar pendencia NAO tire o idioma
+    da oferta de carona -- o resumo, que o dono leu frase a frase e aprovou por digesto, nao some da
+    API por causa de uma superficie que ninguem prometeu ainda".
+
+    O QUE ESTAVA ERRADO, e e ACHADO da E3a e nao ajuste de conveniencia. A derivacao comparava o
+    catalogo INTEIRO: `chaves(pt-BR) - chaves(traduzido)`. Enquanto nenhuma PR acrescentava chave fora
+    do resumo os dois recortes coincidiam, e a divergencia nao aparecia. Na PRIMEIRA PR de mecanismo de
+    outra superficie (a E3a, com 223 chaves de `dossie.*`), ela passa a exigir que `pendentes.resumo`
+    liste as 223 -- e `pendentes.resumo` nao vazio TIRA `en-US` de `IDIOMAS_DISPONIVEIS`, derrubando os
+    doze entregaveis traduzidos do golden. Ou seja: a derivacao larga, aplicada ao primeiro caso que
+    ela existia para cobrir, produz exatamente o efeito que a decisao do dono existia para impedir.
+
+    O RECORTE SAI DE `recorte_do_resumo.chaves_referenciadas`, o mesmo instrumento que
+    `tests/test_catalogo_do_resumo.py` usa para dizer quais chaves sao do resumo. Ele e DERIVADO do
+    fonte dos modulos do recorte, nunca uma lista. As chaves das OUTRAS superficies tem derivacao
+    propria, por superficie, em `inventario_de_texto.pendentes_derivados`, e sao conferidas por
+    `tests/test_portao_de_idioma.py` -- entao nenhuma chave fica sem quem a cobre.
+    """
+    referencia = _chaves_do_recorte()
+    assert referencia, (
+        "o recorte do resumo nao referencia chave nenhuma: a derivacao do portao quebrou, e lista "
+        "declarada vazia passaria a valer como prova de catalogo completo")
     return sorted(referencia - set(mensagens.CATALOGOS[idioma].mensagens))
 
 
@@ -645,18 +701,48 @@ def rotulos_humanizados(geracoes) -> set[str]:
     # produto -- veja `_ingles_aprovado`. A falsificacao abaixo a chama DEPOIS de desfazer a cena.
 
 
+def nomes_de_analise(geracoes) -> set[str]:
+    """Segmentos que cabem dentro do NOME DA ANALISE. DERIVADO, perguntando a propria geracao.
+
+    A TERCEIRA EXCLUSAO, e ela entrou na E3a por MEDIDA e nao por precaucao. O nome da analise e DADO
+    AUTORAL -- quem o escolhe e o usuario -- e ele sai byte a byte em qualquer idioma: `Vendas Q4
+    Nordeste` tem de sair assim no relatorio em ingles, e `golden_documentos.construir_analise` diz
+    isso com todas as letras. Ate `84b2dd1` nenhum nome de base coincidia com segmento do catalogo, e
+    por isso a exclusao nao precisava existir. A E3a acrescentou `dossie.checklist.area.qualidade`, com
+    o valor `Qualidade`, e a terceira base do golden se chama `Qualidade` -- entao a varredura passou a
+    acusar como vazamento o NOME que o proprio teste deu a analise.
+
+    A exclusao e por REGRA e nao por lista, como as outras duas: ela pergunta a geracao qual e o nome
+    da analise (`doc["nome"]`) e exclui o que couber dentro dele.
+    """
+    nomes = {str((geracao.doc or {}).get("nome", "")) for geracao in geracoes.values()}
+    nomes = {nome for nome in nomes if nome}
+    assert nomes, "nenhuma geracao tem nome de analise: a derivacao desta exclusao quebrou"
+    return {normalizar(segmento) for segmento in SEGMENTOS_PT
+            if any(expressao_do_segmento(segmento).search(nome) for nome in nomes)}
+
+
 # QUANTOS SEGMENTOS A VARREDURA EXAMINA, pinado por IGUALDADE -- o eixo de NAO-VACUIDADE.
 #
 # "Zero segmento portugues achado" e verdade trivial quando o conjunto examinado esta vazio, e conjunto
 # vazio e exatamente o que uma derivacao quebrada produz. Este numero e `len(SEGMENTOS_PT)` x
 # `len(entregaveis_em_ingles())`, remedido pelo caso, e ele cai a zero no instante em que a derivacao
 # do catalogo ou a enumeracao dos entregaveis parar de medir.
-SEGMENTOS_EXAMINADOS_NO_INGLES = 5436
+# 5.436 -> 8.280 na E3a: `SEGMENTOS_PT` sobe de 453 para 690 com as 223 chaves de `dossie.*`, e o
+# numero e o produto por doze entregaveis. O conjunto EXAMINADO crescer e bom -- a varredura passa a
+# procurar tambem o portugues do dossie dentro dos entregaveis ingleses --, e o que ele mede continua
+# sendo nao-vacuidade.
+# Quantos segmentos cabem dentro do NOME DA ANALISE das bases do golden. Um: `Qualidade`.
+NOMES_DE_ANALISE = 1
+
+SEGMENTOS_EXAMINADOS_NO_INGLES = 8280
 
 # O CONTROLE POSITIVO DA MESMA VARREDURA, do outro lado: quantos segmentos ela acha nos doze resumos
 # PORTUGUESES. Sem ele, "zero no ingles" nao distinguiria "o ingles esta limpo" de "a busca parou de
 # achar qualquer coisa". Medido nesta arvore, pinado por igualdade.
-SEGMENTOS_ACHADOS_NO_PORTUGUES = 808
+# 808 -> 834 na E3a, pelo mesmo motivo: ha 26 ocorrencias a mais porque ha segmento novo a procurar.
+# O numero sobe junto com o universo, e e por isso que os dois sao pinados lado a lado.
+SEGMENTOS_ACHADOS_NO_PORTUGUES = 834
 
 
 def test_a_varredura_do_ingles_alcanca_os_entregaveis_e_a_conta_e_pinada():
@@ -705,7 +791,7 @@ def test_nenhum_segmento_portugues_nos_entregaveis_em_ingles():
     finally:
         patch.undo()
 
-    permitidos = homografos_do_ingles() | rotulos_humanizados(geracoes)
+    permitidos = homografos_do_ingles() | rotulos_humanizados(geracoes) | nomes_de_analise(geracoes)
     vazamentos: dict[str, list[str]] = {}
     for nome in entregaveis_em_ingles():
         achados = segmentos_pt_achados(texto_do_golden(nome)) - permitidos
@@ -726,6 +812,10 @@ def test_nenhum_segmento_portugues_nos_entregaveis_em_ingles():
     assert len(rotulos_humanizados(geracoes)) == ROTULOS_HUMANIZADOS, (
         f"os segmentos vindos de rotulo humanizado sao {sorted(rotulos_humanizados(geracoes))}, "
         f"{len(rotulos_humanizados(geracoes))} e nao {ROTULOS_HUMANIZADOS}"
+    )
+    assert len(nomes_de_analise(geracoes)) == NOMES_DE_ANALISE, (
+        f"os segmentos vindos do nome da analise sao {sorted(nomes_de_analise(geracoes))}, "
+        f"{len(nomes_de_analise(geracoes))} e nao {NOMES_DE_ANALISE}"
     )
 
 
@@ -792,7 +882,7 @@ def test_segmento_portugues_plantado_no_catalogo_ingles_deixa_a_varredura_vermel
     finally:
         patch.undo()
 
-    permitidos = homografos_do_ingles() | rotulos_humanizados(geracoes)
+    permitidos = homografos_do_ingles() | rotulos_humanizados(geracoes) | nomes_de_analise(geracoes)
     acusados: dict[str, list[str]] = {}
     for nome, texto in textos.items():
         achados = segmentos_pt_achados(texto) - permitidos
@@ -898,6 +988,11 @@ PARTICAO_DA_CEGUEIRA = {
     "residuo_identico_nos_dois_idiomas": 20,
     "residuo_curto_demais": 8,
     "residuo_absolvido_por_homografo": 3,
+    # A COLUNA DA E3a: as 223 chaves de `dossie.*` que so o portugues tem. A varredura do ingles nao
+    # fala delas porque nao ha ingles para comparar -- elas estao em `pendentes.dossie`, e quem as
+    # cobre e `tests/test_portao_de_idioma.py`. Ela cai a zero quando a E3b entrar, e e assim que se
+    # saberá que entrou.
+    "pendente_no_traduzido": 223,
 }
 
 
@@ -911,8 +1006,12 @@ PARTICAO_DA_CEGUEIRA = {
 # UNIDADE -- medido: por soma por arquivo da 64 contra 28 (tira 36), e com a regra das tres letras
 # afrouxada para uma ou duas letras a fronteira tira SEIS em vez de quatro. O numero abaixo e o da
 # unidade que a varredura de fato usa.
-FRONTEIRA_SEM = 7
-FRONTEIRA_COM = 3
+# 7 -> 8 na E3a: `Qualidade` entrou em `SEGMENTOS_PT` (valor de `dossie.checklist.area.qualidade`) e,
+# sem a fronteira, ele casa dentro de `Qualidade` do nome da analise. Com a fronteira ele CONTINUA
+# casando (e nome exato), e por isso ele nao entra em `TIRADOS_PELA_FRONTEIRA` -- quem o tira e a
+# exclusao do nome da analise, que e outra coisa e tem pino proprio.
+FRONTEIRA_SEM = 8
+FRONTEIRA_COM = 4
 
 # Os quatro que a fronteira tira, com a palavra inglesa DENTRO DA QUAL cada um casava. O caso exerce
 # cada par: o segmento tem de casar sem fronteira e NAO casar com ela, dentro daquela palavra.
@@ -994,9 +1093,18 @@ def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
     homografos = homografos_do_ingles()
     medido = {"distinguiveis": 0, "cegas_para_av1": 0, "alcancadas_por_av2": 0, "residuo": 0,
               "residuo_identico_nos_dois_idiomas": 0, "residuo_curto_demais": 0,
-              "residuo_absolvido_por_homografo": 0}
+              "residuo_absolvido_por_homografo": 0, "pendente_no_traduzido": 0}
     curtas, absolvidas = [], []
     for chave, texto in portugues.items():
+        # A COLUNA QUE A E3a ACRESCENTOU, e ela vem PRIMEIRO porque e a unica que nao depende do
+        # texto: chave que o catalogo traduzido ainda NAO TEM nao pode ser comparada com ele. Ate
+        # `84b2dd1` os dois catalogos tinham o mesmo conjunto de chaves e `ingles[chave]` nunca
+        # faltava; a primeira PR de mecanismo de outra superficie (223 chaves de `dossie.*` so no
+        # portugues) fazia este laco estourar `KeyError` -- o instrumento parava de medir em vez de
+        # dizer que nao media aquela chave. Pendencia e UMA COLUNA da particao, e nao um `.get()`.
+        if chave not in ingles:
+            medido["pendente_no_traduzido"] += 1
+            continue
         segmentos = segmentos_do_texto(texto)
         # O CRITERIO E "TEM SEGMENTO QUE O INGLES NAO CONTEM", e nao "tem segmento". A diferenca e o
         # achado A2 da auditoria: contar so a existencia do segmento punha TRES chaves na coluna de
@@ -1026,7 +1134,8 @@ def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
                     for chave in sorted(medido) if medido[chave] != PARTICAO_DA_CEGUEIRA[chave])
     )
     # A PARTICAO FECHA POR ARITMETICA, e nao por promessa.
-    assert medido["distinguiveis"] + medido["cegas_para_av1"] == len(portugues)
+    assert (medido["distinguiveis"] + medido["cegas_para_av1"]
+            + medido["pendente_no_traduzido"] == len(portugues))
     assert medido["alcancadas_por_av2"] + medido["residuo"] == medido["cegas_para_av1"]
     assert (medido["residuo_identico_nos_dois_idiomas"] + medido["residuo_curto_demais"]
             + medido["residuo_absolvido_por_homografo"] == medido["residuo"])

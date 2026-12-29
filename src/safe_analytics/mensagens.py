@@ -496,6 +496,49 @@ def juncao(itens: list, separador: str = CHAVE_DO_SEPARADOR, ultima: str = "") -
 
 
 # ------------------------------------------------------------------------------------------------
+# O IRMAO `mensagens` DE UM CAMPO GRAVADO, e por que as duas funcoes abaixo moram AQUI.
+#
+# A receita e a mesma desde o passo 6 (`negocio._finding`), a PR A2 (`nivel`) e a PR D (painel): o
+# cofre guarda o TEXTO em portugues -- ele e a porta de tras de quem le um registro gravado antes da
+# chave existir -- e guarda ao lado o par `{chave, args}` que o produz, sob a chave `mensagens`.
+# Quem le renderiza do irmao, no idioma da analise, e cai no texto gravado quando nao ha irmao.
+#
+# ELAS SAO DUAS E MORAM NO CATALOGO, e nao copiadas em cada modulo que grava: `evidence` importa
+# `audit_checks`, entao um utilitario em qualquer um dos dois obrigaria o outro a ter o seu -- e duas
+# copias da mesma receita divergem. A terceira copia seria a que grava o campo sem renderizar o
+# portugues, e ai o dossie gravado passaria a ter irmao sem texto: dossie novo legivel, dossie lido
+# por versao antiga do programa, mudo.
+# ------------------------------------------------------------------------------------------------
+
+# O nome do campo irmao, UM so em todo o produto. `negocio`, `nivel` e os paineis ja usam este nome.
+CAMPO_DO_IRMAO = "mensagens"
+
+
+def em_portugues(spec):
+    """O texto de uma especificacao (ou de uma LISTA delas) no idioma padrao. O que o cofre grava.
+
+    A lista entra porque campo gravado de lista existe -- `ressalvas` de um achado, `motivos` de um
+    parecer -- e ela se renderiza item a item, nunca juntada: a juncao desses dois e feita por quem
+    imprime (um marcador por linha), e junta-los aqui mudaria o documento entregue.
+    """
+    if isinstance(spec, list):
+        return [em_portugues(item) for item in spec]
+    return render(spec, IDIOMA_PADRAO)
+
+
+def com_irmao(irmao: dict) -> dict:
+    """Os campos de um registro gravado: cada um em portugues, mais o irmao `mensagens` ao lado.
+
+    A ORDEM DAS CHAVES E A DO IRMAO, e ela importa em um sentido so: `hash_do_dossie` serializa com
+    `sort_keys=True`, entao o selo nao depende dela -- mas o JSON gravado fica legivel na ordem em
+    que o sitio escreveu os campos, e e isso que um auditor abre.
+    """
+    saida = {campo: em_portugues(spec) for campo, spec in irmao.items()}
+    saida[CAMPO_DO_IRMAO] = irmao
+    return saida
+
+
+# ------------------------------------------------------------------------------------------------
 # NUMERO NUM `args` GRAVADO: ESPECIFICACAO, e nunca texto ja formatado.
 #
 # POR QUE ISTO EXISTE, e o defeito e medido e nao imaginado. Ate `81b789b`, `negocio._num`/`_pct`

@@ -441,6 +441,293 @@
     "painel.nivel.ranking.titulo": "{cod_minimo, select, com{Maiores valores de {col_medida} (lugares com {num_minimo} registros ou mais)} other{Maiores valores de {col_medida}}}",
     "painel.nivel.uf.titulo": "Mediana de {col_medida} por {col_uf}",
     "painel.nivel.media_por_faixa.titulo": "Média de {col_direita} por faixa de {col_esquerda}",
+    "dossie.trilha.evento.analise_executada": "Análise executada",
+    "dossie.trilha.evento.paineis_alterados": "Painéis alterados",
+    "dossie.trilha.evento.paineis_restaurados": "Painéis restaurados",
+    "dossie.trilha.evento.conclusoes_retiradas": "Conclusões retiradas do resumo",
+    "dossie.trilha.evento.resumo_gerado": "Resumo executivo gerado",
+    "dossie.trilha.evento.textos_editados": "Textos editados pelo analista",
+    "dossie.trilha.evento.rotulos_valores_alterados": "Nomes de valores alterados",
+    "dossie.trilha.evento.paineis_reordenados": "Ordem dos painéis alterada",
+    "dossie.trilha.evento.foco_definido": "Foco definido",
+    "dossie.trilha.evento.relatorio_gerado": "Relatório gerado",
+    "dossie.trilha.evento.base_exportada": "Base exportada",
+    "dossie.trilha.evento.identificacao_alterada": "Identificação alterada",
+    "dossie.trilha.evento.analise_excluida": "Análise excluída",
+    "dossie.trilha.evento.dossie_gerado": "Dossiê de auditoria gerado",
+    "dossie.trilha.evento.dossie_exportado": "Dossiê de auditoria exportado",
+    "dossie.trilha.evento.revisao_registrada": "Revisão do auditor registrada",
+    "dossie.trilha.evento.painel_exportado": "Painel exportado",
+    "dossie.trilha.evento.sql_exportado": "Consultas SQL exportadas",
+    "dossie.trilha.evento.justificativa_registrada": "Justificativa do analista registrada",
+    "dossie.trilha.evento.objetivo_definido": "Pergunta do negócio definida",
+    "dossie.trilha.evento.periodo_definido": "Período definido",
+    "dossie.trilha.evento.papeis_confirmados": "Significado das colunas confirmado",
+    "dossie.trilha.evento.metas_definidas": "Metas definidas",
+    "dossie.trilha.evento.temas_definidos": "Temas dos comentários definidos",
+    "dossie.trilha.evento.alertas_gerados": "Alertas gerados na atualização",
+    "dossie.trilha.evento.modelo_cruzamento_salvo": "Modelo de cruzamento salvo",
+    "dossie.trilha.evento.dicionario_aplicado": "Dicionário de dados aplicado",
+    "dossie.trilha.evento.sigilo_definido": "Proteção de grupos pequenos definida",
+    "dossie.trilha.evento.cofre_bloqueado": "Cofre bloqueado",
+    "dossie.trilha.evento.senha_bloqueada": "Espera após senhas erradas",
+    "dossie.trilha.evento.modelo_cruzamento_excluido": "Modelo de cruzamento excluído",
+
+    "dossie.trilha.destino.padrao": "pasta padrão",
+    "dossie.trilha.destino.local": "disco local",
+    "dossie.trilha.destino.removivel": "drive removível",
+    "dossie.trilha.destino.rede": "rede",
+    "dossie.trilha.destino.nuvem": "pasta na nuvem",
+
+    "dossie.trilha.detalhe.linhas": "{num_linhas} linhas",
+    "dossie.trilha.detalhe.colunas": "{num_colunas} colunas",
+    "dossie.trilha.detalhe.versao": "dados v{num_versao}",
+    "dossie.trilha.detalhe.destino": "destino: {msg_destino}",
+    "dossie.trilha.detalhe.pontos": "{num_pontos} pontos de foco",
+    "dossie.trilha.detalhe.paineis": "{num_quantidade} painéis",
+    "dossie.trilha.detalhe.vazio": "–",
+
+    "dossie.criterio.volume.criterio": "Volume de dados",
+    "dossie.criterio.volume.resultado": "{num_registros} registros",
+    "dossie.criterio.volume.porque": "Com pelo menos 1.000 registros, os testes têm poder para detectar efeitos moderados.",
+
+    "dossie.criterio.temporal.criterio": "Abrangência temporal",
+    "dossie.criterio.temporal.resultado": "{n_meses, plural, one{{num_meses} mês} other{{num_meses} meses}}",
+    "dossie.criterio.temporal.sem_data": "Sem coluna de data",
+    "dossie.criterio.temporal.porque": "Dois anos permitem separar tendência de sazonalidade anual.",
+
+    "dossie.criterio.aptidao.criterio": "Aptidão dos dados",
+    "dossie.criterio.aptidao.resultado": "{num_nota} de 100 ({msg_faixa})",
+    "dossie.criterio.aptidao.porque": "Resume completude, consistência, unicidade, validade e cobertura.",
+
+    "dossie.criterio.sustentacao.criterio": "Sustentação dos achados",
+    "dossie.criterio.sustentacao.resultado": "{num_sustentados} de {num_selecionados} com relevância alta ou moderada",
+    "dossie.criterio.sustentacao.porque": "Considera significância após correção e tamanho do efeito.",
+
+    "dossie.criterio.reproducao.criterio": "Reprodutibilidade",
+    "dossie.criterio.reproducao.resultado": "{num_reproduzidos} de {num_total} painéis reproduzidos",
+    "dossie.criterio.reproducao.porque": "Os resultados foram recalculados a partir da fonte e comparados aos registrados.",
+
+    "dossie.criterio.cobertura.criterio": "Cobertura do cruzamento",
+    "dossie.criterio.cobertura.resultado": "{num_taxa} na pior ligação",
+    "dossie.criterio.cobertura.porque": "Baixa cobertura pode gerar viés: as linhas sem par podem ser diferentes das demais.",
+
+    "dossie.parecer.trilha_alterada": "A trilha de auditoria apresenta alteração.",
+
+    "dossie.parecer.criterio": "{msg_criterio}: {msg_resultado}.",
+
+    "dossie.parecer.fonte_mudou": "A fonte mudou desde a última atualização da análise.",
+
+    "dossie.parecer.paineis_com_erro": "{num_com_erro} painel(éis) com erro de execução.",
+
+    "dossie.parecer.tudo_atendido": "Todos os critérios objetivos foram atendidos.",
+
+    "dossie.parecer.checklist_em_atencao": "{num_atencao} item(ns) do checklist em atenção. Veja os pontos de auditoria.",
+
+    "dossie.parecer.item_bloqueante": "{msg_pergunta} {dado_evidencia}",
+
+    "dossie.aptidao.completude.nome": "Completude",
+    "dossie.aptidao.completude.leitura": "Em média, {num_taxa} das células analisadas estão preenchidas.",
+
+    "dossie.aptidao.consistencia.nome": "Consistência",
+    "dossie.aptidao.consistencia.leitura": "{num_limpas} de {num_colunas} colunas sem apontamento grave.",
+
+    "dossie.aptidao.unicidade.nome": "Unicidade",
+    "dossie.aptidao.unicidade.leitura": "{num_duplicadas} linhas totalmente duplicadas.",
+
+    "dossie.aptidao.validade.nome": "Validade",
+    "dossie.aptidao.validade.leitura": "{num_anulados} valores inválidos ou de preenchimento foram tratados como ausentes.",
+
+    "dossie.aptidao.cobertura.nome": "Cobertura do cruzamento",
+    "dossie.aptidao.cobertura.leitura": "A pior ligação encontra correspondência em {num_taxa} das linhas.",
+
+    "dossie.divergencia.frase": "O painel “{dado_titulo}” deu um resultado diferente do guardado ({msg_causa}). {msg_correcao}",
+
+    "dossie.divergencia.instavel.causa": "Consulta instável",
+    "dossie.divergencia.instavel.causa_minuscula": "consulta instável",
+    "dossie.divergencia.instavel.explicacao": "O painel deu respostas diferentes ao ser executado duas vezes seguidas, sem nenhuma mudança nos dados. Isso acontece quando a ordenação tem empates ou quando a consulta usa amostragem.",
+    "dossie.divergencia.instavel.correcao": "Edite o painel e complete a ordenação com uma coluna que desempate (por exemplo, ORDER BY valor DESC, categoria), ou exclua o painel do relatório. Depois gere o dossiê de novo.",
+
+    "dossie.divergencia.corte.causa": "Resultado cortado",
+    "dossie.divergencia.corte.causa_minuscula": "resultado cortado",
+    "dossie.divergencia.corte.explicacao": "O painel devolve mais de {num_limite} linhas e só as primeiras {num_limite} são guardadas. Sem uma ordenação completa, as linhas guardadas mudam a cada execução.",
+    "dossie.divergencia.corte.correcao": "Edite o painel para agrupar ou resumir o resultado (por exemplo, com GROUP BY) ou para limitar as linhas com uma ordenação completa. Se o painel não for necessário, exclua-o.",
+
+    "dossie.divergencia.desatualizado.causa": "Resultado guardado desatualizado",
+    "dossie.divergencia.desatualizado.causa_minuscula": "resultado guardado desatualizado",
+    "dossie.divergencia.desatualizado.explicacao": "Recalculado agora, o painel dá sempre o mesmo resultado, mas diferente do que está guardado na análise. O resultado guardado veio de um cálculo anterior, feito antes de alguma mudança em colunas, período, higienização, painel ou versão do programa.",
+    "dossie.divergencia.desatualizado.correcao": "Clique em Atualizar a análise, aqui no dossiê ou na tela da análise, e gere o dossiê de novo. Se a divergência continuar, revise o painel.",
+
+    "dossie.metodo.amostra": "Teste feito em amostra determinística de {num_n} de {num_total} registros.",
+
+    "dossie.metodo.diferenca.metodo": "Kruskal-Wallis, com Mann-Whitney entre o maior e o menor grupo",
+    "dossie.metodo.diferenca.hipotese": "H0: a distribuição de {dado_medida} é igual em todos os grupos de {dado_grupo}.",
+    "dossie.metodo.diferenca.leitura": "{dado_maior} tem mediana {num_mediana_maior} e {dado_menor}, {num_mediana_menor}. A correlação bisserial entre esses dois grupos é {num_bisserial}.",
+    "dossie.metodo.diferenca.causa": "Associação entre grupos não prova causa.",
+    "dossie.metodo.diferenca.nao_parametrico": "Teste não paramétrico: não exige distribuição normal.",
+    "dossie.metodo.diferenca.repeticao": "{dado_medida} vem da fonte {dado_fonte} e se repete nas linhas cruzadas. O teste usou só os {num_usados} valores distintos, para não inflar a significância.",
+
+    "dossie.metodo.concentracao.leitura": "{dado_maior} concentra {num_participacao}% do total. O índice HHI é {num_hhi} em uma escala até 10.000.",
+
+    "dossie.metodo.concentracao_contagem.metodo": "Qui-quadrado de aderência à distribuição uniforme, com intervalo de Wilson",
+    "dossie.metodo.concentracao_contagem.hipotese": "H0: os registros se distribuem igualmente entre os grupos de {dado_grupo}.",
+    "dossie.metodo.concentracao_contagem.ressalva": "Grupos naturalmente desiguais também geram concentração.",
+
+    "dossie.metodo.concentracao_valor.metodo": "Índice HHI, com intervalo por bootstrap percentil",
+    "dossie.metodo.concentracao_valor.hipotese": "Medida descritiva de concentração, sem teste de hipótese.",
+    "dossie.metodo.concentracao_valor.ressalva": "Concentração pode refletir o porte natural dos grupos.",
+
+    "dossie.metodo.tendencia.metodo": "Mann-Kendall com correção de autocorrelação de Yue-Wang (τ de Kendall), com inclinação de Theil-Sen",
+    "dossie.metodo.tendencia.metodo_sazonal": "Mann-Kendall sazonal de Hirsch (τ de Kendall), com inclinação de Theil-Sen",
+    "dossie.metodo.tendencia.hipotese": "H0: não há tendência monotônica em {dado_medida} ao longo do tempo.",
+    "dossie.metodo.tendencia.leitura": "A inclinação mediana é de {num_inclinacao} por mês, cerca de {num_percentual}% do mês típico.",
+    "dossie.metodo.tendencia.futuro": "Tendência passada não garante o comportamento futuro.",
+    "dossie.metodo.tendencia.autocorrelacao": "Autocorrelação dos resíduos de {num_lag}.",
+    "dossie.metodo.tendencia.autocorrelacao_corrigida": "Autocorrelação dos resíduos de {num_lag}: o valor-p já foi corrigido por Yue e Wang.",
+    "dossie.metodo.tendencia.poucos_meses": "Menos de 24 meses: não é possível separar tendência de sazonalidade anual.",
+    "dossie.metodo.tendencia.sazonalidade": "Sazonalidade confirmada: o teste compara cada mês com o mesmo mês dos outros anos.",
+
+    "dossie.metodo.atipico.metodo": "Z-score modificado de Iglewicz-Hoaglin (limite 3,5) frente à mediana móvel",
+    "dossie.metodo.atipico.metodo_ajustado": "Z-score modificado de Iglewicz-Hoaglin (limite 3,5) frente à mediana móvel e ao efeito do mês do ano",
+    "dossie.metodo.atipico.hipotese": "Medida descritiva: identifica meses distantes do padrão, sem teste de hipótese.",
+    "dossie.metodo.atipico.leitura": "{dado_mes} ficou {num_desvio}% {msg_direcao} {msg_base}.",
+    "dossie.metodo.atipico.acima": "acima",
+    "dossie.metodo.atipico.abaixo": "abaixo",
+    "dossie.metodo.atipico.base": "do esperado pela vizinhança (mediana móvel de 7 meses)",
+    "dossie.metodo.atipico.base_ajustada": "do esperado pela vizinhança e pela época do ano",
+    "dossie.metodo.atipico.evento": "Verifique se é evento real, mudança de sistema ou erro de carga antes de concluir.",
+
+    "dossie.metodo.correlacao.metodo": "Correlação de Pearson com intervalo de Fisher, conferida por Spearman",
+    "dossie.metodo.correlacao.hipotese": "H0: não há correlação linear entre {dado_esquerda} e {dado_direita}.",
+    "dossie.metodo.correlacao.leitura": "Pearson {num_pearson}, Spearman {num_spearman}. A relação linear explica {num_explicada}% da variação.",
+    "dossie.metodo.correlacao.causa": "Correlação não prova causa.",
+    "dossie.metodo.correlacao.repeticao": "Uma das medidas vem da fonte {dado_fonte} e se repete nas linhas cruzadas: as observações não são independentes e o valor-p pode estar subestimado.",
+    "dossie.metodo.correlacao.divergem": "Pearson e Spearman divergem: a relação pode não ser linear ou sofrer efeito de extremos.",
+
+    "dossie.metodo.extremos.metodo": "Cercas de Tukey (3 × intervalo interquartil), com intervalo de Wilson",
+    "dossie.metodo.extremos.hipotese": "Medida descritiva: identifica valores muito distantes do centro.",
+    "dossie.metodo.extremos.leitura": "{num_extremos} registros extremos, {num_taxa}% do total, somam {num_peso}% do valor.",
+    "dossie.metodo.extremos.ressalva": "Extremos podem ser casos legítimos. Confirme antes de remover ou usar médias.",
+
+    "dossie.metodo.cuidado.metodo": "Regra de completude e consistência do perfil",
+    "dossie.metodo.cuidado.hipotese": "Limitação dos dados, sem teste de hipótese.",
+    "dossie.metodo.cuidado.leitura": "{num_colunas} coluna(s) precisam de revisão antes de sustentar conclusões.",
+    "dossie.metodo.cuidado.ressalva": "Conclusões que usem estas colunas devem citar a limitação.",
+
+    "dossie.metodo.nao_avaliado.metodo": "Não avaliado",
+    "dossie.metodo.nao_avaliado.hipotese": "Os dados não atendem às condições mínimas do método.",
+    "dossie.metodo.nao_avaliado.leitura": "Este ponto não pôde ser sustentado estatisticamente.",
+    "dossie.metodo.nao_avaliado.ressalva": "Trate como observação, não como conclusão.",
+
+    "dossie.checklist.amostra.pergunta": "Há amostra para rastreio até o documento de origem?",
+    "dossie.checklist.amostra.recomendacao": "Comparar a amostra com os documentos de origem.",
+    "dossie.checklist.amostra.risco": "Sem rastreio, não se confirma que o dado reflete o evento real.",
+
+    "dossie.checklist.aptidao.pergunta": "A aptidão dos dados é suficiente?",
+    "dossie.checklist.aptidao.recomendacao": "Tratar as dimensões com menor nota.",
+    "dossie.checklist.aptidao.risco": "Dados de baixa qualidade não sustentam conclusões.",
+
+    "dossie.checklist.area.completude": "Completude",
+    "dossie.checklist.area.conciliacao": "Conciliação",
+    "dossie.checklist.area.escopo": "Escopo",
+    "dossie.checklist.area.governanca": "Governança",
+    "dossie.checklist.area.integridade": "Integridade",
+    "dossie.checklist.area.metodo": "Método",
+    "dossie.checklist.area.origem": "Origem",
+    "dossie.checklist.area.privacidade": "Privacidade",
+    "dossie.checklist.area.qualidade": "Qualidade",
+    "dossie.checklist.area.reproducao": "Reprodução",
+    "dossie.checklist.area.resultados": "Resultados",
+    "dossie.checklist.area.risco": "Risco",
+    "dossie.checklist.area.teste": "Teste",
+    "dossie.checklist.area.tratamento": "Tratamento",
+
+    "dossie.checklist.benford.pergunta": "Valores monetários seguem a Lei de Benford?",
+    "dossie.checklist.benford.recomendacao": "Selecionar amostra e testar os dígitos com desvio.",
+    "dossie.checklist.benford.risco": "Desvio pode indicar limites, arredondamento, erro ou manipulação. Não é prova.",
+
+    "dossie.checklist.chave.pergunta": "Há chave identificadora confiável?",
+    "dossie.checklist.chave.recomendacao": "Confirmar o que cada linha representa.",
+    "dossie.checklist.chave.risco": "Sem chave, não se detecta dupla contagem.",
+
+    "dossie.checklist.duplicatas.pergunta": "Há registros duplicados?",
+    "dossie.checklist.duplicatas.recomendacao": "Confirmar com o negócio se são legítimas.",
+    "dossie.checklist.duplicatas.risco": "Duplicatas inflam somas e contagens.",
+
+    "dossie.checklist.extremos.pergunta": "Os resultados resistem aos valores extremos?",
+    "dossie.checklist.extremos.recomendacao": "Usar mediana e validar os extremos.",
+    "dossie.checklist.extremos.risco": "Médias podem ser puxadas por poucos registros.",
+
+    "dossie.checklist.fontes.pergunta": "As fontes estão identificadas e com hash?",
+    "dossie.checklist.fontes.recomendacao": "Guardar os arquivos de origem e seus hashes.",
+    "dossie.checklist.fontes.risco": "Sem hash, não se prova qual arquivo foi analisado.",
+
+    "dossie.checklist.leitura.pergunta": "Os dados foram lidos sem alterar a fonte?",
+
+    "dossie.checklist.ligacoes.pergunta": "As ligações entre fontes estão completas?",
+    "dossie.checklist.ligacoes.recomendacao": "Investigar os registros órfãos.",
+    "dossie.checklist.ligacoes.risco": "Registros sem par podem enviesar análises por grupo.",
+
+    "dossie.checklist.linhas.pergunta": "As linhas fecham entre a origem e a base analisada?",
+    "dossie.checklist.linhas.recomendacao": "Investigar a diferença antes de usar os resultados.",
+    "dossie.checklist.linhas.risco": "Perda ou criação de registros invalida os totais.",
+
+    "dossie.checklist.manuais.pergunta": "Consultas manuais estão identificadas?",
+    "dossie.checklist.manuais.recomendacao": "Revisar a lógica de cada consulta manual.",
+    "dossie.checklist.manuais.risco": "Consulta manual pode introduzir erro ou viés.",
+
+    "dossie.checklist.periodo.pergunta": "O período permite separar tendência de sazonalidade?",
+    "dossie.checklist.periodo.recomendacao": "Ampliar o período ou limitar as conclusões sobre tendência.",
+    "dossie.checklist.periodo.risco": "Com menos de 24 meses, uma tendência pode ser só efeito sazonal.",
+
+    "dossie.checklist.pessoais.pergunta": "Dados pessoais receberam decisão explícita?",
+    "dossie.checklist.pessoais.recomendacao": "Justificar a base legal ou aplicar máscara.",
+    "dossie.checklist.pessoais.risco": "Exposição indevida de dados pessoais (LGPD).",
+
+    "dossie.checklist.replicacao.pergunta": "Os achados se repetem em metades independentes?",
+    "dossie.checklist.replicacao.recomendacao": "Tratar como hipótese até confirmar com novos dados.",
+    "dossie.checklist.replicacao.risco": "Achado instável pode ser ruído.",
+
+    "dossie.checklist.reproducao.pergunta": "Os resultados são reproduzíveis a partir da fonte?",
+    "dossie.checklist.reproducao.recomendacao": "Atualizar a análise e investigar a divergência.",
+    "dossie.checklist.reproducao.risco": "Resultado não reproduzível não é evidência válida.",
+
+    "dossie.checklist.serie.pergunta": "A série temporal está completa?",
+    "dossie.checklist.serie.recomendacao": "Confirmar se os períodos foram carregados por completo.",
+    "dossie.checklist.serie.risco": "Lacunas podem simular quedas ou tendências.",
+
+    "dossie.checklist.sustentacao.pergunta": "Os achados escolhidos têm sustentação?",
+    "dossie.checklist.sustentacao.recomendacao": "Retirar ou qualificar os achados não sustentados.",
+    "dossie.checklist.sustentacao.risco": "Conclusão sem evidência estatística.",
+
+    "dossie.checklist.testes.pergunta": "Os testes são adequados e corrigidos para múltiplas comparações?",
+
+    "dossie.checklist.totais.pergunta": "Os totais de controle fecham?",
+    "dossie.checklist.totais.recomendacao": "Rever a conversão das colunas divergentes.",
+    "dossie.checklist.totais.risco": "Totais divergentes indicam erro de conversão ou carga.",
+
+    "dossie.checklist.transformacoes.pergunta": "As transformações estão documentadas?",
+
+    "dossie.checklist.trilha.pergunta": "A trilha de auditoria está íntegra?",
+    "dossie.checklist.trilha.recomendacao": "Não usar os resultados até esclarecer.",
+    "dossie.checklist.trilha.risco": "Trilha alterada compromete a evidência.",
+
+    "dossie.checklist.vazios.pergunta": "Os vazios estão distribuídos sem viés?",
+    "dossie.checklist.vazios.recomendacao": "Entender a causa antes de comparar grupos.",
+    "dossie.checklist.vazios.risco": "Vazios concentrados distorcem comparações.",
+
+    "dossie.linhagem.arquivos": "Arquivos",
+
+
+    "dossie.linhagem.banco_com_tipo": "Banco {dado_tipo}",
+
+    "dossie.linhagem.tabela": "Tabela {dado_tabela}",
+
+    "dossie.conciliacao.status.conciliado": "Conciliado",
+    "dossie.conciliacao.status.explicado_por_correcao": "Explicado por correção",
+    "dossie.conciliacao.status.explicado_por_duplicatas": "Explicado por duplicatas",
+    "dossie.conciliacao.status.divergente": "Divergente",
+
     "marca.assinatura": "Gerado com {dado_produto}"
   }
 }

@@ -738,9 +738,17 @@ PARTICAO_MEDIDA = {
     # motivo da nota acima o numero NAO e a soma de 253 com um: esta PR tambem nasceu sobre uma `main`
     # que andou debaixo dela e foi rebaseada, entao a enumeracao derivada foi REFEITA sobre esta
     # arvore depois do `git add` -- sem ele, `git ls-files` nao enxerga o arquivo novo.
-    "universo": 254,   # git ls-files, tudo que esta versionado
+    # Os 257 da E3a: tres arquivos de teste novos (`tests/ancora_do_dossie.py`,
+    # `tests/cenas_do_dossie.py`, `tests/test_frases_do_dossie.py`), nenhum deles fonte do
+    # produto -- entao `furo` sobe tres e `varridos` fica parado, porque a varredura so abre
+    # fonte do produto. E, pelo mesmo motivo das notas acima, o numero NAO e a soma de 254 com
+    # tres: esta PR nasceu sobre uma `main` que andou debaixo dela, foi rebaseada, e a enumeracao
+    # derivada foi REFEITA sobre esta arvore depois do `git add` -- sem ele, `git ls-files` nao
+    # enxerga arquivo novo.
+    "universo": 257,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
-    "fora": 171,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # 171 -> 174 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
+    "fora": 174,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -771,7 +779,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 82, "sim",
+    ("tests/*.py", 85, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -1217,7 +1225,12 @@ SITIOS_SEM_MILHAR = {
     "acompanhamento.py": 1,
     "audit_checks.py": 4,
     "capacidade.py": 1,
-    "evidence.py": 4,
+    # `evidence.py` SAIU desta tabela na E3a, e a ausencia e o fato: os quatro
+    # `formato.numero(..., milhar=False)` dele (a nota de aptidao em dois sitios, o percentual de
+    # completude e o de cobertura) viraram `mensagens.numero(..., milhar=False)` -- eles deixaram de
+    # ESCREVER o numero e passaram a GRAVAR a especificacao dele. Eles nao sumiram: mudaram de
+    # familia, e aparecem em `ESPECIFICACOES_SEM_MILHAR` logo abaixo. As duas tabelas se movem juntas,
+    # em direcoes opostas, e e essa a razao de elas serem duas.
     "ficha.py": 1,
     "joins.py": 1,
     # 2 -> 1 na PR A2: `nivel._comma` deixou de chamar `formato.numero` (ele devolve ESPECIFICACAO, e
@@ -1226,7 +1239,8 @@ SITIOS_SEM_MILHAR = {
     "nivel.py": 1,
     "report.py": 7,
 }
-TOTAL_SEM_MILHAR = 20
+# 20 -> 16: os quatro de `evidence.py`, que mudaram de familia e nao de existencia.
+TOTAL_SEM_MILHAR = 16
 
 # As ESPECIFICACOES que gravam "este numero nao agrupa", medidas. Cada uma reproduz uma forma de
 # 5754e46 que escrevia o numero com `str()` ou com f-string sem agrupamento:
@@ -1253,8 +1267,22 @@ TOTAL_SEM_MILHAR = 20
 #               pontas da janela do periodo). AS DUAS TABELAS SE MOVEM JUNTAS, em direcoes opostas, e
 #               o total por nome de funcao nao muda: nenhum sitio nasceu nem morreu nesta PR, quatro
 #               MUDARAM DE SENTIDO.
-ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 5, "nivel.py": 5, "sigilo.py": 2}
-TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 12
+#   E A E3a ACRESCENTOU SEIS, todos do texto que o dossie GRAVA, e todos pelo mesmo motivo de sempre
+#               -- numero que a f-string interpolava CRU nao agrupa: `evidence.py` ganhou CINCO (a nota
+#               de aptidao do criterio, o percentual de completude e o de cobertura da aptidao, a
+#               contagem de meses do criterio temporal e as contagens de `_contagem`, que e a auxiliar
+#               por onde passam a sustentacao, a reproducao, as dimensoes e a leitura de `_caution`) e
+#               `audit.py` ganhou UM (as contagens do detalhe da trilha, que `_numero_do_detalhe`
+#               monta para linhas, colunas, versao, pontos e paineis).
+#               A UNIDADE AQUI E A CHAMADA A AUXILIAR, e nao o campo: `evidence._contagem` e
+#               `audit._numero_do_detalhe` sao chamadas UMA VEZ cada no fonte e servem a varios
+#               campos, e e por isso que seis chamadas cobrem dezenas de numeros gravados.
+ESPECIFICACOES_SEM_MILHAR = {"negocio.py": 5, "nivel.py": 5, "sigilo.py": 2,
+                             "evidence.py": 5, "audit.py": 1}
+# 12 -> 18: os quatro de `evidence.py` que mudaram de familia, mais um de `evidence.py` e um de
+# `audit.py` que nasceram na E3a. O total das DUAS familias nao se move por causa da mudanca de
+# familia (16 + 18 = 34 contra 20 + 12 = 32): os DOIS que entram sao os que nasceram.
+TOTAL_DE_ESPECIFICACOES_SEM_MILHAR = 18
 
 # O TERCEIRO ESTADO: as especificacoes que NAO AGRUPAM EM IDIOMA NENHUM. Sentido (2).
 #
@@ -1356,7 +1384,8 @@ def test_os_sitios_que_desligam_o_agrupamento_sao_exatos_por_modulo():
         f"{sum(medido.values())} sitios e esta declarado {TOTAL_SEM_MILHAR}"
     )
     # E o universo nao colapsou: o inventario tem de ter achado modulo de verdade.
-    assert len(medido) == 8, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
+    # 8 -> 7: `evidence.py` saiu desta familia na E3a (veja a nota de SITIOS_SEM_MILHAR).
+    assert len(medido) == 7, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
 
 
 def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
@@ -1415,6 +1444,23 @@ def _chamadas_que_nao_agrupam_por_nome(estado=False) -> int:
 # anterior deste bloco pinava em 36, e os quatro pinos por modulo abaixo dele tem de fecha-la.
 CHAMADAS_QUE_NAO_AGRUPAM_EM_D7C797C = 36
 
+# E AS QUE NASCERAM DEPOIS DELE, em tabela SEPARADA e com motivo por entrada.
+#
+# O numero historico FICA onde esta, correto sobre `d7c797c`: trocar o 36 em silencio apagaria o
+# registro de que a soma daquela PR nao se moveu, que e a afirmacao que ele existe para fazer. Chamada
+# que nasce depois entra aqui, nomeada, e o caso soma as duas -- e o mesmo contrato do pino de era do
+# golden, em que digesto historico fica e digesto novo vai para tabela propria.
+CHAMADAS_QUE_NAO_AGRUPAM_DEPOIS_DE_D7C797C = {
+    "evidence.py": (1, "a E3a: a contagem de meses do criterio de abrangencia temporal passou a ser "
+                       "especificacao. A f-string de `d5180c8` interpolava o valor CRU (`1032 meses`, "
+                       "nao `1.032 meses`), entao a especificacao dela nasce sem agrupamento -- e o "
+                       "ramo de plural do catalogo usa `{num_meses}` e nao `#` pelo mesmo motivo"),
+    "audit.py": (1, "a E3a: `_numero_do_detalhe` monta a especificacao das contagens do detalhe da "
+                    "trilha (linhas, colunas, versao, pontos, paineis), e `_describe` sempre as "
+                    "interpolou cruas -- `formato.inteiro` ali mudaria o portugues da secao 11 de "
+                    "todo dossie"),
+}
+
 
 def test_os_tres_estados_de_milhar_sao_uma_particao_total():
     """A PARTICAO TOTAL sobre os tres estados, e o controle de que esta PR nao criou nem matou sitio.
@@ -1440,7 +1486,11 @@ def test_os_tres_estados_de_milhar_sao_uma_particao_total():
     assert medido == declarado, (
         f"a particao dos estados de `milhar` mudou: medido {medido}, declarado {declarado}"
     )
-    assert sum(medido.values()) == CHAMADAS_QUE_NAO_AGRUPAM_EM_D7C797C, (
+    esperado = (CHAMADAS_QUE_NAO_AGRUPAM_EM_D7C797C
+                + sum(quanto for quanto, _motivo in CHAMADAS_QUE_NAO_AGRUPAM_DEPOIS_DE_D7C797C.values()))
+    for arquivo, (quanto, motivo) in sorted(CHAMADAS_QUE_NAO_AGRUPAM_DEPOIS_DE_D7C797C.items()):
+        assert quanto > 0 and len(motivo) > 80, f"{arquivo}: entrada sem numero ou sem motivo"
+    assert sum(medido.values()) == esperado, (
         f"a soma dos dois sentidos deu {sum(medido.values())} e em `d7c797c` eram "
         f"{CHAMADAS_QUE_NAO_AGRUPAM_EM_D7C797C}. Esta PR nao cria nem mata chamada -- ela so move "
         "quatro de um sentido para o outro. Se o total mudou, a mudanca e OUTRA e precisa ser dita."
