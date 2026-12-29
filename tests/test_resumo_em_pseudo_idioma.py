@@ -61,55 +61,30 @@ from typing import NamedTuple
 import pytest
 
 import golden_documentos as golden
+import pseudo_idioma as pseudo
 import recorte_do_resumo as rec
 from safe_analytics import formato, mensagens, negocio, rotulos
 
 RAIZ = Path(__file__).resolve().parents[1]
 
-PSEUDO = "xx"
-ABRE = "[xx:"
-FECHA = "]"
-# O envelope pode atravessar QUEBRA DE LINHA, e por isso `DOTALL`. O PDF quebra a linha no meio da
-# frase -- uma frase do catalogo vira tres ou quatro nos de texto, e `[xx:` fica num no e `]` em
-# outro. Classificar no a no acusaria `da inércia.]` como texto fora do catalogo, que e um defeito do
-# INSTRUMENTO e nao do produto. Entao a remocao do envelope roda sobre a sequencia INTEIRA do
-# entregavel, juntada por quebra de linha, e o que sobra e que e partido em pedacos.
-ENVELOPE = re.compile(re.escape(ABRE) + r".*?" + re.escape(FECHA), re.DOTALL)
-
+# O MOTOR MUDOU DE ENDERECO NESTA PR, e o que mora aqui agora e so (P1) DO RESUMO. O motor -- o
+# catalogo `xx`, a convencao do pseudo-idioma, as bases derivadas do golden e a geracao -- foi para
+# `tests/pseudo_idioma.py`, porque a E1 acrescentou gerador para as outras superficies e duas copias
+# do mesmo instrumento deixariam uma delas envelhecer sem nada ficar vermelho.
+#
+# OS NOMES CONTINUAM OS MESMOS AQUI DE PROPOSITO: este arquivo tem vinte casos escritos em cima deles,
+# e renomear tudo junto misturaria "o motor saiu" com "os casos mudaram" numa revisao so.
+PSEUDO = pseudo.PSEUDO
+ABRE = pseudo.ABRE
+FECHA = pseudo.FECHA
+ENVELOPE = pseudo.ENVELOPE
 
 # ================================================================================================
 # O CATALOGO `xx`, derivado do `pt-BR` em memoria
 # ================================================================================================
 
-def _serializar(nos: list, envolver: bool) -> str:
-    """A mensagem de volta em texto, com cada SEGMENTO LITERAL envolvido em `[xx: ... ]`.
-
-    Envolver a mensagem inteira nao serviria: uma frase montada de catalogo mais literal esquecido
-    sairia `[xx:...portugues...]` e passaria por classificada. Envolvendo SEGMENTO a SEGMENTO, e
-    dentro de cada ramo de plural e de select, o pedaco que nao vem do catalogo fica nu no artefato.
-    """
-    partes = []
-    for no in nos:
-        if isinstance(no, mensagens._Literal):
-            partes.append(f"{ABRE}{no.texto}{FECHA}" if envolver and no.texto else no.texto)
-        elif isinstance(no, mensagens._Argumento):
-            partes.append("{" + no.nome + "}")
-        elif isinstance(no, mensagens._Contagem):
-            partes.append("#")
-        elif isinstance(no, (mensagens._Plural, mensagens._Selecao)):
-            tipo = "plural" if isinstance(no, mensagens._Plural) else "select"
-            ramos = " ".join(f"{chave}{{{_serializar(corpo, envolver)}}}"
-                             for chave, corpo in no.ramos.items())
-            partes.append("{" + f"{no.nome}, {tipo}, {ramos}" + "}")
-    return "".join(partes)
-
-
-def catalogo_pseudo() -> mensagens.Catalogo:
-    """O catalogo `xx`: o `pt-BR` com cada segmento literal envolvido."""
-    base = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
-    envolvidas = {chave: _serializar(mensagens.analisar(texto), True)
-                  for chave, texto in base.mensagens.items()}
-    return mensagens.Catalogo(PSEUDO, envolvidas, {mensagens.SUPERFICIE_DO_RESUMO: []})
+_serializar = pseudo.serializar
+catalogo_pseudo = pseudo.catalogo_pseudo
 
 
 def test_o_envelope_nao_muda_a_gramatica_nem_perde_argumento():
@@ -137,55 +112,15 @@ def test_o_envelope_nao_muda_a_gramatica_nem_perde_argumento():
             assert ABRE in envolvida, f"{chave}: a mensagem tem letra e nao foi envolvida"
 
 
-def _nomes(nos: list) -> set[str]:
-    achados: set[str] = set()
-    for no in nos:
-        if isinstance(no, (mensagens._Argumento, mensagens._Contagem)):
-            achados.add(no.nome)
-        elif isinstance(no, (mensagens._Plural, mensagens._Selecao)):
-            achados.add(no.nome)
-            for corpo in no.ramos.values():
-                achados |= _nomes(corpo)
-    return achados
+_nomes = pseudo.nomes_de_argumento
 
 
 # ================================================================================================
 # A GERACAO DOS RESUMOS EM `xx` -- um por base de (P1), em dois formatos
 # ================================================================================================
 
-class Geracao(NamedTuple):
-    """O que uma base rendeu: os nos por formato, mais o que o teste precisa para classificar."""
-
-    nos: dict[str, list[str]]
-    doc: dict
-    colunas: list[str]
-    valores: set[str]
-
-
-# A CONVENCAO DO PSEUDO-IDIOMA, e ela e DISTINTA da do portugues de proposito.
-#
-# ATE A PR #13 ELA ERA COPIA do `pt-BR`, com a justificativa de que "o pseudo-idioma existe para medir
-# TEXTO, e mudar o separador de milhar junto misturaria duas perguntas numa prova so". A justificativa
-# estava errada, e o preco dela esta medido: `negocio._num`/`_pct` formatam o numero SEM idioma e
-# gravam a string pronta (`"1.234,5"`, `"42,0%"`) dentro de `mensagens[campo].args.num_*`, no cofre.
-# Com a convencao copiada, numero gravado em portugues e numero escrito no idioma da renderizacao tem
-# a MESMA cara, e (P1) nao consegue distinguir os dois -- entao um resumo em ingles imprimiria
-# "1.234,5" no meio de frase inglesa e esta prova passaria verde.
-#
-# Com separador distinto, numero gravado em portugues aparece NU no artefato em `xx`, e e a classe
-# `ii-pt` abaixo que o conta. O `carimbo` fica IGUAL ao do portugues: ele e carimbo tecnico em ISO
-# (decisao do dono de 2026-12-15), e muda-lo aqui mediria outra coisa.
-CONVENCAO_DO_PSEUDO = formato.Convencao(
-    milhar="_", decimal="'", data="%Y.%m.%d", data_hora="%Y.%m.%d %H:%M",
-    carimbo="%Y-%m-%d %H:%M:%S", csv_separador=";", csv_decimal="'", csv_bom=True,
-    # O pseudo-idioma NAO agrupa sempre, e isso e escolha do instrumento: ele existe para medir TEXTO,
-    # e o agrupamento por convencao de idioma tem prova propria (`tests/test_formato.py`, nos dois
-    # runtimes). Com `agrupa_sempre=True` aqui, os sitios com `milhar=False` passariam a agrupar no
-    # artefato em `xx` e a comparacao de (ii) mediria duas mudancas de uma vez.
-    #
-    # O campo e OBRIGATORIO: `Convencao` nao tem padrao, de proposito, para que idioma novo tenha de
-    # dizer o que faz. Este `False` e a resposta do pseudo-idioma, escrita em voz alta.
-    agrupa_sempre=False)
+Geracao = pseudo.Geracao
+CONVENCAO_DO_PSEUDO = pseudo.CONVENCAO_DO_PSEUDO
 
 
 def test_a_convencao_do_pseudo_idioma_nao_colide_com_a_do_portugues():
@@ -203,10 +138,7 @@ def test_a_convencao_do_pseudo_idioma_nao_colide_com_a_do_portugues():
     assert CONVENCAO_DO_PSEUDO.carimbo == portugues.carimbo
 
 
-def _registrar_pseudo(monkeypatch) -> None:
-    """Poe `xx` nas duas tabelas: a convencao de formato e o catalogo de mensagens."""
-    monkeypatch.setitem(formato.CONVENCOES, PSEUDO, CONVENCAO_DO_PSEUDO)
-    monkeypatch.setitem(mensagens.CATALOGOS, PSEUDO, catalogo_pseudo())
+_registrar_pseudo = pseudo.registrar
 
 
 # ------------------------------------------------------------------------------------------------
@@ -220,12 +152,8 @@ def _registrar_pseudo(monkeypatch) -> None:
 # `nivel.py` ainda montava a conclusao, os limites e o rotulo de coluna por f-string em portugues.
 # Agora o texto dela sai do catalogo e ela entra na particao, com TODOS os pinos de classe remedidos
 # com ela dentro -- nenhum numero desta PR foi somado ao anterior.
-FORA_DO_PSEUDO_IDIOMA: dict[str, tuple[str, str]] = {}
-
-
-def bases_do_pseudo_idioma() -> tuple:
-    """As bases do golden que (P1) gera, DERIVADAS -- as do golden menos as declaradas fora."""
-    return tuple(base for base in golden.BASES if base.nome not in FORA_DO_PSEUDO_IDIOMA)
+FORA_DO_PSEUDO_IDIOMA = pseudo.FORA_DO_PSEUDO_IDIOMA
+bases_do_pseudo_idioma = pseudo.bases_do_pseudo_idioma
 
 
 def test_toda_base_do_golden_esta_na_particao_ou_declarada_fora():
@@ -245,50 +173,9 @@ def test_toda_base_do_golden_esta_na_particao_ou_declarada_fora():
 
 
 def _gerar(monkeypatch, raiz: Path, idioma: str) -> dict[str, Geracao]:
-    """Gera o resumo em PDF e em DOCX das bases de (P1), no idioma pedido."""
-    from safe_analytics.service import Service
-    from safe_analytics.vault import Vault
-
-    golden.congelar(monkeypatch)
-    saida: dict[str, Geracao] = {}
-    for base in bases_do_pseudo_idioma():
-        pasta = raiz / base.nome
-        pasta.mkdir(parents=True, exist_ok=True)
-        service = Service(pasta / "drive" / "workspace")
-        service.vault = Vault.create(service.workspace, golden.FRASE)
-        origem = base.construir(pasta / "base.csv")
-        # Base de cruzamento devolve o DESCRITOR da fonte; base de arquivo devolve o caminho do CSV.
-        # A traducao e a mesma de `golden.construir_analise`, e por isso ela e feita do mesmo jeito.
-        fonte = origem if isinstance(origem, dict) else {"tipo": "arquivo", "caminho": str(origem)}
-        doc = service.create(base.nome.capitalize(), fonte, base.mascaras)
-        if doc.get("focos"):
-            service.choose_focus(doc["id"], [doc["focos"][0]["id"]])
-        for pergunta in base.perguntas:
-            service.ask(doc["id"], pergunta)
-        # O idioma e GRAVADO no cofre por baixo da validacao da API, de proposito: `xx` nao esta em
-        # `IDIOMAS_DISPONIVEIS`, e nem deve estar -- ele e instrumento, nao idioma do produto.
-        interno = service._load(doc["id"])
-        interno[mensagens.CAMPO_DO_IDIOMA] = idioma
-        service._save(interno)
-        destino = pasta / "saida"
-        destino.mkdir(exist_ok=True)
-        nos: dict[str, list[str]] = {}
-        for formato_ in ("docx", "pdf"):
-            service.build_report(doc["id"], formato_, str(destino), "resumo", resumo=True)
-            nos[formato_] = golden.sequencia(f"x.{formato_}", destino / f"resumo.{formato_}")
-        perfil = interno["resultado"]["perfil"]
-        valores = set()
-        # OS VALORES DA BASE saem de TODO arquivo da fonte, e nao de um: a base de cruzamento tem
-        # quatro CSVs, e ler so o primeiro deixaria o nome do lugar e a UF -- dado do cliente -- fora
-        # da classe (iii-a), onde eles reprovariam como texto sem classe.
-        caminhos = ([Path(tabela["caminho"]) for tabela in fonte.get("tabelas") or []]
-                    if fonte["tipo"] == "cruzamento" else [Path(fonte["caminho"])])
-        for caminho in caminhos:
-            for linha in (caminho.read_text(encoding="utf-8").splitlines())[1:]:
-                valores.update(parte for parte in linha.split(";") if parte)
-        saida[base.nome] = Geracao(nos, interno, [c["nome"] for c in perfil["detalhe_colunas"]],
-                                   valores)
-    return saida
+    """O resumo de cada base de (P1), no idioma pedido. O corpo mora em `tests/pseudo_idioma.py`."""
+    return pseudo.gerar(monkeypatch, raiz, idioma, (mensagens.SUPERFICIE_DO_RESUMO,))[
+        mensagens.SUPERFICIE_DO_RESUMO]
 
 
 @pytest.fixture(scope="module")
@@ -429,15 +316,7 @@ SOBRAS_DECLARADAS: dict[str, DeclaradoNoArtefato] = {
 }
 
 
-def sobras(nos: list[str]) -> list[str]:
-    """O que sobra do ENTREGAVEL INTEIRO depois de tirar todo `[xx: ... ]`, pedaco por pedaco.
-
-    A sequencia e juntada por quebra de linha, o envelope e removido (ele atravessa a quebra -- veja
-    `ENVELOPE`), e o resto e partido de volta. Cada pedaco nao vazio e um candidato a classificacao:
-    e TEXTO QUE NAO VEIO DO CATALOGO, e ele tem de cair em alguma classe.
-    """
-    cru = "\n".join(no.partition("\t")[2] for no in nos)
-    return [pedaco.strip() for pedaco in ENVELOPE.sub("\n", cru).split("\n") if pedaco.strip()]
+sobras = pseudo.sobras
 
 
 def _rotulos_do_produto(geracao: "Geracao") -> set[str]:

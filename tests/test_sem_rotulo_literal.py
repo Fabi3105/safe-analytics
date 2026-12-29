@@ -109,13 +109,15 @@ FURO_DECLARADO = (
      "deliberadamente so em portugues nesta rodada, com 13 imagens de tela em portugues, e varre-lo "
      "exigiria decidir agora o que fazer com o tutorial traduzido.",
      "passo 7: quando a traducao da interface entrar, o tutorial e traduzido junto e entra varrido"),
-    ("scripts/*.py", 12,
+    ("scripts/*.py", 13,
      "nao e entregue ao cliente: ferramenta de desenvolvimento e de verificacao. Hoje sem nenhum "
      "rotulo, e a busca adversarial mediu que rotulo escrito aqui escapa. O 11o entrou na rodada 7: "
      "`pastas_locais.py`, que resolve pasta local por argumento ou variavel de ambiente para nenhum "
      "caminho de maquina morar em arquivo versionado. O 12o entrou na PR C: `revisao_do_catalogo.py`, "
      "que e FEITO de rotulo e de frase -- ele existe para pôr o texto dos dois catalogos lado a lado "
-     "na tela do dono, e varre-lo acusaria exatamente o material que ele tem de mostrar.",
+     "na tela do dono, e varre-lo acusaria exatamente o material que ele tem de mostrar. O 13o entrou "
+     "na PR do instrumento de universo: `secao_de_idiomas.py`, que monta a secao do README sobre o que "
+     "sai em ingles e por isso carrega o NOME PUBLICO de cada superficie.",
      "sem previsao: scripts nao vao para o cliente, e o caminho que cobre isto e a revisao de codigo"),
     ("frontend/e2e/jornada.mjs", 1,
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
@@ -127,7 +129,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 69,
+    ("tests/*.py", 81,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -143,13 +145,23 @@ FURO_DECLARADO = (
      "mesma PR: tests/test_revisao_do_catalogo.py, que carrega rotulo de mes dos dois catalogos "
      "porque e deles que a varredura do ano tira os tokens. O 67o entrou na PR da postura de canal: "
      "tests/test_canal_do_banco.py, que fica aqui pela regra de familia -- o que ele congela e "
-     "postura de canal e campo de contexto TLS, e nao rotulo de enum nenhum. Os dois ultimos entraram "
-     "na PR do INSTANTE CARIMBADO, os dois pela regra de familia e nenhum por rotulo: "
+     "postura de canal e campo de contexto TLS, e nao rotulo de enum nenhum. Dois entraram na PR do "
+     "INSTANTE CARIMBADO, os dois pela regra de familia e nenhum por rotulo: "
      "tests/test_relogio_do_produto.py congela codigo de apontamento (`datas_futuras`) e nome de "
      "forma de leitura de relogio, e tests/test_dependencia_do_entregavel.py congela nome de "
      "distribuicao e chave do dicionario de ambiente -- nenhum dos dois e rotulo de coluna nem de "
-     "enum, e nenhum dos dois vai para o cliente.",
+     "enum. Os DOZE da PR do instrumento de universo sao o caso mais forte desta familia: os seis "
+     "`pinos_*.py` sao FEITOS de trecho de prosa em portugues -- eles declaram, literal por literal, o "
+     "texto que cada superficie ainda deve --, e varre-los procurando rotulo entre aspas acusaria "
+     "exatamente o inventario que eles existem para publicar. `inventario_de_texto.py` carrega as cenas "
+     "plantadas da propria particao pelo mesmo motivo.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
+    ("tests/*.cjs", 1,
+     "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
+     "nao escreve rotulo nenhum: o que ele faz e LER a arvore de JavaScript pelo `@babel/parser` -- o "
+     "mesmo que compila a tela -- e imprimir cada literal com a linha e o papel estrutural. Varre-lo "
+     "procurando rotulo acusaria os nomes de tipo de no do parser, que sao gramatica de terceiro.",
+     "nao sai: instrumento de prova nao e entregue, e o caminho que cobre isto e a revisao de codigo"),
     ("tests/golden/*.txt", 42,
      "o golden dos QUARENTA E DOIS entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando "
      "os dez resumos executivos e os dois entregaveis da quinta base entraram; mais os quatro da sexta "
@@ -1303,13 +1315,20 @@ PARTICAO_MEDIDA = {
     # Os TRES da PR do INSTANTE CARIMBADO: `src/safe_analytics/relogio.py` (a unica fonte de relogio
     # do produto), `tests/test_relogio_do_produto.py` (o inventario derivado de quem le relogio) e
     # `tests/test_dependencia_do_entregavel.py` (o pino das versoes que o dossie imprime). So o
-    # primeiro e fonte do produto, e e por isso que `varridos` sobe um e `furo` sobe dois.
-    "universo": 239,   # git ls-files, tudo que esta versionado
+    # primeiro e fonte do produto, e e por isso que `varridos` subiu um e `furo` subiu dois.
+    # Os 14 da PR DO INSTRUMENTO DE UNIVERSO (E1 do pos-passo 7) sao doze arquivos de teste, um
+    # extrator de JavaScript (`tests/inventario_da_tela.cjs`, que estreia a extensao `.cjs` nesta
+    # particao e por isso ganhou entrada propria) e um script (`scripts/secao_de_idiomas.py`). Nenhum
+    # e codigo de produto -- aquela PR nao toca o produto --, e por isso `varridos` fica no que o
+    # instante carimbado deixou. Os numeros abaixo NAO sao a soma de 239 com catorze: eles saem da
+    # enumeracao derivada que o caso compara, refeita sobre esta arvore DEPOIS do rebase, e o rebase e
+    # justamente onde somar daria errado.
+    "universo": 253,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
-    "furo": 154,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 168,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
-ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos
+ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos
 
 
 def test_os_numeros_da_particao_sao_exatos_e_nao_piso():

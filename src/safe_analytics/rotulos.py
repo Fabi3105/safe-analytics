@@ -61,6 +61,13 @@ PHRASES = {
 # e o VALOR (a palavra em portugues); em `en-US` quem sai e a CHAVE (o token, que ja e ingles) e o
 # valor nunca e lido. Por isso ela e gaveta NEUTRA DE IDIOMA no inventario: nao ha o que traduzir numa
 # tabela cuja chave ja esta no idioma de destino.
+#
+# E A NEUTRALIDADE E CONDICIONAL, nao geral: ela vale ENQUANTO a chave servir como saida. Num idioma em
+# que nem a chave nem o valor sirvam, esta gaveta deixa de ser neutra e as 46 entradas viram divida de
+# traducao (`rotulos.palavra.<token>` no catalogo daquele idioma). Isto nao promete trabalho nenhum --
+# a condicao esta escrita porque o codigo afirmava uma generalizacao que a medida nao sustenta, e esse
+# tipo de afirmacao apodrece calada justamente quando nada no horizonte a derruba. Quem a mede:
+# `tests/test_gavetas_neutras_de_idioma.py`.
 ENGLISH = {
     "order": "pedido", "orders": "pedido", "customer": "cliente", "customers": "cliente", "seller": "vendedor", "sellers": "vendedor", "product": "produto",
     "products": "produto", "item": "item", "items": "item", "payment": "pagamento", "payments": "pagamento", "review": "avaliação", "reviews": "avaliação", "category": "categoria",
@@ -82,6 +89,15 @@ UPPER = {"uf", "cep", "cpf", "cnpj", "pib", "id", "icms", "ipca", "sku", "nf", "
 # GENERO GRAMATICAL DO PORTUGUES, e so dele: as duas tabelas existem para escolher `do`/`da`/`de` em
 # `_english`. Gaveta NEUTRA DE IDIOMA POR AUSENCIA -- numa gramatica sem genero elas nao sao
 # consultadas, e o teste do inventario mede isso palavra por palavra.
+#
+# A CONDICAO EM QUE ELA DEIXA DE SER NEUTRA, e ela e a razao de a afirmacao acima ser condicional e nao
+# geral: no dia em que um SEGUNDO idioma tiver `tem_genero`, `_english` religa estas catorze palavras
+# -- que sao PORTUGUESAS -- e passa a escolher a preposicao daquele idioma olhando para elas. O
+# resultado seria plausivel e errado, e o pino de `IDIOMAS_COM_GRAMATICA` nao acusa (ele acusa idioma
+# SEM gramatica, nao gramatica com tabela no idioma errado). O que acusa e
+# `test_o_conjunto_de_idiomas_com_genero_e_exatamente_o_portugues`, em
+# `tests/test_gavetas_neutras_de_idioma.py`, por igualdade; e o conserto, quando chegar a hora, e o
+# genero virar DADO POR IDIOMA no catalogo, e nao mais uma linha nestas tabelas.
 MASCULINE = {"pedido", "cliente", "vendedor", "produto", "item", "pagamento", "funcionário", "departamento"}
 FEMININE = {"avaliação", "categoria", "cidade", "empresa", "filial", "loja"}
 

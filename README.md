@@ -7,7 +7,7 @@
 - **Como roda:** pacote portátil para Windows, aberto de um drive externo sem instalar nada, com cofre local cifrado em AES-256-GCM e chave derivada por scrypt; mais de 1000 testes automatizados e um teste de ponta a ponta na tela.
 
 <!-- A contagem exata da suíte fica só na linha abaixo, e é dela que a trava do CI tira o piso para reprovar suíte que encolhe; a frase visível acima não é lida. -->
-<!-- testes-automatizados: 2266 -->
+<!-- testes-automatizados: 2321 -->
 
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Testes](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml/badge.svg)](https://github.com/Fabi3105/safe-analytics/actions/workflows/testes.yml)
@@ -106,17 +106,30 @@ A jornada ajuda a evitar os erros mais comuns:
 no programa: duas análises no mesmo cofre podem estar em idiomas diferentes, e regerar uma não muda a
 outra. Hoje há **português (Brasil)** e **inglês (Estados Unidos)**.
 
-**O que sai em inglês hoje:** o **resumo executivo** — o documento de uma página para o gestor —, em
-PDF e em Word. Inclui as conclusões de negócio, a análise por campo comum, a tabela de indicadores,
-os limites da leitura, a capa, o rodapé e os nomes de coluna que o programa reconhece. Os números e
-as datas seguem a convenção do idioma: `1,234.5` e `12/31/2026` em inglês, `1.234,5` e `31/12/2026`
-em português. O ano nunca leva separador de milhar, em idioma nenhum.
+<!-- inicio da secao derivada de idiomas: gerada por scripts/secao_de_idiomas.py -->
 
-**O que não sai em inglês:**
+**O que sai em inglês hoje:** o **resumo executivo** — o documento de uma página para o gestor —, em PDF e em Word.
 
-- **O relatório completo e o dossiê de auditoria** continuam em português. É recorte declarado, não
-  esquecimento: traduzi-los é o próximo passo.
-- **A interface** continua em português. O idioma é do *conteúdo* da análise, não do programa.
+**O que ainda não sai em inglês:**
+
+- O relatório completo.
+- O dossiê de auditoria.
+- A interface do programa.
+- O painel exportado e o pacote para Power BI.
+- O texto dentro dos gráficos.
+- Os nomes de coluna que o programa não reconhece.
+
+<!-- fim da secao derivada de idiomas -->
+
+<!-- As duas listas acima são DERIVADAS do catálogo e do inventário de texto do repositório, e comparadas por igualdade na suíte de testes: elas não são escritas à mão e não envelhecem sozinhas. Para regerá-las: python scripts/secao_de_idiomas.py --escrever -->
+
+O resumo executivo em inglês inclui as conclusões de negócio, a análise por campo comum, a tabela de
+indicadores, os limites da leitura, a capa, o rodapé e os nomes de coluna que o programa reconhece. Os
+números e as datas seguem a convenção do idioma: `1,234.5` e `12/31/2026` em inglês, `1.234,5` e
+`31/12/2026` em português. O ano nunca leva separador de milhar, em idioma nenhum.
+
+**O que não muda de idioma nunca**, porque não é texto do programa:
+
 - **O nome que você deu à análise** sai exatamente como você escreveu — e isso é de propósito. O nome
   é seu, não é texto do programa: se você chamar a análise de "Vendas Q4 Nordeste", é assim que ela
   aparece no relatório em inglês. Vale o mesmo para o nome da sua empresa, o seu nome como analista e
