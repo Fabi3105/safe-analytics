@@ -1,14 +1,16 @@
-"""A GAVETA CATALOGO ABSOLVE DIVIDA POR HOMONIMIA. Esta e a testemunha do DEFEITO.
+"""A GAVETA CATALOGO ABSOLVIA DIVIDA POR HOMONIMIA. Esta e a testemunha do defeito E DO CONSERTO.
 
 A ANCORA DESTA PR E `26cc72a`, o sha da `main` em que ela nasceu, e TODO numero daqui foi medido nesta
 arvore. Nenhum veio de plano, de corpo de PR anterior nem de nota de pino: os numeros que a E2a e a E3a
 escreveram (882 na gaveta, 585 por coincidencia, 519 em arquivo com pino) foram medidos em `84b2dd1` e
 em arvores anteriores, e estao RE-MEDIDOS aqui sobre `26cc72a`.
 
-ESTE ARQUIVO NASCE VERDE NA `main` DE NASCIMENTO, de proposito: ele AFIRMA o defeito em vez de pedir o
-conserto. O commit que conserta INVERTE a caracterizacao -- veja `A_GAVETA_DECLARA_O_LADO` logo abaixo.
-Caracterizacao que nasce vermelha nao prova que o defeito existe: prova so que alguem escreveu uma
-asercao que nao passa.
+ELE NASCEU VERDE NA `main` DE NASCIMENTO, de proposito: o commit 1 AFIRMAVA o defeito em vez de pedir
+o conserto -- caracterizacao que nasce vermelha nao prova que o defeito existe, prova so que alguem
+escreveu uma asercao que nao passa. O commit 2 INVERTEU a caracterizacao, e os dois pontos da inversao
+estao marcados no texto: `A_GAVETA_DECLARA_O_LADO`, logo abaixo, e
+`test_todo_homonimo_esta_declarado_em_exatamente_um_pino_e_com_a_contagem_exata`, que antes afirmava que
+NENHUM pino contava os 414 e agora cobra a contagem exata de cada um.
 
 O DEFEITO, em uma frase. `inventario_de_texto.gaveta` resolve a gaveta CATALOGO ANTES de FORA, e a
 gaveta CATALOGO aceita TRES coisas: o literal E uma chave, o literal comeca por um prefixo de chave
@@ -23,24 +25,26 @@ FONTE de `tests/pinos_tela.py`. Entao, na tela, a reclassificacao nao baixa um n
 testemunha: ela baixa a UNICA testemunha daqueles literais. Numero que cai sozinho e informacao; numero
 que cai levando embora a unica testemunha e defeito.
 
-O QUE O CONSERTO NAO VAI FAZER, e a escolha e medida e nao protocolar: ele NAO estreita a regra da
-gaveta. Ha gemeo DELIBERADAMENTE congelado no produto -- `rotulos_auditoria.py` tem 60 literais em que
-a coincidencia E a classificacao certa, porque um caso da suite existe para manter os dois lados iguais
-de proposito --, e estreitar transformaria 60 acertos em 60 falsos positivos. O que muda e que a gaveta
-passa a DIZER de que lado cada literal esta, com CONTAGEM POR LADO: a mesma medicina que a gaveta
-tecnica ja toma por forma, pelo mesmo motivo escrito la -- gaveta com um numero so fecha a particao e
-nao mede nada.
+O QUE O CONSERTO NAO FEZ, e a escolha e medida e nao protocolar: ele NAO estreitou a regra da gaveta.
+Ha gemeo DELIBERADAMENTE congelado no produto -- `rotulos_auditoria.py` tem 60 literais e `rotulos.py`
+tem 93 em que a coincidencia E a classificacao certa, porque um caso da suite existe para manter os dois
+lados iguais de proposito --, e estreitar transformaria 153 acertos em 153 falsos positivos. O que mudou
+e que a gaveta passa a DIZER de que lado cada literal esta, com CONTAGEM POR LADO: a mesma medicina que
+a gaveta tecnica ja toma por forma, pelo mesmo motivo escrito la -- gaveta com um numero so fecha a
+particao e nao mede nada.
 
 AS QUATRO CAMADAS DESTE ARQUIVO, e a ordem importa:
 
-  1. NENHUMA REGRA MUDOU, nem vai mudar. Bloco a bloco contra os BLOBS de `26cc72a`, byte a byte. Esta
-     camada vem primeiro porque, sem ela, qualquer numero das outras tres pode ter saido de uma regra
-     alargada em vez de uma declaracao de lado.
+  1. NENHUMA REGRA MUDOU. Bloco a bloco contra os BLOBS de `26cc72a`, byte a byte, e o criterio de
+     entrada da unica funcao que mudou conferido por EXECUCAO da versao da ancora sobre o universo
+     inteiro. Esta camada vem primeiro porque, sem ela, qualquer numero das outras tres pode ter saido
+     de uma regra alargada em vez de uma declaracao de lado.
   2. O LADO, por sitio e DERIVADO. A testemunha que separa gemeo de homonimo se acha por VARREDURA da
      suite (`tests/testemunhas_do_gemeo.py`), nunca por lista -- e sitio que nao cai em nenhum dos dois
      lados REPROVA nomeando o arquivo e o literal.
-  3. A DIVIDA ABSOLVIDA. 414 literais de 31 arquivos devem traducao e NENHUM pino os conta. E a
-     caracterizacao que o conserto inverte.
+  3. A DIVIDA. 414 literais de 31 arquivos devem traducao, e cada pino passa a cobra-los em
+     `HOMONIMOS`, por igualdade. A divida so pode SUBIR: homonimo e literal que estava fora de toda
+     conta e passa a estar dentro de uma, e nenhum pino desce.
   4. O CONTROLE DE NAO-VACUIDADE, em TRES estados na mesma execucao: como esta, com a declaracao de
      gemeos ESVAZIADA, e a VOLTA ao estado inicial. A volta nao e cerimonia: `lru_cache` atravessando a
      cena mediria o mesmo estado duas vezes e passaria verde sobre nada.
@@ -49,6 +53,7 @@ AS QUATRO CAMADAS DESTE ARQUIVO, e a ordem importa:
 from __future__ import annotations
 
 import ast
+import importlib
 import subprocess
 
 import pytest
@@ -62,11 +67,11 @@ sem_tela = pytest.mark.skipif(bool(inv.tela_parseavel()), reason=inv.tela_parsea
 # numero so: ela nao diz de que lado cada literal esta, e por isso nao ha como um pino cobrar o
 # homonimo. Com o conserto, `inventario_de_texto` ganha `lado_do_catalogo` e os pinos ganham
 # `HOMONIMOS`, e este valor vira `True`.
-A_GAVETA_DECLARA_O_LADO = False
+A_GAVETA_DECLARA_O_LADO = True
 
 # O sha da `main` em que esta PR ESTA. Os blocos de regra sao lidos DOS BLOBS deste commit.
 #
-# A ANCORA MUDOU NO REBASE, de `c7f8352` para `26cc72a`, e a troca NAO foi no palpite -- ancora que muda
+# A ANCORA MUDOU NO REBASE, de `26cc72a` para `26cc72a`, e a troca NAO foi no palpite -- ancora que muda
 # de sha sem conferencia e como nao ter ancora. O que entrou na `main` debaixo desta PR foi o item 70,
 # que nao toca linha de PRODUTO nenhuma e nao toca nem `tests/inventario_de_texto.py` nem arquivo de
 # pino nenhum: os sete blocos de regra sao os MESMOS blobs nos dois commits, e
@@ -142,96 +147,31 @@ def _fonte_da_ancora() -> str:
 
 
 # ================================================================================================
-# A MEDIDA DO LADO, enquanto o inventario nao a tem
+# O LADO VEM DO INSTRUMENTO, e e esta a METADE INVERTIDA da caracterizacao
 #
-# POR QUE ELA MORA AQUI NO COMMIT DA CARACTERIZACAO: o commit 1 nao pode mexer no instrumento -- se
-# mexesse, ele seria o conserto e nao haveria o que inverter. Entao a classificacao e feita aqui, com as
-# MESMAS tres perguntas que o conserto vai mover para `inventario_de_texto.lado_do_catalogo`, e o
-# commit do conserto apaga estas funcoes e passa a ler o instrumento. O que os dois tem de dizer e o
-# mesmo numero, e e por isso que os numeros pinados abaixo nao mudam de um commit para o outro.
+# NO COMMIT DA CARACTERIZACAO estas mesmas tres perguntas eram respondidas AQUI DENTRO, por funcoes
+# locais, porque o commit 1 nao podia mexer no instrumento -- se mexesse, ele seria o conserto e nao
+# haveria o que inverter. O conserto moveu as tres para `inventario_de_texto`, onde a gaveta mora, e
+# este bloco virou o que ele e agora: apelidos.
+#
+# E OS NUMEROS PINADOS ABAIXO NAO MUDARAM UM DIGITO entre os dois commits, o que e a afirmacao mais
+# forte que esta PR faz sobre si mesma: a MESMA medida, feita de dois lugares diferentes, da o mesmo
+# resultado. Se o conserto tivesse alargado qualquer coisa ao mudar de casa, algum destes numeros teria
+# se movido -- e nenhum se moveu.
 # ================================================================================================
 
-LADO_GEMEO = "gemeo congelado"
-LADO_HOMONIMO = "homonimo"
-METADE_CHAVE = "chave"
-METADE_PREFIXO = "prefixo de chave citada"
-METADE_VALOR = "coincidencia com valor"
+LADO_GEMEO = inv.LADO_GEMEO
+LADO_HOMONIMO = inv.LADO_HOMONIMO
+METADE_CHAVE = inv.METADE_CHAVE
+METADE_PREFIXO = inv.METADE_PREFIXO
+METADE_VALOR = inv.METADE_VALOR
 
-
-def _metade(texto: str) -> str:
-    """QUAL das tres metades da gaveta aceita este texto. Vazio quando nenhuma.
-
-    A ORDEM E CHAVE, PREFIXO, VALOR. O `or` do instrumento nao tem ordem -- disjuncao nao tem --, entao
-    nenhuma ordem e "a de antes"; esta vai do mais forte para o mais fraco. Literal que comeca por um
-    prefixo de chave citada e PEDACO DE CHAVE montada por f-string, e chamar isso de coincidencia de
-    valor jogaria pedaco de chave na conta de divida de traducao.
-    """
-    chaves, valores, prefixos = inv._do_catalogo()
-    if texto in chaves:
-        return METADE_CHAVE
-    if any(texto.startswith(prefixo) for prefixo in prefixos):
-        return METADE_PREFIXO
-    if texto in valores:
-        return METADE_VALOR
-    return ""
-
-
-def _superficie_por_arquivo() -> dict[str, str]:
-    """Arquivo -> a superficie DONA dele, por pino de divida ou por declaracao de migrado."""
-    return {**{arquivo: onde for arquivo, (onde, _) in inv.fora_declarado().items()},
-            **{arquivo: onde for arquivo, (onde, _) in inv.arquivos_migrados().items()}}
-
-
-def _lado(literal) -> tuple[str, str]:
-    """A metade da gaveta e, na de coincidencia, o LADO -- com criterio POSITIVO para cada lado.
-
-      `(LADO_GEMEO, <caso>)` -- existe, PARA AQUELE SITIO, um caso da suite que mantem o texto igual ao
-      do catalogo. Achado por varredura, e o caso vem NOMEADO.
-
-      `(LADO_HOMONIMO, <superficie>)` -- nenhum caso mantem os dois lados iguais E existe superficie
-      DONA do arquivo, que e quem passa a dever o literal. A superficie e parte do criterio e nao
-      enfeite: homonimo conta como divida da superficie onde o literal vive, e sem dona nao ha a quem
-      cobrar.
-
-      `(METADE_VALOR, "")` -- nao caiu em nenhum dos dois, e ISSO REPROVA nomeando arquivo e literal.
-      Escolher o lado homonimo por omissao poria divida no colo de ninguem; escolher o de gemeo
-      absolveria sem testemunha. As duas saidas caladas sao o defeito.
-    """
-    metade = _metade(literal.texto)
-    if metade != METADE_VALOR:
-        return (metade, "") if metade else ("", "")
-    casos = testemunhas.casos_que_mantem(literal.arquivo, literal.texto)
-    if casos:
-        return LADO_GEMEO, casos[0]
-    dona = _superficie_por_arquivo().get(literal.arquivo)
-    if dona is not None:
-        return LADO_HOMONIMO, dona
-    return METADE_VALOR, ""
-
-
-def _por_lado(literais) -> dict[str, dict[str, int]]:
-    achados: dict[str, dict[str, int]] = {}
-    for literal in literais:
-        if inv.gaveta(literal)[0] != inv.CATALOGO:
-            continue
-        lado, quem = _lado(literal)
-        por_quem = achados.setdefault(lado, {})
-        por_quem[quem or "-"] = por_quem.get(quem or "-", 0) + 1
-    return achados
-
-
-def _sem_lado(literais) -> list:
-    return sorted((lit for lit in literais
-                   if inv.gaveta(lit)[0] == inv.CATALOGO and _lado(lit) == (METADE_VALOR, "")),
-                  key=lambda lit: (lit.arquivo, lit.linha, lit.texto))
-
-
-def _homonimos_por_arquivo(literais) -> dict[str, int]:
-    achados: dict[str, int] = {}
-    for literal in literais:
-        if inv.gaveta(literal)[0] == inv.CATALOGO and _lado(literal)[0] == LADO_HOMONIMO:
-            achados[literal.arquivo] = achados.get(literal.arquivo, 0) + 1
-    return achados
+_metade = inv._do_catalogo_tem
+_superficie_por_arquivo = inv.superficie_por_arquivo
+_lado = inv.lado_do_catalogo
+_por_lado = inv.particao_do_catalogo
+_sem_lado = inv.sem_lado_no_catalogo
+_homonimos_por_arquivo = inv.homonimos_por_arquivo
 
 
 # ================================================================================================
@@ -482,12 +422,51 @@ def test_a_varredura_de_testemunhas_sai_do_disco_e_nao_de_lista():
         "testemunha num arquivo foi escrita em volta de um exemplo.")
 
 
+def test_o_pacote_da_ancora_e_a_unica_fonte_de_lado_antigo_da_suite():
+    """A GUARDA DE PREMISSA da segunda forma de testemunha: quem monta pacote de outro commit.
+
+    POR QUE ELA EXISTE. `testemunhas_do_gemeo.MODULOS_DE_ANCORA` NOMEIA o modulo de onde o lado antigo
+    entra, e nome escrito e exatamente a forma que "lista a mao apresentada como enumeracao completa"
+    assume quando e curta. Entao o nome nao fica solto: ele e conferido contra uma DERIVACAO -- os
+    modulos da suite que leem BLOB de outro commit (`git` mais `show`) E montam pasta temporaria para
+    importa-los (`mkdtemp`). Quem faz as duas coisas monta um pacote de outro commit; quem faz so a
+    primeira (este arquivo, por exemplo, que le os blobs de regra) nao monta pacote nenhum.
+
+    Motivo esperado, se falhar: nasceu um segundo modulo que monta pacote de ancora -- e ai a varredura
+    tem de conhecer os dois, senao as testemunhas que usam o novo ficam invisiveis e os literais delas
+    escorregam para o lado homonimo, ou para o lado nenhum. Ou o modulo nomeado foi renomeado, e a
+    segunda forma de testemunha parou de ser achada EM SILENCIO.
+    """
+    def monta_pacote_de_outro_commit(caminho) -> bool:
+        arvore = ast.parse(_sem_fim_de_linha(caminho.read_text(encoding="utf-8")),
+                           filename=caminho.name)
+        textos = {no.value for no in ast.walk(arvore)
+                  if isinstance(no, ast.Constant) and isinstance(no.value, str)}
+        chamadas = {getattr(no.func, "attr", "") or getattr(no.func, "id", "")
+                    for no in ast.walk(arvore) if isinstance(no, ast.Call)}
+        return {"git", "show"} <= textos and "mkdtemp" in chamadas
+
+    derivados = sorted(caminho.stem for caminho in testemunhas._arquivos_de_teste()
+                       if monta_pacote_de_outro_commit(caminho))
+    assert derivados == sorted(testemunhas.MODULOS_DE_ANCORA), (
+        f"os modulos que montam pacote de outro commit sao {derivados} e a varredura conhece "
+        f"{sorted(testemunhas.MODULOS_DE_ANCORA)}")
+    for nome in testemunhas.MODULOS_DE_ANCORA:
+        modulo = importlib.import_module(nome)
+        assert callable(getattr(modulo, "modulo", None)), f"{nome}: nao expoe `modulo(<nome>)`"
+        assert len(getattr(modulo, "ANCORA", "")) >= 7, f"{nome}: sem sha de ancora proprio"
+    # E A DERIVACAO NAO E VAZIA NEM UNIVERSAL: este arquivo LE blob e NAO monta pacote, entao ele tem de
+    # ficar de fora. Sem este par, a igualdade acima passaria com um criterio que nao separa nada.
+    assert __name__.split(".")[-1] not in derivados, (
+        "o criterio da derivacao marcou este proprio arquivo, que le blob e nao monta pacote nenhum")
+
+
 # ================================================================================================
-# CAMADA 3 -- A DIVIDA ABSOLVIDA. E ESTA E A CARACTERIZACAO QUE O CONSERTO INVERTE
+# CAMADA 3 -- A DIVIDA, QUE SO PODE SUBIR. AQUI MORA A CARACTERIZACAO INVERTIDA
 # ================================================================================================
 #
 # MEDIDO EM `26cc72a`, por arquivo e por superficie. Cada um destes literais e prosa em portugues,
-# escrita a mao, que alguma superficie DEVE traduzir -- e que nenhuma conta hoje.
+# escrita a mao, que alguma superficie DEVE traduzir -- e que, ate este commit, nenhuma contava.
 HOMONIMOS_POR_SUPERFICIE = {
     "relatorio": 165,
     "tela": 125,
@@ -501,6 +480,11 @@ HOMONIMOS_POR_SUPERFICIE = {
 }
 HOMONIMOS_MEDIDOS = 414
 ARQUIVOS_COM_HOMONIMO = 31
+# A DIVIDA INTEIRA, as duas parcelas somadas, e a prosa de superficie sozinha -- os dois MEDIDOS em
+# `26cc72a`. A prosa de superficie e a gaveta FORA menos as 15 declaracoes transversais (o nome
+# proprio do produto), que nao sao divida de superficie nenhuma porque nao saem nunca.
+PROSA_DE_SUPERFICIE_MEDIDA = 4136
+DIVIDA_MEDIDA = 4550
 
 
 @sem_tela
@@ -519,48 +503,86 @@ def test_o_homonimo_de_cada_superficie_e_exato_e_a_soma_fecha_o_lado():
 
 
 @sem_tela
-def test_a_divida_de_homonimia_nao_e_contada_por_pino_nenhum():
-    """A CARACTERIZACAO: 414 literais de 31 arquivos devem traducao, e nenhum pino os conta.
+def test_todo_homonimo_esta_declarado_em_exatamente_um_pino_e_com_a_contagem_exata():
+    """A CARACTERIZACAO INVERTIDA: os 414 literais que nenhum pino contava passam a ser cobrados.
 
-    AS TRES AFIRMACOES, e as tres caem juntas no commit do conserto:
-      - a gaveta CATALOGO nao declara lado nenhum -- ela tem um numero so;
-      - nenhum pino tem onde declarar homonimo (`HOMONIMOS` nao existe em nenhum dos seis);
-      - e o que cada pino declara (`Pendencia.prosa`) e exatamente a gaveta FORA, sem os homonimos.
+    O QUE O COMMIT 1 AFIRMAVA, no lugar deste caso: que a gaveta CATALOGO tinha UM numero so, que
+    `inventario_de_texto` nao tinha `lado_do_catalogo` e que nenhum dos seis pinos tinha onde declarar
+    homonimo -- e, para cada um dos 31 arquivos, que o pino declarava MENOS do que a divida de verdade.
+    As quatro afirmacoes caem juntas aqui.
 
-    A TERCEIRA E A QUE MEDE O TAMANHO DO BURACO: para cada um dos 31 arquivos, o que o pino diz e
-    MENOR que a divida de verdade, e a diferenca e o numero de homonimos daquele arquivo.
+    AS TRES METADES DESTA PROVA sao as mesmas de
+    `test_todo_arquivo_com_prosa_esta_em_exatamente_um_pino_e_com_a_contagem_exata`, e cada uma fecha um
+    furo diferente:
+      - todo arquivo com homonimo esta declarado: senao a divida dele some da conta de novo, que e
+        exatamente o defeito que esta PR conserta;
+      - toda declaracao corresponde a homonimo de verdade: senao sobra carta branca guardada para o
+        proximo literal daquele arquivo;
+      - nenhum arquivo em dois pinos: e isso que autoriza duas superficies a correrem em paralelo.
 
-    Motivo esperado, se falhar: o conserto entrou. Entao `A_GAVETA_DECLARA_O_LADO` vira `True`, estas
-    tres asercoes invertem, e o que passa a ser cobrado e a igualdade entre o declarado e o medido.
+    E O ARQUIVO MIGRADO TAMBEM ENTRA, e isso e achado desta PR: `audit.py` e `painel.jsx` estao
+    declarados como MIGRADOS -- prosa ZERO na gaveta FORA -- e devem 7 e 1 homonimos. Migrado quer dizer
+    "a prosa deste arquivo saiu", e nao "este arquivo nao deve mais nada": a coincidencia de valor
+    continuava absolvendo oito literais em dois arquivos que a tabela de migrados dizia quitados.
+
+    Motivo esperado, se falhar: um valor novo do catalogo criou (ou desfez) homonimia num arquivo.
     """
-    assert A_GAVETA_DECLARA_O_LADO is False, (
-        "a caracterizacao diz que a gaveta nao declara lado, e ela ja declara: inverta este caso")
-    assert not hasattr(inv, "lado_do_catalogo"), (
-        "`inventario_de_texto` ja tem `lado_do_catalogo`: o conserto entrou e esta caracterizacao "
-        "tem de ser invertida no mesmo commit")
-    sem_onde_declarar = sorted(
-        superficie for superficie, modulo in inv.pinos_por_superficie().items()
-        if not hasattr(modulo, "HOMONIMOS"))
-    assert len(sem_onde_declarar) == len(inv.pinos_por_superficie()), (
-        f"pino(s) que ja declaram homonimo: "
-        f"{sorted(set(inv.pinos_por_superficie()) - set(sem_onde_declarar))}")
+    assert A_GAVETA_DECLARA_O_LADO is True, (
+        "a caracterizacao ainda diz que a gaveta nao declara lado, e ela declara: inverta o valor")
+    assert hasattr(inv, "lado_do_catalogo"), "`inventario_de_texto` nao declara o lado de literal nenhum"
+    duplicados = sorted(arquivo for arquivo in inv.homonimos_declarados()
+                        if arquivo in inv.arquivos_declarados_mais_de_uma_vez())
+    assert not duplicados, f"arquivo(s) com homonimo declarado em mais de um pino: {duplicados}"
+    medido = _homonimos_por_arquivo(inv.literais_do_universo())
+    declarado = {arquivo: quantos for arquivo, (_, quantos) in inv.homonimos_declarados().items()}
+    sem_declaracao = sorted(set(medido) - set(declarado))
+    assert not sem_declaracao, f"arquivo(s) com homonimo e sem declaracao: {sem_declaracao}"
+    orfaos = sorted(set(declarado) - set(medido))
+    assert not orfaos, (
+        f"declaracao de homonimo para arquivo que nao tem nenhum: {orfaos}. Declaracao que nao "
+        "corresponde a nada e carta branca guardada para o proximo literal com o mesmo endereco.")
+    diferentes = {arquivo: (declarado[arquivo], medido[arquivo])
+                  for arquivo in sorted(medido) if declarado[arquivo] != medido[arquivo]}
+    assert not diferentes, f"homonimo (declarado, medido) divergente: {diferentes}"
+    assert len(medido) == ARQUIVOS_COM_HOMONIMO, f"{len(medido)} arquivo(s) com homonimo"
+    assert sum(medido.values()) == HOMONIMOS_MEDIDOS
+    # E OS DOIS MIGRADOS ESTAO ENTRE ELES, com prosa ZERO e divida maior que zero.
+    prosa = inv.prosa_por_arquivo(inv.literais_do_universo())
+    for arquivo in sorted(inv.arquivos_migrados()):
+        assert prosa.get(arquivo, 0) == 0, f"{arquivo}: declarado migrado e com prosa"
+        assert medido.get(arquivo, 0) > 0, (
+            f"{arquivo}: declarado migrado e sem homonimo nenhum. Se a homonimia dele acabou, a "
+            "entrada sai de `HOMONIMOS` -- e este caso diz qual.")
+
+
+@sem_tela
+def test_a_divida_de_cada_arquivo_e_a_soma_das_duas_parcelas_e_nenhuma_desce():
+    """A divida e prosa + homonimo, e o conserto so pode fazer a divida SUBIR.
+
+    ESTE E O EIXO DA PR: o defeito ABSOLVIA divida, entao o conserto tem de devolve-la. Um arquivo cuja
+    divida DESCESSE por causa desta PR seria achado -- e nao haveria por onde: homonimo e literal que
+    estava fora de toda conta e passa a estar dentro de uma.
+
+    Motivo esperado, se falhar: `divida_por_arquivo` deixou de somar as duas parcelas, ou um homonimo
+    foi contado tambem como prosa -- e ai ele estaria em duas gavetas, o que
+    `test_a_gaveta_de_cada_literal_e_unica_e_a_primeira_que_aceita` ja proibe.
+    """
     literais = inv.literais_do_universo()
     prosa = inv.prosa_por_arquivo(literais)
-    homonimos = _homonimos_por_arquivo(literais)
-    assert len(homonimos) == ARQUIVOS_COM_HOMONIMO, f"{len(homonimos)} arquivo(s) com homonimo"
-    assert sum(homonimos.values()) == HOMONIMOS_MEDIDOS
-    declarado = {arquivo: pendencia.prosa
-                 for arquivo, (_, pendencia) in inv.fora_declarado().items()}
-    absolvido: dict[str, int] = {}
-    for arquivo, quantos in sorted(homonimos.items()):
-        divida = prosa.get(arquivo, 0) + quantos
-        assert declarado.get(arquivo, 0) == prosa.get(arquivo, 0), (
-            f"{arquivo}: o pino declara {declarado.get(arquivo, 0)} e a gaveta FORA mede "
-            f"{prosa.get(arquivo, 0)}")
-        assert declarado.get(arquivo, 0) < divida, (
-            f"{arquivo}: o pino ja cobre a divida inteira ({divida}); nao ha o que absolver aqui")
-        absolvido[arquivo] = quantos
-    assert sum(absolvido.values()) == HOMONIMOS_MEDIDOS
+    homonimos = inv.homonimos_por_arquivo(literais)
+    divida = inv.divida_por_arquivo(literais)
+    assert set(divida) == set(prosa) | set(homonimos)
+    for arquivo in sorted(divida):
+        assert divida[arquivo] == prosa.get(arquivo, 0) + homonimos.get(arquivo, 0), arquivo
+        assert divida[arquivo] >= prosa.get(arquivo, 0), (
+            f"{arquivo}: a divida ({divida[arquivo]}) ficou MENOR que a prosa ({prosa.get(arquivo, 0)}) "
+            "que o pino ja declarava. Divida que desce por causa desta PR e achado: homonimo so "
+            "acrescenta.")
+    assert sum(divida.values()) == sum(prosa.values()) + HOMONIMOS_MEDIDOS
+    assert sum(prosa.values()) == PROSA_DE_SUPERFICIE_MEDIDA, (
+        f"a prosa de superficie mede {sum(prosa.values())} e esta escrita "
+        f"{PROSA_DE_SUPERFICIE_MEDIDA}")
+    assert sum(divida.values()) == DIVIDA_MEDIDA
 
 
 # ================================================================================================

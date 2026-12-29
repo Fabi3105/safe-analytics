@@ -622,9 +622,38 @@ def _do_catalogo() -> tuple[frozenset[str], frozenset[str], tuple[str, ...]]:
     return chaves, frozenset(catalogo.mensagens.values()), prefixos
 
 
-def _do_catalogo_tem(texto: str) -> bool:
+# AS TRES METADES DA GAVETA CATALOGO, nomeadas. O nome da gaveta sempre disse que ela tem tres
+# ("chave, valor ou coincidencia"); ate `26cc72a` ela nao dizia QUAL delas aceitou cada literal, e era
+# dessa omissao que a terceira metade se aproveitava para absolver divida de traducao em silencio.
+METADE_CHAVE = "chave"
+METADE_PREFIXO = "prefixo de chave citada"
+METADE_VALOR = "coincidencia com valor"
+
+
+def _do_catalogo_tem(texto: str) -> str:
+    """QUAL metade da gaveta CATALOGO aceita este texto. Vazio -- e falso -- quando nenhuma aceita.
+
+    O CRITERIO DE ENTRADA NAO MUDOU UMA LETRA. Ate `26cc72a` esta funcao devolvia o `or` das tres
+    metades; ela devolve agora a metade que aceitou, e `""` quando nenhuma aceita. `gaveta` continua
+    byte a byte igual porque `if _do_catalogo_tem(...)` le exatamente a mesma verdade: toda metade tem
+    nome nao vazio, entao o que entrava continua entrando e o que ficava de fora continua de fora. Quem
+    prova isso por medida, e nao por esta frase, e
+    `test_homonimia_da_gaveta_catalogo.py::test_o_criterio_de_entrada_da_gaveta_catalogo_e_o_da_ancora`,
+    que EXECUTA a versao da ancora sobre o universo inteiro e compara literal a literal.
+
+    A ORDEM E CHAVE, PREFIXO, VALOR, e ela e escolha com motivo. O `or` nao tinha ordem -- disjuncao
+    nao tem --, entao nenhuma ordem e "a de antes"; esta vai do mais forte para o mais fraco. Literal
+    que comeca por um prefixo de chave citada e PEDACO DE CHAVE montada por f-string, e chamar isso de
+    coincidencia de valor jogaria pedaco de chave na conta de divida de traducao.
+    """
     chaves, valores, prefixos = _do_catalogo()
-    return texto in chaves or texto in valores or any(texto.startswith(p) for p in prefixos)
+    if texto in chaves:
+        return METADE_CHAVE
+    if any(texto.startswith(p) for p in prefixos):
+        return METADE_PREFIXO
+    if texto in valores:
+        return METADE_VALOR
+    return ""
 
 
 # ------------------------------------------------------------------------------------------------
@@ -706,6 +735,11 @@ INSTRUMENTOS_COMPARTILHADOS = (
     "src/safe_analytics/catalogo/pt-BR.json",    # o catalogo, lido por todas
     "tests/inventario_de_texto.py",              # o universo e as gavetas
     "tests/pseudo_idioma.py",                    # o motor do pseudo-idioma
+    # O SEXTO, e ele entra pelo mesmo motivo dos outros cinco: a varredura que acha a testemunha de
+    # cada gemeo congelado e UMA medida para todas as superficies. Dois varredores divergiriam em
+    # silencio, e a divergencia apareceria como pino de uma superficie absolvendo o que o pino da
+    # outra cobra. Nenhuma PR de superficie o edita: todas o LEEM, pelo lado dos literais dela.
+    "tests/testemunhas_do_gemeo.py",             # as testemunhas que mantem os dois lados iguais
     "tests/test_catalogo_do_resumo.py",          # o total de chaves e as familias
 )
 
@@ -842,6 +876,137 @@ def sem_gaveta(literais: tuple[Literal, ...]) -> list[Literal]:
     """Os literais que nao caem em gaveta nenhuma, ordenados por arquivo e linha."""
     return sorted((lit for lit in literais if not gaveta(lit)[0]),
                   key=lambda lit: (lit.arquivo, lit.linha, lit.texto))
+
+
+# ================================================================================================
+# O LADO DE CADA LITERAL DENTRO DA GAVETA CATALOGO
+#
+# POR QUE ESTA SECAO EXISTE, e e a mesma medicina que a gaveta tecnica ja toma por forma: gaveta com
+# um numero so fecha a particao e NAO MEDE NADA. A gaveta CATALOGO tinha um numero so -- 1.043 em
+# `26cc72a` --, e 674 deles estavam la pela terceira metade, coincidencia com um VALOR. Sair da gaveta
+# FORA ABSOLVE a divida de traducao da superficie onde o literal vive, e na tela isso e pior do que
+# informacao: `pseudo_idioma.SEM_GERADOR["tela"]` diz, com a medida, que o pino de FONTE e a UNICA
+# testemunha daqueles literais. Numero que cai sozinho e informacao; numero que cai levando embora a
+# unica testemunha e defeito.
+#
+# E OS DOIS LADOS SAO AMBOS REAIS, o que e a razao de a saida nao ser estreitar a regra:
+#
+#   GEMEO CONGELADO. O produto guarda o texto numa tabela que o catalogo espelha DE PROPOSITO, e um
+#   caso da suite mantem os dois lados iguais. `rotulos_auditoria.py` tem 60 literais assim. Estreitar
+#   a gaveta transformaria 60 acertos em 60 falsos positivos.
+#
+#   HOMONIMO. O literal e escrito A MAO, no portugues, e so coincide com um valor. Ele CONTINUA
+#   DEVENDO traducao, e por isso ele CONTA COMO DIVIDA da superficie onde vive.
+#
+# A testemunha que separa os dois se descobre POR VARREDURA da suite -- veja
+# `tests/testemunhas_do_gemeo.py` --, nunca por lista escrita aqui: "lista a mao apresentada como
+# enumeracao completa" e a classe de defeito mais repetida desta serie, e esta seria a sexta.
+# ================================================================================================
+
+LADO_GEMEO = "gemeo congelado"
+LADO_HOMONIMO = "homonimo"
+
+
+@lru_cache(maxsize=1)
+def superficie_por_arquivo() -> dict[str, str]:
+    """Arquivo -> a superficie DONA dele, por pino de divida ou por declaracao de migrado.
+
+    AS DUAS TABELAS, pelo mesmo motivo de `arquivos_declarados_mais_de_uma_vez`: as duas atribuem o
+    arquivo a uma superficie, e a posse nao acaba quando a divida chega a zero.
+    """
+    return {**{arquivo: onde for arquivo, (onde, _) in fora_declarado().items()},
+            **{arquivo: onde for arquivo, (onde, _) in arquivos_migrados().items()}}
+
+
+def lado_do_catalogo(literal: Literal) -> tuple[str, str]:
+    """A METADE da gaveta CATALOGO que aceitou o literal e, na de coincidencia, o LADO dele.
+
+    Devolve `("", "")` para quem nao esta na gaveta; `(METADE_CHAVE, "")` e `(METADE_PREFIXO, "")`
+    para as duas primeiras metades, que nao tem lado porque nao ha dois lados: o literal E a chave.
+
+    NA METADE DE COINCIDENCIA, CADA LADO TEM CRITERIO PROPRIO E POSITIVO, e nenhum e "o que sobra":
+
+      `(LADO_GEMEO, <caso>)` -- existe, PARA AQUELE SITIO, um caso da suite que mantem o texto igual
+      ao do catalogo. Achado por varredura em `testemunhas_do_gemeo`, e o caso vem NOMEADO.
+
+      `(LADO_HOMONIMO, <superficie>)` -- nenhum caso mantem os dois lados iguais E existe superficie
+      DONA do arquivo, que e quem passa a dever o literal. A superficie e parte do criterio e nao
+      enfeite: homonimo "conta como divida da superficie onde o literal vive", e sem dona nao ha a
+      quem cobrar.
+
+      `(METADE_VALOR, "")` -- nao caiu em nenhum dos dois. ISSO REPROVA, nomeando arquivo e literal,
+      em `sem_lado_no_catalogo`. Escolher o lado homonimo por omissao poria divida no colo de ninguem;
+      escolher o de gemeo absolveria sem testemunha. As duas saidas caladas sao o defeito.
+    """
+    import testemunhas_do_gemeo as testemunhas
+
+    metade = _do_catalogo_tem(literal.texto)
+    if metade != METADE_VALOR:
+        return (metade, "") if metade else ("", "")
+    casos = testemunhas.casos_que_mantem(literal.arquivo, literal.texto)
+    if casos:
+        return LADO_GEMEO, casos[0]
+    dona = superficie_por_arquivo().get(literal.arquivo)
+    if dona is not None:
+        return LADO_HOMONIMO, dona
+    return METADE_VALOR, ""
+
+
+def particao_do_catalogo(literais: tuple[Literal, ...]) -> dict[str, dict[str, int]]:
+    """A gaveta CATALOGO quebrada POR LADO, e dentro de cada lado por quem o sustenta.
+
+    E a mesma forma de `particao`: contagem por lado, para que mover um literal de lado MOVA um numero
+    e o numero reprove nomeando o lado.
+    """
+    achados: dict[str, dict[str, int]] = {}
+    for literal in literais:
+        if gaveta(literal)[0] != CATALOGO:
+            continue
+        lado, quem = lado_do_catalogo(literal)
+        por_quem = achados.setdefault(lado, {})
+        por_quem[quem or "-"] = por_quem.get(quem or "-", 0) + 1
+    return achados
+
+
+def sem_lado_no_catalogo(literais: tuple[Literal, ...]) -> list[Literal]:
+    """Os literais da metade de coincidencia que nao caem em lado nenhum. Tem de ser nenhum."""
+    return sorted((lit for lit in literais
+                   if gaveta(lit)[0] == CATALOGO and lado_do_catalogo(lit) == (METADE_VALOR, "")),
+                  key=lambda lit: (lit.arquivo, lit.linha, lit.texto))
+
+
+def homonimos_por_arquivo(literais: tuple[Literal, ...]) -> dict[str, int]:
+    """Quantos HOMONIMOS cada arquivo tem. E o numero que os pinos passam a prender ao lado da prosa."""
+    achados: dict[str, int] = {}
+    for literal in literais:
+        if gaveta(literal)[0] == CATALOGO and lado_do_catalogo(literal)[0] == LADO_HOMONIMO:
+            achados[literal.arquivo] = achados.get(literal.arquivo, 0) + 1
+    return achados
+
+
+def divida_por_arquivo(literais: tuple[Literal, ...]) -> dict[str, int]:
+    """A DIVIDA DE TRADUCAO de cada arquivo: a prosa da gaveta FORA mais os homonimos da CATALOGO.
+
+    POR QUE SAO DUAS PARCELAS E NAO UM NUMERO SO, e isto e requisito e nao arrumacao: `prosa_por_arquivo`
+    responde "quanto deste arquivo esta na gaveta FORA" e segue byte a byte igual a `26cc72a` -- ela e
+    somada contra a gaveta FORA em `test_a_prosa_por_superficie_e_exata_e_a_soma_fecha_a_gaveta_fora`,
+    e um numero que passasse a incluir literal de OUTRA gaveta quebraria aquela soma sem nada ganhar. A
+    divida e a SOMA das duas parcelas, cada uma medida na gaveta dela, e e ela que os pinos declaram.
+    """
+    prosa = prosa_por_arquivo(literais)
+    homonimos = homonimos_por_arquivo(literais)
+    return {arquivo: prosa.get(arquivo, 0) + homonimos.get(arquivo, 0)
+            for arquivo in sorted(set(prosa) | set(homonimos))}
+
+
+@lru_cache(maxsize=1)
+def homonimos_declarados() -> dict[str, tuple[str, int]]:
+    """Arquivo -> (superficie, quantos homonimos). Reunido dos pinos, pelo mesmo glob dos outros."""
+    achados: dict[str, tuple[str, int]] = {}
+    for superficie, modulo in sorted(pinos_por_superficie().items()):
+        for arquivo, quantos in getattr(modulo, "HOMONIMOS", {}).items():
+            achados.setdefault(arquivo, (superficie, quantos))
+    return achados
 
 
 # ================================================================================================

@@ -53,3 +53,16 @@ ARQUIVOS: dict[str, Pendencia] = {
            "`Mediana de`), que nao sao tecnicas por forma justamente porque trazem portugues dentro, "
            "mais o fragmento `ma` de uma delas. " + SAIDA, SAIDA),
 }
+
+# A DIVIDA DE HOMONIMIA DESTA SUPERFICIE E ZERO, e o zero e DECLARACAO e nao ausencia -- a tabela existe
+# vazia de proposito, porque o contrato dos pinos exige que toda superficie diga quanto deve por
+# homonimia, e "nao declarei" e indistinguivel de "nao medi".
+#
+# E O ZERO AQUI E O CASO MAIS FORTE DA SERIE CONTRA ESTREITAR A REGRA DA GAVETA. `rotulos.py` tem 93
+# literais na gaveta CATALOGO por coincidencia de valor -- as tabelas `PHRASES` (50), `PORTUGUESE` (31),
+# `ENGLISH` (11) e `FEMININE` (1) --, e NENHUM deles e divida: os 93 sao gemeo congelado, sustentados por
+# `test_rotulos_por_idioma.py::test_os_rotulos_do_catalogo_sao_exatamente_as_tabelas_do_modulo`, que
+# compara as tabelas deste modulo com a familia `rotulos.coluna.*` do catalogo nos DOIS sentidos. Uma
+# regra estreitada para "coincidencia com valor de chave que ESTA superficie cita" mandaria os 93 para
+# esta conta, e os 93 estao certos onde estao.
+HOMONIMOS: dict[str, int] = {}

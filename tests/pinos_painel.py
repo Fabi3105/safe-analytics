@@ -85,3 +85,24 @@ ARQUIVOS_MIGRADOS: dict[str, str] = {
         "virou juncao de quatro). O portugues saiu IDENTICO, afirmado no DOM byte a byte contra "
         "`84b2dd1` pelos seis goldens de `tests/test_painel_html_por_idioma.py`."),
 }
+
+# A DIVIDA DE HOMONIMIA DESTA SUPERFICIE, por arquivo, que a PR da gaveta CATALOGO (item 69) trouxe.
+# MEDIDA em `26cc72a` pelo inventario, nunca ajustada a mao. E a SEGUNDA PARCELA da divida: `prosa` mede
+# a gaveta FORA e isto mede a CATALOGO -- para o painel, 149 de prosa mais 40 de homonimia, 189 ao todo.
+#
+# E `painel.jsx` ESTA AQUI COM A PROSA EM ZERO, pelo mesmo motivo que `audit.py` esta no pino do dossie:
+# ele terminou de migrar na E2a e saiu para `ARQUIVOS_MIGRADOS`, e mesmo assim UM literal dele continuava
+# absolvido por coincidencia de valor. Um so -- o que e a medida de quanto aquela migracao foi completa --,
+# mas um arquivo declarado quitado que ainda deve um literal e exatamente a forma de absolvicao que esta
+# PR existe para fechar.
+#
+# E O UNICO, MEDIDO NO SITIO, e o nome do campo `valor` dentro do componente de indicador: ele e CODIGO e
+# nao frase, e esta aqui porque o lado homonimo e o lado CONSERVADOR -- sem caso que o mantenha igual ao
+# catalogo, ele conta como divida. Contar um codigo a mais e erro para cima; absolver uma frase e erro
+# para baixo, e e so o segundo que apaga testemunha.
+HOMONIMOS: dict[str, int] = {
+    "negocio.py": 27,
+    "exportacao.py": 8,
+    "nivel.py": 4,
+    "painel.jsx": 1,
+}

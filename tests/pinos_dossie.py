@@ -115,3 +115,33 @@ ARQUIVOS_MIGRADOS: dict[str, str] = {
         "esta entrada devolve a POSSE, que e o que faz as 43 chaves contarem em `pendentes.dossie`. "
         "Medido na E2a: sem ela, `pendentes.dossie` declara 180 e faltam 223."),
 }
+
+# A DIVIDA DE HOMONIMIA DESTA SUPERFICIE, por arquivo, que a PR da gaveta CATALOGO (item 69) trouxe.
+# MEDIDA em `26cc72a` pelo inventario, nunca ajustada a mao.
+#
+# O QUE ELA E: literal de prosa portuguesa, escrito A MAO, que a gaveta CATALOGO absolvia so porque o
+# valor dele coincide com um texto que o catalogo tambem tem. Ele continua devendo traducao, e agora
+# conta. E a SEGUNDA PARCELA da divida: `prosa` mede a gaveta FORA e isto mede a CATALOGO -- para o
+# dossie, 453 de prosa mais 73 de homonimia, 526 ao todo.
+#
+# E `audit.py` ESTA AQUI COM A PROSA EM ZERO, o que e achado desta PR e nao descuido: ele esta em
+# `ARQUIVOS_MIGRADOS`, isto e, a prosa dele FOI A ZERO e o pino saiu, como manda a regra. Migrado quer
+# dizer "a prosa deste arquivo saiu", e nao "este arquivo nao deve mais nada": a coincidencia de valor
+# continuava absolvendo sete literais num arquivo que a tabela de migrados dizia quitado. Os 31 nomes de
+# evento NAO estao nesses sete -- eles sao gemeo congelado, sustentado por
+# `test_frases_do_dossie.py::test_os_nomes_de_evento_da_trilha_saem_identicos_a_ancora`, que compara o
+# literal escrito a mao em `d5180c8` com o que a arvore de hoje renderiza do catalogo.
+#
+# OS SETE, MEDIDOS SITIO A SITIO: SEIS sao de `DESTINATIONS` -- os cinco nomes de destino, com um deles
+# escrito DUAS vezes porque ali o codigo e a palavra coincidem -- e UM e o campo de contagem final de
+# `CONTAGENS_FINAIS_DO_DETALHE`. Nenhum dos sete tem caso que o mantenha igual ao catalogo: a tabela de
+# destinos nao e comparada com `dossie.trilha.destino.*` por caso nenhum, ao contrario de
+# `EVENT_NAMES`. Essa diferenca entre as duas tabelas IRMAS e achado desta PR, e ela e a razao de uma
+# estar no lado de gemeo e a outra no de divida.
+HOMONIMOS: dict[str, int] = {
+    "evidence.py": 38,
+    "audit_report.py": 25,
+    "audit.py": 7,
+    "audit_checks.py": 2,
+    "identidade.py": 1,
+}
