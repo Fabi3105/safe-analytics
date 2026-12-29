@@ -133,7 +133,7 @@ FURO_DECLARADO = (
      "ler o texto que o painel IMPRIME, sem navegador (o CI exclui o e2e de proposito). Pelo mesmo "
      "motivo do primeiro, ele nao escreve rotulo nenhum.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 88,
+    ("tests/*.py", 90,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -171,7 +171,14 @@ FURO_DECLARADO = (
      "tests/test_substring_sobre_campo_variavel.py carrega nome de FORMA de sorteio e de leitura de "
      "relogio do Python (`uuid.uuid4`, `secrets.token_hex`, `datetime.now`) e as cenas sinteticas da "
      "propria bateria de falsificacao escritas dentro -- nenhum dos dois e rotulo de coluna nem de "
-     "enum, e nenhum vai para o cliente.",
+     "enum, e nenhum vai para o cliente. Os DOIS do ITEM 69 (a gaveta CATALOGO e a homonimia) entram "
+     "pela mesma regra e tambem nenhum por rotulo: tests/testemunhas_do_gemeo.py LE a propria suite "
+     "com `ast` para achar quem mantem o catalogo e uma tabela do produto iguais -- ele nao escreve "
+     "literal de superficie nenhum, e o que ele carrega sao nomes de no de `ast` e nomes de marca de "
+     "varredura; e tests/test_homonimia_da_gaveta_catalogo.py carrega os NOMES dos casos que sustentam "
+     "cada gemeo congelado e as contagens por lado, nunca o texto dos literais que ele classifica -- a "
+     "cena plantada dele tira o texto do proprio catalogo em tempo de execucao, de proposito, para nao "
+     "haver frase em portugues escrita aqui dentro. Nenhum dos dois vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -1388,12 +1395,20 @@ PARTICAO_MEDIDA = {
     # 265 com dois: esta PR nasceu em `3cac9cb`, a `main` andou duas vezes debaixo dela, e a
     # enumeracao derivada foi REFEITA sobre esta arvore rebaseada depois do `git add` -- sem ele,
     # `git ls-files` nao enxerga arquivo novo, e e no rebase que somar daria errado.
-    "universo": 267,   # git ls-files, tudo que esta versionado
+    # Os DOIS do ITEM 69 (a gaveta CATALOGO e a absolvicao por homonimia):
+    # `tests/testemunhas_do_gemeo.py`, a varredura que acha, por leitura da propria suite, a testemunha
+    # de cada gemeo congelado, e `tests/test_homonimia_da_gaveta_catalogo.py`, a testemunha dela.
+    # Nenhum dos dois e fonte do produto -- aquele item tambem nao toca o produto --, entao so `furo`
+    # sobe e `varridos` fica parado. E, pela mesma razao das notas acima, o numero NAO e a soma de 267
+    # com dois: este item nasceu em `c7f8352` e foi rebaseado em `26cc72a`, a `main` andou debaixo dele com o item 70, e a
+    # enumeracao derivada foi REFEITA sobre esta arvore rebaseada depois do `git add`.
+    "universo": 269,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
     # 169 -> 172 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
     # 172 -> 180 na E2a: o oraculo, os seis goldens e o modulo de testemunha.
     # 180 -> 182 no item 70: os dois arquivos de teste novos, pela familia `tests/*.py`.
-    "furo": 182,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    # 182 -> 184 no item 69: os dois arquivos de teste novos, pela mesma familia.
+    "furo": 184,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos
