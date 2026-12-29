@@ -4,6 +4,7 @@ import duckdb
 import pytest
 from docx import Document
 
+import recorte_sem_identificador as recorte
 from safe_analytics.service import Service
 from safe_analytics.sigilo import protect_view, suppress, with_group_size
 from safe_analytics.vault import Vault
@@ -52,7 +53,21 @@ def test_relatorio_protege_e_tela_continua_completa(tmp_path, servico):
     servico.build_report(doc["id"], "docx", str(saida), "relatorio", confirmado=True)
     texto = "\n".join(p.text for p in Document(next(saida.glob("*.docx"))).paragraphs)
     tabelas = " ".join(c.text for t in Document(next(saida.glob("*.docx"))).tables for r in t.rows for c in r.cells)
-    assert "26.000" not in tabelas and "26000" not in tabelas, "o salario do grupo de 2 diretores nao sai no relatorio"
+    # A conferencia se faz sobre o RECORTE do texto, e nao sobre o texto cru: `26000` cabe inteiro
+    # no alfabeto hexadecimal que o produto sorteia para id de analise e de painel, entao texto cru
+    # poderia dizer sim por acaso. `acertos` e a MEDIDA de que nenhum id sorteado chega a este
+    # documento hoje. O conjunto so tem o id da ANALISE porque so ele e sorteado aqui: os ids de
+    # painel deste caso sao escritos a mao (`p_cargo`, `p_barra`) ou vem das sugestoes de
+    # `analysis.py` (`p_soma_0`, `p_dim_1`), e `_validated_panels` so sorteia id para painel que
+    # chega sem um -- medido no painel exportado do caso de baixo, que carrega DEZ ocorrencias de id
+    # de painel, todas deterministicas, e nenhuma do id da analise.
+    # A regra que torna isto obrigatorio esta em tests/test_substring_sobre_identificador.py.
+    ids_sorteados = {doc["id"]}
+    sobraram, acertos = recorte.valores_que_sobraram(tabelas, ids_sorteados, ("26.000", "26000"))
+    assert (sobraram, acertos) == ([], 0), (
+        f"o salario do grupo de 2 diretores saiu no relatorio: {sobraram}; ocorrencias de id "
+        f"sorteado tiradas do recorte: {acertos}"
+    )
     assert "menos de 5 registros" in texto
     with pytest.raises(ValueError):
         servico.set_small_groups(doc["id"], 4)
@@ -70,7 +85,15 @@ def test_pdf_e_painel_html_com_grupo_oculto_em_grafico(tmp_path, servico):
     servico.build_report(doc["id"], "pdf", str(saida), "relatorio", confirmado=True)
     servico.export_dashboard(doc["id"], "html", str(saida), "painel", confirmado=True)
     html = next(saida.glob("*.html")).read_text(encoding="utf-8")
-    assert "25000" not in html and "menos de 3 registros" in html
+    # Mesmo motivo da conferencia do relatorio acima: `25000` e hexadecimal, entao a ausencia dele
+    # se afirma sobre o recorte do painel exportado, com a contagem de ids tirados medida junto.
+    ids_sorteados = {doc["id"]}
+    sobraram, acertos = recorte.valores_que_sobraram(html, ids_sorteados, ("25000",))
+    assert (sobraram, acertos) == ([], 0), (
+        f"o salario do grupo oculto saiu no painel exportado: {sobraram}; ocorrencias de id "
+        f"sorteado tiradas do recorte: {acertos}"
+    )
+    assert "menos de 3 registros" in html
 
 
 def test_aviso_antes_de_entregar(tmp_path, servico):
