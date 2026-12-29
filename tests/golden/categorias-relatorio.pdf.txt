@@ -101,7 +101,7 @@ pdf	Registros analisados: 1.300
 pdf	Higienização: 0 valores ajustados, 3 colunas convertidas, 0 duplicatas removidas
 pdf	Colunas: 5
 pdf	Linhas duplicadas: 0
-pdf	Apontamentos de qualidade: 1
+pdf	Apontamentos de qualidade: 0
 pdf	Proteção aplicada: nenhuma coluna alterada
 pdf	Última atualização da análise: 2026-12-31 23:45:07 UTC
 pdf	Foco da análise
@@ -162,7 +162,7 @@ pdf	Nenhum
 pdf	Data venda
 pdf	temporal
 pdf	0,0%
-pdf	datas futuras
+pdf	Nenhum
 pdf	Gerado com Safe Analytics
 pdf	Documento confidencial
 pdf	Página 9

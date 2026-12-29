@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import __version__, progresso
+from . import __version__, progresso, relogio
 from .acompanhamento import MAX_ALERTS, build_alerts, clean_targets
 from .analysis import CHART_TYPES, RULE_KEYS, TYPES, clean_visual, compatible_charts, default_panels, run_panel
 from .audit import AuditLog
@@ -97,7 +97,8 @@ def _same_rows(before: list | None, after: list) -> bool:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    """O relogio do servico, delegado a `relogio.agora` -- a unica leitura de relogio do produto."""
+    return relogio.agora()
 
 
 def _canal_para_tela(tipo: str) -> dict:
@@ -1676,6 +1677,11 @@ class Service:
 
     def _execute(self, doc: dict, secret: dict | None, fresh: bool = False, keep: bool = True, force: bool = False) -> bool:
         """Executa a analise. Sem `fresh`, usa a base ja higienizada e o perfil ja calculado."""
+        # O INSTANTE DA ANALISE, lido UMA vez. Ele vai para o `atualizado_em` que o documento imprime
+        # e, pelo `momento` do perfil, decide o que conta como data futura. Duas leituras seriam dois
+        # instantes, e e dessa divergencia que nasceu a contradicao consertada nesta PR: o dossie
+        # declarava uma hora de producao e media "futuro" contra o relogio da parede do SQL.
+        momento = _now()
         with self._base(doc, secret, fresh=fresh, keep=keep) as base:
             source, summary, cleaning = base["fonte"], base["resumo"], base["registro"]
             source_hash = source.sha256
@@ -1687,7 +1693,7 @@ class Service:
                 progresso.step(58, "Reaproveitando a base já higienizada")
                 profile = copy.deepcopy(previous["perfil"])
             else:
-                profile = profile_source(source, progress=(35, 58))
+                profile = profile_source(source, progress=(35, 58), momento=momento)
             self._mark_protected(profile, cleaning, doc["decisoes"])
             labels = self._labels({**doc, "resultado": {"perfil": profile}})
             level = is_level(doc["fonte"])
@@ -1729,14 +1735,14 @@ class Service:
         fingerprint = [source_hash, [[key, panels[key]["sha256"]] for key in sorted(panels)]]
         stored_same = all(_same_rows((previous.get("paineis") or {}).get(key, {}).get("linhas"), panels[key]["linhas"]) for key in panels) if force else True
         changed = previous.get("impressao") != fingerprint or not stored_same
-        now = _now().isoformat()
+        now = momento.isoformat()
         doc["privacidade_resumo"] = summary
         # Base no nivel de um campo comum: totais crescem com o tamanho do lugar, e o aviso acompanha a analise.
         doc["aviso_nivel"] = size_note(doc["fonte"]["nivel"]) if is_level(doc["fonte"]) else None
         doc["higienizacao_registro"] = cleaning
         doc["verificado_em"] = now
         doc["erro_atualizacao"] = None
-        doc["proxima"] = (_now() + timedelta(minutes=REFRESH_MINUTES)).isoformat()
+        doc["proxima"] = (momento + timedelta(minutes=REFRESH_MINUTES)).isoformat()
         if changed and previous.get("paineis") and previous.get("fonte_hash") != source_hash:
             # So mudanca nos dados gera alerta. Editar paineis ou papeis nao conta como novidade.
             alerts = build_alerts(doc["paineis"], previous["paineis"], panels, doc.get("metas"), previous.get("versao", 0) + 1)

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from . import progresso
+from . import progresso, relogio
 from .connectors import VIEW_NAME, Source
 
 NUMERIC = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|DOUBLE|DECIMAL)")
@@ -48,8 +48,8 @@ def _clean(value: Any) -> Any:
     return value
 
 
-def _one(source: Source, sql: str) -> tuple:
-    return source.con.execute(sql).fetchone()
+def _one(source: Source, sql: str, parametros: list | None = None) -> tuple:
+    return source.con.execute(sql, parametros).fetchone() if parametros else source.con.execute(sql).fetchone()
 
 
 def _numeric(source: Source, col: str, large: bool = False) -> dict:
@@ -147,7 +147,17 @@ def _issues(col: dict, rows: int) -> list[dict]:
     return found
 
 
-def profile_source(source: Source, top_n: int = 5, progress: tuple[float, float] | None = None) -> dict:
+def profile_source(source: Source, top_n: int = 5, progress: tuple[float, float] | None = None,
+                   momento: datetime | None = None) -> dict:
+    """O perfil da base. `momento` e o instante da analise, e ele decide o que e "data futura".
+
+    QUEM CARIMBA PASSA O VALOR. O `service` le o relogio UMA vez por execucao de analise e usa a
+    MESMA leitura aqui e no `atualizado_em` que vai impresso no documento -- e por isso que o
+    apontamento de data futura nao pode mais discordar da hora que o proprio documento declara.
+    Sem `momento` (caminho do `cli`, que so perfila e nao carimba documento nenhum) a leitura sai do
+    mesmo lugar, `relogio.agora`, e nunca de `now()` do SQL.
+    """
+    momento = momento or relogio.agora()
     rows = _one(source, f"SELECT count(*) FROM {VIEW_NAME}")[0]
     schema = source.con.execute(f"DESCRIBE {VIEW_NAME}").fetchall()
     large = rows > APPROX_DISTINCT_ROWS
@@ -172,8 +182,14 @@ def profile_source(source: Source, top_n: int = 5, progress: tuple[float, float]
             low, high = _one(source, f"SELECT min({col}), max({col}) FROM {VIEW_NAME}")
             stats = {"min": _clean(low), "max": _clean(high)}
             if dtype.startswith(("DATE", "TIMESTAMP")):
-                future = f"{col}::TIMESTAMP > now()::TIMESTAMP"
-                stats["futuras"] = _one(source, f"SELECT count(*) FILTER ({future}) FROM {VIEW_NAME}")[0]
+                # O instante vem CARIMBADO de fora (veja `relogio.agora`): ate `9f49bdc` esta
+                # linha lia `now()` do SQL, o relogio da parede, e o documento media "futuro"
+                # contra uma hora diferente da que ele mesmo declarava ter sido produzido.
+                stats["futuras"] = _one(
+                    source,
+                    f"SELECT count(*) FILTER ({col}::TIMESTAMP > ?::TIMESTAMP) FROM {VIEW_NAME}",
+                    [momento.astimezone(timezone.utc).replace(tzinfo=None)],
+                )[0]
         elif non_null and dtype == "BOOLEAN":
             stats = {"verdadeiros": _one(source, f"SELECT count(*) FILTER ({col}) FROM {VIEW_NAME}")[0]}
 

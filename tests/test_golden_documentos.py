@@ -261,8 +261,13 @@ def test_o_texto_do_entregavel_e_o_mesmo_do_golden_gravado(entregues, nome):
     `golden.COMMIT_DE_ORIGEM` e `golden.COMMIT_DE_ORIGEM_DO_RESUMO`, e a mensagem de falha diz qual.
     """
     arquivos, _ = entregues
-    atual = golden.sequencia(nome, arquivos[nome])
-    gravado = golden.ler(nome)
+    # A UNICA coisa que sai da comparacao byte a byte aqui sao os cinco numeros de versao da linha de
+    # ambiente, e o motivo esta escrito em `golden.VERSOES_DO_AMBIENTE`: eles TEM de variar com o
+    # ambiente. Que eles continuam conferidos -- contra o ambiente instalado, e nao contra o golden --
+    # esta em `test_a_linha_de_ambiente_e_uma_por_dossie_e_confere_com_o_ambiente_instalado`, e que a
+    # particao nao tem sobra esta em `test_a_particao_do_golden_fecha_sobre_todas_as_linhas`.
+    atual = golden.sem_as_versoes_do_ambiente(golden.sequencia(nome, arquivos[nome]))
+    gravado = golden.sem_as_versoes_do_ambiente(golden.ler(nome))
     if atual == gravado:
         return
     primeira = next((i for i, (a, g) in enumerate(zip(atual, gravado)) if a != g), min(len(atual), len(gravado)))
@@ -848,6 +853,49 @@ def test_a_particao_do_pino_de_era_casa_por_identidade_e_nao_por_conter():
     assert _sem_pino_de_era(ENTREGAVEIS) == []
 
 
+# O QUE MUDOU ALEM DO HASH, E EM QUAL COMMIT. Esta PR e a primeira que mexe no texto entregue fora
+# da linha de hash, entao o pino de era deixou de poder dizer "so o hash mudou" para TODO entregavel.
+# A saida nao foi trocar os digestos de `8a9a209` calados -- isso apagaria o registro de que a mudanca
+# existiu. Os digestos historicos ficam onde estao, corretos sobre `8a9a209`, e os dois entregaveis que
+# mudaram ganham digesto NOVO aqui, com o motivo escrito.
+#
+# O MOTIVO, por arquivo (os quatro sao a mesma causa, e as duas linhas sao as mesmas em todos):
+# `Apontamentos de qualidade: 1` virou `0` e `datas futuras` virou `Nenhum`, porque o apontamento
+# `datas_futuras` que o golden gravava SO EXISTIA PORQUE O RELOGIO VAZAVA. A base sintetica gera data
+# ate dia 28 do mes do relogio congelado; o produto comparava contra `now()` do SQL, o relogio da
+# parede, que ate 28/12 ainda estava ATRAS dessa data -- entao havia "linha futura" para apontar. O
+# instante que o mesmo documento declara ter sido produzido (31/12) sempre esteve DEPOIS de toda data
+# da base: medido contra ele, a contagem sempre foi zero. O zero de agora e o valor certo, e o 1 que
+# estava gravado era artefato do vazamento.
+#   - negocio-relatorio.docx e .pdf: cobertos pelo pino de era, digesto novo logo abaixo.
+#   - categorias-relatorio.docx e .pdf: a quinta base nao existia em `8a9a209` e ja estava declarada
+#     FORA do pino de era, entao so o golden deles foi regravado.
+TEXTO_SEM_HASH_APOS_O_INSTANTE_CARIMBADO = {
+    "negocio-relatorio.docx": (169, "093ec1c44fef31127f65e31b07befc7bae80f81f7d4bc0d82a6b2d5bae2ecb20"),
+    "negocio-relatorio.pdf": (325, "9411047ef5ff5343015413d2f4c24bc89775cfbd0e98b909caf8ba85d10d1579"),
+}
+
+
+def test_a_excecao_do_pino_de_era_e_verdadeira_e_nao_sobra_depois(entregues):
+    """A excecao se MEDE: ela so vale enquanto o texto de fato divergir de `8a9a209`.
+
+    Sem isto a excecao viraria permissao permanente -- alguem reverte o conserto do relogio, o texto
+    volta a ser o de `8a9a209`, e a entrada continuaria aqui absolvendo um entregavel que nao precisa
+    mais de absolvicao. Entao a declaracao e cobrada nos DOIS sentidos: quem esta nela tem de divergir
+    do digesto historico, e quem nao esta tem de bater com ele (isso e o caso ao lado).
+    """
+    arquivos, _ = entregues
+    for nome, (_itens, _novo) in sorted(TEXTO_SEM_HASH_APOS_O_INSTANTE_CARIMBADO.items()):
+        neutras = golden.sem_as_linhas_de_hash(golden.sequencia(nome, arquivos[nome]))
+        atual = hashlib.sha256("\n".join(neutras).encode("utf-8")).hexdigest()
+        _itens_antigos, historico = TEXTO_SEM_HASH_EM_8A9A209[nome]
+        assert atual != historico, (
+            f"{nome} esta declarado como tendo mudado alem do hash, mas o texto dele voltou a ser "
+            f"exatamente o de 8a9a209. Tire a entrada de TEXTO_SEM_HASH_APOS_O_INSTANTE_CARIMBADO: "
+            "excecao que nao e mais verdade passa a absolver mudanca futura sem ninguem reler o motivo."
+        )
+
+
 @pytest.mark.parametrize("nome", [n for n in ENTREGAVEIS if n in TEXTO_SEM_HASH_EM_8A9A209])
 def test_so_as_linhas_de_hash_mudaram_em_relacao_a_8a9a209(entregues, nome):
     """O ACEITE desta PR, afirmado: nada alem da linha do hash mudou no texto entregue.
@@ -863,7 +911,10 @@ def test_so_as_linhas_de_hash_mudaram_em_relacao_a_8a9a209(entregues, nome):
     """
     arquivos, _ = entregues
     neutras = golden.sem_as_linhas_de_hash(golden.sequencia(nome, arquivos[nome]))
-    itens, digesto = TEXTO_SEM_HASH_EM_8A9A209[nome]
+    # Entregavel com mudanca DECLARADA e comparado com o digesto novo; todo o resto continua medido
+    # contra `8a9a209`. A declaracao em si e conferida por
+    # `test_a_excecao_do_pino_de_era_e_verdadeira_e_nao_sobra_depois`.
+    itens, digesto = TEXTO_SEM_HASH_APOS_O_INSTANTE_CARIMBADO.get(nome) or TEXTO_SEM_HASH_EM_8A9A209[nome]
     assert len(neutras) == itens, (
         f"{nome}: {len(neutras)} item(ns) de texto e {itens} em 8a9a209. A sequencia mudou de "
         "tamanho, entao mudou mais coisa que a linha do hash."
@@ -1177,4 +1228,131 @@ def test_o_golden_alcanca_os_dois_padroes_de_casas_que_o_plano_apontou(entregues
     )
     assert any(casas == 2 for _a, casas in padroes), (
         f"o golden nao exercitou nenhum sitio de 2 casa(s). Alcancados: {sorted(padroes)}"
+    )
+
+
+# ---------------------------------------------------------------------------------------------
+# A PARTICAO DA COMPARACAO DO GOLDEN, fechada e com contagem por gaveta.
+#
+# O pedido era: dizer o que e comparado byte a byte, o que e comparado por FORMA, e por que, cobrindo
+# todas as linhas e sem sobra. Sao duas gavetas, e so duas:
+#
+#   BYTE A BYTE -- todo o resto, inclusive o `Hash deste dossiê:`. O hash fica aqui de proposito:
+#     desde `8a9a209` ele REPRODUZ (sai da forma canonica de `evidence.hash_do_dossie`), entao
+#     compara-lo por forma seria abrir mao da afirmacao mais carregada do dossie sem precisar.
+#
+#   POR FORMA -- os cinco numeros de versao da linha de ambiente, e so eles. Motivo em
+#     `golden.VERSOES_DO_AMBIENTE`: a linha existe para dizer o que produziu o documento, entao ela
+#     tem de variar quando o ambiente varia; congelada byte a byte ela vira falso vermelho, e foi o
+#     que ela virou em 28/12. Os tres pacotes estao presos em versao exata, mas a versao do PYTHON
+#     vem do runner e nenhum pino alcanca -- por isso a gaveta continua necessaria depois dos pinos.
+#
+# Nao ha gaveta "variavel por enquanto": a sobra e onde esta familia de defeito mora.
+
+# Quantas linhas caem na gaveta POR FORMA, por entregavel, pinado por IGUALDADE e nao por piso. O
+# dossie imprime a linha de ambiente uma vez; relatorio e resumo nao a imprimem. Piso ("ao menos
+# uma") deixaria passar a linha sumindo de um dos seis dossies.
+LINHAS_POR_FORMA = {nome: (1 if "dossie" in nome else 0) for nome in ENTREGAVEIS}
+
+
+@pytest.mark.parametrize("nome", ENTREGAVEIS)
+def test_a_linha_de_ambiente_e_uma_por_dossie_e_confere_com_o_ambiente_instalado(entregues, nome):
+    """A gaveta POR FORMA nao e cegueira: a linha continua conferida, contra o ambiente INSTALADO.
+
+    Esta e a diferenca entre tirar um numero da comparacao e parar de olhar para ele. O golden nao
+    manda mais no numero -- o ambiente manda --, mas o numero tem de ser o do ambiente que gerou o
+    documento. Sem este caso, a gaveta por forma aceitaria a linha com a versao errada, com a versao
+    em branco, ou com o campo inteiro sumido, que e o oposto do que ela existe para permitir.
+    """
+    import platform
+
+    import duckdb
+    import numpy
+    import scipy
+
+    from safe_analytics import __version__
+
+    arquivos, _ = entregues
+    achados = golden.linhas_de_ambiente(golden.sequencia(nome, arquivos[nome]))
+    esperado = LINHAS_POR_FORMA[nome]
+    assert len(achados) == esperado, (
+        f"{nome}: {len(achados)} linha(s) de ambiente e {esperado} esperada(s). Se o dossie deixou de "
+        "imprimir o ambiente, saiu do documento a informacao que diz o que o produziu; se o relatorio "
+        "passou a imprimi-lo, o item novo nao esta declarado em lugar nenhum."
+    )
+    if not esperado:
+        return
+    (item,) = achados
+    assert golden.NO_LUGAR_DA_VERSAO not in item, f"{nome}: a versao chegou ao documento como marcador: {item}"
+    medido = golden.versoes_declaradas_na_linha(item)
+    instalado = {"Analytics": __version__, "Python": platform.python_version(),
+                 "DuckDB": duckdb.__version__, "SciPy": scipy.__version__, "NumPy": numpy.__version__}
+    assert medido == instalado, (
+        f"{nome}: a linha de ambiente nao descreve o ambiente que a gerou.\n"
+        f"  no documento: {medido}\n  instalado:    {instalado}\n"
+        "A linha e livre para VARIAR, e nao para mentir."
+    )
+
+
+@pytest.mark.parametrize("nome", ENTREGAVEIS)
+def test_a_particao_do_golden_fecha_sobre_todas_as_linhas(entregues, nome):
+    """SEM SOBRA: cada linha do entregavel esta numa das duas gavetas, e as duas somam o total.
+
+    A conta e feita nos dois sentidos de proposito. Que as contagens SOMAM o total fecha a particao;
+    que a gaveta por forma tem o tamanho exato declarado impede que ela cresca sem alguem dizer. Uma
+    gaveta por forma que engordasse sozinha seria a maneira barata de fazer um numero instavel sumir
+    da comparacao com cara de arrumacao.
+    """
+    arquivos, _ = entregues
+    itens = golden.sequencia(nome, arquivos[nome])
+    por_forma = golden.linhas_de_ambiente(itens)
+    byte_a_byte = [linha for linha in itens if not golden.VERSOES_DO_AMBIENTE.search(linha)]
+    assert len(por_forma) + len(byte_a_byte) == len(itens), (
+        f"{nome}: a particao nao fecha -- {len(por_forma)} por forma mais {len(byte_a_byte)} byte a "
+        f"byte nao somam os {len(itens)} itens do entregavel. Ha linha em duas gavetas ou em nenhuma."
+    )
+    assert len(por_forma) == LINHAS_POR_FORMA[nome], (
+        f"{nome}: a gaveta POR FORMA tem {len(por_forma)} linha(s) e {LINHAS_POR_FORMA[nome]} "
+        "declarada(s). Se cresceu, alguem tirou uma linha da comparacao byte a byte -- diga qual e "
+        "por que, aqui, antes de gravar."
+    )
+    # E a gaveta byte a byte continua sendo o GROSSO do documento. O piso nao e um numero inventado
+    # aqui: ele e o piso de nos que o entregavel ja declara em `PISOS`, menos o que saiu para a gaveta
+    # por forma. Numero novo escrito a mao seria mais uma coisa para envelhecer.
+    minimo = PISOS[nome] - LINHAS_POR_FORMA[nome]
+    assert len(byte_a_byte) >= minimo, (
+        f"{nome}: so {len(byte_a_byte)} linha(s) comparada(s) byte a byte, contra o piso de {minimo} "
+        "que o entregavel declara. A comparacao esvaziou."
+    )
+
+
+def test_a_gaveta_por_forma_pega_a_linha_que_ela_promete_pegar():
+    """CONTROLE POSITIVO da gaveta: a regra casa a forma real e NAO casa o que ela nao deve casar.
+
+    Regra por forma que nao pega nada fecha a particao e nao mede coisa alguma -- e a gaveta tecnica
+    virando deposito. Aqui a forma de verdade dos dois formatos entra, e tres vizinhas que NAO sao
+    linha de ambiente ficam de fora: a metade de cima da frase no PDF (que nao tem numero nenhum e
+    por isso continua byte a byte), a linha do hash do dossie, e uma linha de prosa que fala de
+    versao sem ser a linha de ambiente.
+    """
+    de_verdade = [
+        "word/document.xml\tHash da fonte: " + "a" * 64
+        + ". Ambiente: Safe Analytics 0.22.0, Python 3.12.10, DuckDB 1.5.6, SciPy 1.18.1, NumPy 2.5.5.",
+        "pdf\tAnalytics 0.22.0, Python 3.12.10, DuckDB 1.5.6, SciPy 1.18.1, NumPy 2.5.5.",
+    ]
+    de_fora = [
+        "pdf\tHash da fonte: " + "a" * 64 + ". Ambiente: Safe",
+        "word/document.xml\tHash deste dossiê: " + "b" * 64,
+        "word/document.xml\tO programa usa a versao 0.22.0 do catalogo de mensagens.",
+    ]
+    assert golden.linhas_de_ambiente(de_verdade) == de_verdade, (
+        "a regra por forma deixou de casar a linha de ambiente real de algum dos dois formatos"
+    )
+    assert golden.linhas_de_ambiente(de_fora) == [], (
+        f"a regra por forma casou linha que nao e de ambiente: {golden.linhas_de_ambiente(de_fora)}"
+    )
+    # E o que ela troca e SO o numero: a prosa em volta sobrevive inteira.
+    (trocada,) = golden.sem_as_versoes_do_ambiente(de_verdade[1:])
+    assert trocada == "pdf\tAnalytics <versao>, Python <versao>, DuckDB <versao>, SciPy <versao>, NumPy <versao>.", (
+        f"a troca mexeu em mais que os cinco numeros: {trocada!r}"
     )

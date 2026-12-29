@@ -66,7 +66,7 @@ word/document.xml	Registros analisados: 1.300
 word/document.xml	Higienização: 0 valores ajustados, 3 colunas convertidas, 0 duplicatas removidas
 word/document.xml	Colunas: 5
 word/document.xml	Linhas duplicadas: 0
-word/document.xml	Apontamentos de qualidade: 1
+word/document.xml	Apontamentos de qualidade: 0
 word/document.xml	Proteção aplicada: nenhuma coluna alterada
 word/document.xml	Última atualização da análise: 2026-12-31 23:45:07 UTC
 word/document.xml	Foco da análise
@@ -108,7 +108,7 @@ word/document.xml	Nenhum
 word/document.xml	Data venda
 word/document.xml	temporal
 word/document.xml	0,0%
-word/document.xml	datas futuras
+word/document.xml	Nenhum
 word/document.xml	Anexo de verificação
 word/document.xml	Cada resultado pode ser reproduzido com a consulta abaixo. O hash confirma que o resultado não foi alterado.
 word/document.xml	Hash da fonte: cf53058bbbf97e7e9bca00dc954ee44de24750f1700862395269e8caf69d97ec

@@ -9,7 +9,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, relogio
 from .audit import AuditLog
 from .connectors import open_source
 from .privacy import apply_privacy, detect_personal
@@ -43,7 +43,7 @@ def cmd_profile(args: argparse.Namespace) -> int:
     with open_source(args.arquivo, sheet=args.aba) as source:
         decisions = _decide_privacy(source, args.mascara)
         summary = apply_privacy(source, decisions, secrets.token_hex(32))
-        result = profile_source(source)
+        result = profile_source(source, momento=relogio.agora())
     name = f"perfis/perfil-{result['arquivo_sha256'][:12]}"
     vault.write_json(name, result)
     AuditLog(workspace / "auditoria.jsonl").append(

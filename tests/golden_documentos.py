@@ -78,7 +78,7 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 from safe_analytics import (acompanhamento, audit, audit_report, evidence, exportacao, jornada,
-                            mensagens, report, service as modulo_service)
+                            mensagens, relogio, report, service as modulo_service)
 
 # Os idiomas que o golden compara. Veja `sufixo_do_idioma` para o porque de o padrao nao ter sufixo.
 IDIOMAS_DO_GOLDEN = mensagens.IDIOMAS_DISPONIVEIS
@@ -139,7 +139,12 @@ class _Congelado(datetime):
 #
 # Congelar uma camada so revela a seguinte, e por isso a lista nao e escrita a mao: o teste
 # `test_o_relogio_esta_congelado_e_todo_modulo_de_entrega_entra` a confere contra o fonte.
-MODULOS_COM_RELOGIO = (report, audit_report, exportacao, jornada, audit, evidence, acompanhamento)
+# `relogio` vem PRIMEIRO porque ele e a FONTE: desde o conserto do instante carimbado, todo relogio
+# do produto passa por `relogio.agora`, entao congelar este modulo congela a cadeia inteira em vez
+# de congelar sete pontas. Os outros sete continuam na lista porque cada um estampa a propria hora
+# com `datetime.now()` direto, e a lista deixa de ser "quem eu lembrei" so quando cada um deles
+# tambem passar pela fonte -- o inventario que cobra isso esta em `tests/test_relogio_do_produto.py`.
+MODULOS_COM_RELOGIO = (relogio, report, audit_report, exportacao, jornada, audit, evidence, acompanhamento)
 
 
 def congelar(monkeypatch) -> None:
@@ -809,6 +814,61 @@ def sem_as_linhas_de_hash(linhas: list[str]) -> list[str]:
     sequencias tem de ser identicas, e nao parecidas.
     """
     return [LINHA_DO_HASH.sub(lambda achado: achado.group(1) + NO_LUGAR_DO_HASH, linha) for linha in linhas]
+
+
+# ---------------------------------------------------------------------------------------------
+# A LINHA DE AMBIENTE: a segunda coisa do entregavel que TEM de variar, e por isso a segunda que sai
+# da comparacao byte a byte.
+#
+# POR QUE ELA EXISTE NO DOCUMENTO: dizer o que produziu aquele dossie. Uma linha de auditoria que
+# nao variasse com o ambiente nao serviria para nada -- ela so informa porque acompanha a realidade.
+#
+# E POR QUE ELA NAO PODE SER COMPARADA BYTE A BYTE: porque entao ela vira falso vermelho. Medido: em
+# 28/12 o `numpy` -- que o dossie IMPRIME e que nem declarado estava no `pyproject.toml`, chegava so
+# como transitiva -- resolveu 2.6.0 contra os 2.5.5 gravados aqui, e 18 comparacoes ficaram vermelhas
+# sem ninguem ter tocado na arvore. Os tres pacotes agora estao presos em versao exata (veja
+# `tests/test_dependencia_do_entregavel.py`), e MESMO ASSIM a linha entra na particao por forma: ela
+# imprime tambem a versao do PYTHON, que vem do runner e que nenhum pino de pacote alcanca. Um patch
+# do interpretador devolveria o vermelho com os tres pacotes presos.
+#
+# O QUE FICA LIVRE E SO O NUMERO. A prosa, a pontuacao, a ordem dos campos e o `Hash da fonte:` que
+# divide a linha com o ambiente continuam byte a byte -- so os cinco numeros de versao viram
+# marcador. Liberar a linha inteira deixaria passar o campo trocado de lugar, o rotulo reescrito e o
+# hash da fonte alterado, que e a forma de cegueira que este arquivo inteiro existe para evitar.
+#
+# NO .docx a frase inteira e um item so; NO PDF ela quebra depois de "Safe", e a metade de cima nao
+# tem numero nenhum -- ela continua byte a byte, e e so a metade de baixo que entra nesta gaveta.
+VERSOES_DO_AMBIENTE = re.compile(
+    r"(Analytics )[0-9][^,]*(, Python )[0-9][^,]*(, DuckDB )[0-9][^,]*"
+    r"(, SciPy )[0-9][^,]*(, NumPy )[0-9][0-9A-Za-z.+_-]*(\.)$"
+)
+
+# O marcador que entra no lugar de CADA numero de versao. Ele nao entra no golden: o golden grava as
+# versoes de verdade, e e isso que permite a conferencia contra o ambiente instalado.
+NO_LUGAR_DA_VERSAO = "<versao>"
+
+
+def linhas_de_ambiente(linhas: list[str]) -> list[str]:
+    """Os itens que trazem os numeros de versao do ambiente, para o teste contar quantos sao."""
+    return [linha for linha in linhas if VERSOES_DO_AMBIENTE.search(linha)]
+
+
+def sem_as_versoes_do_ambiente(linhas: list[str]) -> list[str]:
+    """A sequencia com os CINCO numeros de versao trocados por marcador, e nada mais tocado."""
+    def trocar(achado: "re.Match[str]") -> str:
+        return "".join(achado.group(i) + (NO_LUGAR_DA_VERSAO if i < 6 else "") for i in range(1, 7))
+    return [VERSOES_DO_AMBIENTE.sub(trocar, linha) for linha in linhas]
+
+
+def versoes_declaradas_na_linha(linha: str) -> dict[str, str]:
+    """Os cinco numeros como (campo -> versao), para conferir contra o ambiente que roda a suite."""
+    achado = VERSOES_DO_AMBIENTE.search(linha)
+    if not achado:
+        return {}
+    cru = linha[achado.start():]
+    partes = cru.rstrip(".").split(", ")
+    nomes = ("Analytics", "Python", "DuckDB", "SciPy", "NumPy")
+    return {nome: parte.split(" ")[-1] for nome, parte in zip(nomes, partes)}
 
 
 def sequencia(nome: str, caminho: Path) -> list[str]:
