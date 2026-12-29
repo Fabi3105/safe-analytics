@@ -75,6 +75,53 @@ def test_regras_corrigem_a_base_e_o_dossie_concilia(servico, tmp_path):
     assert de_novo["resultado"]["fonte_hash"] == novo["resultado"]["fonte_hash"]
 
 
+# O `id` de cada regra e SORTEADO por `correcoes.clean` com `uuid.uuid4().hex[:10]` -- dez caracteres
+# do alfabeto hexadecimal minusculo --, e a mesma funcao aceita um id que ja venha pronto na regra.
+# Forcar o id aqui NAO mexe no gerador do produto: toda regra que chega sem id continua sorteando o
+# dela. O id abaixo carrega `1001` de proposito, que e um dos valores da base que o caso de cima
+# afirma nao ter sobrado no registro -- e `1001` e hexadecimal, entao o sorteio pode produzi-lo.
+ID_FORCADO_COM_A_AGULHA = "ab1001cdef"
+
+
+def test_hoje_o_id_sorteado_decide_a_conferencia_do_registro(servico, tmp_path):
+    """CARACTERIZACAO do defeito: a conferencia do registro depende do sorteio, e aqui ele e forcado.
+
+    `test_regras_corrigem_a_base_e_o_dossie_concilia` afirma `"1001" not in str(log)`. A afirmacao
+    que ele QUER fazer e "o valor 1001 da coluna pedido nao sobrou no registro depois da correcao".
+    A que ele FAZ e sobre o texto inteiro do registro, e esse texto carrega tambem o id sorteado de
+    cada regra. Medido no gerador de verdade (`uuid.uuid4().hex[:10]`, agulha `1001`):
+    117422593/1099511627776 por id, ~1 em 9359; com as quatro regras do caso, ~1 em 2341 execucoes
+    reprovam sem que nada do produto tenha mudado. Das tres agulhas daquela linha so `1001` alcanca
+    o sorteio: `Ctr` tem maiuscula e `t`/`r`, `cortesia` tem `o`/`r`/`s`/`i`, e nada disso e
+    hexadecimal.
+
+    ESTE CASO AFIRMA O COMPORTAMENTO DE HOJE, nao o desejado: com o id contendo a agulha, o texto do
+    registro CONTEM `1001`. Nao e `xfail` -- e uma afirmacao verdadeira sobre o produto de hoje, que
+    passa hoje e e INVERTIDA no commit que conserta a conferencia. `xfail` nao serviria: ele
+    registraria "sabemos que falha" sem dizer o que falha, e passaria a verde sozinho no dia em que
+    qualquer outra coisa mudasse o texto do registro.
+    """
+    doc = servico.create("Vendas", {"tipo": "arquivo", "caminho": str(vendas(tmp_path / "v.csv"))}, {"cpf": "pseudonimizar"})
+    regras = [{**REGRAS[0], "id": ID_FORCADO_COM_A_AGULHA}, *REGRAS[1:]]
+    novo = servico.update_corrections(doc["id"], regras, "Loja Ctr é a mesma loja")
+    log = novo["higienizacao_registro"]["correcoes"]
+    # A premissa, medida e nao suposta: o id forcado chegou ao registro, e as outras tres regras
+    # continuaram sorteando o delas. Sem esta linha o caso abaixo poderia estar medindo outra coisa.
+    ids = [regra["id"] for regra in log["regras"]]
+    assert ids[0] == ID_FORCADO_COM_A_AGULHA, f"o id forcado nao chegou ao registro: {ids}"
+    assert len(set(ids)) == 4 and all(len(item) == 10 for item in ids[1:]), (
+        f"as outras tres regras deveriam ter id sorteado de dez caracteres: {ids}"
+    )
+    assert [r["afetados"] for r in log["regras"]] == [60, 14, 1, 6], "forcar o id nao muda o que a regra faz"
+    # COMPORTAMENTO DE HOJE. Esta linha e invertida no commit do conserto.
+    assert "1001" in str(log), (
+        "o texto inteiro do registro deveria conter a agulha porque o id a carrega -- se esta linha "
+        "falhar, o registro parou de gravar o id da regra e a caracterizacao precisa ser remedida"
+    )
+    # E as duas agulhas que o sorteio NAO alcanca continuam fora, hoje como depois do conserto.
+    assert "Ctr" not in str(log) and "cortesia" not in str(log)
+
+
 def test_regra_invalida_nao_estraga_as_anteriores(servico, tmp_path):
     doc = servico.create("Vendas", {"tipo": "arquivo", "caminho": str(vendas(tmp_path / "v.csv"))}, {"cpf": "pseudonimizar"})
     servico.update_corrections(doc["id"], REGRAS[:1])
