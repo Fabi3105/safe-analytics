@@ -60,7 +60,7 @@ from .identidade import (
 from .rotulos_auditoria import DECISAO
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
-from .profiler import profile_source
+from .profiler import profile_source, reaplicar_instante
 from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
 from .sqlguard import validate_select
 from .vault import Vault, WrongPassword
@@ -1692,6 +1692,13 @@ class Service:
                 # Mesmos dados e mesma preparacao: o perfil salvo continua valido.
                 progresso.step(58, "Reaproveitando a base já higienizada")
                 profile = copy.deepcopy(previous["perfil"])
+                # MENOS O QUE DEPENDE DO INSTANTE. O perfil salvo foi calculado contra o instante da
+                # execucao ANTERIOR, e esta execucao pode regravar o documento -- basta o resultado de
+                # um painel mudar. Regravar perfil velho ao lado de um `atualizado_em` novo repete a
+                # contradicao da `9f49bdc` entre execucoes: o documento declara uma hora e aponta
+                # "datas futuras" medidas contra outra. O cache continua: so a contagem por coluna
+                # temporal e refeita, e nao a varredura da base.
+                reaplicar_instante(profile, source, momento)
             else:
                 profile = profile_source(source, progress=(35, 58), momento=momento)
             self._mark_protected(profile, cleaning, doc["decisoes"])

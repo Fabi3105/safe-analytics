@@ -45,7 +45,7 @@ import pytest
 from safe_analytics import relogio
 from safe_analytics.cleaning import clean_source
 from safe_analytics.connectors import open_source
-from safe_analytics.profiler import profile_source
+from safe_analytics.profiler import profile_source, reaplicar_instante
 from safe_analytics.service import Service
 from safe_analytics.vault import Vault
 from test_negocio import grava
@@ -122,6 +122,17 @@ def fonte(caminho):
     clean_source(aberta)
     yield aberta
     aberta.close()
+
+
+@pytest.fixture
+def perfil_velho(fonte):
+    """O perfil como ele sai do cache: calculado contra o instante da execucao ANTERIOR.
+
+    40 dias ANTES da ancora de proposito -- nesse instante as oito datas da base sao futuras, entao o
+    perfil carrega a contagem cheia e o apontamento DENTRO dele. E a condicao de partida da janela: e
+    deste perfil que o recalculo tem de tirar o que ficou velho.
+    """
+    return profile_source(fonte, momento=_carimbo(-40))
 
 
 @pytest.fixture
@@ -442,65 +453,59 @@ def test_a_execucao_fresca_segue_o_instante_carimbado(servico, caminho, monkeypa
     _confere_com_o_carimbo(resultado)
 
 
-def test_hoje_a_regravacao_so_de_painel_mantem_o_perfil_do_instante_anterior(servico, analise, monkeypatch, fonte):
-    """CARACTERIZACAO: o que a arvore de hoje faz, gravado para que o conserto tenha o que inverter.
+@pytest.mark.parametrize("deslocamento", [-25, -5, 0, 5, 25])
+def test_a_regravacao_so_de_painel_recalcula_o_que_depende_do_instante(servico, analise, monkeypatch, fonte, deslocamento):
+    """A JANELA FECHADA: perfil vindo do cache, no instante que o documento IMPRIME naquela regravacao.
 
-    Esta e a JANELA, com numero. Fonte e preparacao intocadas, so o resultado de um painel muda, e o
-    instante carimbado anda 65 dias para a frente -- passando a ultima data da base. O documento e
-    regravado: `atualizado_em` avanca, e `futuras` continua a do instante ANTERIOR. Oito datas
-    futuras numa base cuja data maxima e anterior a hora que o proprio documento declara.
+    A cena: fonte e preparacao intocadas (entao o perfil vem do cache inteiro), so o resultado de um
+    painel muda, e o instante carimbado anda. O documento e regravado com `atualizado_em` novo, e o
+    perfil regravado tem de ser, campo a campo, o perfil que o produto calcularia DO ZERO naquele
+    instante. Nao um campo escolhido a mao: `_divergencias` desce o perfil inteiro, entao campo que o
+    reuso deixar para tras aparece aqui com o nome dele.
 
-    Este caso NAO descreve comportamento desejado -- ele descreve o defeito, e com os numeros dele. O
-    commit que conserta o substitui pelo caso que exige o contrario, e nao por um `xfail`: `xfail` e
-    um defeito que para de doer, e o que este repositorio promete e vermelho no commit em que o
-    defeito entrar.
+    MEDIDO ANTES DO CONSERTO, nesta mesma cena com `deslocamento=25`: `atualizado_em` avancava para
+    25 dias depois da ancora -- depois da ultima data da base -- e `futuras` continuava 8, a contagem
+    de 40 dias ANTES da ancora. Oito datas futuras numa base cuja data maxima e anterior a hora que o
+    proprio documento declara ter sido produzido. Os campos que discordavam eram exatamente tres dos
+    quatro de `CAMPOS_DO_INSTANTE` (o quarto, `problemas[*].ocorrencias`, nao aparece quando o
+    apontamento some de um dos lados).
+
+    Parametrizado na faixa inteira, e nao so no caso que doia: o deslocamento 25 e o unico em que a
+    contagem vai a ZERO, e um conserto que simplesmente parasse de apontar passaria nele. Os outros
+    quatro exigem a contagem certa, diferente de zero, contra o instante impresso.
     """
     antes = servico.get(analise)["resultado"]
-    monkeypatch.setattr(relogio, "agora", lambda: _carimbo(25))
+    monkeypatch.setattr(relogio, "agora", lambda: _carimbo(deslocamento))
     depois = _muda_um_painel(servico, analise, 'SELECT count(*) AS valor FROM dados WHERE "valor" IS NOT NULL')
 
-    # A cena e mesmo a do perfil reusado, e o documento FOI mesmo regravado com instante novo: sem
-    # isto nao haveria contradicao nenhuma para medir.
+    # A cena e mesmo a do perfil reusado, e o documento FOI mesmo regravado com instante novo.
     assert depois["versao"] == antes["versao"] + 1, "o painel mudou e o resultado nao foi regravado"
-    assert depois["atualizado_em"] == _carimbo(25).isoformat(), "o instante impresso nao avancou"
+    assert depois["atualizado_em"] == _carimbo(deslocamento).isoformat(), "o instante impresso nao avancou"
     assert depois["fonte_hash"] == antes["fonte_hash"], "a fonte mudou: esta nao e a cena do perfil reusado"
     assert depois["preparo"] == antes["preparo"], "a preparacao mudou: esta nao e a cena do perfil reusado"
 
-    # E o perfil regravado e o do instante ANTERIOR, campo a campo.
-    assert _contagem_e_apontamento(depois["perfil"]) == (8, True), (
-        "a contagem de datas futuras deixou de ser a de 40 dias ANTES da ancora: a cena desta "
-        "caracterizacao mudou e os numeros desta prosa nao valem mais"
-    )
-    assert _futuras_esperadas(_carimbo(25)) == 0, "contra o instante impresso nao ha data futura nenhuma"
-    assert not _divergencias(depois["perfil"], antes["perfil"]), (
-        "o perfil regravado ja nao e identico ao do instante anterior: o conserto entrou e esta "
-        "caracterizacao tem de ser invertida"
-    )
-    fresco = profile_source(fonte, momento=_carimbo(25))
-    # Tres dos quatro campos de CAMPOS_DO_INSTANTE. O quarto, `problemas[*].ocorrencias`, nao aparece
-    # nesta cena porque o apontamento SOME do lado fresco: a lista muda de tamanho e a comparacao para
-    # em `problemas`. Ele aparece nos cortes em que a contagem muda sem zerar.
-    assert set(_divergencias(depois["perfil"], fresco)) == {
-        "detalhe_colunas[*].estatisticas.futuras", "detalhe_colunas[*].problemas", "total_problemas",
-    }, (
-        "os campos em que o perfil regravado discorda do perfil fresco no instante impresso deixaram "
-        "de ser os campos declarados como funcao do instante"
+    fresco = profile_source(fonte, momento=_carimbo(deslocamento))
+    sobraram = sorted(set(_divergencias(depois["perfil"], fresco)))
+    assert not sobraram, (
+        f"o perfil regravado discorda do perfil fresco no instante que o documento imprime, em: "
+        f"{sobraram}. Campo que e funcao do instante carimbado tem de ser recalculado quando o perfil "
+        "vem do cache -- veja `profiler._estatisticas_do_instante`, que e o unico lugar onde esse "
+        "calculo pode morar, e `profiler.reaplicar_instante`, que o aplica ao perfil reusado."
     )
 
 
-def test_hoje_o_apontamento_regravado_contradiz_o_atualizado_em_impresso(servico, analise, monkeypatch):
-    """CARACTERIZACAO dita na lingua do CLIENTE: os dois numeros que ele le juntos discordam.
+@pytest.mark.parametrize("deslocamento", [-25, -5, 0, 5, 25])
+def test_o_apontamento_regravado_confere_com_o_atualizado_em_impresso(servico, analise, monkeypatch, deslocamento):
+    """A mesma janela dita na lingua do CLIENTE: os dois numeros que ele le juntos contam uma historia so.
 
-    O caso acima mede a forma; este mede a CONSEQUENCIA, que e a unica coisa que o leitor do
-    documento percebe -- de um lado o `escopo.dados_de` do dossie (ou o carimbo do relatorio), do
-    outro a linha "Datas futuras: N" do relatorio de auditoria. Ele e a inversao direta de
-    `_confere_com_o_carimbo`, e o commit que conserta troca este corpo pela chamada afirmativa, na
-    faixa inteira de instantes.
+    O caso acima mede a forma; este mede a CONSEQUENCIA, que e a unica coisa que o leitor do documento
+    percebe -- de um lado o `escopo.dados_de` do dossie (ou o carimbo do relatorio), do outro a linha
+    "Datas futuras: N" do relatorio de auditoria. Antes do conserto, a chamada abaixo levantava
+    `AssertionError` dizendo que o instante impresso e a contagem medida discordam.
     """
-    monkeypatch.setattr(relogio, "agora", lambda: _carimbo(25))
+    monkeypatch.setattr(relogio, "agora", lambda: _carimbo(deslocamento))
     depois = _muda_um_painel(servico, analise, 'SELECT count(*) AS valor FROM dados WHERE "valor" IS NOT NULL')
-    with pytest.raises(AssertionError, match="discordam"):
-        _confere_com_o_carimbo(depois)
+    _confere_com_o_carimbo(depois)
 
 
 def test_o_perfil_reusado_no_mesmo_instante_nao_muda_nada(servico, analise, monkeypatch, fonte):
@@ -519,6 +524,65 @@ def test_o_perfil_reusado_no_mesmo_instante_nao_muda_nada(servico, analise, monk
         "o perfil regravado mudou com o instante carimbado parado no mesmo lugar: o reuso esta "
         "mexendo em campo que nao e funcao do instante"
     )
+
+
+# ---------------------------------------------------------------------------------------------
+# O RECALCULO SOZINHO: o instante como PARAMETRO, no molde da #32.
+# ---------------------------------------------------------------------------------------------
+
+def test_mexer_no_relogio_da_parede_nao_muda_o_perfil_reusado(fonte, perfil_velho, monkeypatch):
+    """O CASO QUE MEDE O VAZAMENTO: so o instante carimbado decide, e o relogio ambiente nao entra.
+
+    No molde de `tests/test_relogio_do_produto.py`. No `service` o instante carimbado SAI de
+    `relogio.agora`, entao la nao da para mover um sem mover o outro; aqui da, porque `momento` e
+    parametro. Os dois extremos caem em lados OPOSTOS das datas da base de proposito: com ambos do
+    mesmo lado, um resto de leitura de relogio ambiente ainda passaria despercebido.
+    """
+    carimbado = _carimbo(0)
+    respostas = []
+    for ambiente in (datetime(2000, 1, 1, tzinfo=timezone.utc), datetime(2099, 1, 1, tzinfo=timezone.utc)):
+        monkeypatch.setattr(relogio, "agora", lambda ambiente=ambiente: ambiente)
+        reusado = reaplicar_instante(copy.deepcopy(perfil_velho), fonte, carimbado)
+        respostas.append(_contagem_e_apontamento(reusado))
+    assert respostas[0] == respostas[1] == (3, True), (
+        f"a contagem mudou com o relogio ambiente ({respostas}) enquanto o instante carimbado ficou "
+        "parado: sobrou leitura de relogio da parede no caminho do recalculo"
+    )
+
+
+@pytest.mark.parametrize("deslocamento, esperada", [(-40, 8), (-25, 7), (-5, 5), (0, 3), (5, 2), (25, 0)])
+def test_mover_o_instante_carimbado_move_a_contagem_do_perfil_reusado(fonte, perfil_velho, deslocamento, esperada):
+    """A outra metade do par: movendo o instante carimbado, a contagem muda -- e muda para a certa.
+
+    Sem isto, "nada muda com o relogio ambiente" casaria com um recalculo que responde sempre o mesmo
+    numero. A faixa cobre os dois lados da fronteira: o caso de contagem zero prova que o recalculo
+    sabe TIRAR o apontamento, e os outros provam que ele sabe pô-lo de volta com o numero certo.
+    """
+    reusado = reaplicar_instante(copy.deepcopy(perfil_velho), fonte, _carimbo(deslocamento))
+    assert _futuras_esperadas(_carimbo(deslocamento)) == esperada, "a cena da parametrizacao nao fecha"
+    for nome in ("data_evento", "momento_evento"):
+        assert _contagem_e_apontamento(reusado, nome) == (esperada, bool(esperada)), (
+            f"o perfil reusado nao respondeu {esperada} data(s) futura(s) em {nome} contra o instante "
+            f"de {deslocamento:+d} dias da ancora"
+        )
+
+
+def test_o_recalculo_do_reuso_chega_ao_perfil_fresco_campo_a_campo(fonte, perfil_velho):
+    """A IGUALDADE TOTAL, sem passar pelo `service`: reuso recalculado == perfil fresco.
+
+    O caso do `service` mede a mesma coisa pela porta de fora, e este mede pela de dentro -- o que
+    muda e o que cada um reprova. Este aqui nomeia `reaplicar_instante` quando ela deixa campo para
+    tras, sem precisar montar cofre, analise e painel; e e ele que um recalculo acrescentado junto
+    com um campo novo vai encontrar primeiro.
+    """
+    for deslocamento in ESCADA:
+        reusado = reaplicar_instante(copy.deepcopy(perfil_velho), fonte, _carimbo(deslocamento))
+        fresco = profile_source(fonte, momento=_carimbo(deslocamento))
+        sobraram = sorted(set(_divergencias(reusado, fresco)))
+        assert not sobraram, (
+            f"com o instante em {deslocamento:+d} dias da ancora, o perfil reusado discorda do fresco "
+            f"em: {sobraram}"
+        )
 
 
 def test_duas_regravacoes_no_MESMO_instante_carimbado_respondem_a_mesma_contagem(servico, analise, monkeypatch):

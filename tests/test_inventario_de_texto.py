@@ -84,21 +84,32 @@ def test_a_ancora_desta_pr_e_commit_alcancavel_neste_repositorio():
 
 
 def test_o_universo_do_produto_na_ancora_e_o_mesmo_do_head():
-    """A CONFERENCIA DA ANCORA: os literais do produto na arvore da ancora sao os do head.
+    """A CONFERENCIA DA ANCORA: a arvore que a ancora nomeia tem o universo que esta prosa diz.
 
     POR QUE ISTO E CASO, e nao uma medida feita uma vez no rebase. A ancora e o endereco dos numeros
     pinados abaixo -- ela diz EM QUE ARVORE eles foram medidos. Trocar o sha dela quando a PR rebaseia
     e correto; trocar sem conferir e o mesmo que nao ter ancora, porque a partir dai o endereco aponta
     para uma arvore que pode ter outros numeros. Entao a conferencia virou prova: os `.py` do pacote sao
     lidos DOS BLOBS da ancora (`git show`), passados pelo MESMO filtro de docstring e de letra do
-    instrumento, e comparados por igualdade com a arvore de trabalho.
+    instrumento, e comparados por igualdade com `LITERAIS_DO_PRODUTO_NA_ANCORA`.
 
-    O QUE ELE PERMITE, e e por isso que ele nao e redundante com os pinos: ele separa "o numero mudou
-    porque o produto mudou" de "o numero mudou porque a ancora aponta para outro lugar". Os pinos
-    sozinhos reprovam igual nos dois casos e nao dizem qual e.
+    O LADO COMPARADO MUDOU, e isto e ACHADO desta PR, nao ajuste de conveniencia. Ate aqui o caso
+    comparava a contagem da ancora com a da ARVORE DE TRABALHO. Essa forma so fecha enquanto o produto
+    estiver congelado: qualquer PR que acrescente ou tire literal de produto a reprova, e a saida que a
+    prosa oferecia ("reancorar") nao existe para ela -- nao ha ancestral do head cuja arvore ja tenha o
+    literal que a PR esta introduzindo, e o unico commit que teria e o proprio commit ainda nao
+    escrito. Medido nesta PR: o conserto do perfil reusado acrescenta 11 literais de produto (as nove
+    chaves do perfil que `profiler.reaplicar_instante` acessa, duas delas duas vezes; zero removidos),
+    e com a forma anterior este caso ficava vermelho sem nenhuma correcao possivel.
 
-    Motivo esperado, se falhar: alguem mexeu num literal do produto sem reancorar, ou reancorou sem
-    remedir. As duas sao decisao, e as duas passam por aqui.
+    O PROPOSITO FICA, e mais afiado. Com os dois lados medidos na mesma hora, eles se moviam juntos e
+    o caso nao distinguia nada; com o lado da ancora PINADO, ancora reapontada move este numero e
+    nomeia a ancora, enquanto produto mudado move o pino de
+    `test_o_tamanho_do_universo_e_exato_dos_dois_lados` e nomeia a arvore. A separacao que a prosa
+    promete -- "o numero mudou porque o produto mudou" contra "porque a ancora aponta para outro
+    lugar" -- so passa a existir de verdade aqui.
+
+    Motivo esperado, se falhar: a ancora foi reapontada sem remedir. Isso e decisao, e passa por aqui.
     """
     import subprocess
 
@@ -117,10 +128,10 @@ def test_o_universo_do_produto_na_ancora_e_o_mesmo_do_head():
         total += sum(1 for no in ast.walk(arvore)
                      if isinstance(no, ast.Constant) and isinstance(no.value, str)
                      and id(no) not in pular and inv.tem_letra(no.value))
-    assert total == len(inv.literais_do_produto()), (
-        f"a ancora {ANCORA[:7]} tem {total} literal(is) de produto e a arvore de trabalho tem "
-        f"{len(inv.literais_do_produto())}: os numeros pinados abaixo nao foram medidos na arvore que "
-        f"a ancora nomeia")
+    assert total == LITERAIS_DO_PRODUTO_NA_ANCORA, (
+        f"a ancora {ANCORA[:7]} tem {total} literal(is) de produto e esta prosa diz "
+        f"{LITERAIS_DO_PRODUTO_NA_ANCORA}: ou a ancora foi reapontada sem remedir, ou o numero foi "
+        f"escrito errado. Os pinos de baixo sao da ARVORE DE TRABALHO e tem caso proprio")
 
 
 def test_o_universo_do_produto_e_derivado_do_disco():
@@ -241,14 +252,33 @@ def test_a_gaveta_de_cada_literal_e_unica_e_a_primeira_que_aceita():
 # `"::TIMESTAMP > now()::TIMESTAMP"` do `profiler`, que a PR do instante carimbado tirou junto com a
 # leitura de `now()` dentro do SQL. Ele caia na forma `fragmento de SQL`, e e por isso que aquela forma
 # cai um e so ela. Nenhum outro numero desta particao se moveu com a main nova.
-LITERAIS_DO_PRODUTO = 16400
+#
+# 16.400 -> 16.411 na PR DO PERFIL REUSADO, e os ONZE que entraram tem nome: sao as chaves do perfil
+# que `profiler.reaplicar_instante` acessa para recalcular o que depende do instante carimbado --
+# `detalhe_colunas` e `problemas` duas vezes cada, `linhas`, `nulos`, `nome`, `tipo`, `estatisticas`,
+# `total_problemas` e `linhas_duplicadas` uma vez. Medido por DIFERENCA DE CONJUNTO entre o blob da
+# ancora e a arvore de trabalho, nos dois modulos que aquela PR toca: 11 acrescentados, ZERO removidos
+# -- o que mudou de lugar (o `futuras` e o SQL da contagem, que sairam de `profile_source` para
+# `_estatisticas_do_instante`) nao entra nesta conta porque sai e volta. As onze caem todas em
+# `identificador`, e e por isso que so aquela forma se move; `fragmento de SQL` fica parado, porque o
+# SQL mudou de funcao e nao de texto.
+LITERAIS_DO_PRODUTO = 16411
 LITERAIS_DA_TELA = 4129
+
+# O MESMO NUMERO NA ARVORE DA ANCORA, e e por isso que sao dois. Este e o retrato de `ANCORA`; o de
+# cima e o retrato da arvore de trabalho. Enquanto o produto esta congelado eles coincidem, e e assim
+# que entraram -- mas PR que mexe no produto move so o de cima, e quem reaponta a ancora move so este.
+# Veja `test_o_universo_do_produto_na_ancora_e_o_mesmo_do_head`, que explica por que ter um so nao
+# funcionava.
+LITERAIS_DO_PRODUTO_NA_ANCORA = 16400
 
 POR_GAVETA = {
     inv.CATALOGO: 882,
     inv.AUTORAL: 307,
     inv.DADO: 28,
-    inv.TECNICO: 14840,
+    # 14.840 -> 14.851 com as onze chaves de perfil da PR do perfil reusado, narradas acima. Gaveta
+    # tecnica so sobe com forma nomeada, e a forma esta logo abaixo.
+    inv.TECNICO: 14851,
     inv.FORA: 4472,
 }
 
@@ -260,7 +290,10 @@ POR_GAVETA = {
 # POR FORMA, alargar uma regra move um numero e reprova nomeando a forma -- e quem alargar tem de
 # dizer, aqui, quantos literais a mais a regra nova pegou.
 POR_FORMA_TECNICA = {
-    "identificador": 11022,
+    # 11.022 -> 11.033: as onze chaves de perfil que `profiler.reaplicar_instante` acessa (PR do
+    # perfil reusado). Nenhuma regra desta gaveta foi alargada -- o que entrou foi CODIGO novo que usa
+    # a forma que ja existia, e e por isso que so este numero se move.
+    "identificador": 11033,
     "fragmento de SQL": 1943,
     "atributo tecnico da tela": 1242,
     "caixa alta": 200,

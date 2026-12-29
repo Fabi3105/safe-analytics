@@ -147,6 +147,69 @@ def _issues(col: dict, rows: int) -> list[dict]:
     return found
 
 
+def _estatisticas_do_instante(source: Source, col: str, dtype: str, momento: datetime) -> dict:
+    """As estatisticas do perfil que sao FUNCAO do instante carimbado -- e este e o UNICO lugar delas.
+
+    UM LUGAR SO, DE PROPOSITO. `profile_source` chama daqui quando calcula o perfil do zero, e
+    `reaplicar_instante` chama daqui quando o `service` reaproveita um perfil do cache. Nao existe,
+    em lugar nenhum, uma lista dizendo "estes campos dependem do instante": lista seria mais uma
+    coisa a manter em sincronia com estes dois caminhos, e lista a mao nao reprova o que ninguem
+    lembrou de escrever nela -- foi uma lista a mao de sete modulos, sem o oitavo, que deixou passar
+    o vazamento de relogio da `9f49bdc`. Estatistica nova que dependa do instante nasce DENTRO desta
+    funcao e, por isso, ja nasce recalculada no reuso.
+
+    `tests/test_instante_do_perfil_reusado.py` deriva do PRODUTO quais campos do perfil mudam com o
+    instante -- perfilando a mesma base em instantes diferentes -- e cobra que perfil reusado e
+    perfil fresco no mesmo instante sejam iguais. Campo que escapar daqui aparece la, nomeado.
+    """
+    if not dtype.startswith(("DATE", "TIMESTAMP")):
+        return {}
+    # O instante vem CARIMBADO de fora (veja `relogio.agora`): ate `9f49bdc` esta consulta lia
+    # `now()` do SQL, o relogio da parede, e o documento media "futuro" contra uma hora diferente da
+    # que ele mesmo declarava ter sido produzido.
+    return {
+        "futuras": _one(
+            source,
+            f"SELECT count(*) FILTER ({col}::TIMESTAMP > ?::TIMESTAMP) FROM {VIEW_NAME}",
+            [momento.astimezone(timezone.utc).replace(tzinfo=None)],
+        )[0]
+    }
+
+
+def reaplicar_instante(profile: dict, source: Source, momento: datetime) -> dict:
+    """Num perfil REAPROVEITADO do cache, recalcula o que depende do instante -- e nada mais.
+
+    POR QUE EXISTE. Quando fonte e preparacao nao mudam, `service._execute` reaproveita o perfil
+    inteiro do cache, e esse perfil foi calculado contra o instante da execucao ANTERIOR. Se no mesmo
+    passe o resultado de um painel mudar, o documento e regravado: o `atualizado_em` impresso avanca
+    e a contagem de datas futuras nao. E a contradicao da `9f49bdc` outra vez -- documento que declara
+    a hora em que foi produzido e mede "futuro" contra outra hora --, so que entre execucoes em vez de
+    dentro de uma. O cache CONTINUA: o que custa caro no perfil e varrer a base coluna a coluna, e o
+    que depende do instante e uma contagem por coluna temporal.
+
+    O APONTAMENTO E REDERIVADO, e nao remendado. Quem decide a ordem e a severidade da lista de
+    problemas e `_issues`; enfiar "datas_futuras" nela a mao devolveria a lista noutra ordem que a do
+    perfil fresco, e a guarda compara os dois. Os apontamentos que o `service` filtra depois do perfil
+    (coluna protegida, codigo com zero a esquerda, lacuna esperada de fonte) voltam a aparecer aqui e
+    sao filtrados de novo pelos mesmos tres passos, que so REMOVEM -- entao o perfil reusado termina
+    exatamente onde o fresco termina.
+    """
+    rows = profile["linhas"]
+    for item in profile["detalhe_colunas"]:
+        # Sem valor nao-nulo o perfil nao calculou estatistica nenhuma, e recalcular criaria campo
+        # que o perfil fresco nao tem.
+        if rows - item["nulos"] <= 0:
+            continue
+        novas = _estatisticas_do_instante(source, _ident(item["nome"]), item["tipo"], momento)
+        if not novas:
+            continue
+        item["estatisticas"].update(novas)
+        item["problemas"] = _issues(item, rows)
+    profile["total_problemas"] = (sum(len(c["problemas"]) for c in profile["detalhe_colunas"])
+                                  + (1 if profile.get("linhas_duplicadas") else 0))
+    return profile
+
+
 def profile_source(source: Source, top_n: int = 5, progress: tuple[float, float] | None = None,
                    momento: datetime | None = None) -> dict:
     """O perfil da base. `momento` e o instante da analise, e ele decide o que e "data futura".
@@ -181,15 +244,8 @@ def profile_source(source: Source, top_n: int = 5, progress: tuple[float, float]
         elif non_null and TEMPORAL.match(dtype):
             low, high = _one(source, f"SELECT min({col}), max({col}) FROM {VIEW_NAME}")
             stats = {"min": _clean(low), "max": _clean(high)}
-            if dtype.startswith(("DATE", "TIMESTAMP")):
-                # O instante vem CARIMBADO de fora (veja `relogio.agora`): ate `9f49bdc` esta
-                # linha lia `now()` do SQL, o relogio da parede, e o documento media "futuro"
-                # contra uma hora diferente da que ele mesmo declarava ter sido produzido.
-                stats["futuras"] = _one(
-                    source,
-                    f"SELECT count(*) FILTER ({col}::TIMESTAMP > ?::TIMESTAMP) FROM {VIEW_NAME}",
-                    [momento.astimezone(timezone.utc).replace(tzinfo=None)],
-                )[0]
+            # O que depende do instante sai de UM lugar so, o mesmo que o reuso do perfil chama.
+            stats.update(_estatisticas_do_instante(source, col, dtype, momento))
         elif non_null and dtype == "BOOLEAN":
             stats = {"verdadeiros": _one(source, f"SELECT count(*) FILTER ({col}) FROM {VIEW_NAME}")[0]}
 
