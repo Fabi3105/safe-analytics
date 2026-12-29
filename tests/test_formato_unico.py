@@ -750,11 +750,20 @@ PARTICAO_MEDIDA = {
     # fica parado. E ELE NAO E A SOMA DE 257 COM OITO: a E2a nasceu sobre `84b2dd1`, a E3a entrou na
     # `main` debaixo dela e as duas acrescentam arquivo, entao a enumeracao foi REFEITA sobre a
     # arvore rebaseada -- somar os dois lados so acertaria se nenhum arquivo entrasse pelos dois.
-    "universo": 265,   # git ls-files, tudo que esta versionado
+    # Os DOIS do ITEM 70 (a conferencia que reprovava por sorteio e o irmao dela, o carimbo de
+    # tempo): `tests/recorte_sem_campo_variavel.py` e
+    # `tests/test_substring_sobre_campo_variavel.py`, nenhum deles fonte do produto -- aquele item
+    # nao toca o produto de proposito, porque campo previsivel no produto para fazer teste passar
+    # era exatamente o que nao se podia fazer --, entao `fora` sobe dois e `varridos` fica parado,
+    # porque esta varredura so abre fonte do produto. E, pelo mesmo motivo das notas acima, o numero
+    # NAO e a soma de 265 com dois: esta PR nasceu em `3cac9cb`, a `main` andou duas vezes debaixo
+    # dela, e a enumeracao derivada foi REFEITA sobre esta arvore rebaseada depois do `git add`.
+    "universo": 267,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
     # 171 -> 174 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
     # 174 -> 182 na E2a: o oraculo (`frontend/prova/*.mjs`), os seis goldens e o modulo de testemunha.
-    "fora": 182,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # 182 -> 184 no item 70: os dois arquivos de teste novos, pela familia `tests/*.py`.
+    "fora": 184,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -785,7 +794,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 86, "sim",
+    ("tests/*.py", 88, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -821,7 +830,14 @@ FORA_DA_VARREDURA = (
      "testemunha de saida do painel exportado. Ela carrega numero formatado em portugues DENTRO "
      "dos nos congelados do DOM (`1.200 registros`, `240.551,34`), que e exatamente o que ela "
      "existe para prender -- e, como as outras grades congeladas desta familia, ela nao vai para o "
-     "cliente.",
+     "cliente. Os DOIS do ITEM 70 (a conferencia que reprovava por sorteio e o irmao dela, o "
+     "carimbo de tempo) entram pela mesma regra de familia e nenhum dos dois carrega convencao de "
+     "numero: `tests/recorte_sem_campo_variavel.py` so percorre estrutura e compara texto, e "
+     "`tests/test_substring_sobre_campo_variavel.py` escreve digito HEXADECIMAL (`1001`, `dec0de`) e "
+     "data em ISO (`2026-12-29T18:21:16.250004+00:00`) nas cenas sinteticas da propria bateria de "
+     "falsificacao, e nenhuma das duas formas passa por formatacao de numero -- hexadecimal nao tem "
+     "separador de milhar nem de decimal para escolher, e o ISO e justamente a forma que NAO e "
+     "convencao de idioma nenhuma.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/*.cjs", 1, "nao",
      "o EXTRATOR DE LITERAIS DA TELA, que a PR do instrumento de universo trouxe: ele chama o "

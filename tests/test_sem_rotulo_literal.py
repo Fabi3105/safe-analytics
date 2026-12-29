@@ -133,7 +133,7 @@ FURO_DECLARADO = (
      "ler o texto que o painel IMPRIME, sem navegador (o CI exclui o e2e de proposito). Pelo mesmo "
      "motivo do primeiro, ele nao escreve rotulo nenhum.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 86,
+    ("tests/*.py", 88,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -165,7 +165,13 @@ FURO_DECLARADO = (
      "tests/test_painel_html_por_idioma.py, a testemunha de SAIDA do painel exportado -- ela "
      "congela o cromo do painel em literal (`registros`, `dados de`, a frase da fotografia) "
      "para afirmar que o portugues nao mudou, e varre-la procurando rotulo acusaria exatamente "
-     "esse material. Ela fica aqui pela mesma regra de familia dos outros oitenta e cinco.",
+     "esse material. Ela fica aqui pela mesma regra de familia dos outros oitenta e cinco. Os DOIS do ITEM 70 entram pela mesma regra de familia e nenhum por rotulo: "
+     "tests/recorte_sem_campo_variavel.py so percorre estrutura, compara duas observacoes dela e "
+     "troca ocorrencia de campo que varia por uma marca, sem literal de superficie nenhum; e "
+     "tests/test_substring_sobre_campo_variavel.py carrega nome de FORMA de sorteio e de leitura de "
+     "relogio do Python (`uuid.uuid4`, `secrets.token_hex`, `datetime.now`) e as cenas sinteticas da "
+     "propria bateria de falsificacao escritas dentro -- nenhum dos dois e rotulo de coluna nem de "
+     "enum, e nenhum vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -1371,11 +1377,23 @@ PARTICAO_MEDIDA = {
     # painel e o modulo de testemunha -- nenhum deles fonte do produto, entao so `furo` sobe. E ELE
     # NAO E A SOMA DE 257 COM OITO: as duas entregas acrescentam arquivo e nasceram de shas
     # diferentes, entao a enumeracao foi REFEITA sobre a arvore rebaseada.
-    "universo": 265,   # git ls-files, tudo que esta versionado
+    # Os DOIS do ITEM 70 (a conferencia que reprovava por sorteio e o irmao dela, o carimbo de
+    # tempo): `tests/recorte_sem_campo_variavel.py` (o recorte que deriva, de DUAS observacoes da
+    # mesma operacao, quais campos variam, tira as ocorrencias deles e CONTA quantas tirou) e
+    # `tests/test_substring_sobre_campo_variavel.py` (a varredura derivada que proibe a forma nas
+    # duas pontas, produto e suite, nos dois eixos -- sorteio e relogio). Nenhum dos dois e fonte do
+    # produto -- aquele item nao toca o produto, e nao toca de proposito: campo previsivel no produto
+    # para fazer teste passar era justamente o que nao se podia fazer --, entao so `furo` sobe e
+    # `varridos` fica parado. E, pelo mesmo motivo das notas acima, o numero NAO e a soma de
+    # 265 com dois: esta PR nasceu em `3cac9cb`, a `main` andou duas vezes debaixo dela, e a
+    # enumeracao derivada foi REFEITA sobre esta arvore rebaseada depois do `git add` -- sem ele,
+    # `git ls-files` nao enxerga arquivo novo, e e no rebase que somar daria errado.
+    "universo": 267,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
     # 169 -> 172 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
     # 172 -> 180 na E2a: o oraculo, os seis goldens e o modulo de testemunha.
-    "furo": 180,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    # 180 -> 182 no item 70: os dois arquivos de teste novos, pela familia `tests/*.py`.
+    "furo": 182,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos
