@@ -37,9 +37,14 @@ sem_tela = pytest.mark.skipif(bool(inv.tela_parseavel()), reason=inv.tela_parsea
 #
 # A ANCORA MUDOU NO REBASE, de `9f49bdc` para `98b95a5`, e a troca NAO foi no palpite -- ancora que
 # muda de sha sem conferencia e como nao ter ancora. O que a conferiu esta logo abaixo, em
-# `test_o_universo_do_produto_na_ancora_e_o_mesmo_do_head`: os literais do produto sao lidos DOS BLOBS
-# da ancora, por `git show`, e comparados com os da arvore de trabalho. Medido na troca: 55 modulos e
-# 16.400 literais dos dois lados.
+# `test_o_universo_do_produto_na_ancora_e_o_numero_que_esta_prosa_diz`: os literais do produto sao
+# lidos DOS BLOBS da ancora, por `git show`, e conferidos contra `LITERAIS_DO_PRODUTO_NA_ANCORA`.
+# Medido na troca: 55 modulos e 16.400 literais.
+#
+# ATE A PR DO PERFIL REUSADO aquele caso comparava a ancora com a ARVORE DE TRABALHO, e nao com um
+# numero proprio. A troca esta explicada la e em `LITERAIS_DO_PRODUTO_NA_ANCORA`, com a medida: a
+# comparacao de dois lados vivos nao distingue "a ancora mudou" de "o produto mudou", e reprova sem
+# saida qualquer PR que toque literal de produto.
 ANCORA = "98b95a5258d84e19b08f382b97aa9e328facbe3a"
 
 
@@ -79,48 +84,128 @@ def test_a_ancora_desta_pr_e_commit_alcancavel_neste_repositorio():
     ancestral = subprocess.run(["git", "merge-base", "--is-ancestor", ANCORA, "HEAD"], cwd=inv.RAIZ,
                                capture_output=True, text=True)
     assert ancestral.returncode == 0, (
-        f"a ancora {ANCORA[:7]} nao e ancestral do head: os numeros desta testemunha foram medidos "
-        f"numa arvore que esta branch nao contem")
+        f"a ancora {ANCORA[:7]} nao e ancestral do head. QUEM ESTA ERRADO E A ANCORA, nao a arvore: "
+        f"esta branch nao contem o commit que `ANCORA` nomeia, entao `LITERAIS_DO_PRODUTO_NA_ANCORA` "
+        f"foi medido num lugar que ninguem aqui consegue reler. Reaponte `ANCORA` para a `main` em que "
+        f"esta PR esta e remeda o numero da ancora -- os pinos da arvore de trabalho nao se mexem por "
+        f"causa disto")
 
 
-def test_o_universo_do_produto_na_ancora_e_o_mesmo_do_head():
-    """A CONFERENCIA DA ANCORA: os literais do produto na arvore da ancora sao os do head.
+def _literais_do_produto_na_revisao(revisao: str) -> tuple[int, int]:
+    """(modulos, literais) do pacote NUMA REVISAO DO GIT, lidos dos blobs. Nunca da arvore de trabalho.
 
-    POR QUE ISTO E CASO, e nao uma medida feita uma vez no rebase. A ancora e o endereco dos numeros
-    pinados abaixo -- ela diz EM QUE ARVORE eles foram medidos. Trocar o sha dela quando a PR rebaseia
-    e correto; trocar sem conferir e o mesmo que nao ter ancora, porque a partir dai o endereco aponta
-    para uma arvore que pode ter outros numeros. Entao a conferencia virou prova: os `.py` do pacote sao
-    lidos DOS BLOBS da ancora (`git show`), passados pelo MESMO filtro de docstring e de letra do
-    instrumento, e comparados por igualdade com a arvore de trabalho.
+    O mesmo filtro de docstring e de letra do instrumento, aplicado a fonte que `git show` devolve.
+    Parametrizado pela revisao de proposito: e o que permite provar que a leitura LE -- apontada para
+    duas revisoes diferentes, ela tem de responder dois numeros diferentes.
 
-    O QUE ELE PERMITE, e e por isso que ele nao e redundante com os pinos: ele separa "o numero mudou
-    porque o produto mudou" de "o numero mudou porque a ancora aponta para outro lugar". Os pinos
-    sozinhos reprovam igual nos dois casos e nao dizem qual e.
-
-    Motivo esperado, se falhar: alguem mexeu num literal do produto sem reancorar, ou reancorou sem
-    remedir. As duas sao decisao, e as duas passam por aqui.
+    LEITURA VAZIA REPROVA AQUI, com mensagem propria, em vez de virar um zero que a comparacao de
+    numero rejeita por acidente de aritmetica. Clone raso, caminho renomeado ou filtro que parou de
+    casar sao todos "a leitura quebrou", e no dia em que isso acontecer o numero pareceria apenas
+    desatualizado -- que e a leitura errada do vermelho, e a cara.
     """
     import subprocess
 
-    arquivos = subprocess.run(["git", "ls-tree", "-r", "--name-only", ANCORA, "src/safe_analytics/"],
-                              cwd=inv.RAIZ, capture_output=True, text=True, check=True).stdout.split()
-    modulos = [nome for nome in arquivos if nome.endswith(".py")]
-    assert len(modulos) == len(inv.modulos_do_produto()), (
-        f"a ancora tem {len(modulos)} modulo(s) e a arvore de trabalho tem "
-        f"{len(inv.modulos_do_produto())}")
+    arvore_do_git = subprocess.run(["git", "ls-tree", "-r", "--name-only", revisao, "src/safe_analytics/"],
+                                   cwd=inv.RAIZ, capture_output=True, text=True)
+    assert arvore_do_git.returncode == 0, (
+        f"nao consegui listar `src/safe_analytics/` em {revisao[:7]}: {arvore_do_git.stderr.strip()}. "
+        f"A LEITURA QUEBROU -- isto nao e numero desatualizado")
+    modulos = [nome for nome in arvore_do_git.stdout.split() if nome.endswith(".py")]
+    assert modulos, (
+        f"a leitura de {revisao[:7]} devolveu ZERO modulo em `src/safe_analytics/`. A LEITURA "
+        f"QUEBROU, e nao o numero: clone raso (sem o objeto da revisao), pasta do pacote renomeada, "
+        f"ou a revisao nao tem o pacote. Sem isto, a contagem sairia 0 e o vermelho pareceria so "
+        f"'numero desatualizado'")
     total = 0
     for caminho in modulos:
-        fonte = subprocess.run(["git", "show", f"{ANCORA}:{caminho}"], cwd=inv.RAIZ,
-                               capture_output=True, check=True).stdout.decode("utf-8")
+        blob = subprocess.run(["git", "show", f"{revisao}:{caminho}"], cwd=inv.RAIZ, capture_output=True)
+        assert blob.returncode == 0, (
+            f"nao consegui ler o blob de {caminho} em {revisao[:7]}: {blob.stderr.decode().strip()}. "
+            f"A LEITURA QUEBROU")
+        fonte = blob.stdout.decode("utf-8")
+        assert fonte.strip(), f"o blob de {caminho} em {revisao[:7]} veio VAZIO: a leitura quebrou"
         arvore = ast.parse(fonte, filename=caminho)
         pular = inv._ids_de_docstring(arvore)
         total += sum(1 for no in ast.walk(arvore)
                      if isinstance(no, ast.Constant) and isinstance(no.value, str)
                      and id(no) not in pular and inv.tem_letra(no.value))
-    assert total == len(inv.literais_do_produto()), (
-        f"a ancora {ANCORA[:7]} tem {total} literal(is) de produto e a arvore de trabalho tem "
-        f"{len(inv.literais_do_produto())}: os numeros pinados abaixo nao foram medidos na arvore que "
-        f"a ancora nomeia")
+    assert total, (
+        f"a leitura de {revisao[:7]} achou {len(modulos)} modulo(s) e NENHUM literal. A LEITURA "
+        f"QUEBROU: o filtro de docstring ou o de letra parou de casar, e o pino pareceria so velho")
+    return len(modulos), total
+
+
+def test_o_universo_do_produto_na_ancora_e_o_numero_que_esta_prosa_diz():
+    """A CONFERENCIA DA ANCORA: a arvore que `ANCORA` nomeia tem o universo que `..._NA_ANCORA` diz.
+
+    AS DUAS MEDIDAS SAO DE DUAS ARVORES, e esta e a regra inteira:
+
+      - `LITERAIS_DO_PRODUTO_NA_ANCORA` e medido DOS BLOBS de `ANCORA`, por `git show`. Ele so se move
+        quando a ANCORA se move.
+      - `LITERAIS_DO_PRODUTO` e medido da ARVORE DE TRABALHO, de `src/safe_analytics/` no disco, e tem
+        caso proprio em `test_o_tamanho_do_universo_e_exato_dos_dois_lados`. Ele so se move quando o
+        PRODUTO muda.
+      - Os dois nunca se movem pela mesma razao, e e por isso que cada vermelho diz qual das duas
+        coisas aconteceu.
+
+    POR QUE SAO DOIS, e isto e ACHADO da PR do perfil reusado, nao ajuste de conveniencia. Ate ali este
+    caso comparava a contagem da ancora com a da ARVORE DE TRABALHO -- um numero so carregando duas
+    afirmacoes diferentes ("a ancora e a arvore certa" e "o produto nao mudou"), e so a primeira era a
+    que esta prosa prometia medir. Enquanto o produto estava congelado os dois lados se moviam juntos e
+    o caso nao distinguia nada; e no primeiro commit que tocasse o produto ele reprovava SEM SAIDA. A
+    saida que esta prosa oferecia, reancorar, NAO EXISTE para uma PR que toca o produto: nao ha
+    ancestral do head cuja arvore ja contenha o literal que a PR esta introduzindo, e o unico commit
+    que o teria e o proprio commit ainda nao escrito. Medido la: o conserto do perfil reusado
+    acrescenta 11 literais de produto (as nove chaves do perfil que `profiler.reaplicar_instante`
+    acessa, duas delas duas vezes; zero removidos).
+
+    A LEITURA E PROVADA, nao suposta. Pino que substitui uma comparacao herda a obrigacao de provar que
+    ainda LE o que diz ler: `_literais_do_produto_na_revisao` reprova com mensagem propria se a listagem
+    vier vazia, se um blob nao abrir, se um blob vier vazio ou se o filtro nao achar literal nenhum --
+    e `test_a_leitura_dos_blobs_le_mesmo_a_revisao_que_recebe` a aponta para duas revisoes e exige dois
+    numeros diferentes.
+
+    Motivo esperado, se falhar: a ancora foi reapontada sem remedir o numero DELA. Isso e decisao, e
+    passa por aqui. Se o que mudou foi o produto, quem reprova e o caso do pino da arvore de trabalho.
+    """
+    modulos, total = _literais_do_produto_na_revisao(ANCORA)
+    assert modulos == MODULOS_MEDIDOS, (
+        f"a arvore da ancora {ANCORA[:7]} tem {modulos} modulo(s) e esta prosa diz {MODULOS_MEDIDOS}")
+    assert total == LITERAIS_DO_PRODUTO_NA_ANCORA, (
+        f"a arvore da ancora {ANCORA[:7]} tem {total} literal(is) de produto e "
+        f"`LITERAIS_DO_PRODUTO_NA_ANCORA` diz {LITERAIS_DO_PRODUTO_NA_ANCORA}: a ancora foi reapontada "
+        f"sem remedir o numero dela. O pino da ARVORE DE TRABALHO e outro "
+        f"(`LITERAIS_DO_PRODUTO` = {LITERAIS_DO_PRODUTO}) e nao se move por causa disto")
+
+
+def test_a_leitura_dos_blobs_reprova_quando_nao_tem_o_que_ler():
+    """CONTROLE DE NAO-VACUIDADE do pino da ancora: a leitura CONSULTA o git, e a porta vazia FECHA.
+
+    POR QUE ESTE CASO EXISTE. Enquanto os dois lados eram medidos ao vivo, uma leitura quebrada
+    aparecia na hora -- os numeros deixavam de bater. Com o lado da ancora PINADO, uma leitura que
+    passasse a responder sempre a mesma coisa continuaria batendo com o pino para sempre, e o caso
+    acima viraria `16400 == 16400` sem abrir arvore nenhuma. Entao as duas metades sao medidas aqui:
+
+      - apontada para uma revisao que NAO EXISTE, a leitura reprova -- logo ela consulta mesmo o git,
+        em vez de devolver constante;
+      - apontada para uma revisao que existe mas NAO TEM o pacote, ela reprova com a mensagem de
+        leitura quebrada -- que e a porta que o numero sozinho esconderia, porque contagem zero contra
+        pino 16.400 reprova por aritmetica e a mensagem falaria de numero desatualizado quando o que
+        houve foi clone raso ou pasta renomeada.
+
+    A segunda metade usa uma revisao SINTETICA: a arvore vazia do git (`4b825dc`, um objeto que existe
+    em todo repositorio por definicao e nao precisa ser escrito). Ela existe, e lida sem erro, e nao
+    tem `src/safe_analytics/` -- que e exatamente a forma do clone raso e da pasta renomeada.
+
+    Nenhuma das duas metades pula, e nenhuma escreve objeto no `.git`: a trava do CI reprova pulado, e
+    teste que grava no repositorio compartilhado seria efeito colateral em toda worktree.
+    """
+    # Revisao inexistente: `git ls-tree` falha, e a leitura tem de dizer que QUEBROU.
+    with pytest.raises(AssertionError, match="A LEITURA QUEBROU"):
+        _literais_do_produto_na_revisao("0" * 40)
+    # Revisao que existe e nao tem o pacote: a arvore vazia, o objeto que todo repositorio git tem.
+    with pytest.raises(AssertionError, match="ZERO modulo"):
+        _literais_do_produto_na_revisao("4b825dc642cb6eb9a060e54bf8d69288fbee4904")
 
 
 def test_o_universo_do_produto_e_derivado_do_disco():
@@ -241,14 +326,39 @@ def test_a_gaveta_de_cada_literal_e_unica_e_a_primeira_que_aceita():
 # `"::TIMESTAMP > now()::TIMESTAMP"` do `profiler`, que a PR do instante carimbado tirou junto com a
 # leitura de `now()` dentro do SQL. Ele caia na forma `fragmento de SQL`, e e por isso que aquela forma
 # cai um e so ela. Nenhum outro numero desta particao se moveu com a main nova.
-LITERAIS_DO_PRODUTO = 16400
+#
+# 16.400 -> 16.411 na PR DO PERFIL REUSADO, e os ONZE que entraram tem nome: sao as chaves do perfil
+# que `profiler.reaplicar_instante` acessa para recalcular o que depende do instante carimbado --
+# `detalhe_colunas` e `problemas` duas vezes cada, `linhas`, `nulos`, `nome`, `tipo`, `estatisticas`,
+# `total_problemas` e `linhas_duplicadas` uma vez. Medido por DIFERENCA DE CONJUNTO entre o blob da
+# ancora e a arvore de trabalho, nos dois modulos que aquela PR toca: 11 acrescentados, ZERO removidos
+# -- o que mudou de lugar (o `futuras` e o SQL da contagem, que sairam de `profile_source` para
+# `_estatisticas_do_instante`) nao entra nesta conta porque sai e volta. As onze caem todas em
+# `identificador`, e e por isso que so aquela forma se move; `fragmento de SQL` fica parado, porque o
+# SQL mudou de funcao e nao de texto.
+# MEDIDO DA ARVORE DE TRABALHO: `src/safe_analytics/*.py` no DISCO, por `rglob`. Ele so se move quando
+# o PRODUTO muda, e quem o cobra e `test_o_tamanho_do_universo_e_exato_dos_dois_lados`.
+LITERAIS_DO_PRODUTO = 16411
 LITERAIS_DA_TELA = 4129
+
+# MEDIDO DOS BLOBS DE `ANCORA`, por `git show` -- nunca do disco. Ele so se move quando a ANCORA se
+# move, e quem o cobra e `test_o_universo_do_produto_na_ancora_e_o_numero_que_esta_prosa_diz`.
+#
+# POR QUE SAO DOIS, e nao um. Um numero so carregava duas afirmacoes diferentes -- "a ancora e a arvore
+# certa" e "o produto nao mudou" -- e so a primeira era a que a prosa daquele caso prometia medir.
+# Enquanto o produto esta congelado os dois numeros coincidem (e e assim que este entrou, igual ao de
+# cima antes do conserto do perfil reusado); separados, cada vermelho diz QUAL das duas coisas
+# aconteceu. A regra, e nao ha outra: o numero da ancora so se move quando a ancora se move; o numero
+# da arvore so se move quando o produto muda; os dois juntos nunca se movem pela mesma razao.
+LITERAIS_DO_PRODUTO_NA_ANCORA = 16400
 
 POR_GAVETA = {
     inv.CATALOGO: 882,
     inv.AUTORAL: 307,
     inv.DADO: 28,
-    inv.TECNICO: 14840,
+    # 14.840 -> 14.851 com as onze chaves de perfil da PR do perfil reusado, narradas acima. Gaveta
+    # tecnica so sobe com forma nomeada, e a forma esta logo abaixo.
+    inv.TECNICO: 14851,
     inv.FORA: 4472,
 }
 
@@ -260,7 +370,10 @@ POR_GAVETA = {
 # POR FORMA, alargar uma regra move um numero e reprova nomeando a forma -- e quem alargar tem de
 # dizer, aqui, quantos literais a mais a regra nova pegou.
 POR_FORMA_TECNICA = {
-    "identificador": 11022,
+    # 11.022 -> 11.033: as onze chaves de perfil que `profiler.reaplicar_instante` acessa (PR do
+    # perfil reusado). Nenhuma regra desta gaveta foi alargada -- o que entrou foi CODIGO novo que usa
+    # a forma que ja existia, e e por isso que so este numero se move.
+    "identificador": 11033,
     "fragmento de SQL": 1943,
     "atributo tecnico da tela": 1242,
     "caixa alta": 200,
