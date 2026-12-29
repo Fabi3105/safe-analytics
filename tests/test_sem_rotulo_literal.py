@@ -166,12 +166,12 @@ FURO_DECLARADO = (
      "congela o cromo do painel em literal (`registros`, `dados de`, a frase da fotografia) "
      "para afirmar que o portugues nao mudou, e varre-la procurando rotulo acusaria exatamente "
      "esse material. Ela fica aqui pela mesma regra de familia dos outros oitenta e cinco. Os DOIS do ITEM 70 entram pela mesma regra de familia e nenhum por rotulo: "
-     "tests/recorte_sem_identificador.py so percorre estrutura e troca ocorrencia de identificador "
-     "por uma marca, sem literal de superficie nenhum; e "
-     "tests/test_substring_sobre_identificador.py carrega nome de FORMA de sorteio do Python "
-     "(`uuid.uuid4`, `secrets.token_hex`) e as cenas sinteticas da propria bateria de falsificacao "
-     "escritas dentro -- nenhum dos dois e rotulo de coluna nem de enum, e nenhum vai para o "
-     "cliente.",
+     "tests/recorte_sem_campo_variavel.py so percorre estrutura, compara duas observacoes dela e "
+     "troca ocorrencia de campo que varia por uma marca, sem literal de superficie nenhum; e "
+     "tests/test_substring_sobre_campo_variavel.py carrega nome de FORMA de sorteio e de leitura de "
+     "relogio do Python (`uuid.uuid4`, `secrets.token_hex`, `datetime.now`) e as cenas sinteticas da "
+     "propria bateria de falsificacao escritas dentro -- nenhum dos dois e rotulo de coluna nem de "
+     "enum, e nenhum vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -1377,11 +1377,12 @@ PARTICAO_MEDIDA = {
     # painel e o modulo de testemunha -- nenhum deles fonte do produto, entao so `furo` sobe. E ELE
     # NAO E A SOMA DE 257 COM OITO: as duas entregas acrescentam arquivo e nasceram de shas
     # diferentes, entao a enumeracao foi REFEITA sobre a arvore rebaseada.
-    # Os DOIS do ITEM 70 (a conferencia do registro de correcoes que reprovava por sorteio):
-    # `tests/recorte_sem_identificador.py` (o recorte que tira o id sorteado da estrutura e CONTA
-    # quantas ocorrencias tirou) e `tests/test_substring_sobre_identificador.py` (a varredura
-    # derivada que proibe a forma nas duas pontas, produto e suite). Nenhum dos dois e fonte do
-    # produto -- aquele item nao toca o produto, e nao toca de proposito: id previsivel no produto
+    # Os DOIS do ITEM 70 (a conferencia que reprovava por sorteio e o irmao dela, o carimbo de
+    # tempo): `tests/recorte_sem_campo_variavel.py` (o recorte que deriva, de DUAS observacoes da
+    # mesma operacao, quais campos variam, tira as ocorrencias deles e CONTA quantas tirou) e
+    # `tests/test_substring_sobre_campo_variavel.py` (a varredura derivada que proibe a forma nas
+    # duas pontas, produto e suite, nos dois eixos -- sorteio e relogio). Nenhum dos dois e fonte do
+    # produto -- aquele item nao toca o produto, e nao toca de proposito: campo previsivel no produto
     # para fazer teste passar era justamente o que nao se podia fazer --, entao so `furo` sobe e
     # `varridos` fica parado. E, pelo mesmo motivo das notas acima, o numero NAO e a soma de
     # 265 com dois: esta PR nasceu em `3cac9cb`, a `main` andou duas vezes debaixo dela, e a

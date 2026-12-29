@@ -6,7 +6,7 @@ import csv
 import pytest
 from fastapi.testclient import TestClient
 
-import recorte_sem_identificador as recorte
+import recorte_sem_campo_variavel as recorte
 from safe_analytics.correcoes import RuleError
 from safe_analytics.server import create_app
 from safe_analytics.service import Service
@@ -49,6 +49,13 @@ def contar(servico, doc_id, filtros):
 # situacao usada em condicao e a chave do registro corrigido. Um por tipo de regra, de proposito.
 VALORES_DA_BASE = ("Ctr", "cortesia", "1001")
 
+# Quantas ocorrencias de campo que varia o recorte tira do registro de correcoes: o `id` de cada uma
+# das quatro regras, e so ele. O numero e MEDIDO -- ele sai da comparacao de duas aplicacoes da mesma
+# regra, nao de uma lista de nomes de campo --, e ele entra na asercao porque recorte que nao casa com
+# nada passa sobre o texto inteiro e recorte que casa com demais cega a agulha. Campo novo que varie
+# no registro muda este numero e para o caso para alguem olhar, que e o ponto.
+CAMPOS_QUE_VARIAM_NO_REGISTRO = 4
+
 REGRAS = [
     {"tipo": "trocar", "coluna": "loja", "pares": [{"de": "Loja Ctr", "para": "Loja Centro"}]},
     {"tipo": "definir", "coluna": "valor", "valor": "0", "condicoes": [{"coluna": "situacao", "op": "=", "valor": "cortesia"}]},
@@ -67,17 +74,24 @@ def test_regras_corrigem_a_base_e_o_dossie_concilia(servico, tmp_path):
     assert contar(servico, doc["id"], [{"coluna": "loja", "op": "=", "valor": "Loja Ctr"}]) == 0
     assert contar(servico, doc["id"], [{"coluna": "loja", "op": "=", "valor": "Loja Centro"}]) == 114, "120 menos os 6 pedidos de teste excluidos"
     assert contar(servico, doc["id"], [{"coluna": "valor", "op": "=", "valor": "999.5"}]) == 1
+    # A MESMA REGRA DA SEMPRE O MESMO RESULTADO -- e a segunda aplicacao e tambem a SEGUNDA
+    # OBSERVACAO de que o recorte precisa. Ela ficava no fim do caso; subiu para ca porque e dela
+    # que sai, derivado, QUAIS CAMPOS DO REGISTRO VARIAM entre duas execucoes. Nenhum nome de campo
+    # e escrito aqui: a estrutura declara o que nela varia por ser observada duas vezes.
+    de_novo = servico.update_corrections(doc["id"], REGRAS)
+    assert de_novo["resultado"]["fonte_hash"] == novo["resultado"]["fonte_hash"]
     # O registro guarda o que a regra faz, sem os valores. A conferencia se faz sobre o RECORTE do
-    # registro -- a estrutura sem as folhas que sao id sorteado de regra --, e nao sobre o texto
-    # inteiro: `str(log)` carrega tambem esses ids, e `1001` e hexadecimal, entao o texto inteiro
-    # dizia sim ou nao conforme o sorteio. `acertos` e a prova de que o recorte CASOU com as quatro
-    # regras; sem ele, um conjunto de ids errado faria a conferencia voltar a passar sobre o texto
-    # inteiro, verde e cega.
-    ids = recorte.identificadores_das_regras(novo["correcoes"])
-    sobraram, acertos = recorte.valores_que_sobraram(log, ids, VALORES_DA_BASE)
-    assert (sobraram, acertos) == ([], 4), (
-        f"valor(es) da base que sobraram no registro: {sobraram}; folhas de id trocadas: {acertos} "
-        "(deveriam ser as quatro regras)"
+    # registro -- a estrutura sem os campos que variam --, e nao sobre o texto inteiro: `str(log)`
+    # carrega tambem o id sorteado de cada regra, e `1001` e hexadecimal, entao o texto inteiro dizia
+    # sim ou nao conforme o sorteio. `acertos` e a prova de que o recorte CASOU com as quatro regras;
+    # sem ele, um par de observacoes errado faria a conferencia voltar a passar sobre o texto inteiro,
+    # verde e cega -- e um recorte LARGO demais daria contagem maior e reprovaria tambem.
+    variaveis = recorte.valores_que_variam(log, de_novo["higienizacao_registro"]["correcoes"])
+    sobraram, acertos = recorte.valores_que_sobraram(log, variaveis, VALORES_DA_BASE)
+    assert (sobraram, acertos) == ([], CAMPOS_QUE_VARIAM_NO_REGISTRO), (
+        f"valor(es) da base que sobraram no registro: {sobraram}; ocorrencias de campo que varia "
+        f"tiradas do recorte: {acertos}, e o registro tem {CAMPOS_QUE_VARIAM_NO_REGISTRO} (o id de "
+        "cada uma das quatro regras)"
     )
     dossie = servico.generate_dossier(doc["id"])
     conciliacao = dossie["conciliacao"]
@@ -86,9 +100,6 @@ def test_regras_corrigem_a_base_e_o_dossie_concilia(servico, tmp_path):
     assert status["valor"] == "Explicado por correção"
     eventos = (tmp_path / "workspace" / "auditoria.jsonl").read_text(encoding="utf-8")
     assert "correcoes_alteradas" in eventos and "Ctr" not in eventos and "cortesia" not in eventos
-    # A mesma regra da sempre o mesmo resultado.
-    de_novo = servico.update_corrections(doc["id"], REGRAS)
-    assert de_novo["resultado"]["fonte_hash"] == novo["resultado"]["fonte_hash"]
 
 
 # O `id` de cada regra e SORTEADO por `correcoes.clean` com `uuid.uuid4().hex[:10]` -- dez caracteres
@@ -133,15 +144,21 @@ def test_com_o_id_sorteado_contendo_a_agulha_a_conferencia_do_registro_nao_muda(
         f"as outras tres regras deveriam ter id sorteado de dez caracteres: {ids}"
     )
     assert [r["afetados"] for r in log["regras"]] == [60, 14, 1, 6], "forcar o id nao muda o que a regra faz"
+    # A SEGUNDA OBSERVACAO, com a regra chegando SEM id: e dela que sai, derivado, quais campos do
+    # registro variam. O par e legitimo porque as duas observacoes sao a mesma operacao sobre a mesma
+    # base -- forcar o id e aparato do caso, nao propriedade do campo, e o campo `id` continua sendo
+    # o que varia entre duas execucoes de verdade.
+    referencia = servico.update_corrections(doc["id"], REGRAS)
+    variaveis = recorte.valores_que_variam(log, referencia["higienizacao_registro"]["correcoes"])
     # A AFIRMACAO INVERTIDA: sobre o recorte, com o sorteio forcado contra o caso, nada sobra.
-    sobraram, acertos = recorte.valores_que_sobraram(log, recorte.identificadores_das_regras(novo["correcoes"]), VALORES_DA_BASE)
-    assert (sobraram, acertos) == ([], 4), (
-        f"valor(es) da base que sobraram no recorte do registro: {sobraram}; folhas de id trocadas: "
+    sobraram, acertos = recorte.valores_que_sobraram(log, variaveis, VALORES_DA_BASE)
+    assert (sobraram, acertos) == ([], CAMPOS_QUE_VARIAM_NO_REGISTRO), (
+        f"valor(es) da base que sobraram no recorte do registro: {sobraram}; ocorrencias tiradas: "
         f"{acertos}. Com o id forcado a conter a agulha, e o recorte que faz o caso nao depender dela"
     )
-    # E O QUE MUDOU FOI A CONFERENCIA, NAO O PRODUTO: desligando o recorte (conjunto de ids vazio), o
-    # mesmo instrumento acusa `1001` sobre o mesmo registro -- que e exatamente o que a conferencia
-    # antiga fazia, e por isso ela REPROVAVA nesta cena.
+    # E O QUE MUDOU FOI A CONFERENCIA, NAO O PRODUTO: desligando o recorte (conjunto vazio), o mesmo
+    # instrumento acusa `1001` sobre o mesmo registro -- que e exatamente o que a conferencia antiga
+    # fazia, e por isso ela REPROVAVA nesta cena.
     sem_recorte, nenhum = recorte.valores_que_sobraram(log, (), VALORES_DA_BASE)
     assert (sem_recorte, nenhum) == (["1001"], 0), (
         f"sem o recorte, a conferencia antiga deveria acusar a agulha que o id carrega: {sem_recorte}"
@@ -187,14 +204,17 @@ def test_a_conferencia_do_registro_ainda_acusa_valor_da_base_que_vaza(servico, t
     doc = servico.create("Vendas", {"tipo": "arquivo", "caminho": str(vendas(tmp_path / "v.csv"))}, {"cpf": "pseudonimizar"})
     novo = servico.update_corrections(doc["id"], REGRAS, "Loja Ctr é a mesma loja")
     log = novo["higienizacao_registro"]["correcoes"]
-    ids = recorte.identificadores_das_regras(novo["correcoes"])
+    outra = servico.update_corrections(doc["id"], REGRAS)
+    variaveis = recorte.valores_que_variam(log, outra["higienizacao_registro"]["correcoes"])
     # A premissa: no registro que o produto grava de verdade, nada sobra.
-    assert recorte.valores_que_sobraram(log, ids, VALORES_DA_BASE) == ([], 4), "a premissa da cena nao vale"
+    assert recorte.valores_que_sobraram(log, variaveis, VALORES_DA_BASE) == ([], CAMPOS_QUE_VARIAM_NO_REGISTRO), (
+        "a premissa da cena nao vale"
+    )
     for onde, plantar, esperado in CENAS_DE_VAZAMENTO:
         vazado = copy.deepcopy(log)
         plantar(vazado)
-        sobraram, acertos = recorte.valores_que_sobraram(vazado, ids, VALORES_DA_BASE)
-        assert acertos == 4, (
+        sobraram, acertos = recorte.valores_que_sobraram(vazado, variaveis, VALORES_DA_BASE)
+        assert acertos == CAMPOS_QUE_VARIAM_NO_REGISTRO, (
             f"{onde}: o recorte deixou de casar com as quatro regras ({acertos}) -- esta cena "
             "passaria a acusar pelo motivo errado"
         )
@@ -246,7 +266,9 @@ def test_atualizacao_com_dados_novos_avisa_regras_sem_efeito_e_nao_para(servico,
     # RECORTE. Hoje ele nao carrega id de regra nenhum, e `acertos == 0` e a MEDIDA disso, nao uma
     # suposicao -- no dia em que o aviso passar a carregar o id, este numero muda e o caso para
     # para alguem olhar, em vez de voltar a decidir no sorteio.
-    sobraram, acertos = recorte.valores_que_sobraram(aviso, recorte.identificadores_das_regras(servico.get(doc["id"])["correcoes"]), VALORES_DA_BASE)
+    de_novo = servico.guided_update(doc["id"])["atualizacao_guiada"]["correcoes"]
+    variaveis = recorte.valores_que_variam(aviso, de_novo)
+    sobraram, acertos = recorte.valores_que_sobraram(aviso, variaveis, VALORES_DA_BASE)
     assert (sobraram, acertos) == ([], 0), (
         f"valor(es) da base que sobraram no aviso: {sobraram}; folhas de id trocadas: {acertos} "
         "(o aviso nao carrega id de regra: se passou a carregar, a conferencia precisa do recorte "

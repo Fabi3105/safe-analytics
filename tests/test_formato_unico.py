@@ -750,10 +750,11 @@ PARTICAO_MEDIDA = {
     # fica parado. E ELE NAO E A SOMA DE 257 COM OITO: a E2a nasceu sobre `84b2dd1`, a E3a entrou na
     # `main` debaixo dela e as duas acrescentam arquivo, entao a enumeracao foi REFEITA sobre a
     # arvore rebaseada -- somar os dois lados so acertaria se nenhum arquivo entrasse pelos dois.
-    # Os DOIS do ITEM 70 (a conferencia do registro de correcoes que reprovava por sorteio):
-    # `tests/recorte_sem_identificador.py` e `tests/test_substring_sobre_identificador.py`, nenhum
-    # deles fonte do produto -- aquele item nao toca o produto de proposito, porque id previsivel no
-    # produto para fazer teste passar era exatamente o que nao se podia fazer --, entao `fora` sobe dois e `varridos` fica parado,
+    # Os DOIS do ITEM 70 (a conferencia que reprovava por sorteio e o irmao dela, o carimbo de
+    # tempo): `tests/recorte_sem_campo_variavel.py` e
+    # `tests/test_substring_sobre_campo_variavel.py`, nenhum deles fonte do produto -- aquele item
+    # nao toca o produto de proposito, porque campo previsivel no produto para fazer teste passar
+    # era exatamente o que nao se podia fazer --, entao `fora` sobe dois e `varridos` fica parado,
     # porque esta varredura so abre fonte do produto. E, pelo mesmo motivo das notas acima, o numero
     # NAO e a soma de 265 com dois: esta PR nasceu em `3cac9cb`, a `main` andou duas vezes debaixo
     # dela, e a enumeracao derivada foi REFEITA sobre esta arvore rebaseada depois do `git add`.
@@ -829,12 +830,14 @@ FORA_DA_VARREDURA = (
      "testemunha de saida do painel exportado. Ela carrega numero formatado em portugues DENTRO "
      "dos nos congelados do DOM (`1.200 registros`, `240.551,34`), que e exatamente o que ela "
      "existe para prender -- e, como as outras grades congeladas desta familia, ela nao vai para o "
-     "cliente. Os DOIS do ITEM 70 (a conferencia do registro de correcoes que reprovava por "
-     "sorteio) entram pela mesma regra de familia e nenhum dos dois carrega convencao de numero: "
-     "`tests/recorte_sem_identificador.py` so percorre estrutura e compara texto, e "
-     "`tests/test_substring_sobre_identificador.py` escreve digito HEXADECIMAL (`1001`, `dec0de`) "
-     "nas cenas sinteticas da propria bateria de falsificacao, que nao passa por formatacao de "
-     "numero nenhuma -- hexadecimal nao tem separador de milhar nem de decimal para escolher.",
+     "cliente. Os DOIS do ITEM 70 (a conferencia que reprovava por sorteio e o irmao dela, o "
+     "carimbo de tempo) entram pela mesma regra de familia e nenhum dos dois carrega convencao de "
+     "numero: `tests/recorte_sem_campo_variavel.py` so percorre estrutura e compara texto, e "
+     "`tests/test_substring_sobre_campo_variavel.py` escreve digito HEXADECIMAL (`1001`, `dec0de`) e "
+     "data em ISO (`2026-12-29T18:21:16.250004+00:00`) nas cenas sinteticas da propria bateria de "
+     "falsificacao, e nenhuma das duas formas passa por formatacao de numero -- hexadecimal nao tem "
+     "separador de milhar nem de decimal para escolher, e o ISO e justamente a forma que NAO e "
+     "convencao de idioma nenhuma.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/*.cjs", 1, "nao",
      "o EXTRATOR DE LITERAIS DA TELA, que a PR do instrumento de universo trouxe: ele chama o "
