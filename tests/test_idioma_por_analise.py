@@ -349,8 +349,15 @@ def _pontos(service, analise_id: str, destino: Path) -> tuple[Ponto, ...]:
 # de `mensagens.render` que a leitura de painel faz -- e sao 23 paineis por analise nas bases com
 # indicador. Os pontos que nao leem painel (5, 6, 7 e 10) ficaram onde estavam, e e isso que mostra que
 # o salto nao e ruido: ele esta exatamente nos pontos que abrem analise.
+# Os pontos 5 e 6 cairam de 229 para 227 NESTA PR, e a causa nao e de idioma: e o apontamento de
+# qualidade `datas_futuras`, que deixou de ser emitido sobre as bases sinteticas porque o produto
+# parou de comparar data futura contra o relogio da parede e passou a compara-la contra o instante
+# que o proprio documento carimba. Duas linhas a menos no relatorio sao duas chamadas de formatacao a
+# menos, uma em cada um dos dois pontos. O apontamento que se media aqui so existia porque o relogio
+# vazava; o zero de agora e o valor certo. Veja `tests/test_relogio_do_produto.py`, que prende a
+# propriedade, e o corpo da PR, que registra o motivo.
 CHAMADAS_POR_PONTO = {
-    "1": 644, "2": 644, "3": 283, "4": 302, "5": 229, "6": 229, "7": 3, "8": 126, "9": 129,
+    "1": 644, "2": 644, "3": 283, "4": 302, "5": 227, "6": 227, "7": 3, "8": 126, "9": 129,
     "10": 0, "11": 127,
 }
 

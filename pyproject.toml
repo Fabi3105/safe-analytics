@@ -9,7 +9,17 @@ description = "Analise portatil e auditavel de dados sigilosos, sem IA e sem cha
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "duckdb>=1.5,<2",
+  # AS TRES VERSOES ABAIXO SAO IMPRESSAS DENTRO DO DOSSIE ENTREGUE AO CLIENTE (a linha "Ambiente:",
+  # montada por `audit_report` a partir de `evidence`), entao elas nao podem flutuar com a resolucao
+  # do dia: numero que sai no documento do cliente e numero que tem de reproduzir. O CI instala sem
+  # lock e sem constraints, e foi assim que uma subida de `numpy` de 2.5.5 para 2.6.0 -- pacote que
+  # nem declarado estava, chegava so como transitiva -- deixou a `main` vermelha sem ninguem tocar na
+  # arvore. Preso na versao em que o corpo de golden foi gravado; subir qualquer uma delas e uma
+  # decisao propria, com a linha de ambiente regravada no mesmo commit.
+  # A guarda que mantem esta regra viva esta em `tests/test_dependencia_do_entregavel.py`.
+  "duckdb==1.5.6",
+  "scipy==1.18.1",
+  "numpy==2.5.5",
   "openpyxl>=3.1,<4",
   "pyarrow>=17",
   "psutil>=6",
@@ -21,7 +31,6 @@ dependencies = [
   "python-docx>=1.1",
   "matplotlib>=3.9",
   "pillow>=10.4",
-  "scipy>=1.14,<2",
   "pg8000>=1.31",
   "pymysql>=1.1",
   "oracledb>=2.4",

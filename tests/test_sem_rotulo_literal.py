@@ -127,7 +127,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 67,
+    ("tests/*.py", 69,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -143,7 +143,12 @@ FURO_DECLARADO = (
      "mesma PR: tests/test_revisao_do_catalogo.py, que carrega rotulo de mes dos dois catalogos "
      "porque e deles que a varredura do ano tira os tokens. O 67o entrou na PR da postura de canal: "
      "tests/test_canal_do_banco.py, que fica aqui pela regra de familia -- o que ele congela e "
-     "postura de canal e campo de contexto TLS, e nao rotulo de enum nenhum.",
+     "postura de canal e campo de contexto TLS, e nao rotulo de enum nenhum. Os dois ultimos entraram "
+     "na PR do INSTANTE CARIMBADO, os dois pela regra de familia e nenhum por rotulo: "
+     "tests/test_relogio_do_produto.py congela codigo de apontamento (`datas_futuras`) e nome de "
+     "forma de leitura de relogio, e tests/test_dependencia_do_entregavel.py congela nome de "
+     "distribuicao e chave do dicionario de ambiente -- nenhum dos dois e rotulo de coluna nem de "
+     "enum, e nenhum dos dois vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/golden/*.txt", 42,
      "o golden dos QUARENTA E DOIS entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando "
@@ -1295,9 +1300,13 @@ PARTICAO_MEDIDA = {
     # catalogo ingles frase a frase) e tests/test_revisao_do_catalogo.py (a guarda dessa pagina). Os numeros abaixo NAO sao a soma de 219 com tres -- eles saem da
     # enumeracao derivada que o caso compara, refeita sobre esta arvore.
     # O 236o entrou na PR da POSTURA DE CANAL: `tests/test_canal_do_banco.py`.
-    "universo": 236,   # git ls-files, tudo que esta versionado
-    "varridos": 69,    # o que a varredura abre e le (67 + mensagens.py e mensagens.js)
-    "furo": 152,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    # Os TRES da PR do INSTANTE CARIMBADO: `src/safe_analytics/relogio.py` (a unica fonte de relogio
+    # do produto), `tests/test_relogio_do_produto.py` (o inventario derivado de quem le relogio) e
+    # `tests/test_dependencia_do_entregavel.py` (o pino das versoes que o dossie imprime). So o
+    # primeiro e fonte do produto, e e por isso que `varridos` sobe um e `furo` sobe dois.
+    "universo": 239,   # git ls-files, tudo que esta versionado
+    "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
+    "furo": 154,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 25  # padroes em FURO_DECLARADO, nao arquivos

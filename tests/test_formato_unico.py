@@ -722,9 +722,11 @@ PARTICAO_MEDIDA = {
     # O 236o entrou na PR da POSTURA DE CANAL: `tests/test_canal_do_banco.py`, a prova do canal ate o
     # banco. Os numeros abaixo NAO sao a soma de 235 com um -- eles saem da enumeracao derivada que o
     # caso compara, refeita sobre esta arvore.
-    "universo": 236,   # git ls-files, tudo que esta versionado
-    "varridos": 67,    # o codigo do produto que esta varredura abre e le (65 + os dois `mensagens`)
-    "fora": 154,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # Os TRES da PR do INSTANTE CARIMBADO: `src/safe_analytics/relogio.py`, que e fonte do produto e
+    # por isso entra em `varridos`, e os dois arquivos de teste, que entram em `fora`.
+    "universo": 239,   # git ls-files, tudo que esta versionado
+    "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
+    "fora": 156,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -754,7 +756,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 67, "sim",
+    ("tests/*.py", 69, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -774,7 +776,12 @@ FORA_DA_VARREDURA = (
      "carrega o ano nas DUAS convencoes (`nov/2.025` e `Nov/2,025`) porque e a forma agrupada que ele "
      "existe para proibir na pagina de revisao. O 67o entrou na PR da postura de canal: "
      "`tests/test_canal_do_banco.py`, que nao carrega convencao de numero nenhuma e fica aqui pela mesma "
-     "regra de familia dos outros sessenta e seis.",
+     "regra de familia dos outros sessenta e seis. Os dois ultimos entraram na PR do INSTANTE "
+     "CARIMBADO e nenhum dos dois carrega convencao de numero: "
+     "`tests/test_relogio_do_produto.py` escreve data em ISO (`date(2030, 6, 15)` e deslocamento em "
+     "dias), que nao e convencao de idioma nenhuma, e `tests/test_dependencia_do_entregavel.py` "
+     "carrega numero de VERSAO (`2.5.5`), que nao passa por formatacao de numero -- os dois ficam "
+     "aqui pela mesma regra de familia dos outros sessenta e sete.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/fixtures/*.json", 3, "sim",
      "o dossie e a revisao congelados da 0.22 (DADO gravado, que tests/test_cofre_dossie.py prende byte "
