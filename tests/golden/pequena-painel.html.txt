@@ -1,0 +1,35 @@
+painel	Pequena
+painel	120 registros · dados de 31/12/2026, 23:45 · versão 1 · período jan/2025 a dez/2025
+painel	Sistema
+painel	Claro
+painel	Escuro
+painel	Imprimir
+painel	Fotografia do painel em 31/12/2026, 23:45. Os números não se atualizam sozinhos e os filtros não estão disponíveis; para outro recorte, peça uma nova exportação.
+painel	Total de registros
+painel	120
+painel	Média de indice
+painel	0,09
+painel	Resumo executivo
+painel	Período analisado: jan/2025 a dez/2025, 12 meses
+painel	Os registros estão estáveis
+painel	De mai/2025 a dez/2025, não há tendência estatística de alta ou queda (inclinação estimada de -0,0% ao mês, sem confirmação).
+painel	Por que importa:
+painel	 Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+painel	Próximo passo sugerido:
+painel	 Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar o valor por compra.
+painel	Limites desta leitura
+painel	Não foi possível calcular tudo porque faltam colunas de: Valor de venda, Cliente.
+painel	As ações são sugestões para validação e não provam relação de causa.
+painel	Registros por mês (dia)
+painel	● Atenção:
+painel	 12 grupos têm menos de 30 registros. Trate esses valores com cautela.
+painel	Média de indice por mês
+painel	Média de indice por setor
+painel	Média de indice por itens
+painel	Distribuição de indice
+painel	● Atenção:
+painel	 20 grupos têm menos de 30 registros. Trate esses valores com cautela.
+painel	Pedidos por mês (meses completos)
+painel	Gerado com 
+painel	Safe Analytics
+painel	Documento confidencial · fonte SHA-256 9535355f07927b60…

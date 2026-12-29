@@ -737,11 +737,42 @@ def fora_declarado() -> dict[str, tuple[str, Pendencia]]:
 
 
 @lru_cache(maxsize=1)
+def arquivos_migrados() -> dict[str, tuple[str, str]]:
+    """Arquivo -> (superficie, motivo) dos arquivos que TERMINARAM de migrar.
+
+    POR QUE ESTA SEGUNDA TABELA EXISTE, e por que ela nao e um pino de tamanho zero. Um pino diz
+    "este arquivo ainda deve N literais"; quando N chega a ZERO, o pino tem de SAIR -- declaracao de
+    prosa que nao existe mais e carta branca guardada para o proximo literal com o mesmo endereco, e
+    `test_todo_arquivo_com_prosa_esta_em_exatamente_um_pino_e_com_a_contagem_exata` reprova por isso.
+
+    Mas a superficie nao deixa de SER DONA do arquivo quando ele migra -- ao contrario: e so entao
+    que ele passa a CITAR chave de catalogo, e e dessa citacao que `pendentes` da superficie e
+    derivado. Medido na E2a: tirar o `painel.jsx` do pino do painel (porque a prosa dele foi a zero)
+    tirava junto as 31 chaves do cromo da conta do painel, e a pendencia delas caia na lista do
+    RESUMO, que e a lista do portao. As duas tabelas respondem perguntas diferentes: uma e divida, a
+    outra e propriedade.
+
+    A declaracao e OPCIONAL no modulo de pinos (`getattr` com padrao) de proposito: superficie que
+    ainda nao migrou arquivo nenhum nao precisa de uma linha vazia, e assim a E2a nao edita o pino de
+    nenhuma outra superficie para nascer.
+    """
+    achados: dict[str, tuple[str, str]] = {}
+    for superficie, modulo in sorted(pinos_por_superficie().items()):
+        for arquivo, motivo in getattr(modulo, "ARQUIVOS_MIGRADOS", {}).items():
+            achados.setdefault(arquivo, (superficie, motivo))
+    return achados
+
+
+@lru_cache(maxsize=1)
 def arquivos_declarados_mais_de_uma_vez() -> tuple[str, ...]:
-    """Os arquivos que aparecem em MAIS DE UM pino. Tem de ser nenhum: e isso que autoriza o paralelo."""
+    """Os arquivos que aparecem em MAIS DE UM pino. Tem de ser nenhum: e isso que autoriza o paralelo.
+
+    As DUAS tabelas entram na conta -- pino e migrado --, porque as duas atribuem o arquivo a uma
+    superficie. Um arquivo migrado declarado em dois pinos daria a duas PRs o mesmo dono.
+    """
     vistos: dict[str, list[str]] = {}
     for superficie, modulo in sorted(pinos_por_superficie().items()):
-        for arquivo in modulo.ARQUIVOS:
+        for arquivo in (*modulo.ARQUIVOS, *getattr(modulo, "ARQUIVOS_MIGRADOS", {})):
             vistos.setdefault(arquivo, []).append(superficie)
     return tuple(sorted(arquivo for arquivo, onde in vistos.items() if len(onde) > 1))
 
@@ -865,17 +896,55 @@ def chaves_por_modulo() -> dict[str, frozenset[str]]:
     return {modulo: frozenset(chaves) for modulo, chaves in achados.items()}
 
 
+@lru_cache(maxsize=1)
+def chaves_por_arquivo_da_tela() -> dict[str, frozenset[str]]:
+    """Para cada arquivo da tela, as chaves de catalogo que ele CITA. Precisa de `node`.
+
+    POR QUE ELA EXISTE, e o furo que ela fecha e medido. A derivacao de `pendentes` por superficie
+    lia so `chaves_por_modulo()`, que percorre o pacote PYTHON. Enquanto nenhuma superficie tinha
+    texto vivendo num arquivo da interface, as duas coisas coincidiam. A E2a e a primeira em que elas
+    separam: o cromo do painel exportado mora no `painel.jsx`, e sem esta leitura a familia nova
+    `painel_html.*` entraria no `pt-BR.json` sem NENHUMA superficie reivindica-la -- a pendencia dela
+    cairia na lista do resumo, que e a lista que o PORTAO le, e `en-US` sairia da oferta por causa de
+    uma superficie que ninguem prometeu. Era contradicao latente da E1, e ela so aparece na primeira
+    PR que poe chave nova em arquivo de interface.
+
+    A REGRA E MAIS LARGA QUE A DO LADO PYTHON, E A DIFERENCA ESTA ESCRITA. La a regra e CHAMADA: `ast`
+    acha `t("chave", ...)` e so conta o primeiro argumento. Aqui a regra e IGUALDADE com uma chave do
+    catalogo, porque o extrator da tela devolve literal, linha e papel ESTRUTURAL -- e nao posicao de
+    argumento de chamada. A regra larga e segura enquanto nenhum literal de tela for homonimo de chave
+    de catalogo por acidente, e isso NAO e suposto: era VAZIO antes da E2a (afirmado por caso em
+    `tests/test_painel_html_por_idioma.py`) e passa a ser exatamente as chaves do cromo. O dia em que
+    um homonimo aparecer, aquele caso fica vermelho e a regra precisa de estreitamento -- a saida
+    natural e o extrator passar a reportar posicao de argumento, que e mudanca no `.cjs`, nao aqui.
+    """
+    chaves_do_catalogo, _, _ = _do_catalogo()
+    achados: dict[str, set[str]] = {nome: set() for nome in arquivos_da_tela_com_parser()}
+    for literal in literais_da_tela():
+        if literal.texto in chaves_do_catalogo:
+            achados.setdefault(literal.arquivo, set()).add(literal.texto)
+    return {arquivo: frozenset(chaves) for arquivo, chaves in achados.items()}
+
+
 def chaves_da_superficie(superficie: str) -> frozenset[str]:
     """As chaves de catalogo citadas pelos arquivos declarados naquela superficie.
 
     O PREFIXO COM `*` E EXPANDIDO AQUI contra as chaves de verdade: `f"periodo.mes.{nn}"` cita doze
     chaves, e conta-lo como uma so faria a pendencia de uma superficie parecer menor do que e.
+
+    OS DOIS LADOS DO UNIVERSO, e nao so o Python: veja `chaves_por_arquivo_da_tela`. Isto torna esta
+    funcao -- e `pendentes_derivados`, que a chama -- dependente de `node`, e por isso quem a chama em
+    teste carrega a marca `sem_tela`. No CI os dois existem (o job instala o Node e roda `npm ci`),
+    entao nada pula la.
     """
     chaves_do_catalogo, _, _ = _do_catalogo()
     do_arquivo: set[str] = set()
-    for arquivo, (onde, _) in fora_declarado().items():
+    donos = {**{a: onde for a, (onde, _) in fora_declarado().items()},
+             **{a: onde for a, (onde, _) in arquivos_migrados().items()}}
+    for arquivo, onde in donos.items():
         if onde == superficie:
             do_arquivo |= chaves_por_modulo().get(arquivo, frozenset())
+            do_arquivo |= chaves_por_arquivo_da_tela().get(arquivo, frozenset())
     achadas: set[str] = set()
     for citada in do_arquivo:
         if citada.endswith("*"):

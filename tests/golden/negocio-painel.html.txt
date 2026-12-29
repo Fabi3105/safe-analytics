@@ -1,0 +1,81 @@
+painel	Negocio
+painel	1.400 registros · dados de 31/12/2026, 23:45 · versão 2 · período jan/2025 a dez/2026
+painel	Sistema
+painel	Claro
+painel	Escuro
+painel	Imprimir
+painel	Fotografia do painel em 31/12/2026, 23:45. Os números não se atualizam sozinhos e os filtros não estão disponíveis; para outro recorte, peça uma nova exportação.
+painel	Pedidos efetivos
+painel	1.400
+painel	 pedidos
+painel	▲ +1,1%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Quantidade de pedidos distintos no período.
+painel	Faturamento no período
+painel	R$ 
+painel	35.303,3
+painel	▲ +14.774,7%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Soma de valor venda. É valor em dinheiro, não quantidade.
+painel	Ticket médio por pedido
+painel	R$ 
+painel	25,22
+painel	 ± 3,35
+painel	▲ +14.632,3%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Faturamento dividido pelo número de pedidos. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+painel	Clientes
+painel	120
+painel	 clientes
+painel	▲ +3,3%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Clientes distintos que compraram no período.
+painel	Clientes que compraram mais de uma vez
+painel	100
+painel	%
+painel	 ± 0%
+painel	▼ -10,6 p.p.
+painel	 out a dez/2026 contra out a dez/2025
+painel	Percentual dos clientes com dois pedidos ou mais. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+painel	Resumo executivo
+painel	Período analisado: jan/2025 a dez/2026, 24 meses
+painel	As vendas estão estáveis
+painel	De mai/2026 a dez/2026, não há tendência estatística de alta ou queda (inclinação estimada de 2.214,4% ao mês, sem confirmação).
+painel	Por que importa:
+painel	 Sem crescimento, a meta do próximo ciclo depende de uma alavanca nova, e não da inércia.
+painel	Próximo passo sugerido:
+painel	 Separar o efeito de volume e de ticket para decidir entre atrair clientes ou aumentar o valor por compra.
+painel	Projeção para os próximos meses
+painel	Se o padrão dos últimos meses continuar, o faturamento de jan/2027 a mar/2027 deve ficar perto de R$ 10,8 mil por mês, numa faixa provável de R$ 553,37 a R$ 21,6 mil.
+painel	Por que importa:
+painel	 Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+painel	Próximo passo sugerido:
+painel	 Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.
+painel	Cuidado: Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+painel	Limites desta leitura
+painel	As ações são sugestões para validação e não provam relação de causa.
+painel	Valores extremos de valor venda: % dos registros e % do total
+painel	Extremo é o valor acima de 2,47, além de 3 intervalos interquartis da mediana. Se a segunda barra é muito maior que a primeira, poucos registros concentram o total.
+painel	Faturamento (R$) por mês (meses completos)
+painel	Faturamento por categoria (12 maiores, % do total)
+painel	Curva ABC de categorias: % do faturamento por classe
+painel	Classe A: itens que somam os primeiros 80% do faturamento. B: os 15% seguintes. C: os 5% finais.
+painel	categoria
+painel	itens
+painel	itens_pct
+painel	faturamento
+painel	percentual
+painel	Classe A
+painel	2
+painel	100
+painel	35.303,3
+painel	100
+painel	Concentração do faturamento: % acumulado por % dos categorias
+painel	Cada ponto mostra quanto do faturamento vem dos itens que mais vendem. Ex.: 20 no eixo e 80 na linha = 20% dos itens fazem 80% do faturamento.
+painel	Clientes por segmento de recência, frequência e valor (% dos clientes)
+painel	Recente: o terço dos clientes que comprou por último. Alto valor: o terço que mais gastou. Fiel: duas compras ou mais. Recência em dias até o fim do período.
+painel	Faturamento (R$): realizado e projeção dos próximos 3 meses
+painel	Tendência linear dos últimos meses completos. A faixa mostra onde o valor deve ficar em 95% dos casos, se o ritmo continuar. Não considera sazonalidade nem eventos futuros.
+painel	Gerado com 
+painel	Safe Analytics
+painel	Documento confidencial · fonte SHA-256 07c9de344f9c45e2…

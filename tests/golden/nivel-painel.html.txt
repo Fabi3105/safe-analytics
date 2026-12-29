@@ -1,0 +1,39 @@
+painel	Nivel
+painel	90 registros · dados de 31/12/2026, 23:45 · versão 2
+painel	Sistema
+painel	Claro
+painel	Escuro
+painel	Imprimir
+painel	Fotografia do painel em 31/12/2026, 23:45. Os números não se atualizam sozinhos e os filtros não estão disponíveis; para outro recorte, peça uma nova exportação.
+painel	Total de municipio
+painel	90
+painel	Valores do campo comum encontrados em pelo menos uma fonte.
+painel	Resumo executivo
+painel	Média de nota (escola) e média de gasto (saude) sobem juntas
+painel	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (0,75). Intervalo de 95%: de 0,63 a 0,84. Dentro da mesma UF a relação continua (0,75): não é só diferença entre estados. Só com os 30 lugares com 30 registros ou mais em cada fonte, a correlação é 0,71: a relação se mantém.
+painel	Por que importa:
+painel	 As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+painel	Próximo passo sugerido:
+painel	 Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+painel	Cuidado: Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+painel	Média de nota (escola) e média de espera (transporte) andam em sentidos opostos
+painel	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,66). Intervalo de 95%: de -0,77 a -0,51. Dentro da mesma UF a relação continua (-0,67): não é só diferença entre estados.
+painel	Por que importa:
+painel	 As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+painel	Próximo passo sugerido:
+painel	 Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+painel	Cuidado: Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+painel	Média de gasto (saude) e média de espera (transporte) andam em sentidos opostos
+painel	Nos 90 lugares que as duas fontes cobrem, a correlação de Spearman é forte (-0,63). Intervalo de 95%: de -0,75 a -0,47. Dentro da mesma UF a relação continua (-0,65): não é só diferença entre estados.
+painel	Por que importa:
+painel	 As duas medidas vêm de fontes diferentes e só aparecem juntas porque foram cruzadas por municipio. Mostra onde vale investigar primeiro.
+painel	Próximo passo sugerido:
+painel	 Abrir os lugares dos extremos no ranking e testar se renda, tamanho ou região explicam a relação antes de concluir.
+painel	Cuidado: Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+painel	Limites desta leitura
+painel	Totais por municipio crescem com o tamanho do lugar: cidades grandes têm mais empregos, mais votos e mais casos ao mesmo tempo. Para comparar lugares, use as médias, os percentuais ou as colunas divididas pelo denominador escolhido.
+painel	Correlação entre lugares não descreve pessoas: um município com nota maior e certo voto não significa que as mesmas pessoas tiraram a nota e votaram assim. Outros fatores, como renda e tamanho, podem explicar as duas medidas.
+painel	Média de gasto (saude) por faixa de média de nota (escola)
+painel	Gerado com 
+painel	Safe Analytics
+painel	Documento confidencial · fonte SHA-256 19fc15a4c760d34f…

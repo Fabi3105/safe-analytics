@@ -735,14 +735,21 @@ def nomes_de_analise(geracoes) -> set[str]:
 # Quantos segmentos cabem dentro do NOME DA ANALISE das bases do golden. Um: `Qualidade`.
 NOMES_DE_ANALISE = 1
 
-SEGMENTOS_EXAMINADOS_NO_INGLES = 8280
+# 8.280 -> 8.532 na E2a: `SEGMENTOS_PT` sobe de 690 para 711 com as 31 chaves de `painel_html.*`
+# (vinte e um segmentos distintos; os outros dez coincidem com segmento que ja existia), e o numero e o
+# produto por doze entregaveis. REMEDIDO sobre a arvore rebaseada, nao somado: o universo desta
+# varredura e o catalogo PORTUGUES inteiro, e as duas entregas o fizeram crescer.
+SEGMENTOS_EXAMINADOS_NO_INGLES = 8532
 
 # O CONTROLE POSITIVO DA MESMA VARREDURA, do outro lado: quantos segmentos ela acha nos doze resumos
 # PORTUGUESES. Sem ele, "zero no ingles" nao distinguiria "o ingles esta limpo" de "a busca parou de
 # achar qualquer coisa". Medido nesta arvore, pinado por igualdade.
 # 808 -> 834 na E3a, pelo mesmo motivo: ha 26 ocorrencias a mais porque ha segmento novo a procurar.
 # O numero sobe junto com o universo, e e por isso que os dois sao pinados lado a lado.
-SEGMENTOS_ACHADOS_NO_PORTUGUES = 834
+# 834 -> 864 na E2a, pelo mesmo motivo do numero de cima: ha trinta ocorrencias a mais porque ha
+# segmento novo a procurar, e os que casam sao os do cromo que o resumo portugues TAMBEM imprime
+# (`Analista:`, ` registros`, ` meses`). O controle positivo ficou mais forte, nao mais fraco.
+SEGMENTOS_ACHADOS_NO_PORTUGUES = 864
 
 
 def test_a_varredura_do_ingles_alcanca_os_entregaveis_e_a_conta_e_pinada():
@@ -992,7 +999,11 @@ PARTICAO_DA_CEGUEIRA = {
     # fala delas porque nao ha ingles para comparar -- elas estao em `pendentes.dossie`, e quem as
     # cobre e `tests/test_portao_de_idioma.py`. Ela cai a zero quando a E3b entrar, e e assim que se
     # saberá que entrou.
-    "pendente_no_traduzido": 223,
+    #
+    # 223 -> 254 na E2a: mais as 31 chaves de `painel_html.*`, que so existem em portugues pelo mesmo
+    # motivo -- o dono revisa o ingles antes de ele entrar. A coluna e UMA e serve as duas superficies;
+    # ela so volta a zero quando as duas traducoes estiverem dentro.
+    "pendente_no_traduzido": 254,
 }
 
 
@@ -1136,6 +1147,16 @@ def test_o_ponto_cego_da_varredura_e_medido_e_declarado():
     # A PARTICAO FECHA POR ARITMETICA, e nao por promessa.
     assert (medido["distinguiveis"] + medido["cegas_para_av1"]
             + medido["pendente_no_traduzido"] == len(portugues))
+    # E A COLUNA DAS PENDENTES E EXATAMENTE A PENDENCIA DECLARADA, por igualdade de conjunto. E
+    # acrescimo da E2a sobre a coluna que a E3a criou, e ele fecha o unico caminho que a coluna abria:
+    # sem isto, uma chave sem ingles poderia ficar nela sem NINGUEM ter declarado a divida, e a
+    # particao continuaria fechando por aritmetica.
+    declaradas = {chave for lista in mensagens.CATALOGOS[INGLES].pendentes.values()
+                  for chave in lista}
+    assert sorted(set(portugues) - set(ingles)) == sorted(declaradas), (
+        "as chaves sem ingles nao sao as declaradas em `pendentes`: medido "
+        f"{sorted(set(portugues) - set(ingles))}, declarado {sorted(declaradas)}")
+    assert medido["pendente_no_traduzido"] == len(declaradas)
     assert medido["alcancadas_por_av2"] + medido["residuo"] == medido["cegas_para_av1"]
     assert (medido["residuo_identico_nos_dois_idiomas"] + medido["residuo_curto_demais"]
             + medido["residuo_absolvido_por_homografo"] == medido["residuo"])

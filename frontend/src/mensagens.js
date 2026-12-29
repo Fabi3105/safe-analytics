@@ -6,10 +6,15 @@
 // gramatica nasce nos dois runtimes junto com os VETORES que a medem: `tests/fixtures/mensagens_vetores.json`
 // roda em Python e no `node`, vetor por vetor, inclusive os que TEM de falhar o parse.
 //
-// A TELA SEGUE EM PORTUGUES neste passo, e isso e declaracao e nao esquecimento: nao ha idioma de
-// interface, nem preferencia nova, nem tela nova. O consumidor deste modulo e o painel HTML exportado
-// (`painel.jsx`), e ele e o passo 8 ou 9 -- a divida esta declarada em
-// `tests/test_catalogo_do_resumo.py`, com condicao de saida.
+// A TELA SEGUE EM PORTUGUES, e isso e declaracao e nao esquecimento: nao ha idioma de interface, nem
+// preferencia nova, nem tela nova. A divida da tela esta declarada em `tests/pinos_tela.py`, com
+// condicao de saida (a E5 do plano do pos-passo 7, que depende da decisao 3 do dono).
+//
+// O CONSUMIDOR DESTE MODULO EXISTE desde a E2a: e o painel HTML exportado (`painel.jsx`), que
+// renderiza o cromo dele por `t(data.catalogo, chave, idioma, args)` com o recorte que
+// `exportacao.catalogo_do_painel` embute no proprio arquivo. Ate `84b2dd1` este comentario dizia que
+// o consumidor era "o passo 8 ou 9"; ele passou a ser este, e a frase foi trocada no mesmo commit que
+// a tornou falsa.
 //
 // O CATALOGO NAO VEM DAQUI. Este modulo so sabe RENDERIZAR: quem lhe entrega as mensagens e a pagina
 // (o painel HTML embute o catalogo junto do dado, sem rede). Ler um `.json` daqui exigiria `fetch`, e

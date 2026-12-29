@@ -53,10 +53,56 @@ CROMO = ("cromo da interface: rotulo de campo, titulo de secao, texto de botao e
 NOME_PUBLICO = "a interface do programa"
 ORDEM_PUBLICA = 3
 
+# A E2a DO POS-PASSO 7 BAIXOU UM NUMERO DESTE ARQUIVO SEM MIGRAR NADA DAQUI, E AQUI ISSO E DEFEITO E
+# NAO ARRUMACAO. A declaracao e PROVISORIA, e a condicao de saida esta no fim deste bloco.
+#
+# O MECANISMO. A gaveta CATALOGO do inventario aceita COINCIDENCIA com um VALOR do catalogo (o nome
+# dela diz: "chave, valor ou coincidencia"). A familia nova do cromo do painel (`painel_html.*`) trouxe
+# valores CURTOS que sao homonimos de literais daqui, e por isso treze literais deste arquivo mudaram
+# de gaveta. Eles continuam escritos A MAO, em portugues, na mesma linha.
+#
+# MEDIDO, literal por literal, e NAO por semelhanca de forma: `App.jsx` cai de 1087 para 1074 --
+# `Erro` (o cartao de indicador da tela, `result?.erro ? "Erro" : ...`), `Tema`, `Sistema`, `Claro` e
+# `Escuro` (a linha do seletor de tema) e o aviso de atencao, oito vezes. Treze. `meta` e `p.p.`
+# tambem viraram homonimos nesta PR, mas NAO entram nesta conta: os dois sao chave de verbete do
+# glossario e ja estavam na gaveta TECNICA pela forma `identificador`, entao trocaram de gaveta tecnica
+# para catalogo sem passar por aqui.
+#
+# E NENHUM DOS TREZE E LEITURA DE CATALOGO. Medido nos treze sitios, um a um: zero leem do catalogo, e
+# do lado da tela isso e estrutural -- nenhum arquivo de `frontend/src` importa `mensagens.js`, com a
+# unica excecao do `painel.jsx`, que passou a importar NESTA PR. Nao ha caminho de leitura aqui.
+#
+# E POR QUE ESSA QUEDA IMPORTA, que e a parte que nao pode faltar: a tela NAO TEM GERADOR DE ARTEFATO.
+# Quem diz isso com a medida e `pseudo_idioma.SEM_GERADOR["tela"]`, e ele diz tambem quem segura a
+# superficie no lugar -- "o pino de FONTE em `tests/pinos_tela.py`", isto e, ESTE NUMERO. Entao a
+# coincidencia nao baixou um numero ao lado de outra testemunha: ela baixou a UNICA testemunha que
+# contava aqueles treze literais. Medido: nenhuma testemunha acusa nenhum deles hoje. Numero que cai
+# sozinho e informacao; numero que cai levando embora a unica testemunha e defeito, e e por isso que
+# esta nota existe em vez de o numero apenas mudar.
+#
+# O QUE NAO FOI FEITO, de proposito: estreitar a gaveta CATALOGO para "coincidencia com valor de chave
+# que ESTA superficie cita". Regra de gaveta nao se estreita nem se alarga para um numero bater -- e,
+# medido, aquele estreitamento seria ERRADO para parte dos casos: `rotulos_auditoria.py` tem 60
+# literais na mesma situacao e ali a coincidencia E a resposta certa, porque
+# `test_os_rotulos_de_enum_do_catalogo_sao_exatamente_os_de_rotulos_auditoria` existe para manter os
+# dois lados iguais de proposito.
+#
+# A ESCALA, medida em `84b2dd1` ANTES desta PR, porque ela diz que o buraco nao e desta entrega: dos
+# 882 literais na gaveta CATALOGO, 585 estao la SO por coincidencia com um valor -- nao sao chave de
+# nada --, e 519 deles vivem em arquivos COM pino de superficie, espalhados por 33 arquivos. Os treze
+# desta PR sao acrescimo sobre isso, nao a origem disso.
+#
+# CONDICAO DE SAIDA, e ela e a PR de instrumento que esta decisao abriu: a terceira metade da gaveta
+# CATALOGO passa a DECLARAR de que lado cada literal esta, com contagem por lado -- `gemeo congelado`,
+# nomeando o teste que mantem os dois lados iguais, ou `homonimo`, que CONTINUA CONTADO COMO DIVIDA da
+# superficie onde o literal vive. E a mesma medicina que a gaveta tecnica ja toma por forma, pelo mesmo
+# motivo escrito la: gaveta com um numero so fecha a particao e nao mede nada. Quando ela entrar, estes
+# treze voltam para esta conta e este bloco sai.
+
 ARQUIVOS: dict[str, Pendencia] = {
     # ---- A metade de cima: a interface.
     "App.jsx": Pendencia(
-        1087, "a tela principal inteira: identidade, fonte, cruzamento, higienizacao, privacidade, "
+        1074, "a tela principal inteira: identidade, fonte, cruzamento, higienizacao, privacidade, "
               "papeis de coluna, periodo, foco, paineis, exportacao e ajustes -- mais o GLOSSARIO "
               "(as dezessete verbetes de `Help`, que sao paragrafo de explicacao, nao rotulo). E o "
               "maior sitio de texto do repositorio inteiro, e a razao de a E5 ser quatro PRs. "

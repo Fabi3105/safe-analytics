@@ -668,7 +668,15 @@ def test_toda_chave_referenciada_existe_no_catalogo():
 # quatro de "por mil", as seis de rotulo de coluna e a do foco), e `lista` subiu de 3 para 4 com
 # `lista.espaco`, o separador das sentencas opcionais do `o_que`.
 CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "marca": 1, "negocio": 116, "nivel": 27,
-                      "painel": 66, "periodo": 14, "resumo": 50,
+                      "painel": 66,
+                      # A FAMILIA DA E2a DO POS-PASSO 7: o cromo do painel HTML exportado --
+                      # o que o `painel.jsx` desenha em tempo de execucao, que nenhum irmao
+                      # `{chave, args}` cobria. 31 = o cabecalho e o rodape (9), o seletor de
+                      # tema e a impressao (5), o aviso de fotografia, o bloco do resumo
+                      # executivo (6), o cartao de indicador (5), o cartao de painel (4) e a
+                      # mensagem de malha ausente.
+                      "painel_html": 31,
+                      "periodo": 14, "resumo": 50,
                       # A chave que o passo 7 acrescentou: a nota de protecao de grupos pequenos, que
                       # ate `81b789b` era f-string em portugues dentro de `sigilo.py`.
                       "sigilo": 1,
@@ -691,10 +699,11 @@ CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "marca": 1, "negocio": 116, "nivel
                       # por decisao do dono (17/12) e fica na gaveta `dado` do inventario.
                       "dossie": 223}
 # 215 ate `0def2ee`; 243 com as 27 chaves de `nivel.*` e `lista.espaco`, acrescentadas na PR A2; 330
-# com as 87 de `rotulos.*`; 397 com as de `painel.*`; 620 com as 223 de `dossie.*` da E3a. O total NAO
-# e escrito a mao: a asercao o confere contra a soma das familias E contra `len(CHAVES)`, que sai do
-# arquivo de catalogo.
-CHAVES_MEDIDAS = 620
+# com as 87 de `rotulos.*`; 397 com as de `painel.*`; 620 com as 223 de `dossie.*` da E3a; 651 com
+# as 31 de `painel_html.*` da E2a. O total NAO e escrito a mao: a asercao o confere contra a soma
+# das familias E contra `len(CHAVES)`, que sai do arquivo de catalogo -- e o 651 foi REMEDIDO sobre
+# o catalogo resultante do rebase, nao somado aos dois lados.
+CHAVES_MEDIDAS = 651
 
 
 def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
@@ -752,8 +761,20 @@ CHAVES_COM_PARENTESES = {"resumo.base.correcoes", "resumo.protecao.por_coluna",
 # AGRUPA milhar, e a f-string de `d5180c8` escrevia a contagem crua. Com `#`, um periodo de mais de
 # mil meses sairia `1.032 meses` onde o produto escrevia `1032 meses`. Medido pela cena `mil_meses`
 # de `tests/test_frases_do_dossie.py`.
+# A QUARTA entrou na E2a: `painel_html.grupos_pequenos`, o aviso de grupo pequeno do PAINEL exportado.
+# Ela e irma da do resumo e nasceu com plural de verdade pelo mesmo motivo das outras duas que nao sao
+# do resumo: a forma antiga dela JA ERA um ternario de palavra dentro do `painel.jsx`
+# (`small === 1 ? "grupo tem" : "grupos tem"`), e nao um parentese. Migrar ternario de palavra para
+# `plural` nao muda o portugues entregue.
+#
+# E O RAMO DELA TAMBEM NAO USA `#`, pelo mesmo motivo medido na chave do dossie: `#` chama
+# `formato.inteiro`, que AGRUPA milhar, e o `{small}` do JSX saia cru pelo `String()` do React. Com
+# `#`, uma analise com mais de mil grupos pequenos sairia `1.032 grupos tem` onde o produto escrevia
+# `1032 grupos tem`. A contagem fica FORA da mensagem, interpolada pelo sitio, e por isso o portugues
+# sai identico -- afirmado pelos seis goldens de painel.
 CHAVES_COM_PLURAL_DE_VERDADE = {"resumo.grupos_pequenos.aviso", "sigilo.nota",
-                                "dossie.criterio.temporal.resultado"}
+                                "dossie.criterio.temporal.resultado",
+                                "painel_html.grupos_pequenos"}
 PARENTESES = re.compile(r"\w+\(s\)")
 
 
@@ -870,6 +891,13 @@ def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
         # cobre a familia inteira porque a contagem e o que prende o tamanho dela.
         "painel.unidade.": (5, "as cinco unidades de painel; `pedidos` e `registros` sao montadas por "
                                "`f\"painel.unidade.{unit}\"` em `negocio.build_panels`"),
+        # A E2a: as 31 chaves do cromo do painel HTML sao citadas pelo `painel.jsx`, e `ast` nao
+        # ve JavaScript. Quem as prende por IGUALDADE nos dois sentidos -- o que o painel le e o
+        # que o recorte embute -- e `tests/test_painel_html_por_idioma.py`, que deriva as chaves
+        # do proprio JSX pelo parser que COMPILA a tela. A declaracao aqui e a contagem, que e o
+        # que impede "declarei uma familia" de virar "declarei tudo".
+        "painel_html.": (31, "o cromo do painel HTML exportado, citado por `t(data.catalogo, ...)` "
+                             "no `painel.jsx` e recortado por `exportacao.catalogo_do_painel`"),
     }
     citadas = rec.chaves_citadas()
     de_familia = {chave for chave in CHAVES if any(chave.startswith(p) for p in familias)}

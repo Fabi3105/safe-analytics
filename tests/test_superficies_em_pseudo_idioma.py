@@ -170,10 +170,22 @@ PARTIDA = {
     # nome de painel -- dado que nunca vai ao catalogo em idioma nenhum -- alem do que `audit_report`
     # escreve na hora de imprimir (titulo de secao, cabecalho de tabela), que a E3b leva.
     "dossie": {"nos": 3839, "fora_do_catalogo": 3071},
-    # 1.170 nos, 1.158 fora (99%). Aqui o numero alto nao mede so traducao: o payload do painel e
+    # 1.356 nos, 1.236 fora (91%). Aqui o numero alto nao mede so traducao: o payload do painel e
     # majoritariamente DADO do cliente (nome de categoria, de regiao, valor), que nunca vai ao
     # catalogo em idioma nenhum. Dito em voz alta porque e a leitura errada mais facil desta tabela.
-    "painel": {"nos": 1170, "fora_do_catalogo": 1158},
+    #
+    # 1.170 -> 1.356 NA E2a, E O QUE CRESCEU FOI O INSTRUMENTO OLHANDO PARA SI MESMO. O painel passou
+    # a embutir o RECORTE do catalogo dentro do payload (31 chaves x 6 bases = 186 nos), e este gerador
+    # le o payload inteiro, folha por folha -- entao o texto do proprio catalogo entra na conta como se
+    # fosse texto do artefato. Os 78 que entraram em `fora_do_catalogo` sao os GABARITOS de argumento
+    # (`{dado_linhas}`, `{dado_rotulo}`) que sobram quando o envelope `[xx: ... ]` sai de cada mensagem
+    # embutida: 13 por base.
+    #
+    # ENTAO ESTE NUMERO DEIXOU DE SER A DIVIDA DO PAINEL, e a divida mudou de instrumento: quem a mede
+    # agora e `tests/test_painel_html_por_idioma.py::PARTIDA_DO_DOM`, que renderiza o `painel.jsx` e
+    # conta o texto que ele IMPRIME. Este continua valendo pelo que ele sempre mediu -- que o payload
+    # nao ganhou prosa nova em portugues --, e e por isso que ele nao sai.
+    "painel": {"nos": 1356, "fora_do_catalogo": 1236},
 }
 
 # Quais (base, superficie) foram gerados. DERIVADO de `golden_documentos.Base.documentos` -- a base
