@@ -1,5 +1,13 @@
 """PINOS DA SUPERFICIE DO DOSSIE DE AUDITORIA (entrega E3 do plano do pos-passo 7).
 
+SEIS CRITERIOS, E NAO SETE. A primeira versao deste arquivo dizia "os sete criterios" na pendencia de
+`evidence.py`, e o plano do pos-passo 7 repetia o numero. Medido por `ast` sobre as chamadas de
+`_criterion` dentro de `_relevance_of_analysis`, nesta arvore: sao SEIS sitios. Quem conta sete
+provavelmente esta contando as DUAS formas do resultado de abrangencia temporal (a contagem de meses e
+`Sem coluna de data`) como dois criterios. A medida entra com o commit que migra o texto, em
+`tests/test_frases_do_dossie.py::test_o_alcance_dos_sitios_e_derivado_e_total`, que deriva o numero do
+fonte e reprova se ele mudar.
+
 O motivo de o arquivo ser proprio esta em `tests/pinos_relatorio.py` e vale igual aqui.
 
 O QUE ESTA SUPERFICIE TEM DE PARTICULAR, e e isto que decidiu o desenho do pos-7: o dossie tem SELO.
@@ -16,7 +24,8 @@ from inventario_de_texto import Pendencia
 SUPERFICIE = "dossie"
 ENTREGA = "E3"
 
-INSTRUMENTOS = ("tests/pinos_dossie.py",)
+INSTRUMENTOS = ("tests/pinos_dossie.py", "tests/ancora_do_dossie.py", "tests/cenas_do_dossie.py",
+                "tests/test_frases_do_dossie.py")
 PREFIXO_DO_GOLDEN = "dossie"
 
 SAIDA = ("E3 do plano do pos-passo 7: uma PR de mecanismo e depois o ingles, com o par {chave, args} "

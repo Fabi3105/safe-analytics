@@ -129,7 +129,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 82,
+    ("tests/*.py", 85,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -157,7 +157,7 @@ FURO_DECLARADO = (
      "plantadas da propria particao pelo mesmo motivo. O 82o entrou na PR do PERFIL REUSADO: "
      "tests/test_instante_do_perfil_reusado.py, que fica aqui pela regra de familia e congela o codigo "
      "de apontamento `datas_futuras` e nomes de CAMPO do perfil -- nenhum dos dois e rotulo de coluna "
-     "nem de enum, e o arquivo nao vai para o cliente.",
+     "nem de enum, e o arquivo nao vai para o cliente. Os TRES do commit 1 da E3a (a grade verbatim do dossie) entram pela mesma regra de familia: tests/ancora_do_dossie.py monta o pacote do sha de nascimento a partir dos blobs e nao escreve literal nenhum; tests/cenas_do_dossie.py e feito de ESTRUTURA sintetica de dossie, com rotulo de enum dentro (`Divergente`, `Conforme`) porque e assim que o cofre os grava; e tests/test_frases_do_dossie.py congela, por comparacao com a ancora, cada frase que o dossie grava -- ele e feito de frase, que e exatamente o material que esta guarda nao pode varrer. Nenhum dos tres vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -1332,9 +1332,17 @@ PARTICAO_MEDIDA = {
     # da nota acima, o numero NAO e a soma de 253 com um: esta PR nasceu sobre uma `main` que andou
     # debaixo dela e foi rebaseada, entao a enumeracao derivada foi REFEITA sobre esta arvore depois
     # do `git add` -- sem ele, `git ls-files` nao enxerga o arquivo novo.
-    "universo": 254,   # git ls-files, tudo que esta versionado
+    # Os 257 do commit 1 da E3a: tres arquivos de teste novos (`tests/ancora_do_dossie.py`,
+    # `tests/cenas_do_dossie.py`, `tests/test_frases_do_dossie.py`), nenhum deles fonte do
+    # produto -- entao `furo` sobe tres e `varridos` fica parado, porque a varredura so abre
+    # fonte do produto. E, pelo mesmo motivo das notas acima, o numero NAO e a soma de 254 com
+    # tres: esta PR nasceu sobre uma `main` que andou debaixo dela, foi rebaseada, e a enumeracao
+    # derivada foi REFEITA sobre esta arvore depois do `git add` -- sem ele, `git ls-files` nao
+    # enxerga arquivo novo.
+    "universo": 257,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
-    "furo": 169,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    # 169 -> 172 no commit 1 da E3a: os tres arquivos de teste novos, pela familia `tests/*.py`.
+    "furo": 172,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos

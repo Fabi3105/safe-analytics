@@ -738,9 +738,17 @@ PARTICAO_MEDIDA = {
     # motivo da nota acima o numero NAO e a soma de 253 com um: esta PR tambem nasceu sobre uma `main`
     # que andou debaixo dela e foi rebaseada, entao a enumeracao derivada foi REFEITA sobre esta
     # arvore depois do `git add` -- sem ele, `git ls-files` nao enxerga o arquivo novo.
-    "universo": 254,   # git ls-files, tudo que esta versionado
+    # Os 257 do commit 1 da E3a: tres arquivos de teste novos (`tests/ancora_do_dossie.py`,
+    # `tests/cenas_do_dossie.py`, `tests/test_frases_do_dossie.py`), nenhum deles fonte do
+    # produto -- entao `furo` sobe tres e `varridos` fica parado, porque a varredura so abre
+    # fonte do produto. E, pelo mesmo motivo das notas acima, o numero NAO e a soma de 254 com
+    # tres: esta PR nasceu sobre uma `main` que andou debaixo dela, foi rebaseada, e a enumeracao
+    # derivada foi REFEITA sobre esta arvore depois do `git add` -- sem ele, `git ls-files` nao
+    # enxerga arquivo novo.
+    "universo": 257,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
-    "fora": 171,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # 171 -> 174 no commit 1 da E3a: os tres arquivos de teste novos, pela familia `tests/*.py`.
+    "fora": 174,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -771,7 +779,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 82, "sim",
+    ("tests/*.py", 85, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
