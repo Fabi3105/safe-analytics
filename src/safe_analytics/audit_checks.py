@@ -16,6 +16,7 @@ import numpy as np
 from scipy import stats
 
 from . import formato
+from . import mensagens
 from .analysis import default_panels, is_additive
 from .cleaning import numeric_text_sql
 from .connectors import VIEW_NAME, Source, file_sha256, resolve_selection
@@ -23,6 +24,43 @@ from .databases import config_de, registro_do_canal
 from .negocio import STRAY_SHARE, complete_period
 from .identidade import conta_como, para_documento
 from .rotulos_auditoria import CHECKLIST, SEVERIDADE
+
+# ------------------------------------------------------------------------------------------------
+# AS CHAVES DE CATALOGO DO TEXTO QUE O CHECKLIST GRAVA.
+#
+# O MESMO MECANISMO DE `evidence.py`: cada campo de texto que este modulo grava no dossie ganha um
+# irmao `{chave, args}` sob `mensagens`, e o texto gravado continua em portugues byte a byte.
+#
+# O QUE FICA DE FORA, E ESTA E A DECISAO DO DONO DE 17/12 ESCRITA EM CODIGO: a `evidencia` de um item
+# de checklist NAO ganha chave. Ela e montada A PARTIR DA BASE -- contagens, nomes de coluna, meses
+# ausentes, nomes de painel -- e nao tem conjunto finito de chaves, entao ela e DADO, e dado nao se
+# traduz. Ela esta declarada na gaveta `dado` do inventario da E1, com o caso que afirma que nenhum
+# literal de catalogo aparece nela.
+#
+# MEDIDO E REPORTADO, porque e divergencia e nao ajuste: DOIS dos vinte e dois itens tem `evidencia`
+# que e CONSTANTE PURA, sem nenhum dado interpolado (o item "Os dados foram lidos sem alterar a
+# fonte?" e o item de metodo). Pelo criterio do dono -- "montada a partir da base", "sem conjunto
+# finito de chaves" -- esses dois nao se encaixam, e para eles a gaveta `dado` significa portugues
+# que nenhum idioma alcanca. O criterio e DERIVADO por `ast` em
+# `tests/test_frases_do_dossie.py::test_a_evidencia_de_item_de_checklist_e_dado_por_derivacao`, que
+# conta os dois lados e REPROVA se o numero mudar. A decisao de traduzi-los e do dono e nao desta PR.
+# ------------------------------------------------------------------------------------------------
+# O PREFIXO LIDO DE VOLTA, e a unica constante de chave que sobra neste modulo.
+#
+# As chaves sao MONTADAS com o prefixo LITERAL dentro da f-string (`f"dossie.criterio.{codigo}..."`),
+# e nao a partir desta constante, e isso e exigencia do instrumento e nao estilo:
+# `tests/inventario_de_texto.chaves_por_modulo` deriva por `ast` as chaves que cada modulo cita, e de
+# uma f-string ela so entende o caso em que o PRIMEIRO pedaco e constante. Com o prefixo vindo de uma
+# variavel, as chaves desta superficie ficariam invisiveis para a derivacao -- e `pendentes.dossie` do
+# catalogo traduzido sairia VAZIO, fazendo `pendentes.dossie == []` da E3b ser verdade a vazio.
+#
+# Esta constante existe para o caminho CONTRARIO: recortar o codigo de dentro da chave gravada. Que
+# ela continua de acordo com o prefixo que os sitios escrevem e afirmado por comportamento, e nao por
+# leitura de fonte, em `tests/test_frases_do_dossie.py`.
+CHAVE_DA_AREA = "dossie.checklist.area."
+
+# Atalho local, o mesmo nome que `negocio.py`, `nivel.py` e `evidence.py` usam.
+_m = mensagens.especificacao
 
 MATERIALITY = 0.005
 MAX_HASH_BYTES = 5 * 1024**3
@@ -57,6 +95,15 @@ def _file_entry(item: Path, budget: list[int]) -> dict:
     return {"arquivo": item.name, "bytes": info.st_size, "modificado_em": datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()[:19], "sha256": digest}
 
 
+def _fonte_de_arquivos() -> dict:
+    """O rotulo `Arquivos` de uma fonte de arquivo, com o irmao ao lado. UM lugar, nao dois.
+
+    O SQL DA CONSULTA NAO ENTRA NO IRMAO, e isso e proposital: fonte de arquivo nao tem consulta, e
+    fonte de banco com `sql` gravado guarda o SQL DO ANALISTA -- texto autoral, que sai byte a byte.
+    """
+    return mensagens.com_irmao({"tipo": _m("dossie.linhagem.arquivos")})
+
+
 def lineage(fonte: dict) -> list[dict]:
     """Inventario das fontes, com hash por arquivo. Mostra o nome, sem expor o caminho completo."""
     budget = [MAX_HASH_BYTES]
@@ -66,17 +113,34 @@ def lineage(fonte: dict) -> list[dict]:
         # testemunha que sobrevive a falha de lista. E entra em TODA conexao, inclusive nas
         # verificadas -- registro que so aparece no caso ruim e sinalizador, nao e registro.
         # Forma e nunca valor: postura e se conferiu, nada de endereco nem de caminho de arquivo.
-        return [{"fonte": fonte.get("tabela") or "consulta", "tipo": f"Banco {conexao.get('tipo', '')}".strip(),
-                 "consulta": fonte.get("sql") or f"Tabela {fonte.get('tabela')}", "arquivos": [],
-                 "canal": registro_do_canal(config_de(conexao))}]
+        # UMA CHAVE SO PARA O ROTULO DO BANCO, e a segunda nao existe porque o ramo dela NAO E
+        # ALCANCAVEL. Ate `d5180c8` o rotulo era `f"Banco {conexao.get('tipo','')}".strip()`, e o
+        # `strip` so tinha efeito com o tipo VAZIO -- cena que esta linha nunca ve: o proprio literal
+        # de dicionario abaixo chama `registro_do_canal(config_de(conexao))`, que le `CANAL[cfg.tipo]`,
+        # e tipo vazio nao e chave de `CANAL`. Fonte de banco sem tipo estoura ANTES de o rotulo
+        # importar. Medido em `tests/test_frases_do_dossie.py`, que monta a cena e afirma o estouro.
+        #
+        # Uma chave `Banco` sem tipo seria FORMA SEM CONSUMIDOR, e forma sem consumidor e porta de
+        # tras: bastaria declara-la para um rotulo entrar por ela sem nenhum sitio pedindo.
+        irmao = {"tipo": _m("dossie.linhagem.banco_com_tipo",
+                            dado_tipo=str(conexao.get("tipo", "") or "")),
+                 "consulta": fonte["sql"] if fonte.get("sql")
+                 else _m("dossie.linhagem.tabela", dado_tabela=str(fonte.get("tabela")))}
+        textos = mensagens.com_irmao(irmao)
+        return [{"fonte": fonte.get("tabela") or "consulta", "tipo": textos["tipo"],
+                 "consulta": textos["consulta"], "arquivos": [],
+                 "canal": registro_do_canal(config_de(conexao)),
+                 mensagens.CAMPO_DO_IRMAO: textos[mensagens.CAMPO_DO_IRMAO]}]
     if fonte["tipo"] == "cruzamento":
         out = []
         for table in fonte["tabelas"]:
             _root, files = resolve_selection(table.get("arquivos") or table["caminho"], table.get("padrao"))
-            out.append({"fonte": table["apelido"], "tipo": "Arquivos", "arquivos": [_file_entry(item, budget) for item in files]})
+            out.append({"fonte": table["apelido"], **_fonte_de_arquivos(),
+                        "arquivos": [_file_entry(item, budget) for item in files]})
         return out
     _root, files = resolve_selection(fonte.get("arquivos") or fonte["caminho"], fonte.get("padrao"))
-    return [{"fonte": "principal", "tipo": "Arquivos", "arquivos": [_file_entry(item, budget) for item in files]}]
+    return [{"fonte": "principal", **_fonte_de_arquivos(),
+             "arquivos": [_file_entry(item, budget) for item in files]}]
 
 
 # Conciliacao
@@ -109,6 +173,45 @@ def source_controls(raw: Source, log: dict) -> dict:
         filled, total = row[1 + 2 * index], row[2 + 2 * index]
         columns[name] = {"nao_nulos": filled, "soma": float(total) if total is not None else None}
     return {"linhas": row[0], "colunas": columns}
+
+
+# As quatro situacoes de uma linha de conciliacao, POR CODIGO. Este `status` NAO e um enum do passo
+# 4 -- o backend ainda o entrega como texto solto, e quem o converte em codigo e a migracao dos
+# rotulos legados da tela, nao esta PR. O que esta PR faz e o que faz com todo texto gravado desta
+# superficie: o rotulo passa a vir do catalogo e o par {chave, args} vai ao lado.
+SITUACOES_DA_CONCILIACAO = ("conciliado", "explicado_por_correcao", "explicado_por_duplicatas",
+                            "divergente")
+# A situacao que CONTA como divergencia. Ela e nomeada porque o numero que sai dela decide dois itens
+# criticos do checklist; comparar o codigo escrito no lugar seria a mesma linha com outra aparencia.
+SITUACAO_DIVERGENTE = "divergente"
+# O prefixo LIDO DE VOLTA desta familia. Veja a nota de `CHAVE_DA_AREA`: a chave e montada com o
+# prefixo literal dentro da f-string, e esta constante existe so para o caminho contrario.
+CHAVE_DA_SITUACAO = "dossie.conciliacao.status."
+
+
+def _situacao(row: dict, codigo: str) -> None:
+    """Escreve `status` e o irmao `mensagens.status` de uma linha de conciliacao, pelo codigo."""
+    textos = mensagens.com_irmao({"status": _m(f"dossie.conciliacao.status.{codigo}")})
+    row["status"] = textos["status"]
+    row[mensagens.CAMPO_DO_IRMAO] = textos[mensagens.CAMPO_DO_IRMAO]
+
+
+def codigo_da_situacao(row: dict) -> str:
+    """A identidade da situacao de uma linha de conciliacao, LIDA DA CHAVE do irmao.
+
+    O TERCEIRO SITIO DE DECISAO POR ROTULO, e ele NAO estava no plano desta PR: ele foi achado pela
+    propria varredura de `tests/test_frases_do_dossie.py`, que pergunta se alguma decisao do produto
+    compara contra uma frase que o catalogo passou a resolver. Ate `d5180c8`, o contador de colunas
+    divergentes era `sum(1 for r in rows if r["status"] == "Divergente")` -- e esse numero decide
+    DOIS itens criticos do checklist e entra no parecer. No dia em que a conciliacao sair em ingles,
+    a comparacao daria falso para toda linha e o dossie afirmaria zero divergencia num cliente que
+    tem divergencia.
+
+    Linha sem irmao devolve vazio, que nao e igual a codigo nenhum. Nao ha nenhuma: `_situacao` e a
+    unica porta por onde `status` e escrito, e ela escreve os dois sempre.
+    """
+    chave = ((row.get(mensagens.CAMPO_DO_IRMAO) or {}).get("status") or {}).get("chave", "")
+    return chave[len(CHAVE_DA_SITUACAO):] if chave.startswith(CHAVE_DA_SITUACAO) else ""
 
 
 def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metrics: set | None = None) -> dict:
@@ -152,23 +255,26 @@ def reconcile(controls: dict, source: Source, log: dict, decisions: dict, metric
         row["diferenca_preenchidos"] = unexplained
         if row["soma_origem"] is None:
             row["diferenca"] = None
-            row["status"] = "Conciliado" if unexplained == 0 or removed else "Explicado por correção" if row["coluna"] in corrected else "Divergente"
+            _situacao(row, "conciliado" if unexplained == 0 or removed
+                      else "explicado_por_correcao" if row["coluna"] in corrected else "divergente")
             continue
         difference = (row["soma_final"] or 0) - row["soma_origem"]
         tolerance = max(abs(row["soma_origem"]) * 1e-9, 1e-6)
         row["diferenca"] = 0.0 if abs(difference) <= tolerance else difference
         if abs(difference) <= tolerance and (unexplained == 0 or removed):
-            row["status"] = "Conciliado"
+            _situacao(row, "conciliado")
         elif row["coluna"] in corrected:
-            row["status"] = "Explicado por correção"
+            _situacao(row, "explicado_por_correcao")
         elif removed:
-            row["status"] = "Explicado por duplicatas"
+            _situacao(row, "explicado_por_duplicatas")
         else:
-            row["status"] = "Divergente"
+            _situacao(row, "divergente")
     return {"linhas_origem": controls["linhas"], "linhas_final": final_rows, "duplicatas_removidas": duplicates, "linhas_vazias_removidas": empty,
             "cabecalhos_repetidos_removidos": headers, "linhas_excluidas_correcao": excluded, "linhas_retiradas": removed, "linhas_diferenca": controls["linhas"] - removed - final_rows,
             "colunas": rows, "materialidade": materiality, "materialidade_pct": MATERIALITY, "base_materialidade": principal["coluna"] if principal else None,
-            "divergentes": sum(1 for r in rows if r["status"] == "Divergente"), "linhas_defeituosas": log.get("linhas_defeituosas", 0)}
+            # POR CODIGO, nunca pelo rotulo: veja `codigo_da_situacao` para o defeito que esta linha
+            # era. Este numero decide dois itens CRITICOS do checklist e entra no parecer.
+            "divergentes": sum(1 for r in rows if codigo_da_situacao(r) == SITUACAO_DIVERGENTE), "linhas_defeituosas": log.get("linhas_defeituosas", 0)}
 
 
 # Integridade
@@ -392,10 +498,74 @@ def manual_changes(doc: dict) -> list[dict]:
 
 
 # Checklist
-def _item(area: str, question: str, codigo: str, evidence: str, section: str, critical: bool = False, risk: str = "", action: str = "") -> dict:
-    """`codigo` e a identidade do item; `status` e o texto que o auditor le, vindo do mapa."""
-    return {"area": area, "pergunta": question, "status": CHECKLIST[codigo], "codigo": codigo, "evidencia": evidence,
-            "secao": section, "critico": critical, "risco": risk, "recomendacao": action}
+def codigo_da_area(item: dict) -> str:
+    """A identidade da area de um item de checklist, LIDA DA CHAVE do irmao -- nunca do rotulo.
+
+    `evidence.build_dossier` decide por ela qual item critico NAO vira motivo de parecer (o da
+    reproducao, que ja entra com o nome do painel). Ate `d5180c8` essa decisao comparava o TEXTO EM
+    PORTUGUES `"Reprodução"`: no dia em que a area sair em ingles, a comparacao daria verdadeiro para
+    todo item e o parecer ganharia a linha repetida -- em silencio, e so no idioma traduzido.
+
+    Item sem irmao (nao ha nenhum; `_item` sempre o grava) devolve vazio, que nao e igual a codigo
+    nenhum -- o lado conservador, que e o comportamento de `d5180c8` para area desconhecida.
+    """
+    chave = ((item.get(mensagens.CAMPO_DO_IRMAO) or {}).get("area") or {}).get("chave", "")
+    return chave[len(CHAVE_DA_AREA):] if chave.startswith(CHAVE_DA_AREA) else ""
+
+
+def _item(area: str, codigo_do_item: str, codigo: str, evidence: str, section: str, critical: bool = False,
+          com_risco: bool = True, recomendacao=None) -> dict:
+    """`codigo` e a identidade do item; `status` e o texto que o auditor le, vindo do mapa.
+
+    O QUE MUDOU DA ASSINATURA DE `d5180c8`: `question`, `risk` e `action` eram TRES LITERAIS EM
+    PORTUGUES passados por cada um dos vinte e dois sitios; agora o sitio passa o CODIGO do item e as
+    tres frases saem de `dossie.checklist.<codigo>.{pergunta,risco,recomendacao}`. A `area` passa a
+    ser o codigo da area, e o rotulo dela sai de `dossie.checklist.area.<codigo>`.
+
+    `com_risco` substitui os dois parametros de texto opcionais: ate `d5180c8`, item sem risco e sem
+    recomendacao recebia `""` nos dois, e e o vazio que o documento imprime. Com chave, "nao tem
+    risco escrito" nao pode virar "tem uma chave vazia": chave vazia no catalogo e peso morto que a
+    prova de completude teria de declarar, e peso morto e porta de tras.
+
+    `recomendacao` so e passada pelo UNICO item cuja recomendacao nao e uma frase so: a da
+    reproducao, que junta a correcao de cada divergencia encontrada. Veja o sitio dela.
+    """
+    campos = {"area": mensagens.especificacao(f"dossie.checklist.area.{area}"),
+              "pergunta": mensagens.especificacao(f"dossie.checklist.{codigo_do_item}.pergunta")}
+    if com_risco:
+        campos["risco"] = mensagens.especificacao(f"dossie.checklist.{codigo_do_item}.risco")
+        campos["recomendacao"] = (recomendacao if recomendacao is not None
+                                  else mensagens.especificacao(f"dossie.checklist.{codigo_do_item}.recomendacao"))
+    textos = mensagens.com_irmao(campos)
+    return {"area": textos["area"], "pergunta": textos["pergunta"], "status": CHECKLIST[codigo], "codigo": codigo,
+            "evidencia": evidence, "secao": section, "critico": critical,
+            "risco": textos.get("risco", ""), "recomendacao": textos.get("recomendacao", ""),
+            "mensagens": textos["mensagens"]}
+
+
+def _consertos_dos_divergentes(diverged: list[dict]) -> list:
+    """As especificacoes de `correcao` dos paineis divergentes, SEM REPETIR, na ordem de chegada.
+
+    A ESPECIFICACAO VEM DO PROPRIO DIAGNOSTICO, e nao de uma chave remontada aqui: `evidence._diagnose`
+    ja grava o irmao `mensagens` de cada causa, e este modulo nao pode importar `evidence` (e
+    `evidence` que importa este). Ler o irmao do objeto citado tambem fecha a porta de divergir dele:
+    a recomendacao do item cita literalmente a correcao que a secao 9 imprime.
+
+    A deduplicacao e pelo TEXTO, como o `dict.fromkeys` sobre as strings de `d5180c8`, e o vazio sai
+    fora, como o `if f` do `join` fazia.
+    """
+    vistos: set[str] = set()
+    saida: list = []
+    for painel in diverged:
+        spec = ((painel.get("diagnostico") or {}).get(mensagens.CAMPO_DO_IRMAO) or {}).get("correcao")
+        if spec is None:
+            continue
+        texto = mensagens.em_portugues(spec)
+        if not texto or texto in vistos:
+            continue
+        vistos.add(texto)
+        saida.append(spec)
+    return saida
 
 
 def build_checklist(dossier: dict) -> list[dict]:
@@ -420,49 +590,39 @@ def build_checklist(dossier: dict) -> list[dict]:
     protected = dossier["tratamento"]["protecao"]
     rows: list[dict] = []
     scope_period = dossier["escopo"].get("periodo")
-    rows.append(_item("Escopo", "O período permite separar tendência de sazonalidade?", "nao_aplicavel" if not scope_period else "conforme" if scope_period["meses"] >= 24 else "atencao",
-                      f"{scope_period['meses']} {'mês' if scope_period['meses'] == 1 else 'meses'}, de {scope_period['inicio']} a {scope_period['fim']}." if scope_period else "A base não tem coluna de data.", "3",
-                      risk="Com menos de 24 meses, uma tendência pode ser só efeito sazonal.", action="Ampliar o período ou limitar as conclusões sobre tendência."))
-    rows.append(_item("Origem", "As fontes estão identificadas e com hash?", "conforme" if files and not unhashed or not files else "atencao",
-                      f"{len(linhagem)} fonte(s), {len(files)} arquivo(s), {len(files) - unhashed} com SHA-256.", "4", risk="Sem hash, não se prova qual arquivo foi analisado.", action="Guardar os arquivos de origem e seus hashes."))
-    rows.append(_item("Origem", "Os dados foram lidos sem alterar a fonte?", "conforme", "Leitura em motor isolado, somente leitura, sem acesso à rede.", "4"))
-    rows.append(_item("Conciliação", "As linhas fecham entre a origem e a base analisada?", "conforme" if rec["linhas_diferenca"] == 0 else "nao_conforme",
-                      f"Origem {rec['linhas_origem']}, retiradas pela limpeza e pelas correções {rec.get('linhas_retiradas', rec['duplicatas_removidas'])}, final {rec['linhas_final']}.", "4", True, "Perda ou criação de registros invalida os totais.", "Investigar a diferença antes de usar os resultados."))
-    rows.append(_item("Conciliação", "Os totais de controle fecham?", "conforme" if not rec["divergentes"] else "nao_conforme",
-                      f"{len(rec['colunas']) - rec['divergentes']} de {len(rec['colunas'])} colunas conciliadas.", "4", True, "Totais divergentes indicam erro de conversão ou carga.", "Rever a conversão das colunas divergentes."))
-    rows.append(_item("Integridade", "Há chave identificadora confiável?", "conforme" if any(k["repetidos"] == 0 and not k["vazios"] for k in integ["chaves"]) else "atencao",
-                      "; ".join(f"{k['coluna']}: {k['repetidos']} repetidos" for k in integ["chaves"]) or "Nenhum identificador sem máscara.", "5", risk="Sem chave, não se detecta dupla contagem.", action="Confirmar o que cada linha representa."))
+    rows.append(_item("escopo", "periodo", "nao_aplicavel" if not scope_period else "conforme" if scope_period["meses"] >= 24 else "atencao",
+                      f"{scope_period['meses']} {'mês' if scope_period['meses'] == 1 else 'meses'}, de {scope_period['inicio']} a {scope_period['fim']}." if scope_period else "A base não tem coluna de data.", "3"))
+    rows.append(_item("origem", "fontes", "conforme" if files and not unhashed or not files else "atencao",
+                      f"{len(linhagem)} fonte(s), {len(files)} arquivo(s), {len(files) - unhashed} com SHA-256.", "4"))
+    rows.append(_item("origem", "leitura", "conforme", "Leitura em motor isolado, somente leitura, sem acesso à rede.", "4", com_risco=False))
+    rows.append(_item("conciliacao", "linhas", "conforme" if rec["linhas_diferenca"] == 0 else "nao_conforme",
+                      f"Origem {rec['linhas_origem']}, retiradas pela limpeza e pelas correções {rec.get('linhas_retiradas', rec['duplicatas_removidas'])}, final {rec['linhas_final']}.", "4", True))
+    rows.append(_item("conciliacao", "totais", "conforme" if not rec["divergentes"] else "nao_conforme",
+                      f"{len(rec['colunas']) - rec['divergentes']} de {len(rec['colunas'])} colunas conciliadas.", "4", True))
+    rows.append(_item("integridade", "chave", "conforme" if any(k["repetidos"] == 0 and not k["vazios"] for k in integ["chaves"]) else "atencao",
+                      "; ".join(f"{k['coluna']}: {k['repetidos']} repetidos" for k in integ["chaves"]) or "Nenhum identificador sem máscara.", "5"))
     duplicates = integ["duplicadas_exatas"]
-    rows.append(_item("Integridade", "Há registros duplicados?", "nao_aplicavel" if duplicates is None else "conforme" if not duplicates and not (business and business["linhas"]) else "atencao",
-                      "Não calculado em base grande." if duplicates is None else f"{duplicates} duplicatas exatas" + (f" e {business['linhas']} iguais exceto pelo identificador." if business else "."), "5",
-                      risk="Duplicatas inflam somas e contagens.", action="Confirmar com o negócio se são legítimas."))
+    rows.append(_item("integridade", "duplicatas", "nao_aplicavel" if duplicates is None else "conforme" if not duplicates and not (business and business["linhas"]) else "atencao",
+                      "Não calculado em base grande." if duplicates is None else f"{duplicates} duplicatas exatas" + (f" e {business['linhas']} iguais exceto pelo identificador." if business else "."), "5"))
     if integ["orfaos"]:
-        rows.append(_item("Integridade", "As ligações entre fontes estão completas?", "atencao" if orphan else "conforme", "; ".join(f"{o['ligacao']}: {o['sem_correspondencia']} sem par" for o in integ["orfaos"]), "5",
-                          risk="Registros sem par podem enviesar análises por grupo.", action="Investigar os registros órfãos."))
+        rows.append(_item("integridade", "ligacoes", "atencao" if orphan else "conforme", "; ".join(f"{o['ligacao']}: {o['sem_correspondencia']} sem par" for o in integ["orfaos"]), "5"))
     if period:
         gaps = period["meses_ausentes"] + period["meses_com_queda"]
         loose = period.get("datas_soltas") or 0
-        rows.append(_item("Completude", "A série temporal está completa?", "atencao" if gaps or period["datas_futuras"] or loose else "conforme",
+        rows.append(_item("completude", "serie", "atencao" if gaps or period["datas_futuras"] or loose else "conforme",
                           f"{period['meses_esperados']} meses esperados, {len(period['meses_ausentes'])} ausentes, {len(period['meses_com_queda'])} com queda acima de 50%, {period['datas_futuras']} datas futuras."
-                          + (f" {loose} registro(s) com data isolada, longe do período principal ({', '.join(period['meses_soltos'][:5])}): provável erro de digitação." if loose else ""), "5",
-                          risk="Lacunas podem simular quedas ou tendências.", action="Confirmar se os períodos foram carregados por completo."))
-    rows.append(_item("Completude", "Os vazios estão distribuídos sem viés?", "atencao" if missing else "conforme", f"Concentrados em: {', '.join(missing)}." if missing else "Sem concentração relevante nas colunas testadas.", "5",
-                      risk="Vazios concentrados distorcem comparações.", action="Entender a causa antes de comparar grupos."))
-    rows.append(_item("Qualidade", "A aptidão dos dados é suficiente?", "conforme" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "nao_conforme", f"Nota {formato.numero(fit['nota'], 1, milhar=False)} de 100 ({para_documento(fit, 'faixa')}).", "5", True,
-                      "Dados de baixa qualidade não sustentam conclusões.", "Tratar as dimensões com menor nota."))
+                          + (f" {loose} registro(s) com data isolada, longe do período principal ({', '.join(period['meses_soltos'][:5])}): provável erro de digitação." if loose else ""), "5"))
+    rows.append(_item("completude", "vazios", "atencao" if missing else "conforme", f"Concentrados em: {', '.join(missing)}." if missing else "Sem concentração relevante nas colunas testadas.", "5"))
+    rows.append(_item("qualidade", "aptidao", "conforme" if fit["nota"] >= 75 else "atencao" if fit["nota"] >= 60 else "nao_conforme", f"Nota {formato.numero(fit['nota'], 1, milhar=False)} de 100 ({para_documento(fit, 'faixa')}).", "5", True))
     if benford:
-        rows.append(_item("Risco", "Valores monetários seguem a Lei de Benford?", "atencao" if off else "conforme", f"Desvio em: {', '.join(off)}." if off else f"{len(benford)} coluna(s) sem não conformidade.", "5",
-                          risk="Desvio pode indicar limites, arredondamento, erro ou manipulação. Não é prova.", action="Selecionar amostra e testar os dígitos com desvio."))
-    rows.append(_item("Tratamento", "As transformações estão documentadas?", "conforme", f"{dossier['tratamento']['higienizacao'].get('valores_ajustados', 0)} valores ajustados, registrados por coluna.", "6"))
-    rows.append(_item("Privacidade", "Dados pessoais receberam decisão explícita?", "conforme" if protected or not dossier["pessoais_sem_mascara"] else "atencao",
-                      f"{len(protected)} coluna(s) protegida(s), {len(dossier['pessoais_sem_mascara'])} possível(is) sem máscara.", "6", risk="Exposição indevida de dados pessoais (LGPD).", action="Justificar a base legal ou aplicar máscara."))
-    rows.append(_item("Método", "Os testes são adequados e corrigidos para múltiplas comparações?", "conforme", "Testes não paramétricos quando cabível, correção de Benjamini-Hochberg e tamanho de efeito.", "7"))
-    rows.append(_item("Resultados", "Os achados escolhidos têm sustentação?", "atencao" if not_supported else "conforme", f"{opinion['achados_relevantes']} de {opinion['achados_total']} com relevância alta ou moderada; {len(not_supported)} não sustentados.", "7",
-                      risk="Conclusão sem evidência estatística.", action="Retirar ou qualificar os achados não sustentados."))
-    rows.append(_item("Resultados", "Os achados se repetem em metades independentes?", "nao_aplicavel" if not robust else "atencao" if unstable else "conforme", f"{len(robust) - len(unstable)} de {len(robust)} estáveis." if robust else "Sem achados replicáveis por este teste.", "8",
-                      risk="Achado instável pode ser ruído.", action="Tratar como hipótese até confirmar com novos dados."))
-    rows.append(_item("Resultados", "Os resultados resistem aos valores extremos?", "atencao" if sensitive else "conforme", f"Sensíveis: {', '.join(sensitive)}." if sensitive else "Médias variam menos de 5% sem extremos.", "8",
-                      risk="Médias podem ser puxadas por poucos registros.", action="Usar mediana e validar os extremos."))
+        rows.append(_item("risco", "benford", "atencao" if off else "conforme", f"Desvio em: {', '.join(off)}." if off else f"{len(benford)} coluna(s) sem não conformidade.", "5"))
+    rows.append(_item("tratamento", "transformacoes", "conforme", f"{dossier['tratamento']['higienizacao'].get('valores_ajustados', 0)} valores ajustados, registrados por coluna.", "6", com_risco=False))
+    rows.append(_item("privacidade", "pessoais", "conforme" if protected or not dossier["pessoais_sem_mascara"] else "atencao",
+                      f"{len(protected)} coluna(s) protegida(s), {len(dossier['pessoais_sem_mascara'])} possível(is) sem máscara.", "6"))
+    rows.append(_item("metodo", "testes", "conforme", "Testes não paramétricos quando cabível, correção de Benjamini-Hochberg e tamanho de efeito.", "7", com_risco=False))
+    rows.append(_item("resultados", "sustentacao", "atencao" if not_supported else "conforme", f"{opinion['achados_relevantes']} de {opinion['achados_total']} com relevância alta ou moderada; {len(not_supported)} não sustentados.", "7"))
+    rows.append(_item("resultados", "replicacao", "nao_aplicavel" if not robust else "atencao" if unstable else "conforme", f"{len(robust) - len(unstable)} de {len(robust)} estáveis." if robust else "Sem achados replicáveis por este teste.", "8"))
+    rows.append(_item("resultados", "extremos", "atencao" if sensitive else "conforme", f"Sensíveis: {', '.join(sensitive)}." if sensitive else "Médias variam menos de 5% sem extremos.", "8"))
     count = repro["contagem_codigo"]
     # `conta_como`, e nao subscrito nu: aqui o campo sempre existe porque a geracao acabou de
     # escreve-lo, mas e a mesma linha de codigo esperando o mesmo dado, e ela nao pode ser a que
@@ -471,13 +631,18 @@ def build_checklist(dossier: dict) -> list[dict]:
     evidence = f"{count['reproduzido']} de {repro['total']} reproduzidos; {count['divergente']} divergentes; {count['fonte_alterada']} com fonte alterada."
     if diverged:
         evidence += " " + " ".join(f"“{p['titulo']}”: {(p.get('diagnostico') or {}).get('causa', 'divergente').lower()}." for p in diverged)
-    fixes = list(dict.fromkeys((p.get("diagnostico") or {}).get("correcao", "") for p in diverged))
-    rows.append(_item("Reprodução", "Os resultados são reproduzíveis a partir da fonte?", "nao_conforme" if count["divergente"] else "conforme" if count["reproduzido"] == repro["total"] else "atencao",
-                      evidence, "9", True, "Resultado não reproduzível não é evidência válida.", " ".join(f for f in fixes if f) or "Atualizar a análise e investigar a divergência."))
-    rows.append(_item("Governança", "Consultas manuais estão identificadas?", "atencao" if manual else "conforme", f"{len(manual)} painel(éis) criados ou alterados manualmente.", "9", risk="Consulta manual pode introduzir erro ou viés.", action="Revisar a lógica de cada consulta manual."))
-    rows.append(_item("Governança", "A trilha de auditoria está íntegra?", "conforme" if dossier["trilha"]["integra"] else "nao_conforme", f"{dossier['trilha']['eventos_totais']} eventos na cadeia de hash.", "11", True, "Trilha alterada compromete a evidência.", "Não usar os resultados até esclarecer."))
-    rows.append(_item("Teste", "Há amostra para rastreio até o documento de origem?", "conforme" if dossier["amostra"]["disponivel"] else "atencao", dossier["amostra"].get("metodo") or dossier["amostra"].get("motivo"), "10",
-                      risk="Sem rastreio, não se confirma que o dado reflete o evento real.", action="Comparar a amostra com os documentos de origem."))
+    # A RECOMENDACAO DESTE ITEM E COMPOSTA, e e o unico dos vinte e dois que nao tem uma frase so:
+    # ela junta a `correcao` de cada diagnostico de divergencia, e cai numa frase padrao quando nao
+    # ha nenhuma. Entao o irmao dela e uma JUNCAO das especificacoes de correcao -- juntadas por
+    # `lista.espaco`, a chave do separador que `" ".join` era --, e nao uma chave so.
+    conserto = _consertos_dos_divergentes(diverged)
+    rows.append(_item("reproducao", "reproducao", "nao_conforme" if count["divergente"] else "conforme" if count["reproduzido"] == repro["total"] else "atencao",
+                      evidence, "9", True,
+                      recomendacao=mensagens.juncao(conserto, separador="lista.espaco") if conserto
+                      else _m("dossie.checklist.reproducao.recomendacao")))
+    rows.append(_item("governanca", "manuais", "atencao" if manual else "conforme", f"{len(manual)} painel(éis) criados ou alterados manualmente.", "9"))
+    rows.append(_item("governanca", "trilha", "conforme" if dossier["trilha"]["integra"] else "nao_conforme", f"{dossier['trilha']['eventos_totais']} eventos na cadeia de hash.", "11", True))
+    rows.append(_item("teste", "amostra", "conforme" if dossier["amostra"]["disponivel"] else "atencao", dossier["amostra"].get("metodo") or dossier["amostra"].get("motivo"), "10"))
     return rows
 
 
@@ -489,6 +654,15 @@ def audit_points(checklist: list[dict]) -> list[dict]:
         if item["codigo"] not in {"nao_conforme", "atencao"}:
             continue
         codigo = "alta" if item["codigo"] == "nao_conforme" else "media"
+        # O IRMAO ACOMPANHA O PONTO, campo a campo e com os nomes DELE: o ponto chama de `ponto` o
+        # que o item chama de `pergunta`, e renomear so no texto gravado faria `audit_report`
+        # renderizar o ponto pela chave errada -- ou por nenhuma.
+        do_item = item.get(mensagens.CAMPO_DO_IRMAO) or {}
+        irmao = {chave: do_item[origem]
+                 for chave, origem in (("area", "area"), ("ponto", "pergunta"),
+                                       ("risco", "risco"), ("recomendacao", "recomendacao"))
+                 if origem in do_item}
         points.append({"severidade": SEVERIDADE[codigo], "codigo": codigo, "area": item["area"], "ponto": item["pergunta"],
-                       "evidencia": item["evidencia"], "risco": item["risco"], "recomendacao": item["recomendacao"], "secao": item["secao"]})
+                       "evidencia": item["evidencia"], "risco": item["risco"], "recomendacao": item["recomendacao"], "secao": item["secao"],
+                       mensagens.CAMPO_DO_IRMAO: irmao})
     return sorted(points, key=lambda p: ordem.index(p["codigo"]))

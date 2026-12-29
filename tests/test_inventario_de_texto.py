@@ -336,9 +336,18 @@ def test_a_gaveta_de_cada_literal_e_unica_e_a_primeira_que_aceita():
 # `_estatisticas_do_instante`) nao entra nesta conta porque sai e volta. As onze caem todas em
 # `identificador`, e e por isso que so aquela forma se move; `fragmento de SQL` fica parado, porque o
 # SQL mudou de funcao e nao de texto.
+#
+# 16.411 -> 16.478 na E3a (MECANISMO DO DOSSIE), e os SESSENTA E SETE que entraram tem forma: sao as
+# CHAVES DE CATALOGO que os sitios do dossie passaram a citar. Cada chave escrita por inteiro
+# (`"dossie.parecer.criterio"`) e um literal, e cada f-string com prefixo literal
+# (`f"dossie.criterio.{codigo}.{campo}"`) contribui com o pedaco constante dela. As 223 frases em
+# portugues que viraram valor de catalogo NAO saem desta conta por subtracao -- elas saem do fonte do
+# produto e vao para o `pt-BR.json`, que nao e modulo do produto e nunca entrou aqui. A conta liquida
+# e +67, e as 67 caem TODAS em `identificador`: nenhuma regra de gaveta foi alargada, e a forma
+# `identificador` (minuscula, sem acento, com ponto) e a mesma de `98b95a5`.
 # MEDIDO DA ARVORE DE TRABALHO: `src/safe_analytics/*.py` no DISCO, por `rglob`. Ele so se move quando
 # o PRODUTO muda, e quem o cobra e `test_o_tamanho_do_universo_e_exato_dos_dois_lados`.
-LITERAIS_DO_PRODUTO = 16411
+LITERAIS_DO_PRODUTO = 16478
 LITERAIS_DA_TELA = 4129
 
 # MEDIDO DOS BLOBS DE `ANCORA`, por `git show` -- nunca do disco. Ele so se move quando a ANCORA se
@@ -352,14 +361,36 @@ LITERAIS_DA_TELA = 4129
 # da arvore so se move quando o produto muda; os dois juntos nunca se movem pela mesma razao.
 LITERAIS_DO_PRODUTO_NA_ANCORA = 16400
 
+# REMEDIDA NA E3a, e o movimento tem DUAS causas distintas -- a segunda e ACHADO:
+#
+#   1. O QUE A PR MIGROU: 258 literais de prosa do dossie sairam de FORA. 67 deles voltaram como chave
+#      citada no fonte (TECNICA/`identificador`, narrado acima), e as 223 frases viraram valor do
+#      catalogo. 114 literais do PROPRIO dossie passaram a casar como valor de catalogo (CATALOGO
+#      sobe), porque a frase que o sitio ainda escreve ao lado da chave e agora valor dela.
+#
+#   2. A COINCIDENCIA DE VALOR ENTRE SUPERFICIES: `gaveta()` resolve CATALOGO pelo VALOR e ANTES de
+#      FORA pelo arquivo -- a gaveta se chama `catalogo (chave, valor ou coincidencia)` por isso.
+#      Entao 17 literais de OUTRAS superficies, iguais por coincidencia a um valor novo de `dossie.*`,
+#      mudaram de gaveta sem ninguem tocar neles: 14 da tela (`Origem`, `Metodo`, `Integridade`,
+#      `Reproducao`, `Resultados`, `Risco`, `Tratamento`, `Aptidao dos dados`, `Conciliado`,
+#      `Nao avaliado`, o motivo de fonte alterada, e `Significado das colunas confirmado`) e 3 do
+#      relatorio (`Resultados` duas vezes e `Correlacao nao prova causa.`). Mais quatro que sairam de
+#      AUTORAL pela mesma porta (`acima`, `abaixo`).
+#
+#      ISSO E O ACHADO: a interseccao vazia entre superficies -- que e o que autoriza duas PRs a
+#      correrem ao mesmo tempo -- vale para ARQUIVO e NAO para CONTAGEM. Nenhuma PR de superficie
+#      edita o arquivo de produto de outra, mas a que acrescenta valor ao catalogo MOVE o pino da
+#      outra. Os pinos de `pinos_tela.py` e `pinos_relatorio.py` se moveram junto, com a nota em cada
+#      entrada, e a E3a reportou isso em vez de somar os numeros em silencio.
 POR_GAVETA = {
-    inv.CATALOGO: 882,
-    inv.AUTORAL: 307,
+    inv.CATALOGO: 996,
+    inv.AUTORAL: 303,
     inv.DADO: 28,
-    # 14.840 -> 14.851 com as onze chaves de perfil da PR do perfil reusado, narradas acima. Gaveta
+    # 14.840 -> 14.851 com as onze chaves de perfil da PR do perfil reusado, narradas acima;
+    # 14.851 -> 15.083 com as 232 da E3a (as 67 chaves novas mais os pedacos de f-string). Gaveta
     # tecnica so sobe com forma nomeada, e a forma esta logo abaixo.
-    inv.TECNICO: 14851,
-    inv.FORA: 4472,
+    inv.TECNICO: 15083,
+    inv.FORA: 4197,
 }
 
 # A GAVETA TECNICA, FORMA POR FORMA -- e este e o numero que responde ao risco declarado no plano.
@@ -373,7 +404,10 @@ POR_FORMA_TECNICA = {
     # 11.022 -> 11.033: as onze chaves de perfil que `profiler.reaplicar_instante` acessa (PR do
     # perfil reusado). Nenhuma regra desta gaveta foi alargada -- o que entrou foi CODIGO novo que usa
     # a forma que ja existia, e e por isso que so este numero se move.
-    "identificador": 11033,
+    # 11.033 -> 11.265 na E3a: as chaves de catalogo que os sitios do dossie citam. Mesma regra, mesmo
+    # motivo -- codigo novo usando a forma que ja existia. NENHUMA regra desta gaveta foi alargada
+    # nesta PR, e e por isso que so este numero se move dentro dela.
+    "identificador": 11265,
     "fragmento de SQL": 1943,
     "atributo tecnico da tela": 1242,
     "caixa alta": 200,
@@ -387,10 +421,13 @@ POR_FORMA_TECNICA = {
     "nome de arquivo ou caminho": 4,
 }
 
+# REMEDIDA NA E3a. `dossie` cai de 711 para 453 -- e a ENTREGA desta PR --, e `tela` e `relatorio`
+# caem 14 e 3 pela coincidencia de valor explicada em POR_GAVETA, sem ninguem ter tocado neles. As
+# outras tres nao se movem.
 PROSA_POR_SUPERFICIE = {
-    "tela": 2182,
-    "relatorio": 1311,
-    "dossie": 711,
+    "tela": 2168,
+    "relatorio": 1308,
+    "dossie": 453,
     "painel": 177,
     "graficos": 70,
     "rotulo": 6,

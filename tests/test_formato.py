@@ -215,7 +215,13 @@ def test_a_tabela_de_casas_por_sitio_e_exata_nos_dois_sentidos():
     # quem escreve o numero e `mensagens._render_numero`, na leitura, com o idioma da analise. E a
     # MESMA migracao de camada que `negocio._num`/`_pct` fizeram na PR #18, e com o mesmo efeito no
     # inventario: a forma sai daqui e a escrita passa a acontecer num sitio que ja esta no inventario.
-    assert len(FORMAS_DECLARADAS) == 41, (
+    # 41 -> 34 na E3a (mecanismo do dossie): as sete formas de `evidence.py` sairam desta tabela
+    # porque o modulo deixou de chamar `formato`. Elas nao sumiram do produto -- viraram
+    # ESPECIFICACAO, que e a outra familia e tem inventario proprio em `tests/test_formato_unico.py`.
+    # E a MESMA migracao de camada de `negocio._num`/`_pct` (PR #18) e de `nivel._comma` (PR A2), com o
+    # mesmo efeito aqui: a forma sai desta tabela e a escrita passa a acontecer em
+    # `mensagens._render_numero`, que ja esta no inventario.
+    assert len(FORMAS_DECLARADAS) == 34, (
         f"{len(FORMAS_DECLARADAS)} formas; o corpo da PR e o relatorio citam este numero"
     )
 
@@ -270,7 +276,12 @@ PADRAO_VIVO = {
     # `_num_texto`. O que sobra e o aviso de papel, que e do relatorio completo e esta fora do recorte
     # deste passo.
     ("negocio.py", "_num_texto"): 1,
-    ("evidence.py", "_br"): 9,
+    # `_br` virou `_num` na E3a, e a contagem NAO se mexeu: eram nove chamadas de um argumento so e
+    # sao nove. A diferenca e de CAMADA e nao de numero -- `_br` devolvia a string ja formatada e
+    # `_num` devolve ESPECIFICACAO, que `mensagens._render_numero` escreve na leitura, no idioma da
+    # analise. O padrao de duas casas continua vivo, e e por isso que a linha continua nesta tabela:
+    # quem escrever uma chamada nova sem `casas` continua ganhando duas, e isso continua medido.
+    ("evidence.py", "_num"): 9,
     ("audit_report.py", "num"): 75,
 }
 PADRAO_MORTO = {

@@ -356,8 +356,22 @@ def _pontos(service, analise_id: str, destino: Path) -> tuple[Ponto, ...]:
 # menos, uma em cada um dos dois pontos. O apontamento que se media aqui so existia porque o relogio
 # vazava; o zero de agora e o valor certo. Veja `tests/test_relogio_do_produto.py`, que prende a
 # propriedade, e o corpo da PR, que registra o motivo.
+# OS PONTOS 5 E 6 (o dossie em PDF e em Word) SOBEM NA E3a, de 227 para 372 e 363, e a subida e a
+# MESMA mudanca de camada de sempre -- a terceira vez que esta tabela a registra. O dossie passou a
+# gravar o par `{chave, args}` ao lado de cada texto, e `audit_report` passou a renderizar DO IRMAO:
+# cada criterio, cada item do checklist, cada achado, cada dimensao de aptidao, cada motivo de parecer
+# e cada evento da trilha agora chamam `mensagens.render` COM o idioma da analise, e cada numero dentro
+# dessas frases chama `formato` na LEITURA em vez de ter sido escrito na gravacao.
+#
+# OS DOIS NAO SOBEM IGUAL (372 contra 363), e isso e esperado e nao ruido: o PDF imprime a tabela da
+# trilha e a de reproducao com quebra de pagina, e o DOCX monta o rodape por uma porta diferente -- os
+# dois ja diferiam antes (283 contra 302 nos pontos do resumo) pelo mesmo tipo de razao. O que o caso
+# afirma e que o idioma CHEGA a todos, e os dois chegam.
+#
+# E OS OUTROS NOVE NAO SE MEXEM, que e o que mostra que a subida nao e do instrumento: a E3a nao toca
+# conclusao de negocio, nem painel, nem ficha -- ela toca o dossie, e so os pontos do dossie sobem.
 CHAMADAS_POR_PONTO = {
-    "1": 644, "2": 644, "3": 283, "4": 302, "5": 227, "6": 227, "7": 3, "8": 126, "9": 129,
+    "1": 644, "2": 644, "3": 283, "4": 302, "5": 372, "6": 363, "7": 3, "8": 126, "9": 129,
     "10": 0, "11": 127,
 }
 

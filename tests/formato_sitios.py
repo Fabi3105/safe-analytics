@@ -254,20 +254,14 @@ FORMAS_DECLARADAS = {
      '_to_csv', 'dialeto_csv', '-', '-', '-'): 1,
     ('src/safe_analytics/cleaning.py',
      'export_clean', 'dialeto_csv', '-', '-', '-'): 1,
-    ('src/safe_analytics/evidence.py',
-     '-', 'inteiro', '-', '-', '-'): 2,
-    ('src/safe_analytics/evidence.py',
-     '_br', 'numero', 'digits=2', 'sim', '-'): 1,
-    ('src/safe_analytics/evidence.py',
-     '_relevance_of_analysis', 'inteiro', '-', '-', '-'): 1,
-    ('src/safe_analytics/evidence.py',
-     '_relevance_of_analysis', 'numero', '1', 'nao', '-'): 1,
-    ('src/safe_analytics/evidence.py',
-     '_relevance_of_analysis', 'percentual', '1', 'nao', '-'): 1,
-    ('src/safe_analytics/evidence.py',
-     '_result', 'inteiro', '-', '-', '-'): 2,
-    ('src/safe_analytics/evidence.py',
-     'fitness', 'percentual', '1', 'nao', '-'): 2,
+    # `evidence.py` SAIU desta tabela na E3a (mecanismo do dossie), e a ausencia e o fato: os sete
+    # sitios que estavam aqui -- dois `inteiro` de `_result`, dois de `_relevance_of_analysis` (um
+    # `inteiro` e um `numero`), um `percentual` do criterio de cobertura, dois `percentual` de
+    # `fitness` e o `_br` do modulo -- escreviam o numero DENTRO da frase gravada no dossie. Todos
+    # viraram ESPECIFICACAO (`mensagens.numero`/`mensagens.percentual`), que e outra familia e tem
+    # inventario proprio em `tests/test_formato_unico.py`. `_br` saiu junto: ele ficou sem uma
+    # chamada, e forma sem consumidor e porta de tras -- ela escreve numero com a convencao de quem
+    # chama, que e exatamente o que a especificacao existe para impedir.
     ('src/safe_analytics/exportacao.py',
      '_readme', 'data_hora', '-', '-', '-'): 1,
     ('src/safe_analytics/exportacao.py',

@@ -33,6 +33,7 @@ import pytest
 from safe_analytics import formato
 from safe_analytics.analysis import MAX_ROWS
 from safe_analytics.evidence import DIVERGENCE_CAUSES
+from safe_analytics.mensagens import CAMPO_DO_IRMAO
 from safe_analytics.ficha import multiplicity_note
 
 # ------------------------------------------------------------------------------------------------
@@ -109,7 +110,16 @@ def test_as_tres_causas_estao_todas_afirmadas():
         f"afirmadas {sorted(CAUSAS)}"
     )
     for chave, campos in DIVERGENCE_CAUSES.items():
-        assert set(campos) == set(CAUSAS[chave]), f"{chave}: os campos mudaram"
+        # O IRMAO `{chave, args}` ENTROU NA E3a, ao lado do texto e nao no lugar dele. A comparacao
+        # de campos passa a ser em duas partes, e a segunda e mais forte do que a de antes: os campos
+        # de TEXTO sao os mesmos de sempre, e o irmao tem de cobrir EXATAMENTE esses campos -- irmao
+        # que cobrisse de menos deixaria um campo sem idioma, e de mais seria chave sem consumidor.
+        texto = {nome: valor for nome, valor in campos.items() if nome != CAMPO_DO_IRMAO}
+        assert set(texto) == set(CAUSAS[chave]), f"{chave}: os campos de texto mudaram"
+        assert CAMPO_DO_IRMAO in campos, f"{chave}: perdeu o irmao {{chave, args}}"
+        assert set(campos[CAMPO_DO_IRMAO]) == set(CAUSAS[chave]), (
+            f"{chave}: o irmao cobre {sorted(campos[CAMPO_DO_IRMAO])} e os campos de texto sao "
+            f"{sorted(CAUSAS[chave])}")
 
 
 def test_a_frase_do_corte_tem_a_virgula_da_oracao_e_o_numero_agrupado():

@@ -51,8 +51,23 @@ NOME_PUBLICO = "o relatório completo"
 ORDEM_PUBLICA = 1
 
 ARQUIVOS: dict[str, Pendencia] = {
+    # ESTE NUMERO CAIU POR CAUSA DE UMA PR DE OUTRA SUPERFICIE, e a causa e estrutural: a gaveta
+    # CATALOGO de `inventario_de_texto.gaveta` aceita COINCIDENCIA COM UM VALOR do catalogo, e ela
+    # e resolvida ANTES de FORA pelo arquivo. Entao toda chave nova de valor curto reclassifica,
+    # sozinha, literais escritos a mao que vivem em outras superficies.
+    #
+    # A INTERSECCAO VAZIA ENTRE SUPERFICIES VALE PARA ARQUIVO E NAO PARA CONTAGEM: nenhuma PR de
+    # superficie edita o arquivo de produto de outra, mas a que acrescenta valor ao catalogo move o
+    # pino da outra. O conserto e uma PR propria de instrumento (a gaveta passa a dizer se o
+    # literal e gemeo congelado ou homonimo, e homonimo continua contando como divida); ate la, o
+    # numero cai e a medida fica escrita aqui.
+    #
+    # MEDIDO NA E3a, por sitio: 581 -> 580, UMA ocorrencia -- a ressalva `Correlação não prova causa.`
+    # de `_relation`, que e a MESMA frase que o dossie escreve e que virou
+    # `dossie.metodo.correlacao.causa`. ELA CONTINUA ESCRITA A MAO: conferido no sitio, e um literal
+    # dentro da lista de cuidados e nao uma chamada de mensagem.
     "perguntas.py": Pendencia(
-        581, "os dezenove INTENTS do aprofundamento: a pergunta reescrita, a resposta, os detalhes, a "
+        580, "os dezenove INTENTS do aprofundamento: a pergunta reescrita, a resposta, os detalhes, a "
              "leitura da evidencia e os cuidados. E o maior sitio de texto do produto, e " + GRAVADO,
         SAIDA),
     "ciencia.py": Pendencia(
@@ -65,8 +80,13 @@ ARQUIVOS: dict[str, Pendencia] = {
              "acento, justamente para nao engolir estes rotulos. " + GRAVADO, SAIDA),
     "insights.py": Pendencia(
         97, "os sete KINDS de insight, com titulo e por_que. " + GRAVADO, SAIDA),
+    # MEDIDO NA E3a, por sitio: 86 -> 84, DUAS ocorrencias -- o titulo da secao `Resultados` do
+    # relatorio completo, escrito uma vez em `build_pdf` e uma em `build_docx`, que virou tambem o
+    # valor de `dossie.checklist.area.resultados`. AS DUAS CONTINUAM ESCRITAS A MAO: conferido nos dois
+    # sitios, sao titulos de secao passados ao montador de documento e nao chamadas de mensagem. Veja a
+    # nota de causa em `perguntas.py`, logo acima.
     "report.py": Pendencia(
-        86, "o que sobra de `report.py` depois do recorte do passo 6: os titulos de secao do relatorio "
+        84, "o que sobra de `report.py` depois do recorte do passo 6: os titulos de secao do relatorio "
             "completo, o anexo de verificacao, a tabela de qualidade por coluna e O TEXTO DESENHADO "
             "DENTRO DO PNG pelos oito sitios de grafico. ESTE ULTIMO E A UNICA JUNCAO CONHECIDA ENTRE "
             "DUAS SUPERFICIES deste inventario, e ela esta aqui declarada em vez de escondida: o "

@@ -19,12 +19,58 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from . import formato
-from .brand import BLUE, CYAN, NAVY, SIGNATURE, mark_png
+from . import mensagens
+from .brand import BLUE, CYAN, NAME, NAVY, mark_png
 from .identidade import CAMPO_DE_DIVERGENCIA, conta_como, frase_de_contagem, frase_de_divergencia, para_documento
 from .databases import ROTULO_DE_POSTURA
 from .rotulos_auditoria import DECISAO
 
 ACTIONS = {"mascarar": "Mascarada", "pseudonimizar": "Pseudonimizada", "remover": "Removida"}
+
+
+# ------------------------------------------------------------------------------------------------
+# A PORTA DE TRAS DO TEXTO GRAVADO, e ela e obrigatoria.
+#
+# O dossie GRAVA o texto de cada criterio, item de checklist, achado, dimensao de aptidao, causa de
+# divergencia e evento de trilha. Desde esta PR ele grava tambem o par `{chave, args}` ao lado, sob
+# `mensagens`. Quem imprime renderiza DO IRMAO, no idioma da analise -- e cai no texto gravado quando
+# nao ha irmao, que e o caso de todo dossie emitido antes desta versao.
+#
+# RENDERIZAR SO DO IRMAO FECHARIA A PORTA: o dossie e SELADO (`hash_do_dossie` cobre os bytes
+# gravados), entao um dossie antigo nao pode ser reescrito para ganhar o irmao sem quebrar o selo da
+# revisao que o auditor ja assinou. Gerar dossie novo e ato do auditor, nunca efeito de upgrade --
+# e ate que ele o faca, o documento tem de continuar saindo com o portugues que esta no cofre.
+#
+# E O QUE NAO PASSA POR AQUI: campo de ENUM. Ele continua saindo por `identidade.para_documento`, que
+# resolve pelo CODIGO e imprime o aviso quando o valor gravado nao e reconhecido. Rotear enum pelo
+# irmao desfaria o passo 4 -- o irmao e texto, e o codigo e identidade.
+# ------------------------------------------------------------------------------------------------
+def _texto(item, campo: str, idioma: str):
+    """O texto de um campo gravado: do irmao quando ele existe, do cofre quando nao existe."""
+    if not isinstance(item, dict):
+        return item
+    spec = (item.get(mensagens.CAMPO_DO_IRMAO) or {}).get(campo)
+    return item.get(campo) if spec is None else mensagens.render(spec, idioma)
+
+
+def _textos(item, campo: str, idioma: str) -> list:
+    """O mesmo, para campo gravado de LISTA (`ressalvas` de um achado, `motivos` de um parecer)."""
+    if not isinstance(item, dict):
+        return []
+    specs = (item.get(mensagens.CAMPO_DO_IRMAO) or {}).get(campo)
+    if specs is None:
+        return item.get(campo) or []
+    return [mensagens.render(spec, idioma) for spec in specs]
+
+
+def assinatura(idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """A assinatura do rodape, pela chave `marca.assinatura` -- a mesma que o relatorio ja usa.
+
+    Ate `d5180c8` o dossie imprimia a constante `brand.SIGNATURE`, congelada em portugues, enquanto o
+    relatorio ja resolvia a mesma frase pela chave desde a PR D. Dois rodapes para a mesma assinatura
+    e como o PDF do relatorio e o do dossie passam a discordar no passo em que um deles for traduzido.
+    """
+    return mensagens.t("marca.assinatura", idioma, dado_produto=NAME)
 
 
 def num(value, digits: int = 2) -> str:
@@ -84,7 +130,7 @@ def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
     # que a tela. Valor gravado que nenhuma tabela reconhece e impresso COM o aviso, e nao limpo,
     # como se tivesse sido entendido.
     out.append(("verdict", para_documento(opinion, "situacao", idioma)))
-    out.append(("bullets", opinion["motivos"]))
+    out.append(("bullets", _textos(opinion, "motivos", idioma)))
     out.append(("table", [["Indicador", "Resultado"],
                           ["Aptidão dos dados", f"{num(opinion['aptidao'], 1)} de 100 ({para_documento(fit, 'faixa', idioma)})"],
                           ["Achados com relevância alta ou moderada", f"{opinion['achados_relevantes']} de {opinion['achados_total']}"],
@@ -114,27 +160,35 @@ def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
     points = dossier.get("pontos", [])
     out.append(("h2", "Pontos de auditoria"))
     if points:
-        out.append(("table", [["Sev.", "Ponto", "Evidência", "Risco", "Recomendação"]] + [[para_documento(p, "severidade", idioma), p["ponto"], p["evidencia"], p["risco"], p["recomendacao"]] for p in points], [1.2, 3.8, 4.4, 3.8, 3.8]))
+        out.append(("table", [["Sev.", "Ponto", "Evidência", "Risco", "Recomendação"]]
+                           + [[para_documento(p, "severidade", idioma), _texto(p, "ponto", idioma), p["evidencia"],
+                               _texto(p, "risco", idioma), _texto(p, "recomendacao", idioma)] for p in points], [1.2, 3.8, 4.4, 3.8, 3.8]))
     else:
         out.append(("p", "Nenhum ponto em aberto."))
 
     out.append(("h1", "2. Checklist do auditor"))
-    out.append(("table", [["Área", "Pergunta", "Situação", "Evidência", "Seção"]] + [[c["area"], c["pergunta"], para_documento(c, "checklist", idioma), c["evidencia"], c["secao"]] for c in dossier.get("checklist", [])], [2, 5.2, 2, 6.6, 1.2]))
+    out.append(("table", [["Área", "Pergunta", "Situação", "Evidência", "Seção"]]
+                       + [[_texto(c, "area", idioma), _texto(c, "pergunta", idioma), para_documento(c, "checklist", idioma),
+                           c["evidencia"], c["secao"]] for c in dossier.get("checklist", [])], [2, 5.2, 2, 6.6, 1.2]))
 
     out.append(("h1", "3. Escopo e relevância da análise"))
     period = scope.get("periodo")
     out.append(("p", f"A análise cobre {num(scope['linhas'])} registros e {scope['colunas']} colunas" +
                 (f", de {period['inicio']} a {period['fim']} ({period['meses']} meses, pela coluna {period['coluna']})." if period else ", sem coluna de data para definir o período.")))
-    out.append(("table", [["Critério", "Resultado", "Avaliação", "Por que importa"]] + [[c["criterio"], c["resultado"], para_documento(c, "avaliacao", idioma), c["porque"]] for c in dossier["criterios_analise"]], [3.6, 4.2, 2.2, 7]))
+    out.append(("table", [["Critério", "Resultado", "Avaliação", "Por que importa"]]
+                       + [[_texto(c, "criterio", idioma), _texto(c, "resultado", idioma), para_documento(c, "avaliacao", idioma),
+                           _texto(c, "porque", idioma)] for c in dossier["criterios_analise"]], [3.6, 4.2, 2.2, 7]))
 
     out.append(("h1", "4. Linhagem e conciliação"))
     out.append(("h2", "Inventário das fontes"))
     inventory = [[s["fonte"], f["arquivo"], num(f["bytes"]), f["modificado_em"].replace("T", " "), (f["sha256"] or "não calculado")[:20] + "…"] for s in dossier["linhagem"] for f in s["arquivos"]]
+    # O `tipo` da fonte (`Arquivos`, `Banco <tipo>`) nao entra no inventario acima -- ele sai na
+    # linha de codigo da consulta, logo abaixo -- e por isso ele nao e lido aqui.
     if inventory:
         out.append(("table", [["Fonte", "Arquivo", "Bytes", "Modificado (UTC)", "SHA-256"]] + inventory[:60], [2.4, 5, 2, 3.2, 4.4]))
     for s in dossier["linhagem"]:
         if s.get("consulta"):
-            out.append(("code", f"{s['tipo']}: {s['fonte']}", s["consulta"]))
+            out.append(("code", f"{_texto(s, 'tipo', idioma)}: {s['fonte']}", _texto(s, "consulta", idioma)))
         # O canal ate o banco entra no dossie em TODA conexao, verificada ou nao: a testemunha e a
         # particao, nao o sinalizador do caso ruim. Fonte de arquivo nao tem canal e nao imprime linha.
         canal = s.get("canal")
@@ -152,10 +206,13 @@ def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
                      + (f" Linhas malformadas do arquivo, fora da leitura: {num(rec['linhas_defeituosas'])}." if rec.get("linhas_defeituosas") else "")))
     if rec["materialidade"] is not None:
         out.append(("p", f"Materialidade de referência: {num(rec['materialidade'])}, equivalente a {num(rec['materialidade_pct'] * 100, 1)}% do total de {rec['base_materialidade']}. O auditor deve substituí-la pelo critério do trabalho."))
-    out.append(("table", [["Coluna", "Preench. origem", "Tratados", "Preench. final", "Soma origem", "Soma final", "Diferença", "Situação"]] + [[r["coluna"], num(r["origem_preenchidos"]), num(r["anulados"]), num(r["final_preenchidos"]), num(r["soma_origem"]), num(r["soma_final"]), num(r["diferenca"]), r["status"]] for r in rec["colunas"]], [3.6, 1.7, 1.3, 1.7, 2.5, 2.5, 1.6, 2.1]))
+    out.append(("table", [["Coluna", "Preench. origem", "Tratados", "Preench. final", "Soma origem", "Soma final", "Diferença", "Situação"]]
+                       + [[r["coluna"], num(r["origem_preenchidos"]), num(r["anulados"]), num(r["final_preenchidos"]), num(r["soma_origem"]), num(r["soma_final"]), num(r["diferenca"]),
+                           _texto(r, "status", idioma)] for r in rec["colunas"]], [3.6, 1.7, 1.3, 1.7, 2.5, 2.5, 1.6, 2.1]))
 
     out.append(("h1", "5. Aptidão e integridade dos dados"))
-    out.append(("table", [["Dimensão", "Nota", "Leitura"]] + [[d["nome"], num(d["nota"], 1), d["leitura"]] for d in fit["dimensoes"]], [4.2, 1.8, 11]))
+    out.append(("table", [["Dimensão", "Nota", "Leitura"]]
+                       + [[_texto(d, "nome", idioma), num(d["nota"], 1), _texto(d, "leitura", idioma)] for d in fit["dimensoes"]], [4.2, 1.8, 11]))
     integ = dossier["integridade"]
     if integ["chaves"]:
         out.append(("h2", "Chaves"))
@@ -228,10 +285,12 @@ def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
     out.append(("table", [["Achado", "Foco", "Valor-p aj.", "Efeito", "Relevância"]] + [[f["titulo"], "Sim" if f["escolhido"] else "Não", p_value(f["p_ajustado"]), f"{f['efeito']['banda']} ({num(f['efeito']['valor'], 3)})", para_documento(f, "relevancia", idioma)] for f in findings], [7.4, 1.2, 2.2, 3.6, 2.6]))
     for index, item in enumerate(findings, start=1):
         out.append(("finding", f"7.{index} {item['titulo']}", [
-            ["Achado", item["achado"]], ["Relevância", f"{para_documento(item, 'relevancia', idioma)} · {item['sustentacao']}"], ["Hipótese", item["hipotese"]], ["Método", item["metodo"]],
+            ["Achado", item["achado"]], ["Relevância", f"{para_documento(item, 'relevancia', idioma)} · {item['sustentacao']}"],
+            ["Hipótese", _texto(item, "hipotese", idioma)], ["Método", _texto(item, "metodo", idioma)],
             ["Observações", f"{num(item['n'])}" + (f" de {num(item['n_total'])}" if item["n_total"] > item["n"] else "")], ["Estatística", _statistic(item)],
             ["Valor-p", f"{p_value(item['p'])} (ajustado: {p_value(item['p_ajustado'])})"], ["Tamanho de efeito", f"{item['efeito']['nome']}: {num(item['efeito']['valor'], 3)} ({item['efeito']['banda']})"],
-            ["Intervalo de 95%", _interval(item)], ["Leitura", item["leitura"]], ["Ressalvas", " ".join(item["ressalvas"])],
+            ["Intervalo de 95%", _interval(item)], ["Leitura", _texto(item, "leitura", idioma)],
+            ["Ressalvas", " ".join(_textos(item, "ressalvas", idioma))],
         ]))
 
     out.append(("h1", "8. Base estatística e robustez"))
@@ -267,8 +326,8 @@ def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
     for r in reproduction["paineis"]:
         g = r.get("diagnostico")
         if conta_como(r, "reproducao", "divergente") and g:
-            out.append(("p", f"{r['titulo']}: {g['causa'].lower()}. {g['explicacao']} Linhas guardadas: {num(g['linhas_guardadas'])}; "
-                             f"linhas agora: {num(g['linhas_agora'])}; linhas diferentes: {num(g['linhas_diferentes'])}. Como corrigir: {g['correcao']}"))
+            out.append(("p", f"{r['titulo']}: {_texto(g, 'causa', idioma).lower()}. {_texto(g, 'explicacao', idioma)} Linhas guardadas: {num(g['linhas_guardadas'])}; "
+                             f"linhas agora: {num(g['linhas_agora'])}; linhas diferentes: {num(g['linhas_diferentes'])}. Como corrigir: {_texto(g, 'correcao', idioma)}"))
     out.append(("h2", "Consultas para reprodução"))
     for row in reproduction["paineis"]:
         out.append(("code", row["titulo"], row["sql"]))
@@ -287,7 +346,9 @@ def blocks(dossier: dict, idioma: str = formato.IDIOMA_PADRAO) -> list[tuple]:
     out.append(("bullets", dossier["ressalvas"] or ["Nenhuma ressalva adicional."]))
     trail = dossier["trilha"]
     out.append(("p", f"Trilha {'íntegra' if trail['integra'] else 'ALTERADA'}, com {num(trail['eventos_totais'])} eventos no cofre. Os eventos desta análise estão abaixo."))
-    out.append(("table", [["Quando (UTC)", "Evento", "Detalhe", "Hash"]] + [[e["quando"][:19].replace("T", " "), e["evento"], e["detalhe"], e["hash"][:12] + "…"] for e in trail["eventos"][-60:]], [3.4, 4.2, 6.8, 2.6]))
+    out.append(("table", [["Quando (UTC)", "Evento", "Detalhe", "Hash"]]
+                       + [[e["quando"][:19].replace("T", " "), _texto(e, "evento", idioma), _texto(e, "detalhe", idioma),
+                           e["hash"][:12] + "…"] for e in trail["eventos"][-60:]], [3.4, 4.2, 6.8, 2.6]))
 
     out.append(("h1", "12. Revisão do auditor"))
     review = dossier.get("revisao")
@@ -362,7 +423,7 @@ def build_audit_pdf(dossier: dict, output: Path, logo: str | None, footer: str,
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.HexColor("#52514e"))
         canvas.drawImage(ImageReader(io.BytesIO(mark_png(128))), 2 * cm, 0.95 * cm, width=0.45 * cm, height=0.45 * cm, mask="auto")
-        canvas.drawString(2.6 * cm, 1.1 * cm, SIGNATURE)
+        canvas.drawString(2.6 * cm, 1.1 * cm, assinatura(idioma))
         canvas.drawCentredString(A4[0] / 2, 1.1 * cm, footer or "Documento confidencial")
         canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, f"Página {document.page}")
         canvas.restoreState()
@@ -468,7 +529,7 @@ def build_audit_docx(dossier: dict, output: Path, logo: str | None, footer: str,
             code.font.name, code.font.size = "Consolas", Pt(7.5)
     paragraph = section.footer.paragraphs[0]
     paragraph.add_run().add_picture(io.BytesIO(mark_png(128)), height=Cm(0.45))
-    text = paragraph.add_run(f"  {SIGNATURE}  ·  {footer or 'Documento confidencial'}")
+    text = paragraph.add_run(f"  {assinatura(idioma)}  ·  {footer or 'Documento confidencial'}")
     text.font.size = Pt(8)
     document.core_properties.title = f"Dossiê de Auditoria: {identity['analise']}"
     document.core_properties.author = identity["analista"]

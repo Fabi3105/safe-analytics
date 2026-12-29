@@ -61,7 +61,7 @@ from .rotulos_auditoria import DECISAO
 from .termos import clean_terms
 from .privacy import ACTIONS, apply_privacy, detect_personal, personal_columns
 from .profiler import profile_source, reaplicar_instante
-from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white
+from .report import DEFAULT_THEME, build_docx, build_pdf, palette_from_image, readable_on_white, texto_do_tema
 from .sqlguard import validate_select
 from .vault import Vault, WrongPassword
 
@@ -1494,7 +1494,12 @@ class Service:
         try:
             draft = work / f"dossie.{formato}"
             logo = (doc.get("identificacao") or {}).get("logo")
-            (build_audit_pdf if formato == "pdf" else build_audit_docx)(dossier, draft, logo, self.theme().get("rodape") or "", mensagens.idioma_da_analise(doc))
+            # O RODAPE PASSA PELO TEMA, e nao cru: `texto_do_tema` resolve o padrao pelo idioma da
+            # analise e deixa o editado pelo dono sair byte a byte. Ate `d5180c8` esta linha lia
+            # `theme["rodape"]` direto, entao o rodape do dossie de uma analise traduzida sairia em
+            # portugues enquanto o do relatorio da mesma analise ja sai no idioma dela.
+            idioma = mensagens.idioma_da_analise(doc)
+            (build_audit_pdf if formato == "pdf" else build_audit_docx)(dossier, draft, logo, texto_do_tema(self.theme(), "rodape", idioma), idioma)
             digest = deliver(draft, target, sobrescrever)
         finally:
             shutil.rmtree(work, ignore_errors=True)

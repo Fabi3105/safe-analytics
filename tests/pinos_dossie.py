@@ -2,9 +2,9 @@
 
 SEIS CRITERIOS, E NAO SETE. A primeira versao deste arquivo dizia "os sete criterios" na pendencia de
 `evidence.py`, e o plano do pos-passo 7 repetia o numero. Medido por `ast` sobre as chamadas de
-`_criterion` dentro de `_relevance_of_analysis`, nesta arvore: sao SEIS sitios. Quem conta sete
-provavelmente esta contando as DUAS formas do resultado de abrangencia temporal (a contagem de meses e
-`Sem coluna de data`) como dois criterios. A medida entra com o commit que migra o texto, em
+`_criterion` dentro de `_relevance_of_analysis`, em `d5180c8` e na arvore de hoje: sao SEIS sitios.
+Quem conta sete provavelmente esta contando as DUAS formas do resultado de abrangencia temporal (a
+contagem de meses e `Sem coluna de data`) como dois criterios. A medida esta em
 `tests/test_frases_do_dossie.py::test_o_alcance_dos_sitios_e_derivado_e_total`, que deriva o numero do
 fonte e reprova se ele mudar.
 
@@ -45,26 +45,45 @@ SELO = ("o selo pesa aqui: `hash_do_dossie` cobre os bytes gravados antes de `_n
 NOME_PUBLICO = "o dossiê de auditoria"
 ORDEM_PUBLICA = 2
 
+# O QUE A E3a (mecanismo, portugues identico) DERRUBOU, por arquivo, e o que ela DEIXOU.
+#
+# A E3a migrou o texto que o dossie GRAVA: `_criterion`, `_parecer`, `_result`, `fitness`, `lineage`,
+# `reconcile`, a causa de divergencia, os vinte e dois `_item` e o texto da trilha. Cada campo passou
+# a ter o irmao `{chave, args}` ao lado, com o portugues gravado byte a byte. 224 chaves `dossie.*`.
+#
+# O QUE SOBROU, declarado por arquivo abaixo. O recorte da E3a e o texto GRAVADO: o que `audit_report`
+# escreve na hora de imprimir (titulo de secao, cabecalho de tabela, vocabulario de celula) nao e
+# gravado em lugar nenhum e nao tem onde pendurar irmao -- ele sai na E3b, junto com o ingles.
+RESIDUO = ("o que SOBROU depois da E3a (mecanismo): ela migrou o texto GRAVADO, e isto aqui nao e "
+           "gravado. " + SELO)
+
 ARQUIVOS: dict[str, Pendencia] = {
     "audit_report.py": Pendencia(
-        300, "o documento do dossie: os titulos das nove secoes, as linhas de conciliacao, de "
-             "linhagem e de integridade, e o vocabulario de celula das tabelas. " + SELO, SAIDA),
+        295, "o documento do dossie: os titulos das nove secoes, os cabecalhos de tabela e o "
+             "vocabulario de celula. Caiu de 300 para 295 porque a E3a trocou `brand.SIGNATURE` pela "
+             "chave `marca.assinatura` no rodape e passou o rodape do tema por `report.texto_do_tema` "
+             "-- o resto deste modulo imprime, e nao grava. " + RESIDUO, SAIDA),
     "evidence.py": Pendencia(
-        184, "os sete criterios (`criterio`, `porque`, com o `codigo` ao lado) e o resultado textual "
-             "de cada teste (`metodo`, `hipotese`, `leitura`, `ressalvas`), mais os motivos do "
-             "parecer. Os ENUMS ja saem por codigo desde o passo 4 e nao estao nestes 184. " + SELO,
-        SAIDA),
+        63, "o que a E3a NAO nomeia, medido: `BAND_NAMES` (a banda do tamanho de efeito), a "
+            "`sustentacao` de `_classify`, o `nome` de cada efeito, a `unidade` de cada intervalo e as "
+            "quinze entradas do glossario (`CRITERIA_TEXT`). Caiu de 184 para 63: os seis criterios, "
+            "os nove resultados textuais, as cinco dimensoes de aptidao, os motivos do parecer e as "
+            "tres causas de divergencia sairam por chave. " + RESIDUO, SAIDA),
     "audit_checks.py": Pendencia(
-        168, "os vinte e dois itens do checklist (`pergunta`, `evidencia`, `risco`, `recomendacao`, "
-             "com o `codigo` ao lado). A `evidencia` de parte deles e montada A PARTIR DO DADO e, "
-             "quando for, cai na gaveta DADO do plano -- dado nao se traduz --, e a separacao entre "
-             "as duas e trabalho da E3, nao desta PR: aqui as duas estao juntas na contagem, que e o "
-             "lado conservador (prosa a mais, nunca prosa a menos). " + SELO, SAIDA),
-    "audit.py": Pendencia(
-        41, "o texto da trilha de eventos: o que o analista fez, em ordem, com data. Ele e gravado "
-            "evento a evento no cofre. " + SELO, SAIDA),
+        77, "o que a E3a NAO nomeia, medido: a leitura de cada procedimento (Benford, vazios, chaves, "
+            "robustez, sensibilidade, amostra, alteracoes manuais) e a EVIDENCIA de cada item do "
+            "checklist. A evidencia esta na gaveta DADO por decisao do dono (17/12) e por isso ela "
+            "NAO sai por chave: ela e montada a partir da base. Caiu de 168 para 77 com a `pergunta`, "
+            "o `risco`, a `recomendacao` e a `area` dos vinte e dois itens, mais a linhagem e as "
+            "quatro situacoes da conciliacao. " + RESIDUO, SAIDA),
     "identidade.py": Pendencia(
         18, "os avisos de identidade que o dossie imprime ao lado de um valor (`valor gravado nao "
             "reconhecido`, `texto cortado`, `valor de tipo `). O RESTO de `identidade.py` ja esta no "
             "catalogo desde o passo 6 -- estes 18 sao o que sobrou, e sao do dossie. " + SELO, SAIDA),
 }
+
+# `audit.py` SAIU desta tabela, e a ausencia e o fato: a E3a migrou os trinta e um nomes de evento, os
+# cinco destinos e os sete pedacos de detalhe para `dossie.trilha.*`, e o modulo ficou com ZERO prosa.
+# Pino de tamanho zero nao e permitido (`test_toda_pendencia_tem_motivo_e_condicao_de_saida_escritos`
+# cobra `prosa > 0`) e pino para arquivo sem prosa reprova por conta propria -- a divida acabou, e o
+# jeito de dizer isso e a entrada nao existir.

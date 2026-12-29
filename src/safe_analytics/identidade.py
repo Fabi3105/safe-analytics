@@ -283,6 +283,67 @@ def texto_da_trilha(detalhes: dict, idioma: str = mensagens.IDIOMA_PADRAO) -> st
     return _com_aviso(gravado, idioma)
 
 
+def _mensagem_com_aviso(texto):
+    """O IRMAO de `_com_aviso`: a especificacao do texto gravado seguido do aviso.
+
+    A MESMA normalizacao de espacos do original, e nao uma parecida: o texto do aviso chega ao
+    documento do cliente, e duas normalizacoes divergiriam no campo gravado contra o irmao.
+    """
+    limpo = "" if texto is None else " ".join(str(texto).split())
+    if limpo:
+        return mensagens.especificacao("enum.nao_reconhecido.com_texto", dado_texto=limpo)
+    return mensagens.especificacao("enum.nao_reconhecido.sem_texto")
+
+
+def mensagem_de_codigo(codigo, enum: str):
+    """A ESPECIFICACAO do rotulo de um codigo -- o par (chave, args) que `rotulo_do_codigo` renderiza.
+
+    O IRMAO DE `rotulo_do_codigo`, e os dois tem de responder a MESMA coisa: um devolve o texto, o
+    outro devolve a chave que produz aquele texto. Sitio que GRAVA o rotulo precisa dos dois -- o
+    texto para o campo gravado (porta de tras de quem le sem irmao) e a chave para o irmao --, e
+    deriva-los de duas tabelas faria o irmao renderizar um enum e o campo gravado outro.
+    """
+    if isinstance(codigo, str) and codigo in ENUMS[enum]:
+        return mensagens.especificacao(f"enum.{enum}.{codigo}")
+    return _mensagem_com_aviso(codigo)
+
+
+def mensagem_para_documento(item, enum: str):
+    """A ESPECIFICACAO do que `para_documento` imprime. O IRMAO dele, pela MESMA arvore de decisao.
+
+    Sitio que GRAVA uma frase com rotulo de enum dentro dela precisa dos dois: o texto para o campo
+    gravado (porta de tras de quem le sem irmao) e a chave para o irmao, que renderiza no idioma da
+    analise. Deriva-los de duas arvores faria o campo gravado afirmar um rotulo e o irmao outro --
+    exatamente a discordancia entre tela e documento que o passo 4 existe para matar.
+    """
+    campo_do_rotulo, campo_do_codigo = CAMPO_GRAVADO[enum]
+    codigo = codigo_de(item, enum, campo_do_codigo)
+    if codigo != CODIGO_NAO_RECONHECIDO:
+        return mensagens.especificacao(f"enum.{enum}.{codigo}")
+    return _mensagem_com_aviso("" if not isinstance(item, dict) else item.get(campo_do_rotulo))
+
+
+def mensagem_da_trilha(detalhes: dict):
+    """A ESPECIFICACAO do texto de identidade de um evento da trilha, ou `None` quando nao ha nenhum.
+
+    A MESMA ARVORE DE DECISAO de `texto_da_trilha`, e e por isso que os dois ficam lado a lado: a
+    trilha do dossie GRAVA o texto (porta de tras para dossie sem irmao) e grava o irmao ao lado, e
+    duas arvores de decisao para a mesma escolha deixariam o dossie novo afirmar um enum no campo
+    gravado e outro no irmao -- a classe de defeito que o passo 4 existe para matar.
+    """
+    for campo, enum in ENUM_DA_TRILHA.items():
+        if campo in detalhes:
+            return mensagem_de_codigo(detalhes.get(campo), enum)
+    if "situacao" not in detalhes:
+        return None
+    gravado = detalhes.get("situacao")
+    for enum in ENUM_DA_TRILHA.values():
+        codigo = codigo_de_rotulo(enum, gravado)
+        if codigo:
+            return mensagens.especificacao(f"enum.{enum}.{codigo}")
+    return mensagem_de_codigo(gravado, "situacao")
+
+
 def divergencia_do_par(caminho: str, item, enum: str) -> list[dict]:
     """Uma linha de divergencia quando o ROTULO gravado nao resolve para o CODIGO gravado.
 

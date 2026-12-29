@@ -79,6 +79,19 @@ def _texto_do_tema(theme: dict, campo: str, idioma: str = formato.IDIOMA_PADRAO)
     return gravado
 
 
+# O MESMO `_texto_do_tema`, com nome publico, para quem precisa dele FORA deste modulo.
+#
+# Quem precisa: `service.export_dossier`, que ate `d5180c8` passava `theme["rodape"]` CRU ao dossie,
+# enquanto o relatorio ja resolvia o padrao pelo idioma desde a PR D. Com o valor cru, o rodape do
+# dossie de uma analise em outra lingua sairia em portugues enquanto o do relatorio da MESMA analise
+# sairia traduzido -- dois rodapes discordando sobre o mesmo tema.
+#
+# UM ALIAS E NAO UMA SEGUNDA IMPLEMENTACAO, e e esse o ponto: a regra ("padrao resolve por idioma,
+# editado sai byte a byte") e decisao do dono de 2026-12-15 e tem prova propria em
+# `tests/test_texto_de_painel_por_idioma.py`. Reescreve-la em `audit_report.py` seria a segunda copia
+# da mesma regra, e copia diverge -- a licao que esta serie ja pagou tres vezes.
+texto_do_tema = _texto_do_tema
+
 MAX_TABLE_ROWS = 15
 MAX_CONCLUSIONS = 5
 MAX_INVESTIGATIONS = 20

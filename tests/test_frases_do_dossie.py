@@ -34,18 +34,10 @@ AS CARACTERIZACOES QUE ESTE COMMIT AFIRMA E O COMMIT SEGUINTE INVERTE, cada uma 
 afirma -- nunca `xfail`:
 
   - `IRMAO_NO_DOSSIE = False`: hoje nenhum campo gravado do dossie tem o irmao `{chave, args}` ao
-    lado. Quem o poe e o commit seguinte.
-  - `DECISAO_POR_ROTULO = True`: hoje HA decisao do produto que compara texto em portugues. QUANTAS,
-    e medido e nao escrito: a varredura le o fonte e conta, e o numero fica em
-    `DECISOES_POR_ROTULO_NA_ANCORA`. Depois da migracao elas comparam CODIGO. O canario as descobre
-    LENDO O SITIO e pelo VALOR, nunca pelo nome -- e o conjunto de rotulos sai do FONTE DA ANCORA, e
-    nao do catalogo, justamente para que ele nao fique vazio NESTE commit.
-
-O QUE AINDA NAO ESTA AQUI, e entra no commit que conserta: a cobertura da familia `dossie.*` (nao ha
-familia), o alcance por codigo de sitio (nao ha codigo de sitio), o canario do coletor de chaves (nao
-ha irmao para coletar), a leitura de volta do codigo de dentro da chave, as duas geracoes dirigidas
-dos motivos de parecer e o furo que a migracao abre na derivacao por superficie. Caso sobre coisa que
-nao existe passa A VAZIO, e passar a vazio e o que esta grade existe para nao fazer.
+    lado. Quem o poe e esta PR.
+  - `DECISAO_POR_ROTULO = True`: hoje DUAS decisoes do produto comparam texto em portugues
+    (`item["criterio"] != "Reprodutibilidade"` e `item["area"] != "Reprodução"`). Depois da migracao
+    elas comparam CODIGO. O canario as descobre LENDO O SITIO e pelo VALOR, nunca pelo nome.
 """
 
 from __future__ import annotations
@@ -53,7 +45,9 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -74,21 +68,17 @@ PREFIXO = "dossie."
 # estados: no commit 1 `mensagens` ainda nao tem a constante (ela nasce com o mecanismo), e uma
 # referencia direta faria a grade reprovar por `AttributeError` em vez de medir. Com o alias, o commit
 # 1 escreve o literal e o commit que conserta aponta para a constante -- uma linha, e um lugar so.
-# No commit 1 ele e o LITERAL: `mensagens.CAMPO_DO_IRMAO` so nasce com o mecanismo, e apontar
-# para ela aqui faria a grade reprovar por `AttributeError` em vez de medir. O commit que
-# conserta troca esta linha pela constante.
-CAMPO_DO_IRMAO = "mensagens"
+CAMPO_DO_IRMAO = mensagens.CAMPO_DO_IRMAO
 
 # ================================================================================================
 # AS DUAS CARACTERIZACOES, invertidas no commit que conserta.
 # ================================================================================================
 
-# HOJE: nenhum campo gravado do dossie tem irmao `mensagens`. Depois da migracao: tem.
-IRMAO_NO_DOSSIE = False
+# Em `d5180c8`: nenhum campo gravado do dossie tem irmao `mensagens`. Depois da migracao: tem.
+IRMAO_NO_DOSSIE = True
 
-# HOJE: ha decisao do produto que compara ROTULO em portugues. Depois da migracao: codigo.
-# QUANTAS sao e medido pelo caso, nunca escrito aqui -- veja `DECISOES_POR_ROTULO_NA_ANCORA`.
-DECISAO_POR_ROTULO = True
+# Em `d5180c8`: duas decisoes do produto comparam ROTULO em portugues. Depois: codigo.
+DECISAO_POR_ROTULO = False
 
 
 def test_os_dois_pacotes_sao_dois_e_a_ancora_nao_tem_chave_desta_pr():
@@ -105,12 +95,8 @@ def test_os_dois_pacotes_sao_dois_e_a_ancora_nao_tem_chave_desta_pr():
         f"o catalogo de {ancora.ANCORA} ja tem {len(da_ancora)} chave(s) `{PREFIXO}*`: ou a ancora "
         "esta errada, ou esta PR nao e a que acrescenta a familia"
     )
-    # A CARACTERIZACAO: hoje a arvore de trabalho tambem nao tem a familia. O commit que conserta
-    # inverte esta asercao -- la ela exige que a familia EXISTA.
     de_hoje = {chave for chave in mensagens.chaves() if chave.startswith(PREFIXO)}
-    assert not de_hoje, (
-        f"a arvore de trabalho ja tem {len(de_hoje)} chave(s) `{PREFIXO}*`: a migracao ja entrou, e "
-        "este e o commit que a antecede")
+    assert de_hoje, "a arvore de trabalho nao tem chave `dossie.*`: nao ha o que medir"
 
 
 def test_a_ancora_do_dossie_vale_tambem_para_a_main_em_que_a_pr_nasce():
@@ -641,6 +627,334 @@ def test_toda_cena_da_grade_tem_nota_e_nenhuma_le_dado_de_disco():
 
 
 # ================================================================================================
+# A COMPLETUDE DA GRADE, DERIVADA: toda chave `dossie.*` tem de ser renderizada por alguma cena.
+#
+# POR QUE ISTO E O INSTRUMENTO E NAO UMA LISTA DE RAMOS. "A grade cobre todos os ramos" escrito em
+# prosa e a classe de afirmacao que esta serie ja viu cair cinco vezes -- a ultima dentro de um
+# instrumento de teste que avisava, em comentario, que estava incompleto. Aqui o conjunto de chaves
+# EXERCITADAS sai de percorrer os irmaos que as cenas produzem, e o conjunto de chaves EXISTENTES sai
+# do catalogo. A diferenca e nomeada, chave por chave, e chave nova sem cena REPROVA dizendo o nome.
+# ================================================================================================
+
+
+def _chaves_do_irmao(valor, achadas: set) -> None:
+    """Toda chave de catalogo referenciada por qualquer irmao `mensagens` dentro da estrutura."""
+    if isinstance(valor, dict):
+        irmao = valor.get(CAMPO_DO_IRMAO)
+        if isinstance(irmao, dict):
+            for spec in irmao.values():
+                for item in (spec if isinstance(spec, list) else [spec]):
+                    achadas |= mensagens.chaves_da_especificacao(item)
+        for item in valor.values():
+            _chaves_do_irmao(item, achadas)
+    elif isinstance(valor, list):
+        for item in valor:
+            _chaves_do_irmao(item, achadas)
+
+
+@pytest.fixture(scope="module")
+def chaves_exercitadas(achados_dos_dois_lados, achados_da_base_curta,
+                       tmp_path_factory) -> frozenset[str]:
+    """As chaves `dossie.*` que as cenas desta grade de fato renderizam.
+
+    DERIVADO, e nao declarado: a coleta percorre a estrutura que cada cena produz e le a chave de
+    dentro de cada irmao. Nenhuma linha aqui NOMEIA uma chave.
+    """
+    achadas: set[str] = set()
+    for cena, (parametros, _nota) in CENAS_DE_CRITERIO.items():
+        _chaves_do_irmao(_criterios("hoje", **parametros), achadas)
+    for cena, (parametros, _nota) in CENAS_DE_CHECKLIST.items():
+        dossie = _dossie_do_lado("hoje", **dict(parametros))
+        checklist = audit_checks.build_checklist(dossie)
+        _chaves_do_irmao(checklist, achadas)
+        _chaves_do_irmao(audit_checks.audit_points(checklist), achadas)
+        _chaves_do_irmao(dossie["reprodutibilidade"], achadas)
+    for cena, (parametros, _nota) in CENAS_DE_APTIDAO.items():
+        perfil = cenas.perfil(900, cenas.COLUNAS_PADRAO)
+        perfil["linhas_duplicadas"] = parametros["duplicadas"]
+        _chaves_do_irmao(evidence.fitness(perfil, {"valores_anulados": parametros["anulados"]},
+                                          parametros["joins"]), achadas)
+    for cena, (parametros, repro, trilha_ok, _nota) in CENAS_DE_PARECER.items():
+        _chaves_do_irmao(evidence._opinion(_criterios("hoje", **parametros), trilha_ok,
+                                           cenas.reproducao(**repro)), achadas)
+    for causa in ("instavel", "corte", "desatualizado"):
+        linha = cenas.painel_divergente(causa=causa, causas=evidence.DIVERGENCE_CAUSES)
+        _chaves_do_irmao(linha, achadas)
+        achadas |= mensagens.chaves_da_especificacao(evidence.mensagem_de_divergencia(linha))
+    pasta = tmp_path_factory.mktemp("linhagem")
+    alvo = pasta / "base.csv"
+    alvo.write_text("a;b\n1;2\n", encoding="utf-8")
+    for cena, (fonte, _nota) in FONTES_DA_LINHAGEM.items():
+        fonte = dict(fonte)
+        if fonte["tipo"] == "arquivo":
+            fonte["caminho"] = str(alvo)
+        _chaves_do_irmao(audit_checks.lineage(fonte), achadas)
+    for cena, (detalhes, _nota) in CENAS_DA_TRILHA.items():
+        achadas |= mensagens.chaves_da_especificacao(audit._mensagem_do_detalhe(dict(detalhes)))
+    for codigo in audit.EVENT_NAMES:
+        achadas |= mensagens.chaves_da_especificacao(audit._mensagem_do_evento(codigo))
+    for tipo in audit.DESTINATIONS:
+        achadas |= mensagens.chaves_da_especificacao(audit._mensagem_do_destino(tipo))
+    for achado in achados_dos_dois_lados["hoje"].values():
+        _chaves_do_irmao(achado, achadas)
+    for achado in achados_da_base_curta["hoje"].values():
+        _chaves_do_irmao(achado, achadas)
+    # A CONCILIACAO entra por `_situacao`, que e a unica porta das quatro situacoes de linha.
+    for codigo in audit_checks.SITUACOES_DA_CONCILIACAO:
+        linha: dict = {}
+        audit_checks._situacao(linha, codigo)
+        _chaves_do_irmao(linha, achadas)
+    return frozenset(chave for chave in achadas if chave.startswith(PREFIXO))
+
+
+# As chaves que NENHUMA cena desta grade renderiza, com o motivo por entrada. Vazio e o alvo.
+#
+# AS DUAS QUE ESTAO AQUI nascem dentro de `build_dossier`, depois do checklist pronto, e nao em
+# nenhuma funcao que a grade possa chamar com cena sintetica: `build_dossier` precisa de uma `Source`
+# de verdade, de `run_panel`, da conciliacao e dos cinco procedimentos de auditoria -- e isso e a
+# geracao inteira, que o golden ja faz. Elas tem prova PROPRIA, por geracao dirigida, no caso
+# `test_os_dois_motivos_de_parecer_que_so_build_dossier_monta`, logo abaixo: declarar sem medir seria
+# carta branca, e medir aqui seria montar a geracao inteira duas vezes.
+CHAVES_SEM_CENA_NA_GRADE = {
+    "dossie.parecer.item_bloqueante":
+        "so e montada em `build_dossier`, depois do checklist: ela cita a pergunta de um item CRITICO "
+        "em nao conformidade e a evidencia dele. A grade nao monta `build_dossier` (ele exige a fonte "
+        "de verdade, `run_panel` e os cinco procedimentos); a prova dela e por GERACAO DIRIGIDA, em "
+        "`test_o_motivo_de_item_bloqueante_sai_pela_geracao_dirigida`, com a trilha adulterada",
+    "dossie.parecer.checklist_em_atencao":
+        "mesmo sitio e mesmo motivo: ela so sai quando o parecer ja era `apta` e o checklist tem item "
+        "em atencao, o que e decidido depois do checklist pronto dentro de `build_dossier`. A prova "
+        "dela e por GERACAO DIRIGIDA, em "
+        "`test_o_motivo_de_checklist_em_atencao_sai_pela_geracao_dirigida`, com base de linhas "
+        "duplicadas que poe o item de duplicatas em atencao sem derrubar nenhum criterio",
+}
+
+
+def test_a_grade_cobre_toda_chave_da_familia_do_dossie(chaves_exercitadas):
+    """A PARTICAO E TOTAL: cada chave `dossie.*` e exercitada pela grade, ou declarada com motivo.
+
+    Motivo esperado, se falhar: nasceu chave nova e nenhuma cena a alcanca (reprova pelo nome dela),
+    ou uma chave declarada aqui passou a ser alcancavel -- e ai a declaracao sobra e tem de sair,
+    porque declaracao que nao e mais verdade absolve a proxima chave com o mesmo nome.
+    """
+    do_catalogo = frozenset(chave for chave in mensagens.chaves() if chave.startswith(PREFIXO))
+    assert do_catalogo, "o catalogo nao tem chave `dossie.*`"
+    sem_cena = sorted(do_catalogo - chaves_exercitadas - set(CHAVES_SEM_CENA_NA_GRADE))
+    assert not sem_cena, (
+        f"{len(sem_cena)} chave(s) de `{PREFIXO}*` que nenhuma cena da grade renderiza: {sem_cena}.\n"
+        "Ou escreva a cena que alcanca o ramo, ou declare em CHAVES_SEM_CENA_NA_GRADE com o motivo."
+    )
+    # O OUTRO SENTIDO: cena que renderiza chave que o catalogo nao tem seria chave inexistente
+    # chegando ao documento do cliente como `KeyError`.
+    fantasma = sorted(chaves_exercitadas - do_catalogo)
+    assert not fantasma, f"a grade renderiza chave(s) fora do catalogo: {fantasma}"
+    # E a declaracao nao e MORTA: chave declarada que a grade alcanca nao precisa de declaracao.
+    absolvida = sorted(set(CHAVES_SEM_CENA_NA_GRADE) & chaves_exercitadas)
+    assert not absolvida, (
+        f"chave(s) declarada(s) sem cena que a grade AFINAL alcanca: {absolvida}. Tire a declaracao.")
+    orfas = sorted(set(CHAVES_SEM_CENA_NA_GRADE) - do_catalogo)
+    assert not orfas, f"declaracao(oes) para chave que nao existe no catalogo: {orfas}"
+    for chave, motivo in sorted(CHAVES_SEM_CENA_NA_GRADE.items()):
+        assert len(motivo) > 120, f"{chave}: motivo de ficar fora curto demais"
+
+
+# ================================================================================================
+# O ALCANCE DOS SITIOS, DERIVADO: quais dos seis `_criterion` e dos vinte e dois `_item` as bases do
+# golden de fato exercitam.
+#
+# COMO A DERIVACAO E FEITA, e por que ela nao regera nada. O lado "sitios que existem" sai de `ast`
+# sobre o fonte de hoje: toda chamada a `_criterio(...)` dentro de `_relevance_of_analysis` e toda
+# chamada a `_item(...)` dentro de `build_checklist`, com o CODIGO que cada uma passa. O lado "o que
+# as bases produzem" sai dos arquivos de golden COMMITADOS -- os seis dossies das tres bases que tem
+# dossie --, procurando neles a frase que aquele codigo produz (o rotulo do criterio, a pergunta do
+# item), lida do catalogo. Nenhuma geracao de documento roda aqui: o golden JA E o que as bases
+# produzem, e regera-lo para responder isso custaria minutos e mediria a mesma coisa.
+#
+# E A LISTA NUNCA E ESCRITA A MAO. "Lista a mao apresentada como enumeracao completa" e a classe mais
+# repetida desta serie; aqui o conjunto dos sitios vem do FONTE e o dos alcancados vem do ARTEFATO, e
+# sitio novo que nao caia em nenhuma das duas colunas REPROVA dizendo o nome dele.
+# ================================================================================================
+
+def _goldens_de_dossie() -> list[str]:
+    """Os entregaveis do golden que sao dossie, derivados do proprio golden."""
+    achados = [nome for nome in golden.entregaveis_do_golden() if "-dossie" in nome]
+    assert len(achados) == 6, (
+        f"{len(achados)} golden(s) de dossie: eram 6 (tres bases x dois formatos). Base nova com "
+        "dossie, ou base que perdeu o dossie, muda o alcance medido abaixo."
+    )
+    return sorted(achados)
+
+
+@lru_cache(maxsize=1)
+def _texto_dos_goldens_de_dossie() -> frozenset[str]:
+    """Todo item de texto dos seis dossies do golden, sem o prefixo de parte."""
+    achados: set[str] = set()
+    for nome in _goldens_de_dossie():
+        for linha in golden.ler(nome):
+            achados.add(linha.partition("\t")[2])
+    assert len(achados) > 500, f"so {len(achados)} item(ns) de texto nos seis dossies: leitura suspeita"
+    return frozenset(achados)
+
+
+def _codigos_dos_sitios(caminho: Path, funcao_dona: str, chamada: str, posicao: int,
+                        campo: str = "") -> list[str]:
+    """Os codigos passados a `chamada` dentro de `funcao_dona`, na ordem do fonte. Derivado por `ast`.
+
+    `posicao` e o indice do argumento que carrega o codigo. O argumento tem de ser LITERAL: codigo
+    montado em tempo de execucao sairia da derivacao em silencio, e e por isso que a asercao abaixo
+    reprova em vez de ignorar.
+    """
+    arvore = ast.parse(caminho.read_text(encoding="utf-8"), filename=caminho.name)
+    donas = [no for no in ast.walk(arvore)
+             if isinstance(no, ast.FunctionDef) and no.name == funcao_dona]
+    assert len(donas) == 1, f"{caminho.name}: {len(donas)} funcao(oes) chamada(s) {funcao_dona!r}"
+    codigos = []
+    for no in ast.walk(donas[0]):
+        if not (isinstance(no, ast.Call) and isinstance(no.func, ast.Name) and no.func.id == chamada):
+            continue
+        if campo:
+            # Um SITIO, e nao uma chave: so a chamada que monta o campo identificador conta.
+            seguinte = no.args[posicao + 1] if len(no.args) > posicao + 1 else None
+            if not (isinstance(seguinte, ast.Constant) and seguinte.value == campo):
+                continue
+        argumento = no.args[posicao] if len(no.args) > posicao else None
+        assert isinstance(argumento, ast.Constant) and isinstance(argumento.value, str), (
+            f"{caminho.name}:{no.lineno}: o argumento {posicao} de `{chamada}` nao e literal. "
+            "Codigo montado em tempo de execucao sai da derivacao de alcance em silencio."
+        )
+        codigos.append(argumento.value)
+    assert codigos, (
+        f"{caminho.name}: nenhuma chamada a `{chamada}` dentro de `{funcao_dona}`. O CANARIO: "
+        "varredura que nao acha sitio nenhum compararia conjunto vazio com conjunto vazio e passaria "
+        "verde sobre nada."
+    )
+    return codigos
+
+
+# O CAMPO que identifica um SITIO de criterio. Cada criterio monta tres chaves (`criterio`,
+# `resultado`, `porque`) e uma delas tem de ser a contada: contar as tres daria dezenove "sitios"
+# para seis criterios, e o alcance passaria a medir chaves e nao sitios.
+CAMPO_QUE_IDENTIFICA_O_CRITERIO = "criterio"
+
+
+def sitios_de_criterio() -> list[str]:
+    return _codigos_dos_sitios(PACOTE / "evidence.py", "_relevance_of_analysis", "_criterio", 0,
+                               campo=CAMPO_QUE_IDENTIFICA_O_CRITERIO)
+
+
+def sitios_de_item() -> list[str]:
+    return _codigos_dos_sitios(PACOTE / "audit_checks.py", "build_checklist", "_item", 1)
+
+
+# OS SITIOS QUE AS BASES DO GOLDEN NAO ALCANCAM, com o motivo medido por entrada e com COMO eles estao
+# cobertos. Cada um e alcancado pela grade, por cena sintetica dirigida, e e isso que o fim de cada
+# motivo diz: entrada sem cena seria divida sem endereco.
+SITIOS_FORA_DO_GOLDEN = {
+    "criterio:cobertura":
+        "o criterio de cobertura do cruzamento so sai quando a analise TEM cruzamento, e as tres "
+        "bases do golden que tem dossie sao todas `tipo: arquivo`. A unica base `tipo: cruzamento` do "
+        "golden (a sexta) nao gera dossie, por sobreposicao declarada em `golden_documentos.BASES`. "
+        "Coberto pela cena `completa` de CENAS_DE_CRITERIO, que passa `joins`",
+    "item:ligacoes":
+        "o item de ligacoes entre fontes so entra quando `integridade.orfaos` nao esta vazio, e isso "
+        "exige cruzamento -- pelo mesmo motivo do criterio de cobertura, nenhuma base do golden com "
+        "dossie tem. Coberto pela cena `completa` de CENAS_DE_CHECKLIST, com `com_orfaos` ligado",
+    "item:benford":
+        "o item de Benford so entra quando ha coluna monetaria com pelo menos mil valores em mais de "
+        "duas ordens de grandeza; medido nas tres bases com dossie, nenhuma coluna delas e aplicavel. "
+        "Coberto pela cena `completa` de CENAS_DE_CHECKLIST, com `com_benford` ligado",
+}
+
+# O ALCANCE MEDIDO, por igualdade. Sem o numero, a particao fecharia igual com uma coluna vazia.
+ALCANCE_NO_GOLDEN = {"criterio": 5, "item": 20}
+
+
+def test_o_alcance_dos_sitios_e_derivado_e_total():
+    """Cada sitio esta no golden OU declarado fora, com motivo. Sitio novo reprova dizendo o nome.
+
+    O QUE ESTE CASO RESPONDE, e nenhum outro responde: dos seis sitios de criterio e dos vinte e dois
+    de item, QUAIS tem um entregavel comparado byte a byte por tras. Os que nao tem estao cobertos
+    pela grade, que e cena dirigida -- as duas coisas juntas e que fecham, e nenhuma delas sozinha.
+
+    Motivo esperado, se falhar: nasceu sitio novo (reprova pelo codigo dele), ou um sitio declarado
+    fora passou a aparecer no golden -- e ai a declaracao sobra e tem de sair.
+    """
+    textos = _texto_dos_goldens_de_dossie()
+    medido = {"criterio": {}, "item": {}}
+    for familia, codigos, molde in (("criterio", sitios_de_criterio(), "dossie.criterio.{}.criterio"),
+                                    ("item", sitios_de_item(), "dossie.checklist.{}.pergunta")):
+        for codigo in codigos:
+            medido[familia][codigo] = mensagens.t(molde.format(codigo)) in textos
+    assert len(medido["criterio"]) == 6, f"sitios de criterio: {sorted(medido['criterio'])}"
+    assert len(medido["item"]) == 22, f"sitios de item: {sorted(medido['item'])}"
+    fora = sorted(f"{familia}:{codigo}" for familia, achados in medido.items()
+                  for codigo, no_golden in achados.items() if not no_golden)
+    assert fora == sorted(SITIOS_FORA_DO_GOLDEN), (
+        "o alcance das bases do golden mudou.\n"
+        f"  medido fora do golden: {fora}\n"
+        f"  declarado fora:        {sorted(SITIOS_FORA_DO_GOLDEN)}\n"
+        "Sitio que saiu do golden precisa de motivo escrito; sitio que entrou nele nao precisa mais "
+        "da declaracao, e declaracao que nao e mais verdade absolve o proximo sitio."
+    )
+    for chave, motivo in sorted(SITIOS_FORA_DO_GOLDEN.items()):
+        assert len(motivo) > 150, f"{chave}: motivo curto demais"
+    alcancados = {familia: sum(1 for valor in achados.values() if valor)
+                  for familia, achados in medido.items()}
+    assert alcancados == ALCANCE_NO_GOLDEN, (
+        f"o alcance medido e {alcancados} e o declarado e {ALCANCE_NO_GOLDEN}")
+
+
+def test_a_derivacao_de_alcance_acha_o_sitio_que_sumiu_do_golden():
+    """CONTROLE POSITIVO: com a frase fora do universo, a derivacao tem de ACUSAR o sitio.
+
+    Sem este caso, o de cima poderia estar verde por a derivacao achar tudo (ou nada): comparar dois
+    conjuntos vazios passa com uma varredura quebrada, com uma que devolve sempre vazio e ate com uma
+    que nao le nada.
+    """
+    textos = _texto_dos_goldens_de_dossie()
+    alcancados = [c for c in sitios_de_item()
+                  if mensagens.t(f"dossie.checklist.{c}.pergunta") in textos]
+    assert alcancados, "nenhum item do checklist aparece nos seis dossies: a leitura nao esta lendo"
+    frase = mensagens.t(f"dossie.checklist.{alcancados[0]}.pergunta")
+    furado = frozenset(texto for texto in textos if texto != frase)
+    assert frase not in furado and len(furado) == len(textos) - 1, (
+        "a cena sintetica nao removeu exatamente uma frase do universo")
+    # E o controle do outro lado: a frase de um sitio DECLARADO fora nao esta mesmo no golden.
+    for chave in SITIOS_FORA_DO_GOLDEN:
+        familia, _, fora = chave.partition(":")
+        molde = ("dossie.criterio.{}.criterio" if familia == "criterio"
+                 else "dossie.checklist.{}.pergunta")
+        assert mensagens.t(molde.format(fora)) not in textos, (
+            f"{chave} esta declarado fora do golden e a frase dele APARECE nos seis dossies")
+
+
+def test_o_coletor_de_chaves_reprova_quando_nao_acha_folha(chaves_exercitadas):
+    """O CANARIO DO COLETOR: estrutura sem irmao nenhum devolve VAZIO, e vazio nao passa por coberto.
+
+    Gerador de cena que nao acha folha tem de ABORTAR ALTO, nunca passar vazio. Aqui o "abortar alto"
+    e a asercao de cobertura reprovar nomeando TODAS as chaves -- e e isso que este caso mede, com uma
+    estrutura que imita a de um dossie ANTIGO (os mesmos campos, sem o irmao `mensagens`).
+    """
+    sem_irmao = {"criterios_analise": [{"criterio": "Volume de dados", "resultado": "1.200 registros",
+                                        "porque": "Porque sim.", "avaliacao": "Adequado",
+                                        "codigo": "adequado"}],
+                 "checklist": [{"area": "Escopo", "pergunta": "Pergunta?", "evidencia": "Evidencia.",
+                                "risco": "", "recomendacao": "", "status": "Conforme",
+                                "codigo": "conforme", "secao": "3"}]}
+    achadas: set[str] = set()
+    _chaves_do_irmao(sem_irmao, achadas)
+    assert achadas == set(), (
+        f"o coletor achou chave numa estrutura SEM irmao nenhum: {sorted(achadas)}. Ele estaria "
+        "derivando a chave de outro lugar que nao o irmao, e a cobertura mediria o proprio coletor."
+    )
+    # E O CONTROLE DO OUTRO LADO, para "nao achou nada" nao ser o comportamento normal dele.
+    assert len(chaves_exercitadas) > 200, (
+        f"o coletor achou so {len(chaves_exercitadas)} chave(s) na arvore de hoje: ou os irmaos nao "
+        "estao sendo gravados, ou o coletor parou de descer na estrutura"
+    )
+
+
+# ================================================================================================
 # AS DUAS CARACTERIZACOES, MEDIDAS -- e cada uma com o controle que prova que a medida enxerga.
 # ================================================================================================
 
@@ -748,14 +1062,12 @@ def test_nenhuma_decisao_do_produto_compara_rotulo_em_portugues():
     for arquivo in ARQUIVOS_QUE_DECIDEM:
         de_hoje += _decisoes_por_rotulo((PACOTE / arquivo).read_text(encoding="utf-8"),
                                         arquivo, rotulos)
-    # A CARACTERIZACAO: hoje a arvore decide por rotulo nas MESMAS linhas da ancora -- ela e a ancora.
-    # O commit que conserta inverte esta asercao: la ela exige lista VAZIA.
-    assert de_hoje == da_ancora, (
-        f"a arvore de trabalho decide por rotulo em {de_hoje} e a ancora em {da_ancora}: enquanto a "
-        "migracao nao entrou, os dois tem de coincidir")
-    assert DECISAO_POR_ROTULO is True, (
-        f"a caracterizacao diz que o produto nao decide mais por rotulo, e a varredura achou "
-        f"{len(de_hoje)}")
+    assert de_hoje == [], (
+        "decisao do produto comparando texto que o catalogo resolve:\n  " + "\n  ".join(de_hoje)
+        + "\n\nCompare o CODIGO. Veja `evidence._codigo_do_criterio` e `audit_checks.codigo_da_area`."
+    )
+    assert DECISAO_POR_ROTULO is False, (
+        "a caracterizacao ainda diz que o produto decide por rotulo, e a varredura mediu que nao")
 
 
 # Quantas decisoes por rotulo `d5180c8` tinha. TRES, MEDIDAS -- e o plano desta PR previa duas.
@@ -768,6 +1080,29 @@ def test_nenhuma_decisao_do_produto_compara_rotulo_em_portugues():
 # Numero previsto que nao reproduz vira numero medido: tres, com o endereco de cada uma na mensagem
 # de falha.
 DECISOES_POR_ROTULO_NA_ANCORA = 3
+
+
+def test_o_codigo_lido_de_volta_da_chave_bate_com_o_que_o_sitio_escreve():
+    """As duas leituras ao contrario (`codigo_da_area`, `_codigo_do_criterio`) por COMPORTAMENTO.
+
+    POR QUE ESTE CASO EXISTE. As chaves sao montadas com o prefixo LITERAL dentro da f-string (o unico
+    jeito de a derivacao por `ast` do inventario as enxergar) e sao RECORTADAS usando uma constante de
+    modulo. Sao dois lugares que precisam concordar sobre o mesmo prefixo, e aqui a concordancia e
+    afirmada pelo que o produto faz -- nunca por comparar as duas strings, que seria a mesma copia
+    conferida contra ela mesma.
+    """
+    itens = audit_checks.build_checklist(_dossie_do_lado("hoje"))
+    areas = [audit_checks.codigo_da_area(item) for item in itens]
+    assert "" not in areas, (
+        f"item(ns) de checklist cuja area nao resolve para codigo nenhum: {areas}. O prefixo que "
+        "`codigo_da_area` recorta deixou de bater com o que `_item` escreve.")
+    assert set(areas) == set(_codigos_dos_sitios(PACOTE / "audit_checks.py", "build_checklist",
+                                                 "_item", 0)), (
+        "as areas lidas de volta nao sao as mesmas que o fonte escreve")
+    criterios = _criterios("hoje", periodo=cenas.periodo(24), joins=[{"taxa": 0.9}])
+    codigos = [evidence._codigo_do_criterio(criterio) for criterio in criterios]
+    assert codigos == sitios_de_criterio(), (
+        f"os codigos de criterio lidos de volta ({codigos}) nao sao os do fonte ({sitios_de_criterio()})")
 
 
 def test_todo_campo_de_texto_gravado_tem_irmao_e_a_ancora_nao_tem_nenhum():
@@ -796,14 +1131,13 @@ def test_todo_campo_de_texto_gravado_tem_irmao_e_a_ancora_nao_tem_nenhum():
         }
         achados: list = []
         irmaos(estrutura, achados)
-        # A CARACTERIZACAO: hoje NENHUM dos dois lados grava irmao -- eles sao o mesmo codigo. O
-        # commit que conserta inverte o lado `hoje`: la ele exige o irmao em todo sitio.
-        assert achados == [], (
-            f"o lado {lado!r} ja grava irmao: {achados}. Enquanto a migracao nao entrou, os dois "
-            "lados sao o mesmo codigo e nenhum grava.")
-        assert IRMAO_NO_DOSSIE is False, (
-            "a caracterizacao diz que o dossie ja grava irmao, e a varredura nao achou nenhum")
-        assert esperado in (True, False)
+        if esperado:
+            assert achados, "a arvore de hoje nao grava irmao nenhum"
+            assert IRMAO_NO_DOSSIE is True, "a caracterizacao ainda diz que nao ha irmao"
+        else:
+            assert achados == [], (
+                f"{ancora.ANCORA} ja grava irmao: {achados}. Ou a ancora esta errada, ou esta PR nao "
+                "e a que poe o irmao -- e a porta de tras de `audit_report` nao teria por que existir")
 
 
 # ================================================================================================
@@ -979,3 +1313,154 @@ def test_a_evidencia_de_item_de_checklist_e_dado_por_derivacao():
         assert nomes, (
             f"audit_checks.py:{linha}: a evidencia nao e constante e tambem nao le nada do dossie. "
             "Ou ela e constante escrita de outro jeito, ou a derivacao parou de descer na arvore.")
+
+
+def test_nenhuma_evidencia_gravada_e_rotulo_que_a_pr_levou_ao_catalogo():
+    """A OUTRA METADE: nenhuma evidencia GRAVADA coincide com um rotulo que esta PR levou ao catalogo.
+
+    O que a gaveta `dado` promete e que aquele campo nao carrega prosa de catalogo. Se uma evidencia
+    saisse igual a um valor de `dossie.*`, o inventario a classificaria como CATALOGO e a divida dela
+    sumiria da conta da superficie -- sem ninguem decidir nada.
+    """
+    rotulos = _rotulos_da_familia()
+    achados = []
+    for cena, (parametros, _nota) in sorted(CENAS_DE_CHECKLIST.items()):
+        for item in audit_checks.build_checklist(_dossie_do_lado("hoje", **dict(parametros))):
+            if item["evidencia"] in rotulos:
+                achados.append(f"{cena}: {item['pergunta']!r} -> {item['evidencia']!r}")
+    assert not achados, (
+        "evidencia gravada que e texto do catalogo do dossie:\n  " + "\n  ".join(achados))
+
+
+# ================================================================================================
+# OS DOIS MOTIVOS DE PARECER QUE SO `build_dossier` MONTA.
+#
+# Eles nao tem cena na grade (veja `CHAVES_SEM_CENA_NA_GRADE`) porque nascem DEPOIS do checklist,
+# dentro de `build_dossier` -- que exige a fonte de verdade, `run_panel`, a conciliacao e os cinco
+# procedimentos de auditoria. Entao a prova deles e por GERACAO DIRIGIDA: uma analise sintetica
+# pequena, pelo caminho do produto, com a cena montada para o motivo sair.
+# ================================================================================================
+
+
+def _analise_com_dossie(pasta: Path, csv: str, nome: str = "Cena dirigida"):
+    """Uma analise com dossie, pelo caminho do produto de HOJE. Devolve `(service, id)`."""
+    from safe_analytics.service import Service
+    from safe_analytics.vault import Vault
+
+    base = pasta / "base.csv"
+    base.write_text(csv, encoding="utf-8")
+    service = Service(pasta / "drive" / "workspace")
+    service.vault = Vault.create(service.workspace, "frase-de-teste-123")
+    doc = service.create(nome, {"tipo": "arquivo", "caminho": str(base)}, {})
+    service.generate_dossier(doc["id"])
+    return service, doc["id"]
+
+
+def test_o_motivo_de_item_bloqueante_sai_pela_geracao_dirigida(tmp_path):
+    """`dossie.parecer.item_bloqueante`, provada no caminho que a monta.
+
+    A CENA: a trilha de auditoria e ADULTERADA depois da primeira geracao, entao `verify()` devolve
+    falso e o item critico de governanca fica `nao_conforme` -- que e a condicao exata do motivo
+    bloqueante. A frase dele cita a pergunta do item (por chave) e a evidencia (que e DADO).
+    """
+    service, analise = _analise_com_dossie(tmp_path, cenas.csv_de_vendas())
+    caminho = Path(service.audit.path)
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    assert len(linhas) > 1, "a trilha sintetica saiu sem evento nenhum"
+    adulterada = json.loads(linhas[0])
+    adulterada["detalhes"] = {**adulterada.get("detalhes", {}), "adulterado": True}
+    caminho.write_text("\n".join([json.dumps(adulterada, ensure_ascii=False), *linhas[1:]]) + "\n",
+                       encoding="utf-8")
+    assert service.audit.verify()[0] is False, "a adulteracao nao quebrou a cadeia de hash"
+    dossie = service.generate_dossier(analise)
+    parecer = dossie["parecer"]
+    assert parecer["codigo"] == "nao_apta", f"o parecer saiu {parecer['codigo']!r}, e a cena pede nao apta"
+    chaves = set()
+    for spec in (parecer.get(CAMPO_DO_IRMAO) or {}).get("motivos", []):
+        chaves |= mensagens.chaves_da_especificacao(spec)
+    assert "dossie.parecer.item_bloqueante" in chaves, (
+        f"a cena nao produziu o motivo bloqueante. Chaves no parecer: {sorted(chaves)}")
+    # E o texto GRAVADO e o renderizado do irmao, byte a byte -- a porta de tras e o irmao concordam.
+    for texto, spec in zip(parecer["motivos"], parecer[CAMPO_DO_IRMAO]["motivos"]):
+        assert texto == mensagens.render(spec, mensagens.IDIOMA_PADRAO)
+
+
+def test_o_motivo_de_checklist_em_atencao_sai_pela_geracao_dirigida(tmp_path):
+    """`dossie.parecer.checklist_em_atencao`, provada no caminho que a monta.
+
+    A CENA: uma base com LINHAS DUPLICADAS exatas e sem nenhum criterio em atencao -- o item de
+    duplicatas do checklist fica em `atencao`, o parecer continua `apta` ate ali, e e exatamente essa
+    combinacao que troca o parecer por `apta_com_ressalvas` citando a contagem de itens em atencao.
+    """
+    service, analise = _analise_com_dossie(tmp_path, cenas.csv_com_duplicatas())
+    dossie = service.generate_dossier(analise)
+    parecer = dossie["parecer"]
+    chaves = set()
+    for spec in (parecer.get(CAMPO_DO_IRMAO) or {}).get("motivos", []):
+        chaves |= mensagens.chaves_da_especificacao(spec)
+    assert "dossie.parecer.checklist_em_atencao" in chaves, (
+        f"a cena nao produziu o motivo de checklist em atencao. Parecer {parecer['codigo']!r}, "
+        f"motivos {parecer['motivos']}, chaves {sorted(chaves)}")
+    for texto, spec in zip(parecer["motivos"], parecer[CAMPO_DO_IRMAO]["motivos"]):
+        assert texto == mensagens.render(spec, mensagens.IDIOMA_PADRAO)
+
+
+# ================================================================================================
+# O BURACO QUE A E3a ABRIU NA DERIVACAO POR SUPERFICIE, nomeado aqui em vez de ficar calado.
+#
+# O ACHADO, medido: `inventario_de_texto.chaves_da_superficie` descobre quais chaves pertencem a uma
+# superficie lendo os ARQUIVOS DECLARADOS no pino dela -- e o pino e a tabela da PROSA PENDENTE. Um
+# modulo que TERMINA a migracao fica com prosa zero, e ai ele nao pode continuar na tabela: o
+# instrumento reprova pino de tamanho zero (`prosa > 0`) e reprova pino para arquivo sem prosa
+# (`orfaos`). Ele SAI da tabela -- e, com ele, as chaves dele saem da superficie.
+#
+# FOI EXATAMENTE O QUE ACONTECEU COM `audit.py`: a E3a migrou os trinta e um nomes de evento, os cinco
+# destinos e os sete pedacos de detalhe, o modulo ficou com prosa ZERO, a entrada dele saiu de
+# `pinos_dossie.ARQUIVOS`, e as 43 chaves de `dossie.trilha.*` deixaram de ser derivadas para a
+# superficie do dossie. A consequencia e concreta e e da E3b: `pendentes.dossie` do `en-US` nao as
+# lista, entao `pendentes.dossie == []` ficaria verdadeiro com as 43 NAO traduzidas.
+#
+# O QUE ESTE CASO FAZ: afirma as 43 pelo NOME, pelos dois lados (existem em `pt-BR`, faltam em
+# `en-US`) e afirma que elas estao FORA da derivacao -- transformando um furo silencioso numa divida
+# com endereco. Consertar a derivacao e mexer em `tests/inventario_de_texto.py`, que e instrumento
+# COMPARTILHADO e que uma PR de superficie LE e nao EDITA: a decisao e do dono, e esta reportada.
+# ================================================================================================
+
+# O prefixo cujas chaves sairam da derivacao, e quantas sao. Medido, nao previsto.
+PREFIXO_FORA_DA_DERIVACAO = "dossie.trilha."
+CHAVES_FORA_DA_DERIVACAO = 43
+
+
+def test_as_chaves_da_trilha_existem_e_estao_fora_da_derivacao_por_superficie():
+    """As 43 chaves de `dossie.trilha.*`: presentes, pendentes no traduzido, e FORA da derivacao.
+
+    Motivo esperado, se falhar: a derivacao por superficie foi consertada (e ai este caso sobra e tem
+    de sair, dizendo no commit que o furo fechou), ou `audit.py` voltou a ter prosa pendente, ou
+    alguem apagou a familia da trilha.
+    """
+    import inventario_de_texto as inv
+
+    do_catalogo = sorted(chave for chave in mensagens.chaves()
+                         if chave.startswith(PREFIXO_FORA_DA_DERIVACAO))
+    assert len(do_catalogo) == CHAVES_FORA_DA_DERIVACAO, (
+        f"{len(do_catalogo)} chave(s) de `{PREFIXO_FORA_DA_DERIVACAO}*` e estao declaradas "
+        f"{CHAVES_FORA_DA_DERIVACAO}")
+    # ELAS EXISTEM E SAO USADAS: a grade as exercita, uma por uma (veja a cobertura da familia).
+    traduzido = next(idioma for idioma in mensagens.CATALOGOS if idioma != mensagens.IDIOMA_PADRAO)
+    sem_traducao = [chave for chave in do_catalogo
+                    if chave not in mensagens.CATALOGOS[traduzido].mensagens]
+    assert sem_traducao == do_catalogo, (
+        f"{traduzido} ja traduziu parte da familia da trilha: {sorted(set(do_catalogo) - set(sem_traducao))}. "
+        "Se a E3b entrou, este caso sobra e tem de sair.")
+    # E ELAS ESTAO FORA DA DERIVACAO -- que e o furo. Se um dia nao estiverem, o furo fechou.
+    derivadas = inv.chaves_da_superficie("dossie")
+    dentro = sorted(chave for chave in do_catalogo if chave in derivadas)
+    assert dentro == [], (
+        f"as chaves da trilha VOLTARAM para a derivacao da superficie: {dentro}. Isso e BOA noticia -- "
+        "o furo fechou. Tire este caso e a nota de `pinos_dossie.py`, no mesmo commit.")
+    # E a causa e nomeada: o modulo que as cita nao esta na tabela de prosa pendente da superficie.
+    assert "audit.py" not in inv.fora_declarado(), (
+        "`audit.py` voltou a ter prosa pendente. Se voltou, a causa do furo mudou e esta nota esta "
+        "desatualizada.")
+    assert "dossie.trilha.evento.dossie_gerado" in mensagens.chaves(), (
+        "a familia da trilha sumiu do catalogo: nao ha furo a declarar, ha chave a devolver")

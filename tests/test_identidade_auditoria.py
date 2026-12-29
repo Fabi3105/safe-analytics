@@ -325,6 +325,12 @@ CHAMADORES_DO_MAPA_INVERSO = {
         "deriva o codigo do rotulo gravado em dossie de antes do passo 4",
     ("src/safe_analytics/identidade.py", "texto_da_trilha"):
         "resolve o rotulo de entrada antiga da trilha, que e append-only e nao se reescreve",
+    ("src/safe_analytics/identidade.py", "mensagem_da_trilha"):
+        "o IRMAO de `texto_da_trilha`: a MESMA arvore de decisao, devolvendo a chave de catalogo em "
+        "vez do texto, porque a trilha do dossie passou a gravar o par {chave, args} ao lado do "
+        "texto. Ele abre a mesma porta pelo mesmo motivo -- entrada antiga da trilha so tem o "
+        "rotulo --, e e por isso que ele e um chamador declarado e nao uma excecao: duas arvores de "
+        "decisao para a mesma escolha fariam o campo gravado afirmar um enum e o irmao outro",
     ("src/safe_analytics/identidade.py", "divergencia_do_par"):
         "confere se o rotulo gravado resolve para o codigo gravado, e nomeia quando nao",
     ("src/safe_analytics/service.py", "save_review"):
