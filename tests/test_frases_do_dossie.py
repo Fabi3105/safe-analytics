@@ -1403,64 +1403,124 @@ def test_o_motivo_de_checklist_em_atencao_sai_pela_geracao_dirigida(tmp_path):
         f"motivos {parecer['motivos']}, chaves {sorted(chaves)}")
     for texto, spec in zip(parecer["motivos"], parecer[CAMPO_DO_IRMAO]["motivos"]):
         assert texto == mensagens.render(spec, mensagens.IDIOMA_PADRAO)
-
-
 # ================================================================================================
-# O BURACO QUE A E3a ABRIU NA DERIVACAO POR SUPERFICIE, nomeado aqui em vez de ficar calado.
+# O BURACO QUE A E3a ABRIU NA DERIVACAO POR SUPERFICIE, E QUE A E2a FECHOU
 #
-# O ACHADO, medido: `inventario_de_texto.chaves_da_superficie` descobre quais chaves pertencem a uma
-# superficie lendo os ARQUIVOS DECLARADOS no pino dela -- e o pino e a tabela da PROSA PENDENTE. Um
-# modulo que TERMINA a migracao fica com prosa zero, e ai ele nao pode continuar na tabela: o
-# instrumento reprova pino de tamanho zero (`prosa > 0`) e reprova pino para arquivo sem prosa
-# (`orfaos`). Ele SAI da tabela -- e, com ele, as chaves dele saem da superficie.
+# O ACHADO, medido pela E3a: `inventario_de_texto.chaves_da_superficie` descobria quais chaves
+# pertencem a uma superficie lendo os ARQUIVOS DECLARADOS no pino dela -- e o pino e a tabela da PROSA
+# PENDENTE. Um modulo que TERMINA a migracao fica com prosa zero, e ai ele nao pode continuar na
+# tabela: o instrumento reprova pino de tamanho zero (`prosa > 0`) e reprova pino para arquivo sem
+# prosa (`orfaos`). Ele SAI da tabela -- e, com ele, as chaves dele saiam da superficie.
 #
 # FOI EXATAMENTE O QUE ACONTECEU COM `audit.py`: a E3a migrou os trinta e um nomes de evento, os cinco
 # destinos e os sete pedacos de detalhe, o modulo ficou com prosa ZERO, a entrada dele saiu de
 # `pinos_dossie.ARQUIVOS`, e as 43 chaves de `dossie.trilha.*` deixaram de ser derivadas para a
-# superficie do dossie. A consequencia e concreta e e da E3b: `pendentes.dossie` do `en-US` nao as
-# lista, entao `pendentes.dossie == []` ficaria verdadeiro com as 43 NAO traduzidas.
+# superficie do dossie. A consequencia era concreta: `pendentes.dossie` do `en-US` declarava 180 onde
+# faltavam 223, e as 43 nao caiam em superficie nenhuma -- divida existente que ninguem declarava.
 #
-# O QUE ESTE CASO FAZ: afirma as 43 pelo NOME, pelos dois lados (existem em `pt-BR`, faltam em
-# `en-US`) e afirma que elas estao FORA da derivacao -- transformando um furo silencioso numa divida
-# com endereco. Consertar a derivacao e mexer em `tests/inventario_de_texto.py`, que e instrumento
-# COMPARTILHADO e que uma PR de superficie LE e nao EDITA: a decisao e do dono, e esta reportada.
+# O FURO FECHOU NA E2a (painel HTML em ingles), e nao por previsao: ela precisou da MESMA coisa para o
+# `painel.jsx`, que chegou a prosa zero na mesma semana, e nasceu com a tabela que separa as duas
+# perguntas -- `ARQUIVOS` e DIVIDA e sai quando chega a zero; `ARQUIVOS_MIGRADOS` e POSSE e passa a
+# importar justamente quando a divida acaba, porque e so entao que o arquivo CITA chave. Veja
+# `inventario_de_texto.arquivos_migrados`.
+#
+# O CASO MUDOU DE FORMA JUNTO COM O FATO, e e por isso que ele continua aqui. Ele afirmava "as 43
+# existem e estao FORA da derivacao"; agora afirma "as 43 existem, TEM POSSE, e contam como divida".
+# As duas pontas que ele sempre teve continuam: elas existem no `pt-BR` e faltam no traduzido. O que
+# saiu foi so a afirmacao do furo, no mesmo commit em que o furo deixou de existir.
 # ================================================================================================
 
-# O prefixo cujas chaves sairam da derivacao, e quantas sao. Medido, nao previsto.
-PREFIXO_FORA_DA_DERIVACAO = "dossie.trilha."
-CHAVES_FORA_DA_DERIVACAO = 43
+# O prefixo da familia da trilha, e quantas chaves ela tem. Medido, nao previsto.
+PREFIXO_DA_TRILHA = "dossie.trilha."
+CHAVES_DA_TRILHA = 43
 
 
-def test_as_chaves_da_trilha_existem_e_estao_fora_da_derivacao_por_superficie():
-    """As 43 chaves de `dossie.trilha.*`: presentes, pendentes no traduzido, e FORA da derivacao.
+def test_as_chaves_da_trilha_existem_tem_posse_e_contam_como_divida():
+    """As 43 chaves de `dossie.trilha.*`: presentes, pendentes no traduzido, e DENTRO da derivacao.
 
-    Motivo esperado, se falhar: a derivacao por superficie foi consertada (e ai este caso sobra e tem
-    de sair, dizendo no commit que o furo fechou), ou `audit.py` voltou a ter prosa pendente, ou
-    alguem apagou a familia da trilha.
+    Motivo esperado, se falhar: a posse do `audit.py` saiu de `pinos_dossie.ARQUIVOS_MIGRADOS` (e ai
+    as 43 voltam a ser divida invisivel), ou `audit.py` voltou a ter prosa pendente (e ai ele volta
+    para `ARQUIVOS` e a posse vem de la), ou a E3b entrou e traduziu a familia (e ai o segundo trecho
+    reprova, dizendo que sobra).
     """
     import inventario_de_texto as inv
 
     do_catalogo = sorted(chave for chave in mensagens.chaves()
-                         if chave.startswith(PREFIXO_FORA_DA_DERIVACAO))
-    assert len(do_catalogo) == CHAVES_FORA_DA_DERIVACAO, (
-        f"{len(do_catalogo)} chave(s) de `{PREFIXO_FORA_DA_DERIVACAO}*` e estao declaradas "
-        f"{CHAVES_FORA_DA_DERIVACAO}")
+                         if chave.startswith(PREFIXO_DA_TRILHA))
+    assert len(do_catalogo) == CHAVES_DA_TRILHA, (
+        f"{len(do_catalogo)} chave(s) de `{PREFIXO_DA_TRILHA}*` e estao declaradas "
+        f"{CHAVES_DA_TRILHA}")
     # ELAS EXISTEM E SAO USADAS: a grade as exercita, uma por uma (veja a cobertura da familia).
     traduzido = next(idioma for idioma in mensagens.CATALOGOS if idioma != mensagens.IDIOMA_PADRAO)
     sem_traducao = [chave for chave in do_catalogo
                     if chave not in mensagens.CATALOGOS[traduzido].mensagens]
     assert sem_traducao == do_catalogo, (
-        f"{traduzido} ja traduziu parte da familia da trilha: {sorted(set(do_catalogo) - set(sem_traducao))}. "
-        "Se a E3b entrou, este caso sobra e tem de sair.")
-    # E ELAS ESTAO FORA DA DERIVACAO -- que e o furo. Se um dia nao estiverem, o furo fechou.
+        f"{traduzido} ja traduziu parte da familia da trilha: "
+        f"{sorted(set(do_catalogo) - set(sem_traducao))}. Se a E3b entrou, este trecho sobra.")
+    # E ELAS ESTAO DENTRO DA DERIVACAO -- que e o furo fechado.
     derivadas = inv.chaves_da_superficie("dossie")
-    dentro = sorted(chave for chave in do_catalogo if chave in derivadas)
-    assert dentro == [], (
-        f"as chaves da trilha VOLTARAM para a derivacao da superficie: {dentro}. Isso e BOA noticia -- "
-        "o furo fechou. Tire este caso e a nota de `pinos_dossie.py`, no mesmo commit.")
-    # E a causa e nomeada: o modulo que as cita nao esta na tabela de prosa pendente da superficie.
+    fora = sorted(chave for chave in do_catalogo if chave not in derivadas)
+    assert fora == [], (
+        f"as chaves da trilha SAIRAM da derivacao da superficie: {fora}. Elas voltaram a ser divida "
+        f"que ninguem declara -- confira a posse do `audit.py` em `pinos_dossie.ARQUIVOS_MIGRADOS`.")
+    # E A POSSE E NOMEADA: o modulo que as cita nao deve prosa, e por isso ela vem da tabela de posse.
     assert "audit.py" not in inv.fora_declarado(), (
-        "`audit.py` voltou a ter prosa pendente. Se voltou, a causa do furo mudou e esta nota esta "
-        "desatualizada.")
-    assert "dossie.trilha.evento.dossie_gerado" in mensagens.chaves(), (
-        "a familia da trilha sumiu do catalogo: nao ha furo a declarar, ha chave a devolver")
+        "`audit.py` voltou a ter prosa pendente. Se voltou, a posse vem de `ARQUIVOS` e esta nota "
+        "precisa mudar de lugar.")
+    assert inv.arquivos_migrados().get("audit.py", ("", ""))[0] == "dossie", (
+        "`audit.py` nao esta declarado como migrado pela superficie do dossie: sem a posse, as 43 "
+        "chaves saem da derivacao e a pendencia declarada volta a mentir.")
+    # E A PENDENCIA DECLARADA AS INCLUI, derivada e nunca escrita a mao.
+    pendentes = mensagens.CATALOGOS[traduzido].pendentes["dossie"]
+    faltando = sorted(set(do_catalogo) - set(pendentes))
+    assert faltando == [], (
+        f"chave(s) da trilha fora de `pendentes.dossie`: {faltando}. A pendencia declarada estaria "
+        f"menor do que a divida real, que e numero falso dentro do entregavel.")
+
+
+def test_a_posse_por_arquivo_migrado_e_lida_de_verdade(monkeypatch):
+    """NAO-VACUIDADE DA TABELA DE POSSE: com ela VAZIA, as 43 caem fora e a pendencia encolhe.
+
+    POR QUE ESTE CASO EXISTE, e ele nao e zelo: "instrumento que absolve o que deveria acusar" e
+    classe de defeito desta serie, e uma tabela de posse que NAO fosse lida produziria exatamente o
+    mesmo verde do caso acima -- as 43 pareceriam dentro da derivacao por outro motivo qualquer, e
+    ninguem saberia. Entao a tabela e medida NOS DOIS ESTADOS, na mesma execucao.
+
+    A CENA E SINTETICA E MINIMA: `ARQUIVOS_MIGRADOS` do pino do dossie esvaziada em memoria. Nada do
+    produto e tocado, e o `lru_cache` das duas derivacoes e limpo nos dois sentidos para a medida nao
+    vir de resultado guardado.
+
+    Motivo esperado, se falhar: `chaves_da_superficie` parou de somar os arquivos migrados, ou alguem
+    passou a atribuir aquelas chaves por outro caminho -- e nos dois casos a tabela deixou de ser o
+    que decide.
+    """
+    import inventario_de_texto as inv
+    import pinos_dossie
+
+    def medir() -> tuple[int, int]:
+        # So `arquivos_migrados` guarda resultado; `chaves_da_superficie` recalcula a cada chamada, e
+        # e por isso que esvaziar uma cache so basta. O caso confere isso pela volta ao estado inicial.
+        inv.arquivos_migrados.cache_clear()
+        derivadas = inv.chaves_da_superficie("dossie")
+        da_trilha = sum(1 for chave in derivadas if chave.startswith(PREFIXO_DA_TRILHA))
+        return len(derivadas), da_trilha
+
+    com_posse = medir()
+    monkeypatch.setattr(pinos_dossie, "ARQUIVOS_MIGRADOS", {})
+    sem_posse = medir()
+    monkeypatch.undo()
+    inv.arquivos_migrados.cache_clear()
+    de_volta = medir()
+
+    assert com_posse[1] == CHAVES_DA_TRILHA, (
+        f"com a posse declarada, so {com_posse[1]} das {CHAVES_DA_TRILHA} chaves da trilha entram na "
+        f"derivacao")
+    assert sem_posse[1] == 0, (
+        f"com `ARQUIVOS_MIGRADOS` VAZIA, {sem_posse[1]} chave(s) da trilha continuaram na derivacao. "
+        f"A tabela nao esta sendo lida: o verde do caso acima nao vem dela.")
+    assert sem_posse[0] == com_posse[0] - CHAVES_DA_TRILHA, (
+        f"a derivacao encolheu {com_posse[0] - sem_posse[0]} chave(s) com a tabela vazia, e as chaves "
+        f"da trilha sao {CHAVES_DA_TRILHA}: ou sobra atribuicao por outro caminho, ou falta.")
+    assert de_volta == com_posse, (
+        "a medida nao voltou ao estado inicial depois de desfazer a cena: ha resultado guardado "
+        "atravessando a cena, e ai os dois estados nao foram medidos de verdade")

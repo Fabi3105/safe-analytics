@@ -22,7 +22,8 @@ from inventario_de_texto import Pendencia
 SUPERFICIE = "painel"
 ENTREGA = "E2"
 
-INSTRUMENTOS = ("tests/pinos_painel.py",)
+INSTRUMENTOS = ("tests/pinos_painel.py", "tests/test_painel_html_por_idioma.py",
+                "frontend/prova/oraculo_do_painel.mjs")
 PREFIXO_DO_GOLDEN = "painel"
 
 SAIDA = ("E2 do plano do pos-passo 7: duas PRs -- o painel HTML com o catalogo recortado no payload, "
@@ -59,8 +60,28 @@ ARQUIVOS: dict[str, Pendencia] = {
             "(`Texto (ignora maiusculas e espacos)`, `Codigo IBGE...`) e as mensagens de erro da "
             "analise por nivel. Os modos aparecem na tela E no rotulo de coluna do painel. " + PAINEL,
         SAIDA),
-    "painel.jsx": Pendencia(
-        28, "o cromo do painel exportado: `registros`, `dados de`, `versao`, `periodo`, `Erro`, a "
-            "unidade e a margem. E a familia nova `painel_html.*` que a E2a cria, e e pequena de "
-            "proposito -- o conteudo do painel ja vem do payload. " + PAINEL, SAIDA),
+}
+
+
+# OS ARQUIVOS QUE TERMINARAM DE MIGRAR, e por que eles nao sao pino de tamanho zero.
+#
+# `painel.jsx` devia 28 literais ate `84b2dd1` e hoje deve ZERO: o cromo inteiro saiu para a familia
+# `painel_html.*` e o `painel.jsx` o renderiza por `t(data.catalogo, ...)`. Pino de tamanho zero esta
+# proibido (`test_todo_arquivo_com_prosa_esta_em_exatamente_um_pino_e_com_a_contagem_exata` chama de
+# carta branca guardada para o proximo literal com o mesmo endereco), mas a superficie CONTINUA dona do
+# arquivo -- e so agora que ele cita chave, e e dessa citacao que `pendentes.painel` e derivado. Veja
+# `inventario_de_texto.arquivos_migrados`.
+#
+# O PINO DIZIA 28 E O OWNER CONTOU 7 ("registros", "dados de", "versao", "periodo", "Erro", unidade e
+# margem). A medida e a do inventario, e ela esta registrada aqui: alem desses, o cromo tinha o seletor
+# de tema e a impressao, o aviso de fotografia, o cabecalho do resumo executivo, os tres rotulos de
+# conclusao, o resumo de grupos pequenos, o rodape e a mensagem de malha ausente. "Unidade" e "margem",
+# por outro lado, NAO sao texto: a unidade e o simbolo de moeda escolhido pelo analista e a margem e o
+# sinal `±` -- nenhum dos dois tem letra, e nenhum dos dois entrou no catalogo.
+ARQUIVOS_MIGRADOS: dict[str, str] = {
+    "painel.jsx": (
+        "E2a: os 28 literais de cromo viraram a familia `painel_html.*` (31 chaves -- sete frases do "
+        "arquivo eram DUAS mensagens cada, como o aviso de fotografia e a linha de cabecalho, que "
+        "virou juncao de quatro). O portugues saiu IDENTICO, afirmado no DOM byte a byte contra "
+        "`84b2dd1` pelos seis goldens de `tests/test_painel_html_por_idioma.py`."),
 }

@@ -82,8 +82,36 @@ ARQUIVOS: dict[str, Pendencia] = {
             "catalogo desde o passo 6 -- estes 18 sao o que sobrou, e sao do dossie. " + SELO, SAIDA),
 }
 
-# `audit.py` SAIU desta tabela, e a ausencia e o fato: a E3a migrou os trinta e um nomes de evento, os
-# cinco destinos e os sete pedacos de detalhe para `dossie.trilha.*`, e o modulo ficou com ZERO prosa.
-# Pino de tamanho zero nao e permitido (`test_toda_pendencia_tem_motivo_e_condicao_de_saida_escritos`
-# cobra `prosa > 0`) e pino para arquivo sem prosa reprova por conta propria -- a divida acabou, e o
-# jeito de dizer isso e a entrada nao existir.
+# `audit.py` SAIU DA TABELA DE CIMA, e a ausencia e o fato: a E3a migrou os trinta e um nomes de
+# evento, os cinco destinos e os sete pedacos de detalhe para `dossie.trilha.*`, e o modulo ficou com
+# ZERO prosa. Pino de tamanho zero nao e permitido
+# (`test_toda_pendencia_tem_motivo_e_condicao_de_saida_escritos` cobra `prosa > 0`) e pino para arquivo
+# sem prosa reprova por conta propria -- a divida acabou, e o jeito de dizer isso e a entrada nao
+# existir.
+#
+# A NOTA QUE ESTAVA AQUI DIZIA QUE A AUSENCIA BASTAVA, E ISSO FICOU FALSO. Ate a E2a, sair da tabela
+# tirava junto a POSSE do arquivo, e com ela as 43 chaves que o `audit.py` cita: a derivacao por
+# superficie lia so `ARQUIVOS`, entao `chaves_da_superficie("dossie")` deixou de ve-las,
+# `pendentes.dossie` do `en-US` declarava 180 onde faltavam 223, e as 43 restantes nao caiam em
+# superficie nenhuma -- divida de traducao existente que NINGUEM declarava, e que nao cai nem na lista
+# do portao, porque a E3a (com razao) passou a derivar aquela lista do RECORTE DO RESUMO.
+#
+# A E3a nao podia fechar isso: o conserto mora em `tests/inventario_de_texto.py`, instrumento
+# COMPARTILHADO que uma PR de superficie le e nao edita, e ela reportou o furo com um caso que
+# afirmava as 43 pelo nome. A E2a (painel HTML em ingles) fechou-o porque precisou da MESMA coisa: o
+# `painel.jsx` chegou a prosa zero na mesma semana. O caso daquele furo SAIU no mesmo commit em que a
+# posse voltou, e no lugar dele ficou a forma nova da mesma testemunha -- as 43 existem, TEM POSSE e
+# contam como divida --, mais o controle de que a tabela de posse e lida de verdade (com ela vazia, as
+# 43 tem de CAIR da derivacao). Veja `tests/test_frases_do_dossie.py`.
+#
+# AS DUAS TABELAS RESPONDEM PERGUNTAS DIFERENTES, e e so isso que mudou: `ARQUIVOS` e DIVIDA e sai
+# quando chega a zero; `ARQUIVOS_MIGRADOS` e POSSE e passa a importar justamente quando a divida acaba,
+# porque e so entao que o arquivo CITA chave. Veja `inventario_de_texto.arquivos_migrados`, e a mesma
+# declaracao em `tests/pinos_painel.py` para o `painel.jsx`.
+ARQUIVOS_MIGRADOS: dict[str, str] = {
+    "audit.py": (
+        "E3a: os 31 nomes de evento, os 5 destinos e os 7 pedacos de detalhe da trilha viraram a "
+        "familia `dossie.trilha.*` (43 chaves). A prosa foi a zero e o pino saiu, como manda a regra; "
+        "esta entrada devolve a POSSE, que e o que faz as 43 chaves contarem em `pendentes.dossie`. "
+        "Medido na E2a: sem ela, `pendentes.dossie` declara 180 e faltam 223."),
+}

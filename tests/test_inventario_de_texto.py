@@ -347,8 +347,21 @@ def test_a_gaveta_de_cada_literal_e_unica_e_a_primeira_que_aceita():
 # `identificador` (minuscula, sem acento, com ponto) e a mesma de `98b95a5`.
 # MEDIDO DA ARVORE DE TRABALHO: `src/safe_analytics/*.py` no DISCO, por `rglob`. Ele so se move quando
 # o PRODUTO muda, e quem o cobra e `test_o_tamanho_do_universo_e_exato_dos_dois_lados`.
-LITERAIS_DO_PRODUTO = 16478
-LITERAIS_DA_TELA = 4129
+# 16.478 -> 16.482 na E2a (painel HTML em ingles), e os QUATRO tem nome: `exportacao.py` ganhou
+# `painel_html.` (o prefixo da familia do cromo), `mensagens` e `catalogo` (as duas chaves do recorte
+# embutido) e o padrao `<html lang="([^"]*)">`, que casa a tag do molde para o `lang` sair do idioma da
+# analise. Tres caem em `identificador` e um em `marcacao`. NENHUMA regra de gaveta foi alargada -- e
+# veja em `exportacao.dashboard_html` por que a tag NAO e remontada por f-string: remontada, ela poria
+# `<html lang="` como literal de produto, que nao cai em forma tecnica nenhuma.
+#
+# E A TELA CAIU DE 4.129 PARA 4.127: o `painel.jsx` perdeu dois literais na migracao do cromo. A linha
+# de cabecalho era QUATRO literais soltos no JSX e virou uma juncao de quatro mensagens com o separador
+# fora -- e o separador nao tem letra, entao ele nao entra neste universo.
+#
+# OS DOIS NUMEROS FORAM REMEDIDOS sobre a arvore REBASEADA, e nao somados: a E3a entrou na `main`
+# debaixo desta PR e tambem mexeu em literal de produto.
+LITERAIS_DO_PRODUTO = 16482
+LITERAIS_DA_TELA = 4127
 
 # MEDIDO DOS BLOBS DE `ANCORA`, por `git show` -- nunca do disco. Ele so se move quando a ANCORA se
 # move, e quem o cobra e `test_o_universo_do_produto_na_ancora_e_o_numero_que_esta_prosa_diz`.
@@ -383,14 +396,23 @@ LITERAIS_DO_PRODUTO_NA_ANCORA = 16400
 #      outra. Os pinos de `pinos_tela.py` e `pinos_relatorio.py` se moveram junto, com a nota em cada
 #      entrada, e a E3a reportou isso em vez de somar os numeros em silencio.
 POR_GAVETA = {
-    inv.CATALOGO: 996,
+    # 996 -> 1.043 na E2a: os 32 literais de chave que o `painel.jsx` passou a citar (31 chaves da
+    # familia nova, uma delas duas vezes) mais os 15 literais de OUTROS arquivos que viraram HOMONIMOS
+    # de um valor novo do catalogo. Os 15 NAO migraram: a gaveta aceita COINCIDENCIA com valor, e os
+    # valores novos do cromo sao curtos (`Erro`, `Tema`, `meta`, `estavel`). Quem registra isso arquivo
+    # por arquivo sao `tests/pinos_tela.py` e `tests/pinos_relatorio.py` -- e a E3a fez o MESMO
+    # movimento, pelo mesmo mecanismo, na mesma semana.
+    inv.CATALOGO: 1043,
     inv.AUTORAL: 303,
     inv.DADO: 28,
     # 14.840 -> 14.851 com as onze chaves de perfil da PR do perfil reusado, narradas acima;
     # 14.851 -> 15.083 com as 232 da E3a (as 67 chaves novas mais os pedacos de f-string). Gaveta
     # tecnica so sobe com forma nomeada, e a forma esta logo abaixo.
-    inv.TECNICO: 15083,
-    inv.FORA: 4197,
+    # 15.083 -> 15.084 na E2a: o saldo das formas, com o detalhe por forma logo abaixo.
+    inv.TECNICO: 15084,
+    # 4.197 -> 4.151 na E2a: -28 do `painel.jsx`, que terminou de migrar, -13 do `App.jsx` e -5 de
+    # `perguntas.py`, estes dois por HOMONIMIA e nao por migracao (veja a nota de `inv.CATALOGO`).
+    inv.FORA: 4151,
 }
 
 # A GAVETA TECNICA, FORMA POR FORMA -- e este e o numero que responde ao risco declarado no plano.
@@ -407,17 +429,26 @@ POR_FORMA_TECNICA = {
     # 11.033 -> 11.265 na E3a: as chaves de catalogo que os sitios do dossie citam. Mesma regra, mesmo
     # motivo -- codigo novo usando a forma que ja existia. NENHUMA regra desta gaveta foi alargada
     # nesta PR, e e por isso que so este numero se move dentro dela.
-    "identificador": 11265,
+    # 11.265 -> 11.266 na E2a, e e SALDO e nao soma: entraram tres literais de `exportacao.py`
+    # (`painel_html.`, `mensagens`, `catalogo`) e saiu o que virou homonimo de valor do catalogo
+    # (`meta` tres vezes, `p.p.` uma), mais o que o `painel.jsx` perdeu na reescrita. Nenhuma regra
+    # mudou: `_identificador` continua exigindo sem espaco, sem acento e sem maiuscula inicial.
+    "identificador": 11266,
     "fragmento de SQL": 1943,
     "atributo tecnico da tela": 1242,
     "caixa alta": 200,
-    "especificador de import": 144,
+    # 144 -> 143: o `painel.jsx` ganhou o import de `./mensagens.js` e perdeu... nada. O que caiu foi
+    # medido por diferenca e esta no corpo da PR; a REGRA (literal de `import_module`/`find_spec` ou
+    # caminho de import da tela) nao mudou uma letra.
+    "especificador de import": 143,
     "codigo gerado": 120,
     "estilo": 96,
     "expressao regular": 37,
     "padrao de data": 15,
     "nome hifenizado": 9,
-    "marcacao": 8,
+    # 8 -> 9: o padrao `<html lang="([^"]*)">` de `exportacao.dashboard_html` e uma TAG inteira, e a
+    # regra de `marcacao` e "o literal inteiro e uma tag". Ela nao foi alargada para aceita-lo.
+    "marcacao": 9,
     "nome de arquivo ou caminho": 4,
 }
 
@@ -425,10 +456,18 @@ POR_FORMA_TECNICA = {
 # caem 14 e 3 pela coincidencia de valor explicada em POR_GAVETA, sem ninguem ter tocado neles. As
 # outras tres nao se movem.
 PROSA_POR_SUPERFICIE = {
-    "tela": 2168,
-    "relatorio": 1308,
+    # tela 2168 -> 2155 e relatorio 1308 -> 1303 SEM NENHUMA PR DAQUELAS SUPERFICIES: homonimia com
+    # os valores curtos da familia nova do painel. Esta registrado no pino de cada uma, com os literais
+    # nomeados e com a medida sitio por sitio, porque "o numero caiu" e "o texto migrou" sao coisas
+    # diferentes -- e no pino da tela esta tambem por que aquela queda e defeito: la o pino de fonte
+    # era a UNICA testemunha daqueles literais.
+    "tela": 2155,
+    "relatorio": 1303,
     "dossie": 453,
-    "painel": 177,
+    # 177 -> 149: os 28 do `painel.jsx`, que terminou de migrar e saiu do pino para
+    # `pinos_painel.ARQUIVOS_MIGRADOS`. O que resta na superficie e `negocio.py` (57), `exportacao.py`
+    # (47) e `nivel.py` (45) -- nenhum deles e o painel HTML, e os tres sao a E2b e o passo seguinte.
+    "painel": 149,
     "graficos": 70,
     "rotulo": 6,
 }
@@ -492,9 +531,34 @@ def test_cada_forma_tecnica_tem_regra_contagem_e_uso_proprios():
 def test_a_prosa_por_superficie_e_exata_e_a_soma_fecha_a_gaveta_fora():
     """Quanto texto de leitor cada superficie ainda deve, por igualdade.
 
-    SAO ESTES OS NUMEROS QUE A E1 ENTREGA AS OUTRAS ENTREGAS: cada PR de superficie derruba o numero
-    dela e nao toca nos outros. Numero que sobe sem explicacao e prosa nova em portugues num produto
-    que esta saindo do portugues.
+    SAO ESTES OS NUMEROS QUE A E1 ENTREGA AS OUTRAS ENTREGAS. Numero que sobe sem explicacao e prosa
+    nova em portugues num produto que esta saindo do portugues.
+
+    ATE A E2a ESTA PROSA DIZIA "cada PR de superficie derruba o numero dela e nao toca nos outros", E
+    ISSO ERA FALSO -- nao so para aquela entrega, mas ESTRUTURALMENTE. A razao e a terceira metade da
+    gaveta CATALOGO, que aceita COINCIDENCIA com um VALOR do catalogo: VALOR CURTO NOVO NO CATALOGO
+    RECLASSIFICA HOMONIMO DE OUTRA SUPERFICIE, sem ninguem tocar no arquivo dela. A E2a mediu o
+    tamanho disso na arvore de `84b2dd1`, ANTES de acrescentar qualquer chave: dos 882 literais da
+    gaveta CATALOGO, 585 estao la SO por coincidencia com um valor -- nao sao chave de nada --, e 519
+    deles vivem em arquivos COM pino de superficie, espalhados por 33 arquivos. Entao a afirmacao
+    antiga nao estava "quase certa": ela ja era falsa 519 vezes quando foi escrita.
+
+    O QUE VALE NO LUGAR DELA: cada PR de superficie derruba o numero DELA por migracao, e pode mover o
+    numero de OUTRA por homonimia. Quando isso acontece, a queda alheia e remedida e ANOTADA no pino
+    daquela superficie, com os literais nomeados e a medida sitio por sitio -- veja
+    `tests/pinos_tela.py` e `tests/pinos_relatorio.py`, onde a E2a deixou as duas primeiras anotacoes.
+    A anotacao nao e formalidade: na tela, o pino de fonte e a UNICA testemunha daqueles literais
+    (`pseudo_idioma.SEM_GERADOR["tela"]` diz, com a medida, que a tela nao tem gerador de artefato),
+    entao a reclassificacao ABSOLVE divida de traducao em silencio. Numero que cai sozinho e
+    informacao; numero que cai levando embora a unica testemunha e defeito.
+
+    A CONDICAO DE SAIDA esta escrita nos dois pinos e e uma PR de instrumento propria, no molde da E1:
+    a terceira metade passa a DECLARAR de que lado cada literal esta, com contagem por lado -- `gemeo
+    congelado`, nomeando o teste que mantem os dois lados iguais, ou `homonimo`, que CONTINUA CONTADO
+    COMO DIVIDA da superficie onde o literal vive. Ela NAO e estreitamento da regra: estreitar seria
+    errado para parte dos casos, e isso tambem esta medido (`rotulos_auditoria.py` tem 60 literais em
+    que a coincidencia E a resposta certa, porque um teste existe para manter os dois lados iguais de
+    proposito).
     """
     medido = inv.particao(inv.literais_do_universo())[inv.FORA]
     esperado = dict(PROSA_POR_SUPERFICIE)
@@ -559,6 +623,41 @@ def test_todo_arquivo_com_prosa_esta_em_exatamente_um_pino_e_com_a_contagem_exat
     diferentes = {arquivo: (declarado[arquivo], medido[arquivo])
                   for arquivo in sorted(medido) if declarado[arquivo] != medido[arquivo]}
     assert not diferentes, f"pino (declarado, medido) divergente: {diferentes}"
+
+
+@sem_tela
+def test_todo_arquivo_declarado_como_migrado_tem_prosa_zero_e_motivo_escrito():
+    """O ARQUIVO QUE TERMINOU DE MIGRAR: prosa ZERO, motivo escrito, e dono de uma superficie so.
+
+    AS TRES COBRANCAS, e cada uma fecha um jeito diferente de a tabela mentir:
+      - prosa zero: arquivo com prosa declarado como migrado seria um pino escondido, sem contagem;
+      - motivo escrito: "migrou" sem dizer PARA ONDE nao permite conferir nada;
+      - nunca nos dois lados: arquivo em `ARQUIVOS` e em `ARQUIVOS_MIGRADOS` seria divida e quitacao
+        ao mesmo tempo, e a prosa dele entraria na conta de uma superficie e sairia da outra.
+
+    POR QUE A TABELA EXISTE: veja `inventario_de_texto.arquivos_migrados`. Em uma frase -- pino e
+    DIVIDA e tem de sair quando chega a zero; a superficie continua DONA do arquivo, e e dessa posse
+    que a pendencia de catalogo dela e derivada.
+
+    Motivo esperado, se falhar: um arquivo voltou a ter prosa depois de declarado migrado (e ai ele
+    volta para o pino, com contagem), ou duas superficies reivindicaram o mesmo arquivo migrado.
+    """
+    migrados = inv.arquivos_migrados()
+    prosa = inv.prosa_por_arquivo(inv.literais_do_universo())
+    universo = set(inv.arquivos_do_universo())
+    for arquivo, (superficie, motivo) in sorted(migrados.items()):
+        assert arquivo in universo, f"{arquivo}: declarado migrado e fora do universo"
+        assert prosa.get(arquivo, 0) == 0, (
+            f"{arquivo} ({superficie}) esta declarado como migrado e tem {prosa[arquivo]} literal(is) "
+            f"de prosa. Arquivo com prosa volta para o pino, com contagem.")
+        assert len(motivo) > 150, f"{arquivo} ({superficie}): motivo curto demais"
+        assert arquivo not in inv.fora_declarado(), (
+            f"{arquivo} esta em `ARQUIVOS` e em `ARQUIVOS_MIGRADOS` ao mesmo tempo")
+    # E a tabela NAO esta vazia: com ela vazia, as tres cobrancas acima nao mediriam nada, e o furo
+    # que ela fecha (a chave do arquivo migrado caindo na lista do portao) voltaria calado.
+    assert migrados, (
+        "nenhum arquivo declarado como migrado. A E2a declarou o `painel.jsx`; se ele saiu daqui, a "
+        "posse dele saiu junto e as chaves do cromo nao pertencem a superficie nenhuma.")
 
 
 def test_toda_pendencia_tem_motivo_e_condicao_de_saida_escritos():

@@ -414,90 +414,373 @@ def test_o_painel_exportado_nao_pede_nada_de_fora_e_a_politica_e_a_do_nascimento
 
 
 # ================================================================================================
-# A CARACTERIZACAO: o que esta PR muda, afirmado no estado de HOJE
+# O QUE ESTA PR MUDA, com a CARACTERIZACAO INVERTIDA
 #
-# Os tres casos abaixo afirmam o comportamento do sha de nascimento. Eles sao INVERTIDOS no commit que
-# conserta -- nunca `xfail`, nunca apagados: o que muda e a asercao, no mesmo arquivo, e o diff do
-# commit mostra o antes e o depois lado a lado.
+# Os tres casos abaixo nasceram no commit 1 afirmando o comportamento de `84b2dd1` -- `lang` fixo,
+# payload sem catalogo, nenhum arquivo da tela citando chave. Aqui eles estao INVERTIDOS: a mesma
+# pergunta, a asercao oposta, no mesmo arquivo, para o diff do commit mostrar o antes e o depois lado
+# a lado. Nunca `xfail`, nunca apagados.
 # ================================================================================================
 
 @sem_node
-def test_o_lang_do_html_e_fixo_e_nao_segue_o_idioma_da_analise(em_portugues, em_ingles):
-    """CARACTERIZACAO (a inverter): hoje o `<html lang>` e `pt-BR` ate na analise em ingles.
+def test_o_lang_do_html_sai_do_idioma_da_analise(em_portugues, em_ingles):
+    """CONSERTO (era: `lang` fixo em `pt-BR`): o `<html lang>` e o idioma da analise.
 
-    O QUE ISSO CUSTA, dito porque e o motivo de a PR mexer nisso: `lang` e o que o leitor de tela usa
-    para escolher a voz e o que o navegador usa para hifenizar. Um painel em ingles declarado como
-    portugues e lido em voz portuguesa.
+    O QUE ISSO CONSERTA: `lang` e o que o leitor de tela usa para escolher a voz e o que o navegador
+    usa para hifenizar. Ate `84b2dd1` um painel em ingles se declarava portugues e era lido em voz
+    portuguesa.
 
-    Motivo esperado, se falhar: o `lang` passou a sair do payload -- que e o conserto, e ai esta
-    asercao vira a oposta.
+    Motivo esperado, se falhar: o molde do visualizador mudou de forma e `exportacao.dashboard_html`
+    deixou de achar a tag -- e ai ele ESTOURA, que e o desenho; ou alguem voltou a escrever o idioma
+    a mao.
     """
     for idioma, achados in (("pt-BR", em_portugues), ("en-US", em_ingles)):
         for base, achado in sorted(achados.items()):
             achado_lang = LANG.search(achado["html"])
             assert achado_lang is not None, f"{idioma}/{base}: o HTML nao declara `lang`"
-            assert achado_lang.group(1) == mensagens.IDIOMA_PADRAO, (
+            assert achado_lang.group(1) == idioma, (
                 f"{idioma}/{base}: `lang` e {achado_lang.group(1)!r}")
 
 
 @sem_node
-def test_o_painel_nao_embute_catalogo_nenhum(em_portugues, em_ingles):
-    """CARACTERIZACAO (a inverter): hoje o payload nao leva catalogo, em idioma nenhum.
+def test_o_painel_embute_o_recorte_do_catalogo_no_idioma_da_analise(em_portugues, em_ingles):
+    """CONSERTO (era: payload sem catalogo): o recorte chega, e ele e SO a familia do cromo.
 
-    E por isso que o cromo do painel nao tem como ser escrito em outra lingua: `mensagens.js` ja
-    exporta `t(catalogo, chave, idioma, args)` com o catalogo POR ARGUMENTO -- desenhado exatamente
-    para um artefato autocontido --, e nao ha catalogo nenhum chegando.
+    DUAS COISAS, as duas por igualdade: o payload LEVA o catalogo, e o conjunto de chaves dele e
+    exatamente a familia do cromo do `pt-BR` -- nem uma chave a mais. Recorte que cresce sozinho vira
+    o catalogo inteiro com outro nome, e o painel e o arquivo que o cliente abre: cada chave a mais e
+    peso nele.
 
-    Motivo esperado, se falhar: o recorte entrou no payload -- que e o conserto.
+    Motivo esperado, se falhar: o recorte deixou de ser derivado por familia, ou a familia mudou de
+    tamanho (e ai `tests/test_catalogo_do_resumo.py` tambem reprova, pela contagem).
     """
+    do_portugues = {chave for chave in mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens
+                    if chave.startswith(exportacao.FAMILIA_DO_CROMO)}
+    assert do_portugues, "a familia do cromo esta vazia: o recorte nao mede nada"
     for idioma, achados in (("pt-BR", em_portugues), ("en-US", em_ingles)):
         for base, achado in sorted(achados.items()):
             payload = json.loads(achado["payload"])
-            assert "catalogo" not in payload, f"{idioma}/{base}: o payload ja leva catalogo"
+            assert "catalogo" in payload, f"{idioma}/{base}: o payload nao leva catalogo"
+            assert set(payload["catalogo"]) == {"mensagens"}, (
+                f"{idioma}/{base}: o catalogo embutido tem mais do que as mensagens: "
+                f"{sorted(payload['catalogo'])}")
+            assert set(payload["catalogo"]["mensagens"]) == do_portugues, (
+                f"{idioma}/{base}: o recorte nao e a familia do cromo")
 
 
 @sem_tela
-def test_o_painel_nao_cita_chave_de_catalogo_nenhuma():
-    """CARACTERIZACAO (a inverter): hoje nenhum arquivo da tela cita chave de catalogo.
+def test_o_recorte_embutido_e_exatamente_o_que_o_painel_le(em_portugues):
+    """CONSERTO (era: nenhum arquivo da tela cita chave): os DOIS SENTIDOS, por igualdade.
 
-    A DERIVACAO E A MESMA DO LADO PYTHON, com a diferenca escrita: la a regra e CHAMADA (`t(...)` por
-    `ast`), aqui ela e IGUALDADE com uma chave do catalogo. O extrator da tela devolve literal, linha e
-    papel estrutural, e nao posicao de argumento de chamada -- entao a regra possivel e a mais larga
-    das duas. Ela e segura hoje porque o conjunto medido e VAZIO: nenhum literal da tela coincide com
-    chave de catalogo, e e isto que este caso prende.
+    E A COBRANCA CENTRAL DO RECORTE, e ela e nos dois sentidos de proposito:
 
-    Motivo esperado, se falhar: o `painel.jsx` passou a renderizar pelo catalogo -- que e o conserto --,
-    ou algum literal da tela virou homonimo de uma chave por acidente, e ai a derivacao precisa de
-    regra mais estreita.
+      - chave que o `painel.jsx` LE e nao esta no recorte: o painel estouraria na mao do cliente, com
+        `Chave de mensagem inexistente`, depois de o arquivo ja ter sido entregue;
+      - chave no recorte que o painel NAO le: peso morto dentro do arquivo que o cliente abre, e o
+        comeco de o recorte virar o catalogo inteiro com outro nome.
+
+    A DERIVACAO NAO E LISTA A MAO DE NENHUM DOS DOIS LADOS: o produto deriva por PREFIXO sobre o
+    catalogo (`exportacao.catalogo_do_painel`), e este caso deriva do PROPRIO JSX, pelo
+    `@babel/parser` -- o mesmo parser que COMPILA a tela. As duas derivacoes sao independentes e tem
+    de concordar.
+
+    Motivo esperado, se falhar: alguem escreveu `t(data.catalogo, "chave")` com chave de fora da
+    familia, ou pos chave na familia sem consumidor no painel.
     """
-    medido = {arquivo: sorted(chaves)
-              for arquivo, chaves in sorted(inv.chaves_por_arquivo_da_tela().items()) if chaves}
-    assert medido == {}, f"arquivo(s) da tela citando chave de catalogo: {medido}"
+    citadas = inv.chaves_por_arquivo_da_tela()["painel.jsx"]
+    assert citadas, "o `painel.jsx` nao cita chave nenhuma: a derivacao da tela parou de medir"
+    embutido = set(json.loads(next(iter(em_portugues.values()))["payload"])["catalogo"]["mensagens"])
+    faltando = sorted(citadas - embutido)
+    assert not faltando, (
+        f"chave(s) que o painel LE e que o recorte NAO embute: {faltando}. O painel estouraria na mao "
+        f"do cliente, com o arquivo ja entregue.")
+    sobrando = sorted(embutido - citadas)
+    assert not sobrando, (
+        f"chave(s) no recorte que o painel NAO le: {sobrando}. Peso morto dentro do arquivo que o "
+        f"cliente abre, e o comeco de o recorte virar o catalogo inteiro com outro nome.")
+    # E NENHUM OUTRO ARQUIVO DA TELA cita chave: a regra larga da derivacao da tela (igualdade com
+    # chave de catalogo, e nao posicao de argumento) so e segura enquanto nao ha homonimo.
+    outros = {arquivo: sorted(chaves)
+              for arquivo, chaves in sorted(inv.chaves_por_arquivo_da_tela().items())
+              if chaves and arquivo != "painel.jsx"}
+    assert outros == {}, (
+        f"outro(s) arquivo(s) da tela citando chave de catalogo: {outros}. Se nao for citacao de "
+        f"verdade, e homonimo -- e ai a derivacao de `chaves_por_arquivo_da_tela` precisa da regra "
+        f"estreita (posicao de argumento de chamada), que e mudanca no extrator `.cjs`.")
+
+
+# ================================================================================================
+# A DIVIDA DECLARADA: o cromo em ingles ainda nao existe, e e assim que tem de ser
+# ================================================================================================
+
+def test_a_queda_para_o_portugues_e_exatamente_a_pendencia_declarada_do_painel():
+    """As chaves do cromo que o recorte entrega EM PORTUGUES sao as declaradas em `pendentes.painel`.
+
+    POR QUE A QUEDA EXISTE E POR QUE ELA E MEDIDA. Esta PR poe as chaves em `pt-BR.json` e NAO escreve
+    uma palavra de ingles: o texto ingles e revisado pelo dono, frase a frase, pela pagina da PR C
+    (`scripts/revisao_do_catalogo.py`), e ate la a familia do cromo so existe em portugues. Sem a
+    queda, o painel em ingles estouraria na primeira chave; com ela, ele sai com o conteudo em ingles
+    e o cromo em portugues -- que e a entrega da E2a, declarada.
+
+    O QUE ESTE CASO IMPEDE e a queda virar esconderijo: se ela cobrisse chave que NAO esta declarada
+    como pendente, uma traducao faltando passaria calada dentro de um painel com cara de pronto.
+
+    Motivo esperado, se falhar: o `en-US.json` ganhou (ou perdeu) chave do cromo e a lista de
+    pendentes nao acompanhou -- e ai `tests/test_portao_de_idioma.py` tambem reprova, pela derivacao.
+    """
+    padrao = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
+    for idioma, catalogo in sorted(mensagens.CATALOGOS.items()):
+        recorte = exportacao.catalogo_do_painel(idioma)["mensagens"]
+        caindo = sorted(chave for chave, texto in recorte.items()
+                        if texto == padrao.mensagens[chave] and chave not in catalogo.mensagens)
+        declarada = sorted(chave for chave in catalogo.pendentes.get("painel", [])
+                           if chave.startswith(exportacao.FAMILIA_DO_CROMO))
+        assert caindo == declarada, (
+            f"{idioma}: o recorte cai para o portugues em {caindo} e a pendencia declarada do painel "
+            f"e {declarada}")
+
+
+def test_o_portao_de_idioma_nao_muda_por_causa_da_familia_nova():
+    """`IDIOMAS_DISPONIVEIS` continua oferecendo os dois idiomas, com o cromo pendente.
+
+    E A AFIRMACAO QUE O DONO COBRA NOMEADAMENTE, e ela nao e livre: `pendentes.resumo` e definido como
+    as chaves que faltam MENOS as que outra superficie reivindica (veja
+    `tests/test_vazamento_de_portugues.py::_reivindicadas_por_outra_superficie`). Antes desse
+    conserto, a familia nova so em portugues poria 31 chaves na lista do PORTAO e tiraria `en-US` da
+    API inteira.
+
+    Motivo esperado, se falhar: o portao voltou a ler mais de uma superficie, ou a pendencia do painel
+    vazou para a lista do resumo.
+    """
+    assert mensagens.IDIOMAS_DISPONIVEIS == ("en-US", "pt-BR"), (
+        f"a oferta de idiomas mudou: {mensagens.IDIOMAS_DISPONIVEIS}")
+    assert mensagens.CATALOGOS["en-US"].pendentes[mensagens.SUPERFICIE_DO_RESUMO] == [], (
+        "a pendencia do painel vazou para a lista do resumo, que e a lista do portao")
+    assert mensagens.CATALOGOS["en-US"].pendentes["painel"], (
+        "a pendencia do painel esta vazia: ou alguem escreveu o ingles sem revisao do dono, ou a "
+        "declaracao sumiu")
 
 
 # ================================================================================================
 # (P1) DO PAINEL NO DOM, EM PSEUDO-IDIOMA: quanto do painel RENDERIZADO vem do catalogo
 #
-# E a medida que a E1 pinou no PAYLOAD, agora no ARTEFATO. O numero cai a cada PR que migra cromo, e o
-# residuo -- o que nunca vem do catalogo em idioma nenhum -- e pinado por igualdade com o motivo de
-# cada item ao lado.
+# E a medida que a E1 pinou no PAYLOAD, agora no ARTEFATO -- e e esta, e nao aquela, que mede a divida
+# do painel depois desta PR (veja a nota de `PARTIDA` em `tests/test_superficies_em_pseudo_idioma.py`,
+# onde o numero do payload passou a contar tambem o catalogo embutido).
 # ================================================================================================
 
-# Medido em `84b2dd1`, com a arvore limpa, POR IGUALDADE: quantos nos de texto o painel renderizado
-# tem em `xx`, e quantos PEDACOS sobram depois de tirar os envelopes `[xx: ... ]`.
+# MEDIDO POR IGUALDADE, somando as seis bases: quantos nos de texto o painel renderizado tem em `xx`, e
+# quantos PEDACOS sobram depois de tirar os envelopes `[xx: ... ]`.
 #
-# COMO LER: o segundo numero e o texto do painel que NAO veio do catalogo. Hoje ele inclui o CROMO
-# inteiro -- que e o que esta PR migra --, mais numero, data e dado do cliente, que nunca vao ao
-# catalogo em idioma nenhum.
-PARTIDA_DO_DOM = {"nos": 339, "fora_do_catalogo": 337}
+# 339 / 337 em `84b2dd1`: o cromo inteiro era literal no JSX, e o conteudo que ja vinha do irmao chega
+# interpolado com dado, entao quase todo no deixava pedaco. 339 / 282 agora -- o numero de NOS nao
+# muda, que e o portugues identico que o golden afirma byte a byte, e o que cai sao 55 pedacos de
+# cromo que passaram a vir do catalogo.
+#
+# O QUE SOBRA NAO E DIVIDA DESTA SUPERFICIE: dos 282, nenhum e frase que o produto escreve em
+# portugues dentro do `painel.jsx`. Sao numero, data, dado do cliente, identificador e texto GRAVADO
+# sem irmao -- e o residuo COM LETRA esta classificado item por item logo abaixo.
+PARTIDA_DO_DOM = {"nos": 339, "fora_do_catalogo": 282}
+
+# AS CLASSES DO RESIDUO, cada uma com o motivo de aquilo NAO ser texto de catalogo.
+#
+# A CLASSE DE CADA ITEM E DERIVADA DO PAYLOAD, nunca escrita ao lado do texto: `_classe_do_residuo`
+# procura o pedaco nos lugares do proprio artefato (identificacao, hash, resultado, titulo de painel)
+# e devolve o primeiro que o contem. O que a tabela abaixo pina e o CONJUNTO (texto -> classe), por
+# igualdade, e o que o caso confere e que a derivacao concorda com ele item por item. Escrever a classe
+# a mao ao lado do texto seria a guarda que mede a si mesma.
+# O RESIDUO, item por item, com a CLASSE DE CADA UM. Pinado por IGUALDADE.
+#
+# MEDIDO nesta arvore sobre as seis bases: 62 pedacos DISTINTOS com letra. Eram 85 em `84b2dd1`,
+# e os 23 que sairam sao exatamente o cromo que esta PR migrou.
+#
+# A DIVISAO POR CLASSE, que e a leitura que importa -- NENHUMA das dez e frase que o produto
+# escreve em portugues dentro do `painel.jsx`:
+#   18 titulo, secao ou legenda de painel; 9 cabecalho de resultado; 8 valor de resultado; 6 apelido ou coluna da fonte cruzada; 6 hash da fonte; 6 nome da analise; 5 rotulo de periodo gravado; 2 identificacao do analista; 1 nome proprio do produto; 1 unidade do indicador.
+#
+# A CLASSE NAO ESTA ESCRITA AO LADO DO TEXTO POR ESCOLHA DE QUEM ESCREVEU: ela e DERIVADA do
+# payload por `_classe_do_residuo`, e o caso RECALCULA as 62 e exige que batam com esta tabela.
+# Escrever a classe a mao seria a guarda que mede a si mesma. O que a tabela prende e o CONJUNTO:
+# um pedaco novo de prosa portuguesa no painel aparece aqui como item novo, e nao se esconde
+# dentro de um total que nao mudou.
+RESIDUO_DO_DOM: dict[str, str] = {
+    '(% do total)': 'titulo, secao ou legenda de painel',
+    '07c9de344f9c45e2': 'hash da fonte',
+    '19fc15a4c760d34f': 'hash da fonte',
+    '1c26b814f3ba680e': 'hash da fonte',
+    '9535355f07927b60': 'hash da fonte',
+    'CATALFA': 'valor de resultado',
+    'CATBETA': 'valor de resultado',
+    'CATGAMA': 'valor de resultado',
+    'Categorias': 'nome da analise',
+    'Classe A': 'valor de resultado',
+    'Concentração de receita por': 'titulo, secao ou legenda de painel',
+    'Distribuição de indice': 'titulo, secao ou legenda de painel',
+    'EMPRESA_SINTETICA_Y': 'identificacao do analista',
+    'Extremo é o valor acima de 2,47, além de 3 intervalos interquartis da mediana. Se a segunda barra é muito maior que a primeira, poucos registros concentram o total.': 'titulo, secao ou legenda de painel',
+    'Mediana de custo por canal': 'titulo, secao ou legenda de painel',
+    'Meses atípicos de valor venda': 'titulo, secao ou legenda de painel',
+    'Média de indice': 'titulo, secao ou legenda de painel',
+    'Média de indice por itens': 'titulo, secao ou legenda de painel',
+    'Média de indice por mês': 'titulo, secao ou legenda de painel',
+    'Média de indice por setor': 'titulo, secao ou legenda de painel',
+    'Negocio': 'nome da analise',
+    'Nivel': 'nome da analise',
+    'PESSOA_SINTETICA_Z · CARGO_SINTETICO_X': 'identificacao do analista',
+    'Pequena': 'nome da analise',
+    'Qualidade': 'nome da analise',
+    'R$': 'unidade do indicador',
+    'Receita × Custo': 'valor de resultado',
+    'Receita × Desconto': 'valor de resultado',
+    'Registros por mês (dia)': 'titulo, secao ou legenda de painel',
+    'Safe Analytics': 'nome proprio do produto',
+    'Soma de custo': 'titulo, secao ou legenda de painel',
+    'Soma de desconto': 'titulo, secao ou legenda de painel',
+    'Soma de entrega': 'titulo, secao ou legenda de painel',
+    'Soma de receita': 'titulo, secao ou legenda de painel',
+    'Total de registros': 'titulo, secao ou legenda de painel',
+    'Valores extremos de valor venda: % dos registros e % do total': 'titulo, secao ou legenda de painel',
+    'Vendas': 'nome da analise',
+    'b46acf9f87eafb71': 'hash da fonte',
+    'categoria': 'cabecalho de resultado',
+    'cf53058bbbf97e7e': 'hash da fonte',
+    'correlacao': 'cabecalho de resultado',
+    'escola': 'apelido ou coluna da fonte cruzada',
+    'espera': 'apelido ou coluna da fonte cruzada',
+    'faturamento': 'cabecalho de resultado',
+    'forca': 'cabecalho de resultado',
+    'forte': 'valor de resultado',
+    'gasto': 'apelido ou coluna da fonte cruzada',
+    'itens': 'cabecalho de resultado',
+    'itens_pct': 'cabecalho de resultado',
+    'jan/2023 a dez/2024': 'rotulo de periodo gravado',
+    'jan/2024 a jun/2025': 'rotulo de periodo gravado',
+    'jan/2025 a dez/2025': 'rotulo de periodo gravado',
+    'jan/2025 a dez/2026': 'rotulo de periodo gravado',
+    'jul/2025 a dez/2026': 'rotulo de periodo gravado',
+    'municipio': 'valor de resultado',
+    'nota': 'apelido ou coluna da fonte cruzada',
+    'par': 'cabecalho de resultado',
+    'percentual': 'cabecalho de resultado',
+    'registros': 'cabecalho de resultado',
+    'saude': 'apelido ou coluna da fonte cruzada',
+    'transporte': 'apelido ou coluna da fonte cruzada',
+    'valor venda': 'titulo, secao ou legenda de painel',
+}
+
+CLASSES_DO_RESIDUO = {
+    "nome proprio do produto": (
+        "o nome do produto, declarado em `inventario_de_texto.LITERAIS_TRANSVERSAIS` como o que nao "
+        "sai nunca: nome proprio nao se traduz."),
+    "hash da fonte": (
+        "os dezesseis primeiros digitos do `sha256` da base, impressos no rodape para o leitor poder "
+        "conferir de que dado aquele painel saiu. E digito, nao texto."),
+    "nome da analise": (
+        "o nome que o analista deu a analise. Gaveta AUTORAL: traduzi-lo seria defeito -- `Vendas Q4 "
+        "Nordeste` tem de sair assim no painel em ingles."),
+    "identificacao do analista": (
+        "o nome, o cargo e a empresa, como quem os escreveu os escreveu. Gaveta AUTORAL, pelo mesmo "
+        "motivo do nome da analise."),
+    "rotulo de periodo gravado": (
+        "o rotulo do periodo (`jan/2023 a dez/2024`), que o cofre guarda como STRING PRONTA em "
+        "`negocio.periodo.rotulo` e que nenhum irmao `{chave, args}` acompanha. As chaves existem "
+        "(`periodo.janela` e as doze de `periodo.mes.*`), e por isso ele e DIVIDA DE MECANISMO e nao "
+        "de catalogo: quem o conserta e a PR que gravar o irmao do periodo, e esta nao o faz porque "
+        "isso mudaria texto GRAVADO de analise existente -- o lado do cofre, nao o do painel."),
+    "cabecalho de resultado": (
+        "o nome CRU da coluna que a consulta devolveu (`par`, `correlacao`, `forca`). E identificador "
+        "de resultado, e o rotulo humanizado dele tem instrumento proprio -- veja "
+        "`tests/pinos_rotulo.py`."),
+    "valor de resultado": (
+        "um valor que veio da base do cliente (nome de categoria, de regiao, de faixa). Dado nao se "
+        "traduz: traduzi-lo quebraria o casamento com a propria base."),
+    "apelido ou coluna da fonte cruzada": (
+        "o apelido que o analista deu a uma fonte do cruzamento e o nome de coluna dela. "
+        "Identificador escolhido por quem montou o cruzamento, sobre a propria base."),
+    "unidade do indicador": (
+        "o prefixo ou o sufixo do indicador -- o simbolo da MOEDA que o analista escolheu numa lista "
+        "da tela. Moeda e simbolo, nao texto: e por isso que `service._texto_do_painel` deixa "
+        "`prefixo` intocado ao renderizar o irmao, desde a PR D."),
+    "titulo, secao ou legenda de painel": (
+        "titulo, secao ou legenda GRAVADOS sem irmao `{chave, args}`. E a porta de tras da PR D: "
+        "painel gravado por uma versao que nao gravava irmao sai como esta, e e assim que tem de ser. "
+        "Tambem e divida de MECANISMO e nao desta superficie -- os paineis que o `negocio.py` monta "
+        "com irmao JA saem no idioma da analise, e os que aparecem aqui sao os que o perfil e os "
+        "indicadores derivados montam, que a E2b e o passo seguinte alcancam."),
+}
+
+
+def _lugares_do_artefato(achado: dict) -> dict:
+    """Os lugares do PROPRIO artefato onde um pedaco de residuo pode ter nascido.
+
+    Tudo sai do payload que o produto gravou, mais a fonte sintetica da base. Nada e escrito a mao:
+    e isto que torna a classe de cada item derivada, e nao declarada ao lado dela.
+    """
+    payload = json.loads(achado["payload"])
+    identificacao = {str(valor) for valor in (payload.get("identificacao") or {}).values() if valor}
+    colunas: set[str] = set()
+    valores: set[str] = set(achado["valores"]) | set(achado["colunas"])
+    textos: set[str] = set()
+    unidades: set[str] = set()
+    for resultado in (payload.get("resultados") or {}).values():
+        colunas |= {str(coluna) for coluna in (resultado.get("colunas") or [])}
+        for linha in resultado.get("linhas") or []:
+            valores |= {str(celula) for celula in linha if isinstance(celula, str)}
+    for painel in payload.get("paineis") or []:
+        visual = painel.get("visual") or {}
+        unidades |= {str(visual[campo]) for campo in ("prefixo", "sufixo") if visual.get(campo)}
+        textos |= {str(painel[campo]) for campo in ("titulo", "secao") if painel.get(campo)}
+        textos |= {str(visual[campo]) for campo in ("legenda", "comparacao") if visual.get(campo)}
+    return {"nome": payload.get("nome"), "hash": str(payload.get("fonte_hash") or ""),
+            "identificacao": identificacao, "colunas": colunas, "valores": valores,
+            "unidades": unidades, "textos": textos, "fonte": set(achado["fonte"]),
+            "periodo": ((payload.get("negocio") or {}).get("periodo") or {}).get("rotulo")}
+
+
+def _classe_do_residuo(pedaco: str, lugares: dict) -> str:
+    """A classe de um pedaco de residuo, pela PRIMEIRA que o aceita. Vazio quando nenhuma aceita.
+
+    A ORDEM VAI DO MAIS ESPECIFICO PARA O MAIS LARGO, e ela importa: `titulo, secao ou legenda de
+    painel` casa por CONTINENCIA (o pedaco dentro do texto) e engoliria quase tudo se viesse antes.
+    """
+    if pedaco in inv.LITERAIS_TRANSVERSAIS:
+        return "nome proprio do produto"
+    if len(pedaco) >= 16 and lugares["hash"].startswith(pedaco):
+        return "hash da fonte"
+    if pedaco == lugares["nome"]:
+        return "nome da analise"
+    if all(parte in lugares["identificacao"] for parte in pedaco.split(" · ")):
+        return "identificacao do analista"
+    if pedaco == lugares["periodo"]:
+        return "rotulo de periodo gravado"
+    if pedaco in lugares["colunas"]:
+        return "cabecalho de resultado"
+    if pedaco in lugares["valores"]:
+        return "valor de resultado"
+    if pedaco in lugares["fonte"]:
+        return "apelido ou coluna da fonte cruzada"
+    if pedaco in lugares["unidades"]:
+        return "unidade do indicador"
+    if any(pedaco in texto for texto in lugares["textos"]):
+        return "titulo, secao ou legenda de painel"
+    return ""
 
 
 @sem_node
-def test_o_pino_de_partida_do_painel_no_dom_e_exato(tmp_path_factory, monkeypatch):
-    """Quanto do painel RENDERIZADO vem do catalogo, por igualdade, somando as seis bases.
+def test_o_pino_de_partida_do_painel_no_dom_e_exato_e_o_residuo_e_o_declarado(tmp_path_factory,
+                                                                              monkeypatch):
+    """Quanto do painel RENDERIZADO vem do catalogo, e o que sobra, nos dois por igualdade.
 
-    Motivo esperado, se falhar: cromo migrou para o catalogo (e ai o segundo numero CAI, que e o
-    movimento desta PR), ou prosa nova entrou no `painel.jsx` (e ai ele SOBE).
+    TRES COBRANCAS NUMA SO, e cada uma fecha um jeito diferente de a medida mentir:
+      - o PINO: quantos nos e quantos pedacos fora do catalogo, somando as seis bases;
+      - o RESIDUO POR ITEM: o conjunto (texto -> classe) por igualdade, para um pedaco novo de prosa
+        portuguesa nao se esconder dentro de um total que nao mudou;
+      - a CLASSE DERIVADA: a classe de cada item e recalculada do payload e tem de bater com a
+        declarada, e nenhuma classe pode ficar sem item.
+
+    Motivo esperado, se falhar: cromo migrou (e ai `fora_do_catalogo` CAI), prosa nova entrou no
+    `painel.jsx` (e ai ele SOBE e o item novo aparece sem classe), ou uma base do golden mudou de
+    dado.
     """
     pseudo.registrar(monkeypatch)
     achados = _gerar(tmp_path_factory, pseudo.PSEUDO, por_baixo=True)
@@ -505,3 +788,31 @@ def test_o_pino_de_partida_do_painel_no_dom_e_exato(tmp_path_factory, monkeypatc
     fora = sum(len(pseudo.sobras(achado["nos"])) for achado in achados.values())
     assert {"nos": nos, "fora_do_catalogo": fora} == PARTIDA_DO_DOM, (
         f"pino de partida do DOM medido: {{'nos': {nos}, 'fora_do_catalogo': {fora}}}")
+    medido: dict[str, str] = {}
+    sem_classe: list[str] = []
+    for base, achado in sorted(achados.items()):
+        lugares = _lugares_do_artefato(achado)
+        for pedaco in pseudo.sobras(achado["nos"]):
+            if not inv.tem_letra(pedaco):
+                continue
+            classe = _classe_do_residuo(pedaco, lugares)
+            if not classe:
+                sem_classe.append(f"{base}: {pedaco!r}")
+                continue
+            medido[pedaco] = classe
+    assert not sem_classe, (
+        "pedaco(s) de residuo sem classe nenhuma -- se for prosa portuguesa do painel, ela tem de ir "
+        "para o catalogo; se nao for, a classe dela tem de ser escrita:\n"
+        + "\n".join(f"  {item}" for item in sorted(sem_classe)))
+    assert medido == RESIDUO_DO_DOM, (
+        "o residuo do painel em pseudo-idioma mudou. Medido:\n"
+        + "".join(f"    {texto!r}: {classe!r},\n" for texto, classe in sorted(medido.items())))
+    usadas = set(medido.values())
+    assert usadas <= set(CLASSES_DO_RESIDUO), (
+        f"classe(s) usada(s) e nao declarada(s): {sorted(usadas - set(CLASSES_DO_RESIDUO))}")
+    mortas = sorted(set(CLASSES_DO_RESIDUO) - usadas)
+    assert not mortas, (
+        f"classe(s) declarada(s) sem nenhum item: {mortas}. Classe que nao pega nada e regra que "
+        f"ninguem exercita, e regra nao exercitada e onde um alargamento futuro passa sem ser visto.")
+    for classe, motivo in sorted(CLASSES_DO_RESIDUO.items()):
+        assert len(motivo) > 80, f"{classe}: motivo curto demais"

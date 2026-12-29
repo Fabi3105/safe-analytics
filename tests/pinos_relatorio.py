@@ -50,6 +50,49 @@ VOCABULARIO = ("vocabulario do RELATORIO COMPLETO: o ramo que o imprime so roda 
 NOME_PUBLICO = "o relatório completo"
 ORDEM_PUBLICA = 1
 
+# A E2a DO POS-PASSO 7 BAIXOU UM NUMERO DESTE ARQUIVO SEM MIGRAR NADA DAQUI. A declaracao e
+# PROVISORIA, e a condicao de saida esta no fim deste bloco.
+#
+# O MECANISMO. A gaveta CATALOGO do inventario aceita COINCIDENCIA com um VALOR do catalogo (o nome
+# dela diz: "chave, valor ou coincidencia"). A chave nova `painel_html.estavel` tem como valor INTEIRO
+# a palavra `estavel`, e essa palavra sozinha e literal deste arquivo cinco vezes -- entao os cinco
+# mudaram de gaveta sem mudar de lugar, de forma ou de idioma.
+#
+# MEDIDO, SITIO POR SITIO, e nao por semelhanca de forma: `perguntas.py` cai de 581 para 576. Os cinco
+# sao o mesmo valor de uma variavel de direcao -- `direction = "estavel" if p_value >= 0.05 ...` na
+# linha 634 e quatro COMPARACOES com ela (636, 663, 666, 673). Quatro dos cinco nem imprimem: comparam.
+# Nenhum dos cinco e leitura de catalogo: conferido por `ast`, nenhum e primeiro argumento de `t`,
+# `_m`, `especificacao` ou `renderizar`.
+#
+# E NENHUMA TESTEMUNHA ACUSA ESSES CINCO HOJE, o que foi medido e nao suposto. O oraculo de artefato
+# desta superficie (o relatorio das seis bases em pseudo-idioma) nao alcanca aquele sitio: `estavel`
+# aparece ZERO vezes nos doze entregaveis, com ou sem envelope. A causa e de ALCANCE e nao de
+# classificacao -- nenhuma base do golden faz pergunta do tipo `tendencia`, entao a linha 634 nao
+# executa. (Os dois `em alta` que aparecem no golden do relatorio vem de `negocio.tendencia.titulo`,
+# que E do catalogo, e nao dali.) O alcance do oraculo sobre os 19 intents e questao da E4.
+#
+# A VARREDURA DE VAZAMENTO ja enxergava a palavra, e isso NAO e merito desta PR: `estavel` ja era
+# SEGMENTO do catalogo, dentro do ramo `estavel{estavel}` de `resumo.variacao.celula`. O que esta PR
+# acrescentou foi torna-la VALOR INTEIRO de uma chave, e e so isso que dispara a terceira metade.
+#
+# O QUE NAO FOI FEITO, de proposito: estreitar a gaveta CATALOGO para "coincidencia com valor de chave
+# que ESTA superficie cita". Regra de gaveta nao se estreita nem se alarga para um numero bater -- e,
+# medido, aquele estreitamento seria ERRADO para parte dos casos: `rotulos_auditoria.py` tem 60
+# literais na mesma situacao e ali a coincidencia E a resposta certa, porque
+# `test_os_rotulos_de_enum_do_catalogo_sao_exatamente_os_de_rotulos_auditoria` existe para manter os
+# dois lados iguais de proposito.
+#
+# A ESCALA, medida em `84b2dd1` ANTES desta PR: dos 882 literais na gaveta CATALOGO, 585 estao la SO
+# por coincidencia com um valor, e 519 deles vivem em arquivos COM pino de superficie, em 33 arquivos.
+# Os cinco desta PR sao acrescimo sobre isso, nao a origem disso.
+#
+# CONDICAO DE SAIDA, e ela e a PR de instrumento que esta decisao abriu: a terceira metade da gaveta
+# CATALOGO passa a DECLARAR de que lado cada literal esta, com contagem por lado -- `gemeo congelado`,
+# nomeando o teste que mantem os dois lados iguais, ou `homonimo`, que CONTINUA CONTADO COMO DIVIDA da
+# superficie onde o literal vive. E a mesma medicina que a gaveta tecnica ja toma por forma, pelo mesmo
+# motivo escrito la: gaveta com um numero so fecha a particao e nao mede nada. Quando ela entrar, estes
+# cinco voltam para esta conta e este bloco sai.
+
 ARQUIVOS: dict[str, Pendencia] = {
     # ESTE NUMERO CAIU POR CAUSA DE UMA PR DE OUTRA SUPERFICIE, e a causa e estrutural: a gaveta
     # CATALOGO de `inventario_de_texto.gaveta` aceita COINCIDENCIA COM UM VALOR do catalogo, e ela
@@ -67,7 +110,7 @@ ARQUIVOS: dict[str, Pendencia] = {
     # `dossie.metodo.correlacao.causa`. ELA CONTINUA ESCRITA A MAO: conferido no sitio, e um literal
     # dentro da lista de cuidados e nao uma chamada de mensagem.
     "perguntas.py": Pendencia(
-        580, "os dezenove INTENTS do aprofundamento: a pergunta reescrita, a resposta, os detalhes, a "
+        575, "os dezenove INTENTS do aprofundamento: a pergunta reescrita, a resposta, os detalhes, a "
              "leitura da evidencia e os cuidados. E o maior sitio de texto do produto, e " + GRAVADO,
         SAIDA),
     "ciencia.py": Pendencia(

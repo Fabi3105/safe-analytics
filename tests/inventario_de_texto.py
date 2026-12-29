@@ -737,11 +737,42 @@ def fora_declarado() -> dict[str, tuple[str, Pendencia]]:
 
 
 @lru_cache(maxsize=1)
+def arquivos_migrados() -> dict[str, tuple[str, str]]:
+    """Arquivo -> (superficie, motivo) dos arquivos que TERMINARAM de migrar.
+
+    POR QUE ESTA SEGUNDA TABELA EXISTE, e por que ela nao e um pino de tamanho zero. Um pino diz
+    "este arquivo ainda deve N literais"; quando N chega a ZERO, o pino tem de SAIR -- declaracao de
+    prosa que nao existe mais e carta branca guardada para o proximo literal com o mesmo endereco, e
+    `test_todo_arquivo_com_prosa_esta_em_exatamente_um_pino_e_com_a_contagem_exata` reprova por isso.
+
+    Mas a superficie nao deixa de SER DONA do arquivo quando ele migra -- ao contrario: e so entao
+    que ele passa a CITAR chave de catalogo, e e dessa citacao que `pendentes` da superficie e
+    derivado. Medido na E2a: tirar o `painel.jsx` do pino do painel (porque a prosa dele foi a zero)
+    tirava junto as 31 chaves do cromo da conta do painel, e a pendencia delas caia na lista do
+    RESUMO, que e a lista do portao. As duas tabelas respondem perguntas diferentes: uma e divida, a
+    outra e propriedade.
+
+    A declaracao e OPCIONAL no modulo de pinos (`getattr` com padrao) de proposito: superficie que
+    ainda nao migrou arquivo nenhum nao precisa de uma linha vazia, e assim a E2a nao edita o pino de
+    nenhuma outra superficie para nascer.
+    """
+    achados: dict[str, tuple[str, str]] = {}
+    for superficie, modulo in sorted(pinos_por_superficie().items()):
+        for arquivo, motivo in getattr(modulo, "ARQUIVOS_MIGRADOS", {}).items():
+            achados.setdefault(arquivo, (superficie, motivo))
+    return achados
+
+
+@lru_cache(maxsize=1)
 def arquivos_declarados_mais_de_uma_vez() -> tuple[str, ...]:
-    """Os arquivos que aparecem em MAIS DE UM pino. Tem de ser nenhum: e isso que autoriza o paralelo."""
+    """Os arquivos que aparecem em MAIS DE UM pino. Tem de ser nenhum: e isso que autoriza o paralelo.
+
+    As DUAS tabelas entram na conta -- pino e migrado --, porque as duas atribuem o arquivo a uma
+    superficie. Um arquivo migrado declarado em dois pinos daria a duas PRs o mesmo dono.
+    """
     vistos: dict[str, list[str]] = {}
     for superficie, modulo in sorted(pinos_por_superficie().items()):
-        for arquivo in modulo.ARQUIVOS:
+        for arquivo in (*modulo.ARQUIVOS, *getattr(modulo, "ARQUIVOS_MIGRADOS", {})):
             vistos.setdefault(arquivo, []).append(superficie)
     return tuple(sorted(arquivo for arquivo, onde in vistos.items() if len(onde) > 1))
 
@@ -908,7 +939,9 @@ def chaves_da_superficie(superficie: str) -> frozenset[str]:
     """
     chaves_do_catalogo, _, _ = _do_catalogo()
     do_arquivo: set[str] = set()
-    for arquivo, (onde, _) in fora_declarado().items():
+    donos = {**{a: onde for a, (onde, _) in fora_declarado().items()},
+             **{a: onde for a, (onde, _) in arquivos_migrados().items()}}
+    for arquivo, onde in donos.items():
         if onde == superficie:
             do_arquivo |= chaves_por_modulo().get(arquivo, frozenset())
             do_arquivo |= chaves_por_arquivo_da_tela().get(arquivo, frozenset())

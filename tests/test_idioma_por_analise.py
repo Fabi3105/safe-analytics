@@ -510,9 +510,15 @@ def test_o_idioma_chega_a_todos_os_onze_pontos_de_entrada(analise_em_pseudo, ras
 def test_o_painel_html_leva_o_idioma_no_payload(analise_em_pseudo):
     """O ponto 8 nao formata em Python, entao a prova dele e o idioma DENTRO do payload.
 
-    Motivo esperado, se falhar: o painel parou de receber o idioma. Ele nao o usa para texto neste
-    passo -- a superficie de painel e o passo 8 ou 9 --, e e justamente por isso que a trilha tem de
-    alcanca-lo: sem o parametro, quem migrar o painel inventa um segundo caminho.
+    Motivo esperado, se falhar: o painel parou de receber o idioma.
+
+    ATE `84b2dd1` esta prosa dizia que o painel NAO usava o idioma para texto, "porque a superficie de
+    painel e o passo 8 ou 9", e que a trilha o alcancava so para ninguem inventar um segundo caminho
+    depois. A E2a tornou a frase falsa: o idioma agora governa o recorte de catalogo embutido, o
+    cromo que o `painel.jsx` renderiza e o `lang` do `<html>`. O que este caso mede continua sendo o
+    MESMO -- que o idioma da analise chega ao payload --, e ele continua valendo sem o visualizador
+    compilado, que e o motivo de ele olhar o payload e nao o HTML. Quem mede o texto e
+    `tests/test_painel_html_por_idioma.py`.
     """
     from safe_analytics import exportacao
 
