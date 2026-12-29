@@ -732,9 +732,15 @@ PARTICAO_MEDIDA = {
     # --, e por isso `varridos` fica no que o instante carimbado deixou. Os numeros abaixo NAO sao a
     # soma de 239 com catorze: eles saem da enumeracao derivada que o caso compara, refeita sobre esta
     # arvore DEPOIS do rebase, e o rebase e justamente onde somar daria errado.
-    "universo": 253,   # git ls-files, tudo que esta versionado
+    # O 254o entrou na PR do PERFIL REUSADO: `tests/test_instante_do_perfil_reusado.py`, a testemunha
+    # de que o perfil vindo do cache recalcula o que depende do instante carimbado. E teste, entao so
+    # `fora` sobe -- `varridos` nao, porque esta varredura so abre codigo do produto. E pelo mesmo
+    # motivo da nota acima o numero NAO e a soma de 253 com um: esta PR tambem nasceu sobre uma `main`
+    # que andou debaixo dela e foi rebaseada, entao a enumeracao derivada foi REFEITA sobre esta
+    # arvore depois do `git add` -- sem ele, `git ls-files` nao enxerga o arquivo novo.
+    "universo": 254,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
-    "fora": 170,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    "fora": 171,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -765,7 +771,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 81, "sim",
+    ("tests/*.py", 82, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -793,7 +799,11 @@ FORA_DA_VARREDURA = (
      "familia: `inventario_de_texto.py` (o universo e as gavetas), os seis `pinos_*.py` (um por "
      "superficie), `pseudo_idioma.py` (o motor extraido do teste do resumo) e os quatro casos novos. "
      "Nenhum deles carrega convencao de numero -- eles medem TEXTO --, e ficam aqui pela regra de "
-     "familia, nao por carregarem convencao.",
+     "familia, nao por carregarem convencao. O 82o entrou na PR do PERFIL REUSADO: "
+     "`tests/test_instante_do_perfil_reusado.py`, que tambem nao carrega convencao de numero nenhuma "
+     "-- ele escreve data em ISO (`date(2030, 6, 15)` e deslocamento em dias) e compara CONTAGEM "
+     "inteira, nunca numero formatado --, e fica aqui pela mesma regra de familia dos outros oitenta "
+     "e um.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/*.cjs", 1, "nao",
      "o EXTRATOR DE LITERAIS DA TELA, que a PR do instrumento de universo trouxe: ele chama o "

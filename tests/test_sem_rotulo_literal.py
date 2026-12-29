@@ -129,7 +129,7 @@ FURO_DECLARADO = (
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
      "a sentinela sintetica dele, que existe para NAO poder aparecer.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 81,
+    ("tests/*.py", 82,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -154,7 +154,10 @@ FURO_DECLARADO = (
      "`pinos_*.py` sao FEITOS de trecho de prosa em portugues -- eles declaram, literal por literal, o "
      "texto que cada superficie ainda deve --, e varre-los procurando rotulo entre aspas acusaria "
      "exatamente o inventario que eles existem para publicar. `inventario_de_texto.py` carrega as cenas "
-     "plantadas da propria particao pelo mesmo motivo.",
+     "plantadas da propria particao pelo mesmo motivo. O 82o entrou na PR do PERFIL REUSADO: "
+     "tests/test_instante_do_perfil_reusado.py, que fica aqui pela regra de familia e congela o codigo "
+     "de apontamento `datas_futuras` e nomes de CAMPO do perfil -- nenhum dos dois e rotulo de coluna "
+     "nem de enum, e o arquivo nao vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -1323,9 +1326,15 @@ PARTICAO_MEDIDA = {
     # instante carimbado deixou. Os numeros abaixo NAO sao a soma de 239 com catorze: eles saem da
     # enumeracao derivada que o caso compara, refeita sobre esta arvore DEPOIS do rebase, e o rebase e
     # justamente onde somar daria errado.
-    "universo": 253,   # git ls-files, tudo que esta versionado
+    # O 254o entrou na PR do PERFIL REUSADO: `tests/test_instante_do_perfil_reusado.py`, a testemunha
+    # de que o perfil vindo do cache recalcula o que depende do instante carimbado. E teste, entao so
+    # `furo` sobe -- `varridos` nao, porque a varredura so abre fonte do produto. E, pelo mesmo motivo
+    # da nota acima, o numero NAO e a soma de 253 com um: esta PR nasceu sobre uma `main` que andou
+    # debaixo dela e foi rebaseada, entao a enumeracao derivada foi REFEITA sobre esta arvore depois
+    # do `git add` -- sem ele, `git ls-files` nao enxerga o arquivo novo.
+    "universo": 254,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
-    "furo": 168,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    "furo": 169,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos
