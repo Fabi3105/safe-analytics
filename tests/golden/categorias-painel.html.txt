@@ -1,0 +1,80 @@
+painel	EMPRESA_SINTETICA_Y
+painel	Categorias
+painel	Analista: PESSOA_SINTETICA_Z · CARGO_SINTETICO_X
+painel	1.300 registros · dados de 31/12/2026, 23:45 · versão 2 · período jul/2025 a dez/2026
+painel	Sistema
+painel	Claro
+painel	Escuro
+painel	Imprimir
+painel	Fotografia do painel em 31/12/2026, 23:45. Os números não se atualizam sozinhos e os filtros não estão disponíveis; para outro recorte, peça uma nova exportação.
+painel	Pedidos efetivos
+painel	1.300
+painel	 pedidos
+painel	▲ +0,9%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Quantidade de pedidos distintos no período.
+painel	Faturamento no período
+painel	R$ 
+painel	20.400,98
+painel	▲ +55,5%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Soma de valor venda. É valor em dinheiro, não quantidade.
+painel	Ticket médio por pedido
+painel	R$ 
+painel	15,69
+painel	 ± 0,4
+painel	▲ +54,1%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Faturamento dividido pelo número de pedidos. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+painel	Clientes
+painel	90
+painel	 clientes
+painel	▲ +5,0%
+painel	 out a dez/2026 contra out a dez/2025
+painel	Clientes distintos que compraram no período.
+painel	Clientes que compraram mais de uma vez
+painel	100
+painel	%
+painel	 ± 0%
+painel	▲ +3,7 p.p.
+painel	 out a dez/2026 contra out a dez/2025
+painel	Percentual dos clientes com dois pedidos ou mais. A margem de erro (95%) mostra quanto o número pode variar só pelo acaso.
+painel	Resumo executivo
+painel	Período analisado: jul/2025 a dez/2026, 18 meses
+painel	Onde está o volume de vendas
+painel	As 5 maiores de 9 categorias somam 75,7% das vendas. As líderes são CATALFA, CATBETA, CATGAMA.
+painel	Por que importa:
+painel	 Mostra onde uma melhoria de operação ou de oferta alcança mais vendas.
+painel	Próximo passo sugerido:
+painel	 Priorizar as ações de estoque, preço e prazo nessas categorias.
+painel	Cuidado: Em pedidos com vários itens, vale a categoria do item de maior valor.
+painel	As vendas estão em alta
+painel	De mai/2026 a dez/2026, a variação típica foi de 16,6% ao mês.
+painel	Por que importa:
+painel	 A direção recente é o melhor sinal do resultado dos próximos meses.
+painel	Próximo passo sugerido:
+painel	 Identificar os grupos que mais explicam o movimento antes de ajustar metas.
+painel	Projeção para os próximos meses
+painel	Se o padrão dos últimos meses continuar, o faturamento de jan/2027 a mar/2027 deve ficar perto de R$ 1,5 mil por mês, numa faixa provável de R$ 0,00 a R$ 3,2 mil.
+painel	Por que importa:
+painel	 Dá uma referência objetiva para metas, compras e caixa dos próximos meses.
+painel	Próximo passo sugerido:
+painel	 Comparar a projeção com a meta do período e revisar o plano se a faixa ficar abaixo dela.
+painel	Cuidado: Tendência linear dos últimos meses. Com menos de 30 meses, ou sem ganho claro da regra sazonal, a sazonalidade não entra; promoções e mudanças de mercado também não.
+painel	Limites desta leitura
+painel	As ações são sugestões para validação e não provam relação de causa.
+painel	Meses atípicos de valor venda
+painel	Faturamento (R$) por mês (meses completos)
+painel	Faturamento por categoria (12 maiores, % do total)
+painel	Curva ABC de categorias: % do faturamento por classe
+painel	Classe A: itens que somam os primeiros 80% do faturamento. B: os 15% seguintes. C: os 5% finais.
+painel	Concentração do faturamento: % acumulado por % dos categorias
+painel	Cada ponto mostra quanto do faturamento vem dos itens que mais vendem. Ex.: 20 no eixo e 80 na linha = 20% dos itens fazem 80% do faturamento.
+painel	Clientes por segmento de recência, frequência e valor (% dos clientes)
+painel	Recente: o terço dos clientes que comprou por último. Alto valor: o terço que mais gastou. Fiel: duas compras ou mais. Recência em dias até o fim do período.
+painel	Faturamento (R$): realizado e projeção dos próximos 3 meses
+painel	Tendência linear dos últimos meses completos. A faixa mostra onde o valor deve ficar em 95% dos casos, se o ritmo continuar. Não considera sazonalidade nem eventos futuros.
+painel	Gerado com 
+painel	Safe Analytics
+painel	 · Preparado para EMPRESA_SINTETICA_Y
+painel	Documento confidencial · fonte SHA-256 cf53058bbbf97e7e…

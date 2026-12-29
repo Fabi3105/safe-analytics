@@ -123,13 +123,17 @@ FURO_DECLARADO = (
      "tem guarda propria, MAIS FORTE, em tests/test_e2e_sem_rotulo.py: la nenhum rotulo e permitido, "
      "nem um, e a guarda de premissa pega rename nao declarado.",
      "nao sai: a guarda propria e mais forte do que esta varredura seria"),
-    ("frontend/prova/*.mjs", 1,
+    ("frontend/prova/*.mjs", 2,
      "o roteiro do ORACULO DE SAIDA da tela de auditoria. Ele nao vai para o cliente e nao escreve "
      "rotulo nenhum: o que ele faz e RENDERIZAR a tela e perguntar o que ela imprime -- e justamente a "
      "prova de que a tela nao imprime rotulo gravado. Varre-lo procurando rotulo entre aspas acusaria "
-     "a sentinela sintetica dele, que existe para NAO poder aparecer.",
+     "a sentinela sintetica dele, que existe para NAO poder aparecer. O SEGUNDO entrou na E2a do "
+     "pos-passo 7: `oraculo_do_painel.mjs`, que faz pelo painel exportado o que o da tela faz pela "
+     "tela de auditoria -- compila o `painel.jsx` com esbuild e o renderiza com react-dom/server para "
+     "ler o texto que o painel IMPRIME, sem navegador (o CI exclui o e2e de proposito). Pelo mesmo "
+     "motivo do primeiro, ele nao escreve rotulo nenhum.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 85,
+    ("tests/*.py", 86,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -157,7 +161,11 @@ FURO_DECLARADO = (
      "plantadas da propria particao pelo mesmo motivo. O 82o entrou na PR do PERFIL REUSADO: "
      "tests/test_instante_do_perfil_reusado.py, que fica aqui pela regra de familia e congela o codigo "
      "de apontamento `datas_futuras` e nomes de CAMPO do perfil -- nenhum dos dois e rotulo de coluna "
-     "nem de enum, e o arquivo nao vai para o cliente. Os TRES da E3a (mecanismo do dossie) entram pela mesma regra de familia: tests/ancora_do_dossie.py monta o pacote do sha de nascimento a partir dos blobs e nao escreve literal nenhum; tests/cenas_do_dossie.py e feito de ESTRUTURA sintetica de dossie, com rotulo de enum dentro (`Divergente`, `Conforme`) porque e assim que o cofre os grava; e tests/test_frases_do_dossie.py congela, por comparacao com a ancora, cada frase que o dossie grava -- ele e feito de frase, que e exatamente o material que esta guarda nao pode varrer. Nenhum dos tres vai para o cliente.",
+     "nem de enum, e o arquivo nao vai para o cliente. Os TRES da E3a (mecanismo do dossie) entram pela mesma regra de familia: tests/ancora_do_dossie.py monta o pacote do sha de nascimento a partir dos blobs e nao escreve literal nenhum; tests/cenas_do_dossie.py e feito de ESTRUTURA sintetica de dossie, com rotulo de enum dentro (`Divergente`, `Conforme`) porque e assim que o cofre os grava; e tests/test_frases_do_dossie.py congela, por comparacao com a ancora, cada frase que o dossie grava -- ele e feito de frase, que e exatamente o material que esta guarda nao pode varrer. Nenhum dos tres vai para o cliente. O 86o entrou na E2a: "
+     "tests/test_painel_html_por_idioma.py, a testemunha de SAIDA do painel exportado -- ela "
+     "congela o cromo do painel em literal (`registros`, `dados de`, a frase da fotografia) "
+     "para afirmar que o portugues nao mudou, e varre-la procurando rotulo acusaria exatamente "
+     "esse material. Ela fica aqui pela mesma regra de familia dos outros oitenta e cinco.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -165,14 +173,14 @@ FURO_DECLARADO = (
      "mesmo que compila a tela -- e imprimir cada literal com a linha e o papel estrutural. Varre-lo "
      "procurando rotulo acusaria os nomes de tipo de no do parser, que sao gramatica de terceiro.",
      "nao sai: instrumento de prova nao e entregue, e o caminho que cobre isto e a revisao de codigo"),
-    ("tests/golden/*.txt", 42,
+    ("tests/golden/*.txt", 48,
      "o golden dos QUARENTA E DOIS entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando "
      "os dez resumos executivos e os dois entregaveis da quinta base entraram; mais os quatro da sexta "
      "base; mais os doze resumos em `en-US` da PR C): e TEXTO DE DOCUMENTO, nao codigo, e nao vai para "
      "o cliente "
      "-- o que vai e o documento de que ele e copia. MEDIDO: ele nao carrega rotulo ENTRE ASPAS, que e "
      "a forma que esta guarda procura; o veredito aparece no texto corrido do dossie, sem aspa em "
-     "volta.",
+     "volta. Os SEIS novos sao o golden do PAINEL HTML da E2a, um por base: eles nao sao texto de documento e sim o TEXTO DO DOM do painel renderizado, gravado do sha de nascimento, e entram nesta mesma familia porque sao copia do que o entregavel imprime -- nao codigo, e nao vao para o cliente.",
      "nao sai: o golden e feito do texto que ele existe para prender"),
     (".gitattributes", 1,
      "fim de linha fixo para o golden do passo 5, para um CR solto vindo do documento nao virar quebra "
@@ -1359,10 +1367,15 @@ PARTICAO_MEDIDA = {
     # tres: esta PR nasceu sobre uma `main` que andou debaixo dela, foi rebaseada, e a enumeracao
     # derivada foi REFEITA sobre esta arvore depois do `git add` -- sem ele, `git ls-files` nao
     # enxerga arquivo novo.
-    "universo": 257,   # git ls-files, tudo que esta versionado
+    # Os OITO da E2a (painel HTML em ingles): o roteiro do oraculo do painel, os seis goldens de
+    # painel e o modulo de testemunha -- nenhum deles fonte do produto, entao so `furo` sobe. E ELE
+    # NAO E A SOMA DE 257 COM OITO: as duas entregas acrescentam arquivo e nasceram de shas
+    # diferentes, entao a enumeracao foi REFEITA sobre a arvore rebaseada.
+    "universo": 265,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
     # 169 -> 172 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
-    "furo": 172,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    # 172 -> 180 na E2a: o oraculo, os seis goldens e o modulo de testemunha.
+    "furo": 180,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos

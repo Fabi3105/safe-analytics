@@ -865,17 +865,53 @@ def chaves_por_modulo() -> dict[str, frozenset[str]]:
     return {modulo: frozenset(chaves) for modulo, chaves in achados.items()}
 
 
+@lru_cache(maxsize=1)
+def chaves_por_arquivo_da_tela() -> dict[str, frozenset[str]]:
+    """Para cada arquivo da tela, as chaves de catalogo que ele CITA. Precisa de `node`.
+
+    POR QUE ELA EXISTE, e o furo que ela fecha e medido. A derivacao de `pendentes` por superficie
+    lia so `chaves_por_modulo()`, que percorre o pacote PYTHON. Enquanto nenhuma superficie tinha
+    texto vivendo num arquivo da interface, as duas coisas coincidiam. A E2a e a primeira em que elas
+    separam: o cromo do painel exportado mora no `painel.jsx`, e sem esta leitura a familia nova
+    `painel_html.*` entraria no `pt-BR.json` sem NENHUMA superficie reivindica-la -- a pendencia dela
+    cairia na lista do resumo, que e a lista que o PORTAO le, e `en-US` sairia da oferta por causa de
+    uma superficie que ninguem prometeu. Era contradicao latente da E1, e ela so aparece na primeira
+    PR que poe chave nova em arquivo de interface.
+
+    A REGRA E MAIS LARGA QUE A DO LADO PYTHON, E A DIFERENCA ESTA ESCRITA. La a regra e CHAMADA: `ast`
+    acha `t("chave", ...)` e so conta o primeiro argumento. Aqui a regra e IGUALDADE com uma chave do
+    catalogo, porque o extrator da tela devolve literal, linha e papel ESTRUTURAL -- e nao posicao de
+    argumento de chamada. A regra larga e segura enquanto nenhum literal de tela for homonimo de chave
+    de catalogo por acidente, e isso NAO e suposto: era VAZIO antes da E2a (afirmado por caso em
+    `tests/test_painel_html_por_idioma.py`) e passa a ser exatamente as chaves do cromo. O dia em que
+    um homonimo aparecer, aquele caso fica vermelho e a regra precisa de estreitamento -- a saida
+    natural e o extrator passar a reportar posicao de argumento, que e mudanca no `.cjs`, nao aqui.
+    """
+    chaves_do_catalogo, _, _ = _do_catalogo()
+    achados: dict[str, set[str]] = {nome: set() for nome in arquivos_da_tela_com_parser()}
+    for literal in literais_da_tela():
+        if literal.texto in chaves_do_catalogo:
+            achados.setdefault(literal.arquivo, set()).add(literal.texto)
+    return {arquivo: frozenset(chaves) for arquivo, chaves in achados.items()}
+
+
 def chaves_da_superficie(superficie: str) -> frozenset[str]:
     """As chaves de catalogo citadas pelos arquivos declarados naquela superficie.
 
     O PREFIXO COM `*` E EXPANDIDO AQUI contra as chaves de verdade: `f"periodo.mes.{nn}"` cita doze
     chaves, e conta-lo como uma so faria a pendencia de uma superficie parecer menor do que e.
+
+    OS DOIS LADOS DO UNIVERSO, e nao so o Python: veja `chaves_por_arquivo_da_tela`. Isto torna esta
+    funcao -- e `pendentes_derivados`, que a chama -- dependente de `node`, e por isso quem a chama em
+    teste carrega a marca `sem_tela`. No CI os dois existem (o job instala o Node e roda `npm ci`),
+    entao nada pula la.
     """
     chaves_do_catalogo, _, _ = _do_catalogo()
     do_arquivo: set[str] = set()
     for arquivo, (onde, _) in fora_declarado().items():
         if onde == superficie:
             do_arquivo |= chaves_por_modulo().get(arquivo, frozenset())
+            do_arquivo |= chaves_por_arquivo_da_tela().get(arquivo, frozenset())
     achadas: set[str] = set()
     for citada in do_arquivo:
         if citada.endswith("*"):

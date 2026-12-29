@@ -26,6 +26,12 @@ import inventario_de_texto as inv
 import pytest
 from safe_analytics import mensagens
 
+# A MARCA `sem_tela` COBRE TAMBEM A DERIVACAO DE `pendentes`, e isso mudou na E2a: desde que o cromo
+# do painel passou a morar no `painel.jsx`, `inv.chaves_da_superficie` le os DOIS lados do universo --
+# o pacote Python por `ast` e os arquivos da interface pelo parser que os compila. Sem a leitura da
+# tela, a familia nova do cromo nao teria superficie nenhuma reivindicando-a e a pendencia dela cairia
+# na lista do RESUMO, que e a lista do portao. No CI o `node` e a interface existem (o job os instala),
+# entao nada pula la -- e a trava do CI reprova qualquer pulado.
 sem_tela = pytest.mark.skipif(bool(inv.tela_parseavel()), reason=inv.tela_parseavel() or "")
 
 TRADUZIDO = "en-US"
@@ -119,6 +125,7 @@ def test_dar_nome_a_derivacao_nao_muda_a_oferta_de_hoje():
 # `pendentes` POR SUPERFICIE, DERIVADO
 # ================================================================================================
 
+@sem_tela
 def test_os_catalogos_declaram_as_superficies_com_pino_e_a_lista_de_cada_uma_e_a_derivada():
     """O CONSERTO, com a caracterizacao invertida: as superficies declaradas sao as que tem pino.
 
@@ -148,6 +155,7 @@ def test_os_catalogos_declaram_as_superficies_com_pino_e_a_lista_de_cada_uma_e_a
             f"{idioma}: `pendentes` por superficie declarado {declarado} e derivado {derivado}")
 
 
+@sem_tela
 def test_a_derivacao_de_pendentes_por_superficie_pega_a_chave_que_falta():
     """CONTROLE POSITIVO da derivacao: tire uma chave do traduzido e ela aparece NA SUPERFICIE CERTA.
 
@@ -180,6 +188,7 @@ def test_a_derivacao_de_pendentes_por_superficie_pega_a_chave_que_falta():
             f"{superficie!r} nao cita {chave!r} e mesmo assim a recebeu como pendencia")
 
 
+@sem_tela
 def test_a_derivacao_de_pendentes_nao_toca_a_superficie_do_resumo():
     """A REGRA DO DONO EM FORMA DE CODIGO: a derivacao por superficie nao produz lista do resumo.
 

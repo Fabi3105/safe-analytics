@@ -745,10 +745,16 @@ PARTICAO_MEDIDA = {
     # tres: esta PR nasceu sobre uma `main` que andou debaixo dela, foi rebaseada, e a enumeracao
     # derivada foi REFEITA sobre esta arvore depois do `git add` -- sem ele, `git ls-files` nao
     # enxerga arquivo novo.
-    "universo": 257,   # git ls-files, tudo que esta versionado
+    # Os OITO da E2a (painel HTML em ingles): o roteiro do oraculo do painel, os seis goldens de
+    # painel e o modulo de testemunha. Nenhum e fonte do produto, entao `fora` sobe oito e `varridos`
+    # fica parado. E ELE NAO E A SOMA DE 257 COM OITO: a E2a nasceu sobre `84b2dd1`, a E3a entrou na
+    # `main` debaixo dela e as duas acrescentam arquivo, entao a enumeracao foi REFEITA sobre a
+    # arvore rebaseada -- somar os dois lados so acertaria se nenhum arquivo entrasse pelos dois.
+    "universo": 265,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
     # 171 -> 174 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
-    "fora": 174,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # 174 -> 182 na E2a: o oraculo (`frontend/prova/*.mjs`), os seis goldens e o modulo de testemunha.
+    "fora": 182,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -779,7 +785,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 85, "sim",
+    ("tests/*.py", 86, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -811,7 +817,11 @@ FORA_DA_VARREDURA = (
      "`tests/test_instante_do_perfil_reusado.py`, que tambem nao carrega convencao de numero nenhuma "
      "-- ele escreve data em ISO (`date(2030, 6, 15)` e deslocamento em dias) e compara CONTAGEM "
      "inteira, nunca numero formatado --, e fica aqui pela mesma regra de familia dos outros oitenta "
-     "e um.",
+     "e um. O 83o entrou na E2a do pos-passo 7: `tests/test_painel_html_por_idioma.py`, a "
+     "testemunha de saida do painel exportado. Ela carrega numero formatado em portugues DENTRO "
+     "dos nos congelados do DOM (`1.200 registros`, `240.551,34`), que e exatamente o que ela "
+     "existe para prender -- e, como as outras grades congeladas desta familia, ela nao vai para o "
+     "cliente.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/*.cjs", 1, "nao",
      "o EXTRATOR DE LITERAIS DA TELA, que a PR do instrumento de universo trouxe: ele chama o "
@@ -835,20 +845,27 @@ FORA_DA_VARREDURA = (
      "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato. SAO DOIS desde a "
      "PR C (`pt-BR` e `en-US`), e a medida vale para os dois: nenhum carrega convencao de locale, e o "
      "parser continua rejeitando formatacao embutida nos dois."),
-    ("tests/golden/*.txt", 42, "sim",
+    ("tests/golden/*.txt", 48, "sim",
      "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
      "quando os dez resumos executivos e os dois entregaveis da quinta base entraram; os quatro "
      "ultimos sao os da sexta base, a analise por campo comum. SAO QUARENTA E DOIS desde a PR C: os doze "
      "novos sao os resumos em `en-US`, um por base e por formato, e eles carregam numero formatado na "
      "convencao INGLESA (`1,400.00`, `+14,774.7%`) -- a outra metade do que esta varredura existe para "
-     "ver, e que ate aqui nenhum arquivo comparado continha.",
+     "ver, e que ate aqui nenhum arquivo comparado continha. Os SEIS novos sao o golden do PAINEL "
+     "HTML da E2a, um por base: eles nao sao texto de documento e sim o TEXTO DO DOM do painel "
+     "renderizado, gravado do sha de nascimento, e entram nesta mesma familia porque sao copia do "
+     "que o entregavel imprime -- nao codigo, e nao vao para o cliente.",
      "nao sai: o golden e feito do texto que se quer prender"),
-    ("frontend/prova/*.mjs", 1, "nao",
+    ("frontend/prova/*.mjs", 2, "nao",
      "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "
      "com react-dom/server para medir o que a tela IMPRIME sob divergencia. Nao e entregue ao cliente "
      "(o pacote da interface sai de `frontend/src`) e, medido, ele nao monta numero nem data em lugar "
-     "nenhum -- ele compara texto que o produto ja montou.",
+     "nenhum -- ele compara texto que o produto ja montou. O SEGUNDO entrou na E2a do pos-passo 7: "
+     "`oraculo_do_painel.mjs`, que faz pelo painel exportado o que o da tela faz pela tela de "
+     "auditoria -- compila o `painel.jsx` com esbuild e o renderiza com react-dom/server para ler "
+     "o texto que o painel IMPRIME, sem navegador (o CI exclui o e2e de proposito). Pelo mesmo "
+     "motivo do primeiro, ele nao e entregue e nao monta numero nem data.",
      "sai se o oraculo passar a formatar numero por conta propria, o que seria defeito dele"),
     ("launcher/*.cs", 2, "nao",
      "VAI PARA O CLIENTE (vira o SafeAnalytics.exe) e esta fora porque e C#, e a varredura le Python e "
