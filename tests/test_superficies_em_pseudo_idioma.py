@@ -185,7 +185,17 @@ PARTIDA = {
     # agora e `tests/test_painel_html_por_idioma.py::PARTIDA_DO_DOM`, que renderiza o `painel.jsx` e
     # conta o texto que ele IMPRIME. Este continua valendo pelo que ele sempre mediu -- que o payload
     # nao ganhou prosa nova em portugues --, e e por isso que ele nao sai.
-    "painel": {"nos": 1356, "fora_do_catalogo": 1236},
+    #
+    # 1.356 -> 1.362 E 1.236 -> 1.151 NA E2b, e os dois numeros se movem por motivos DIFERENTES. Este
+    # gerador le o payload MAIS o LEIA-ME do pacote (veja `pseudo_idioma._produzir_painel`), e e a
+    # segunda metade que mudou:
+    #   - `fora_do_catalogo` CAI 85, e essa e a ENTREGA desta PR medida no artefato: as 18 linhas do
+    #     LEIA-ME passaram a sair do catalogo e por isso vem envelopadas em `[xx: ... ]` nas seis
+    #     bases. Nao sao 18 x 6 = 108 porque quatro linhas INTERPOLAM valor (nome, instante, janela,
+    #     contagem) e o pedaco interpolado continua nu -- ele e dado, nao texto.
+    #   - `nos` SOBE 6, um por base, e nao e prosa nova: a linha sobre os nomes de medida entrou no
+    #     LEIA-ME, e ela e uma linha a mais em cada um dos seis pacotes.
+    "painel": {"nos": 1362, "fora_do_catalogo": 1151},
 }
 
 # Quais (base, superficie) foram gerados. DERIVADO de `golden_documentos.Base.documentos` -- a base

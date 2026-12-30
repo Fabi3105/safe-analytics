@@ -198,9 +198,22 @@ def dax_measures(business: dict) -> list[tuple[str, str, str]]:
     return measures
 
 
-POWER_QUERY = """// Cole no Power BI: Página Inicial > Obter dados > Consulta em branco > Editor avançado.
-// Troque o caminho abaixo pela pasta onde você extraiu este pacote e chame a consulta de "base".
-let
+# O COMENTARIO DA CONSULTA, POR CHAVE -- e a marca de comentario fica NO SITIO.
+#
+# `// ` nao e texto: e a sintaxe de comentario da linguagem M, e uma traducao que a perdesse quebraria
+# a consulta na mao do cliente em vez de sair errada em prosa. Ela tambem nao tem letra nenhuma, entao
+# nao entra no universo do inventario -- dito aqui para a contagem nao parecer incompleta.
+MARCA_DE_COMENTARIO = "// "
+
+# As duas linhas do comentario, por sufixo de chave e NA ORDEM EM QUE SAEM. Mesma divisao do LEIA-ME:
+# o texto mora no catalogo e a montagem mora aqui.
+LINHAS_DO_COMENTARIO = ("cole", "caminho")
+
+# O CORPO DA CONSULTA, sem o comentario. Nao ha o que traduzir nele: `let`, `in` e `Parquet.Document`
+# sao a linguagem, e o caminho que ele carrega e o de EXEMPLO que a segunda linha do comentario manda
+# trocar pela pasta de quem abriu o pacote -- ele nao nomeia maquina nenhuma. O corpo sai IGUAL em
+# todo idioma, e e por isso que `power_query` concatena em vez de interpolar.
+POWER_QUERY_CODIGO = """let
     Pasta = "C:\\Pasta\\do\\pacote\\",
     Fonte = Parquet.Document(File.Contents(Pasta & "base.parquet"))
 in
@@ -208,31 +221,78 @@ in
 """
 
 
+def power_query(idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """A consulta entregue em `carregar.pq`: comentario no idioma da analise, corpo igual em todos.
+
+    A QUEDA PARA O PORTUGUES E A MESMA DE `catalogo_do_painel`, por chave e dentro de `mensagens.t`:
+    enquanto o idioma pedido nao tiver as duas chaves, o comentario sai em portugues e o conjunto das
+    que caem e exatamente a parte de `pendentes.painel` com este prefixo.
+    """
+    linhas = [MARCA_DE_COMENTARIO + mensagens.t(f"exportacao.power_query.{sufixo}", idioma)
+              for sufixo in LINHAS_DO_COMENTARIO]
+    return "\n".join(linhas) + "\n" + POWER_QUERY_CODIGO
+
+
+# O LEIA-ME DO PACOTE, LINHA POR LINHA, POR SUFIXO DE CHAVE -- e a ORDEM das linhas mora aqui.
+#
+# POR QUE A ORDEM MORA NO PRODUTO E O TEXTO NO CATALOGO. O catalogo e um mapa de chave para frase e
+# nao tem ordem; derivar a ordem das linhas da ordem das chaves no arquivo faria o LEIA-ME entregue
+# mudar de forma por causa de uma reorganizacao do JSON. Entao o texto sai do catalogo, no idioma da
+# analise, e a montagem -- quais linhas, em que ordem, com que linha em branco entre os blocos -- e do
+# sitio, como ja e no resumo e no dossie.
+#
+# `""` E A LINHA EM BRANCO, e ela NAO e chave: linha vazia nao tem o que traduzir, e po-la no catalogo
+# criaria uma chave cujo valor certo e o vazio -- exatamente o tipo de chave que a pagina de revisao do
+# dono nao tem como revisar.
+#
+# A ULTIMA LINHA E A UNICA NOVA DESTA PR (`nomes_de_medida`), e ela e requisito e nao enfeite: sem
+# ela o pacote em ingles pareceria MEIO PRONTO -- medidas em portugues no meio de um pacote em
+# ingles -- em vez de deliberadamente estavel. Veja a decisao 4 do dono em `tests/pinos_painel.py`.
+LINHAS_DO_README = (
+    "capa", "gerado", "",
+    "conteudo", "item_base", "item_dicionario", "item_consulta", "item_medidas",
+    "item_referencia", "item_painel", "",
+    "como_montar", "passo_extrair", "passo_consulta", "passo_consulta_continuacao",
+    "passo_medidas", "passo_conferir", "",
+    "periodo", "filtros", "total_de_medidas", "nomes_de_medida",
+)
+
+
 def _readme(doc: dict, measures: list, idioma: str = formato.IDIOMA_PADRAO) -> str:
+    """O LEIA-ME do pacote, no idioma da analise: uma chave de catalogo por linha.
+
+    A PORTA DE TRAS E DUPLA AQUI, e as duas metades sao diferentes:
+
+      1. CHAVE QUE O IDIOMA AINDA NAO TEM cai para o portugues dentro de `mensagens.t`, e o conjunto
+         das que caem e exatamente a parte de `pendentes.painel` com estes prefixos -- afirmado por
+         igualdade em `tests/test_pacote_do_power_bi_por_idioma.py`. Sem a queda, o pacote em ingles
+         estouraria na primeira chave.
+      2. O QUE VEM GRAVADO SAI COMO ESTA. O nome da analise e dado AUTORAL, e o rotulo do periodo o
+         cofre guarda como texto pronto em `negocio.periodo.rotulo`, sem irmao `{chave, args}`: um
+         pacote gerado de analise gravada antes desta PR continua escrevendo aquele rotulo em
+         portugues, e e assim que tem de ser.
+    """
     period = (doc.get("negocio") or {}).get("periodo") or {}
-    return "\n".join([
-        f"Pacote para Power BI · {doc['nome']}",
-        f"Gerado pelo Safe Analytics em {formato.data_hora(datetime.now(), idioma=idioma)}. Documento confidencial.",
-        "",
-        "Conteúdo",
-        "- base.parquet: base protegida e higienizada, a mesma usada na análise.",
-        "- base_dicionario.csv: o que cada coluna significa e o que foi ajustado.",
-        "- carregar.pq: consulta do Power Query que lê a base.",
-        "- medidas.dax: os indicadores da análise, com o mesmo período e as mesmas exclusões.",
-        "- indicadores_referencia.csv: os valores calculados pelo Safe Analytics, para conferir.",
-        "- painel.html: o painel da análise, para abrir no navegador.",
-        "",
-        "Como montar",
-        "1. Extraia o pacote numa pasta.",
-        "2. No Power BI Desktop: Página Inicial > Obter dados > Consulta em branco > Editor avançado. Cole o conteúdo de carregar.pq,",
-        "   troque o caminho da pasta e renomeie a consulta para base. Clique em Fechar e aplicar.",
-        "3. Em Modelagem > Nova medida, cole cada medida de medidas.dax, uma de cada vez.",
-        "4. Monte um cartão com cada medida e confira com indicadores_referencia.csv. Os valores devem coincidir.",
-        "",
-        f"Período das medidas: {period.get('rotulo', 'base inteira')}. Para outro período, altere as datas dentro das medidas.",
-        "Os filtros e segmentações do Power BI se aplicam às medidas normalmente.",
-        f"Medidas incluídas: {len(measures)}.",
-    ]) + "\n"
+    # `.get` COM PADRAO, e nao `or`: o comportamento de `b7b0df1` cai para `base inteira` quando a
+    # CHAVE falta, e entrega o vazio quando ela existe vazia. Trocar por `or` mudaria o LEIA-ME de uma
+    # analise sem rotulo gravado, que e portugues entregue.
+    janela = period.get("rotulo", mensagens.t("exportacao.readme.periodo_inteiro", idioma))
+    argumentos: dict[str, dict] = {
+        "capa": {"dado_nome": doc["nome"]},
+        "gerado": {"dado_momento": formato.data_hora(datetime.now(), idioma=idioma)},
+        "periodo": {"dado_janela": janela},
+        # O NUMERO PASSA POR `formato`, e nao por `str()`. Em portugues as duas escrevem o mesmo texto
+        # (o conjunto de medidas e fechado: nove no maximo, e nenhuma convencao agrupa um digito), e a
+        # diferenca e de divida: `str()` poria mais um argumento vivo no furo que
+        # `tests/test_catalogo_do_resumo.py` conta, e `milhar=False` deixa a convencao do idioma com a
+        # ultima palavra, que e o conserto e nao a divida.
+        "total_de_medidas": {
+            "num_total": formato.numero(len(measures), 0, milhar=False, idioma=idioma)},
+    }
+    linhas = ["" if not sufixo
+              else mensagens.t(f"exportacao.readme.{sufixo}", idioma, **argumentos.get(sufixo, {}))
+              for sufixo in LINHAS_DO_README]
+    return "\n".join(linhas) + "\n"
 
 
 def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str,
@@ -260,7 +320,7 @@ def powerbi_package(doc: dict, base_file: Path, dictionary_file: Path, html: str
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as package:
         package.write(base_file, "base.parquet")
         package.write(dictionary_file, "base_dicionario.csv")
-        package.writestr("carregar.pq", POWER_QUERY)
+        package.writestr("carregar.pq", power_query(idioma))
         package.writestr("medidas.dax", "\n".join(dax))
         package.writestr("indicadores_referencia.csv", ("\ufeff" if dialeto.bom else "") + reference.getvalue())
         package.writestr("painel.html", html)

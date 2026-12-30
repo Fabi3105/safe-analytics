@@ -739,7 +739,12 @@ NOMES_DE_ANALISE = 1
 # (vinte e um segmentos distintos; os outros dez coincidem com segmento que ja existia), e o numero e o
 # produto por doze entregaveis. REMEDIDO sobre a arvore rebaseada, nao somado: o universo desta
 # varredura e o catalogo PORTUGUES inteiro, e as duas entregas o fizeram crescer.
-SEGMENTOS_EXAMINADOS_NO_INGLES = 8532
+# 8.532 -> 8.820 na E2b, pelo mesmo mecanismo: `SEGMENTOS_PT` sobe de 711 para 735 com as 22 chaves
+# de `exportacao.*` (vinte e quatro segmentos distintos entram; as linhas interpoladas quebram em
+# mais de um segmento, e parte deles coincide com segmento que ja existia), e o numero e o produto
+# por doze entregaveis. O conjunto EXAMINADO crescer e bom: a varredura passa a procurar tambem o
+# portugues do pacote do Power BI dentro dos entregaveis ingleses.
+SEGMENTOS_EXAMINADOS_NO_INGLES = 8820
 
 # O CONTROLE POSITIVO DA MESMA VARREDURA, do outro lado: quantos segmentos ela acha nos doze resumos
 # PORTUGUESES. Sem ele, "zero no ingles" nao distinguiria "o ingles esta limpo" de "a busca parou de
@@ -1003,7 +1008,12 @@ PARTICAO_DA_CEGUEIRA = {
     # 223 -> 254 na E2a: mais as 31 chaves de `painel_html.*`, que so existem em portugues pelo mesmo
     # motivo -- o dono revisa o ingles antes de ele entrar. A coluna e UMA e serve as duas superficies;
     # ela so volta a zero quando as duas traducoes estiverem dentro.
-    "pendente_no_traduzido": 254,
+    #
+    # 254 -> 276 na E2b: mais as 22 de `exportacao.*` (o LEIA-ME e o comentario do Power Query do
+    # pacote), pelo mesmo motivo das outras duas superficies. A coluna continua sendo UMA e agora
+    # serve a TRES, e ela so volta a zero quando as tres traducoes estiverem dentro -- cada uma pela
+    # pagina de revisao do dono.
+    "pendente_no_traduzido": 276,
 }
 
 

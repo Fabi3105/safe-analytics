@@ -724,6 +724,14 @@ DOMINIO_LIMITADO = {
     ("src/safe_analytics/audit_checks.py", "robustness"): (
         1.0, 2, "coeficiente de correlacao: `corr()` do DuckDB devolve valor em [-1,1] por definicao, "
                 "entao o agrupamento de milhar nunca aparece neste sitio"),
+    # A E2b: a contagem de medidas do LEIA-ME do pacote do Power BI. O teto nao e estimativa -- o
+    # conjunto de medidas e FECHADO: `dax_measures` tem nove ramos e nenhum laco, e
+    # `test_pacote_do_power_bi_por_idioma.py::test_nenhum_nome_de_medida_e_chave_de_catalogo_e_o_
+    # gerador_nao_le_o_catalogo` afirma por igualdade que com todos os papeis de coluna preenchidos ele
+    # gera exatamente nove. Entao o agrupamento de milhar nunca alcanca este sitio.
+    ("src/safe_analytics/exportacao.py", "_readme"): (
+        9.0, 0, "contagem de medidas do LEIA-ME do pacote: o conjunto de medidas e FECHADO -- nove "
+                "ramos em `dax_measures`, sem laco --, entao o maior valor possivel e 9"),
 }
 
 # A TERCEIRA CLASSE, do passo 7: O AGRUPAMENTO NAO ESTA NO FONTE.

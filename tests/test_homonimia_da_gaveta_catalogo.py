@@ -272,13 +272,24 @@ def test_o_criterio_de_entrada_da_gaveta_catalogo_e_o_da_ancora():
 # diferenca nao e correcao do numero daquela PR: entre as duas arvores entraram a E3a (que poe 223
 # frases do dossie no catalogo) e a propria E2a (que poe as 31 do cromo do painel). Numero medido em
 # outra arvore nao entra em declaracao nenhuma aqui.
+# RE-MEDIDA NA E2b, e o movimento e so nas DUAS PRIMEIRAS metades -- as que nao tem lado porque o
+# literal E a chave. Entraram tres literais de `exportacao.py`: a chave `exportacao.readme.periodo_
+# inteiro`, escrita por inteiro no sitio da queda do rotulo de periodo (metade CHAVE), e os dois
+# prefixos de chave montada por f-string, `exportacao.readme.` e `exportacao.power_query.` (metade
+# PREFIXO).
+#
+# E OS DOIS LADOS DE COINCIDENCIA FICAM PARADOS, que e a afirmacao que importa: 260 gemeos e 414
+# homonimos, os mesmos de `26cc72a`. A E2b poe 22 VALORES NOVOS no `pt-BR.json`, e valor novo e
+# exatamente o que reclassifica homonimo de outra superficie -- a E2a mediu 15 assim e a E3a, 17. Aqui
+# foram ZERO, e nao por sorte: as frases do LEIA-ME sao longas e especificas, e coincidencia de valor
+# acontece com valor CURTO (`Erro`, `Tema`, `meta`, `estavel`).
 METADES_DA_GAVETA = {
-    METADE_CHAVE: 336,
-    METADE_PREFIXO: 33,
+    METADE_CHAVE: 337,
+    METADE_PREFIXO: 35,
     LADO_GEMEO: 260,
     LADO_HOMONIMO: 414,
 }
-LITERAIS_DA_GAVETA_CATALOGO = 1043
+LITERAIS_DA_GAVETA_CATALOGO = 1046
 POR_COINCIDENCIA_DE_VALOR = 674
 POR_COINCIDENCIA_EM_ARQUIVO_COM_PINO = 569
 
@@ -483,8 +494,15 @@ ARQUIVOS_COM_HOMONIMO = 31
 # A DIVIDA INTEIRA, as duas parcelas somadas, e a prosa de superficie sozinha -- os dois MEDIDOS em
 # `26cc72a`. A prosa de superficie e a gaveta FORA menos as 15 declaracoes transversais (o nome
 # proprio do produto), que nao sao divida de superficie nenhuma porque nao saem nunca.
-PROSA_DE_SUPERFICIE_MEDIDA = 4136
-DIVIDA_MEDIDA = 4550
+#
+# RE-MEDIDOS NA E2b: 4.136 -> 4.114 e 4.550 -> 4.528. OS 22 QUE SAEM SAO TODOS DE `exportacao.py` E
+# TODOS POR MIGRACAO, e a distincao e a razao de este arquivo existir: a parcela de HOMONIMIA nao se
+# moveu um digito (414 em `26cc72a`, 414 aqui), nem neste arquivo nem em nenhum outro. Divida que desce
+# por migracao desce junto com o texto indo para o catalogo, e o golden do LEIA-ME prova que o
+# portugues saiu identico; divida que desce por absolvicao desce sozinha e leva a testemunha embora.
+# Esta desceu do primeiro jeito, e e a UNICA parcela que desceu nesta PR.
+PROSA_DE_SUPERFICIE_MEDIDA = 4114
+DIVIDA_MEDIDA = 4528
 
 
 @sem_tela

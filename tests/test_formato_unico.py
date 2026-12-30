@@ -763,13 +763,21 @@ PARTICAO_MEDIDA = {
     # produto e nenhum formata numero -- eles medem TEXTO --, entao `fora` sobe mais dois e `varridos`
     # fica parado. E ELE NAO E A SOMA DE 267 COM DOIS: este item nasceu em `c7f8352` e foi rebaseado em `26cc72a`, a `main` andou
     # debaixo dele com o item 70, e a enumeracao derivada foi REFEITA sobre a arvore rebaseada.
-    "universo": 269,   # git ls-files, tudo que esta versionado
+    # Os SETE da E2b (o pacote do Power BI por chave): `tests/test_pacote_do_power_bi_por_idioma.py`,
+    # a testemunha de SAIDA lida do zip entregue, mais os seis goldens do LEIA-ME -- um por base,
+    # gravados do pacote que `b7b0df1` entrega. Nenhum e fonte do produto e nenhum formata numero: o
+    # golden CARREGA numero formatado em portugues (a data de emissao e a contagem de medidas), que e
+    # a mesma razao pela qual a familia do golden ja esta fora. Entao `fora` sobe sete e `varridos`
+    # fica parado. E ELE NAO E A SOMA DE 269 COM SETE: a enumeracao derivada foi REFEITA sobre esta
+    # arvore depois do `git add` -- sem ele, `git ls-files` nao enxerga arquivo novo.
+    "universo": 276,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
     # 171 -> 174 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
     # 174 -> 182 na E2a: o oraculo (`frontend/prova/*.mjs`), os seis goldens e o modulo de testemunha.
     # 182 -> 184 no item 70: os dois arquivos de teste novos, pela familia `tests/*.py`.
     # 184 -> 186 no item 69: os dois arquivos de teste novos, pela mesma familia.
-    "fora": 186,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # 186 -> 193 na E2b: um arquivo de teste e os seis goldens do LEIA-ME do pacote.
+    "fora": 193,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -800,7 +808,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 90, "sim",
+    ("tests/*.py", 91, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -847,7 +855,11 @@ FORA_DA_VARREDURA = (
      "entram pela mesma regra de familia e tambem nao carregam convencao de numero nenhuma: "
      "`tests/testemunhas_do_gemeo.py` le a propria suite com `ast` e so compara TEXTO com TEXTO, e "
      "`tests/test_homonimia_da_gaveta_catalogo.py` compara CONTAGEM inteira -- quantos literais de "
-     "cada lado --, nunca numero formatado.",
+     "cada lado --, nunca numero formatado. O 86o entrou na E2b do pos-passo 7: "
+     "`tests/test_pacote_do_power_bi_por_idioma.py`, a testemunha de SAIDA do pacote do Power BI. Ela "
+     "le o zip ENTREGUE, nos dois idiomas, e por isso carrega as ancoras de bloco do LEIA-ME em "
+     "portugues (`Periodo das medidas: `, `Conteudo`) e o padrao da linha de contagem de medidas -- "
+     "material de prova, que esta varredura acusaria --, e nao vai para o cliente.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/*.cjs", 1, "nao",
      "o EXTRATOR DE LITERAIS DA TELA, que a PR do instrumento de universo trouxe: ele chama o "
@@ -871,7 +883,7 @@ FORA_DA_VARREDURA = (
      "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato. SAO DOIS desde a "
      "PR C (`pt-BR` e `en-US`), e a medida vale para os dois: nenhum carrega convencao de locale, e o "
      "parser continua rejeitando formatacao embutida nos dois."),
-    ("tests/golden/*.txt", 48, "sim",
+    ("tests/golden/*.txt", 54, "sim",
      "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
      "quando os dez resumos executivos e os dois entregaveis da quinta base entraram; os quatro "
@@ -881,7 +893,10 @@ FORA_DA_VARREDURA = (
      "ver, e que ate aqui nenhum arquivo comparado continha. Os SEIS novos sao o golden do PAINEL "
      "HTML da E2a, um por base: eles nao sao texto de documento e sim o TEXTO DO DOM do painel "
      "renderizado, gravado do sha de nascimento, e entram nesta mesma familia porque sao copia do "
-     "que o entregavel imprime -- nao codigo, e nao vao para o cliente.",
+     "que o entregavel imprime -- nao codigo, e nao vao para o cliente. Os SEIS ultimos sao o golden "
+     "do LEIA-ME do pacote do Power BI da E2b, um por base: eles carregam numero formatado em "
+     "portugues (a data de emissao e a contagem de medidas) pelo mesmo motivo dos outros, e entram "
+     "nesta familia porque sao copia byte a byte do arquivo que o cliente abre dentro do zip.",
      "nao sai: o golden e feito do texto que se quer prender"),
     ("frontend/prova/*.mjs", 2, "nao",
      "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "
@@ -1268,6 +1283,12 @@ SITIOS_SEM_MILHAR = {
     "acompanhamento.py": 1,
     "audit_checks.py": 4,
     "capacidade.py": 1,
+    # A E2b: a contagem de medidas do LEIA-ME do pacote do Power BI. Ate `b7b0df1` ela era
+    # `f"Medidas incluidas: {len(measures)}."` -- `str()` do Python, que nao tem convencao de idioma
+    # nenhuma e por isso nem aparecia nesta particao. Em portugues as duas formas escrevem o MESMO
+    # texto (o conjunto de medidas e fechado: nove no maximo), e e por isso que o LEIA-ME sai byte a
+    # byte igual ao da ancora; `milhar=False` deixa a convencao do idioma com a ultima palavra.
+    "exportacao.py": 1,
     # `evidence.py` SAIU desta tabela na E3a, e a ausencia e o fato: os quatro
     # `formato.numero(..., milhar=False)` dele (a nota de aptidao em dois sitios, o percentual de
     # completude e o de cobertura) viraram `mensagens.numero(..., milhar=False)` -- eles deixaram de
@@ -1283,7 +1304,10 @@ SITIOS_SEM_MILHAR = {
     "report.py": 7,
 }
 # 20 -> 16: os quatro de `evidence.py`, que mudaram de familia e nao de existencia.
-TOTAL_SEM_MILHAR = 16
+# 16 -> 17 na E2b: a contagem de medidas do LEIA-ME, que ANTES nao estava em particao nenhuma --
+# ela saia por `str()`. Numero que entra nesta tabela e numero que passou a ter escolha de
+# agrupamento declarada, e nao numero novo no produto.
+TOTAL_SEM_MILHAR = 17
 
 # As ESPECIFICACOES que gravam "este numero nao agrupa", medidas. Cada uma reproduz uma forma de
 # 5754e46 que escrevia o numero com `str()` ou com f-string sem agrupamento:
@@ -1428,7 +1452,8 @@ def test_os_sitios_que_desligam_o_agrupamento_sao_exatos_por_modulo():
     )
     # E o universo nao colapsou: o inventario tem de ter achado modulo de verdade.
     # 8 -> 7: `evidence.py` saiu desta familia na E3a (veja a nota de SITIOS_SEM_MILHAR).
-    assert len(medido) == 7, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
+    # 7 -> 8 na E2b: `exportacao.py` entrou, pelo motivo escrito la.
+    assert len(medido) == 8, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
 
 
 def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
@@ -1502,6 +1527,12 @@ CHAMADAS_QUE_NAO_AGRUPAM_DEPOIS_DE_D7C797C = {
                     "trilha (linhas, colunas, versao, pontos, paineis), e `_describe` sempre as "
                     "interpolou cruas -- `formato.inteiro` ali mudaria o portugues da secao 11 de "
                     "todo dossie"),
+    "exportacao.py": (1, "a E2b: a contagem de medidas do LEIA-ME do pacote do Power BI. Ela JA era "
+                         "escrita antes -- por `str()` dentro de uma f-string, que nao passa por "
+                         "`formato` e por isso nao estava em particao nenhuma --, e nesta PR ela "
+                         "entrou no inventario com a escolha declarada. Em portugues o texto sai "
+                         "igual (o conjunto de medidas e fechado: nove no maximo, e nenhuma convencao "
+                         "agrupa um digito), entao o golden do LEIA-ME nao se move"),
 }
 
 

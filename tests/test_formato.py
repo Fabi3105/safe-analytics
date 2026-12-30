@@ -221,7 +221,12 @@ def test_a_tabela_de_casas_por_sitio_e_exata_nos_dois_sentidos():
     # E a MESMA migracao de camada de `negocio._num`/`_pct` (PR #18) e de `nivel._comma` (PR A2), com o
     # mesmo efeito aqui: a forma sai desta tabela e a escrita passa a acontecer em
     # `mensagens._render_numero`, que ja esta no inventario.
-    assert len(FORMAS_DECLARADAS) == 34, (
+    # 34 -> 35 na E2b: a contagem de medidas do LEIA-ME do pacote do Power BI passou a sair por
+    # `formato.numero(..., 0, milhar=False, idioma=idioma)`. Ela ja era escrita antes -- por `str()`,
+    # dentro de uma f-string --, entao a forma nao e nova no produto: o que e novo e ela estar DENTRO
+    # do inventario, com a escolha de agrupamento declarada. Em portugues o texto sai igual, e e por
+    # isso que o golden do LEIA-ME nao se move.
+    assert len(FORMAS_DECLARADAS) == 35, (
         f"{len(FORMAS_DECLARADAS)} formas; o corpo da PR e o relatorio citam este numero"
     )
 
