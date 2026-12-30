@@ -264,6 +264,15 @@ FORMAS_DECLARADAS = {
     # chama, que e exatamente o que a especificacao existe para impedir.
     ('src/safe_analytics/exportacao.py',
      '_readme', 'data_hora', '-', '-', '-'): 1,
+    # A E2b: a contagem de medidas do LEIA-ME passou a sair por `formato`. Ate `b7b0df1` ela era
+    # `f"Medidas incluidas: {len(measures)}."` -- numero escrito pelo `str()` do Python, que nao tem
+    # convencao de idioma nenhuma. Em portugues as duas formas escrevem o MESMO texto (o conjunto de
+    # medidas e fechado: nove no maximo, e nenhuma convencao agrupa um digito), entao o LEIA-ME sai
+    # byte a byte igual; o que muda e que o numero deixou de ser divida -- com `str()` ele entraria no
+    # furo de `tests/test_catalogo_do_resumo.py::ARGUMENTOS_VIVOS_COM_STR`, e com `milhar=False` a
+    # convencao do idioma fica com a ultima palavra, que e o conserto e nao a divida.
+    ('src/safe_analytics/exportacao.py',
+     '_readme', 'numero', '0', 'nao', '-'): 1,
     ('src/safe_analytics/exportacao.py',
      'powerbi_package', 'dialeto_csv', '-', '-', '-'): 1,
     ('src/safe_analytics/ficha.py',

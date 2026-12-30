@@ -697,13 +697,31 @@ CHAVES_POR_PREFIXO = {"enum": 31, "lista": 4, "marca": 1, "negocio": 116, "nivel
                       # da trilha de eventos. Zero traducao: o portugues sai byte a byte, e o ingles
                       # delas e a E3b. A `evidencia` de item de checklist NAO esta aqui -- ela e DADO
                       # por decisao do dono (17/12) e fica na gaveta `dado` do inventario.
-                      "dossie": 223}
+                      "dossie": 223,
+                      # A FAMILIA DA E2b: o texto do PACOTE DO POWER BI. 22 = as 20 do LEIA-ME
+                      # (`exportacao.readme.*`: as 18 linhas com texto, mais a queda `base inteira`
+                      # do rotulo de periodo, mais a linha NOVA sobre os nomes de medida) e as 2 do
+                      # comentario da consulta do Power Query (`exportacao.power_query.*`).
+                      #
+                      # O DESPACHO DIZIA "13 linhas de hoje mais uma nova", e a medida sobre
+                      # `b7b0df1` diz outra coisa: `exportacao._readme` monta 21 elementos de lista,
+                      # dos quais 18 sao linha com texto (tres sao linha em branco entre blocos, e
+                      # linha em branco nao vira chave -- nao ha o que traduzir nela, e uma chave de
+                      # valor vazio e exatamente o que a pagina de revisao do dono nao consegue
+                      # revisar). Divergencia reportada, nao ajustada para bater.
+                      #
+                      # OS NOVE NOMES DE MEDIDA NAO ESTAO AQUI, por decisao do dono de 17/12: em
+                      # Power BI o nome da medida E o identificador, e po-lo no catalogo e o primeiro
+                      # passo para traduzi-lo. Veja `tests/pinos_painel.py` e
+                      # `tests/test_pacote_do_power_bi_por_idioma.py`.
+                      "exportacao": 22}
 # 215 ate `0def2ee`; 243 com as 27 chaves de `nivel.*` e `lista.espaco`, acrescentadas na PR A2; 330
 # com as 87 de `rotulos.*`; 397 com as de `painel.*`; 620 com as 223 de `dossie.*` da E3a; 651 com
 # as 31 de `painel_html.*` da E2a. O total NAO e escrito a mao: a asercao o confere contra a soma
 # das familias E contra `len(CHAVES)`, que sai do arquivo de catalogo -- e o 651 foi REMEDIDO sobre
 # o catalogo resultante do rebase, nao somado aos dois lados.
-CHAVES_MEDIDAS = 651
+# 673 com as 22 de `exportacao.*` da E2b (o LEIA-ME e o comentario do Power Query do pacote).
+CHAVES_MEDIDAS = 673
 
 
 def test_o_tamanho_do_catalogo_e_pinado_por_prefixo_e_por_total():
@@ -898,6 +916,25 @@ def test_toda_chave_do_catalogo_e_referenciada_ou_e_de_familia_declarada():
         # que impede "declarei uma familia" de virar "declarei tudo".
         "painel_html.": (31, "o cromo do painel HTML exportado, citado por `t(data.catalogo, ...)` "
                              "no `painel.jsx` e recortado por `exportacao.catalogo_do_painel`"),
+        # A E2b: as duas familias do PACOTE DO POWER BI. `exportacao._readme` monta a chave por
+        # `f"exportacao.readme.{sufixo}"` sobre `LINHAS_DO_README`, e `exportacao.power_query` monta a
+        # dele sobre `LINHAS_DO_COMENTARIO` -- `ast` ve o prefixo e nao a chave, entao a declaracao
+        # aqui e a CONTAGEM, que e o que impede "declarei uma familia" de virar "declarei tudo".
+        #
+        # O PREFIXO E ESCRITO INLINE NA CHAMADA, e nao por uma constante de modulo, e isso e escolha
+        # com motivo: `chaves_por_modulo` (que e de onde `pendentes.painel` sai) so reconhece f-string
+        # cujo PRIMEIRO pedaco e literal. Com o prefixo numa constante, as 22 chaves entrariam no
+        # catalogo sem superficie nenhuma reivindica-las e a pendencia delas cairia na lista do
+        # RESUMO, que e a lista do portao -- o mesmo furo que a E2a mediu no `painel.jsx`.
+        "exportacao.readme.": (20, "as 18 linhas com texto do LEIA-ME do pacote, mais a queda do "
+                                   "rotulo de periodo (`base inteira`) e a linha nova sobre os nomes "
+                                   "de medida, montadas por `f\"exportacao.readme.{sufixo}\"` em "
+                                   "`exportacao._readme`"),
+        "exportacao.power_query.": (2, "as duas linhas do comentario de `carregar.pq`, montadas por "
+                                       "`f\"exportacao.power_query.{sufixo}\"` em "
+                                       "`exportacao.power_query`. A marca `// ` fica no sitio: ela e "
+                                       "sintaxe da linguagem M, e traducao que a perdesse quebraria "
+                                       "a consulta na mao do cliente"),
     }
     citadas = rec.chaves_citadas()
     de_familia = {chave for chave in CHAVES if any(chave.startswith(p) for p in familias)}

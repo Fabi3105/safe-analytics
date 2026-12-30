@@ -370,8 +370,16 @@ def _pontos(service, analise_id: str, destino: Path) -> tuple[Ponto, ...]:
 #
 # E OS OUTROS NOVE NAO SE MEXEM, que e o que mostra que a subida nao e do instrumento: a E3a nao toca
 # conclusao de negocio, nem painel, nem ficha -- ela toca o dossie, e so os pontos do dossie sobem.
+#
+# O PONTO 9 (o pacote do Power BI) SOBE NA E2b, de 129 para 152, e a subida e a MESMA mudanca de camada
+# de sempre -- a quarta vez que esta tabela a registra, e a unica que se move nesta PR. O LEIA-ME do
+# pacote passou a sair por CHAVE DE CATALOGO: as 19 linhas que ele imprime (18 mais a nova) chamam
+# `mensagens.t` COM o idioma da analise em vez de serem literal no sitio, as duas linhas do comentario
+# da consulta chamam o mesmo, e a contagem de medidas passou a chamar `formato.numero` tambem com ele.
+# Os OUTROS DEZ ficam exatamente onde estavam, e e isso que mostra que a subida nao e do instrumento:
+# a E2b toca o pacote do Power BI e mais nada.
 CHAMADAS_POR_PONTO = {
-    "1": 644, "2": 644, "3": 283, "4": 302, "5": 372, "6": 363, "7": 3, "8": 126, "9": 129,
+    "1": 644, "2": 644, "3": 283, "4": 302, "5": 372, "6": 363, "7": 3, "8": 126, "9": 152,
     "10": 0, "11": 127,
 }
 

@@ -1283,6 +1283,12 @@ SITIOS_SEM_MILHAR = {
     "acompanhamento.py": 1,
     "audit_checks.py": 4,
     "capacidade.py": 1,
+    # A E2b: a contagem de medidas do LEIA-ME do pacote do Power BI. Ate `b7b0df1` ela era
+    # `f"Medidas incluidas: {len(measures)}."` -- `str()` do Python, que nao tem convencao de idioma
+    # nenhuma e por isso nem aparecia nesta particao. Em portugues as duas formas escrevem o MESMO
+    # texto (o conjunto de medidas e fechado: nove no maximo), e e por isso que o LEIA-ME sai byte a
+    # byte igual ao da ancora; `milhar=False` deixa a convencao do idioma com a ultima palavra.
+    "exportacao.py": 1,
     # `evidence.py` SAIU desta tabela na E3a, e a ausencia e o fato: os quatro
     # `formato.numero(..., milhar=False)` dele (a nota de aptidao em dois sitios, o percentual de
     # completude e o de cobertura) viraram `mensagens.numero(..., milhar=False)` -- eles deixaram de
@@ -1298,7 +1304,10 @@ SITIOS_SEM_MILHAR = {
     "report.py": 7,
 }
 # 20 -> 16: os quatro de `evidence.py`, que mudaram de familia e nao de existencia.
-TOTAL_SEM_MILHAR = 16
+# 16 -> 17 na E2b: a contagem de medidas do LEIA-ME, que ANTES nao estava em particao nenhuma --
+# ela saia por `str()`. Numero que entra nesta tabela e numero que passou a ter escolha de
+# agrupamento declarada, e nao numero novo no produto.
+TOTAL_SEM_MILHAR = 17
 
 # As ESPECIFICACOES que gravam "este numero nao agrupa", medidas. Cada uma reproduz uma forma de
 # 5754e46 que escrevia o numero com `str()` ou com f-string sem agrupamento:
@@ -1443,7 +1452,8 @@ def test_os_sitios_que_desligam_o_agrupamento_sao_exatos_por_modulo():
     )
     # E o universo nao colapsou: o inventario tem de ter achado modulo de verdade.
     # 8 -> 7: `evidence.py` saiu desta familia na E3a (veja a nota de SITIOS_SEM_MILHAR).
-    assert len(medido) == 7, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
+    # 7 -> 8 na E2b: `exportacao.py` entrou, pelo motivo escrito la.
+    assert len(medido) == 8, f"{len(medido)} modulo(s) com sitio; a derivacao pode ter parado de achar"
 
 
 def test_as_especificacoes_que_nao_agrupam_sao_exatas_por_modulo():
@@ -1517,6 +1527,12 @@ CHAMADAS_QUE_NAO_AGRUPAM_DEPOIS_DE_D7C797C = {
                     "trilha (linhas, colunas, versao, pontos, paineis), e `_describe` sempre as "
                     "interpolou cruas -- `formato.inteiro` ali mudaria o portugues da secao 11 de "
                     "todo dossie"),
+    "exportacao.py": (1, "a E2b: a contagem de medidas do LEIA-ME do pacote do Power BI. Ela JA era "
+                         "escrita antes -- por `str()` dentro de uma f-string, que nao passa por "
+                         "`formato` e por isso nao estava em particao nenhuma --, e nesta PR ela "
+                         "entrou no inventario com a escolha declarada. Em portugues o texto sai "
+                         "igual (o conjunto de medidas e fechado: nove no maximo, e nenhuma convencao "
+                         "agrupa um digito), entao o golden do LEIA-ME nao se move"),
 }
 
 

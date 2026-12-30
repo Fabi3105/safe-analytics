@@ -11,8 +11,30 @@ UMA DECISAO DO DONO FICA REGISTRADA AQUI PORQUE ELA MUDA O QUE CONTA COMO DIVIDA
 os NOVE NOMES DE MEDIDA do pacote do Power BI ficam em portugues. Em Power BI o nome da medida E o
 identificador -- nao ha camada de nome de exibicao --, e `DIVIDE([Faturamento], [Pedidos efetivos])`
 referencia por nome: renomear quebraria o relatorio que o cliente tenha construido sobre o pacote.
-Eles estao dentro da contagem de `exportacao.py` abaixo, e a E2b os separa da prosa de verdade; conta-
-los como prosa agora e o lado conservador do erro.
+
+E A E2b NAO CONSEGUIU SEPARA-LOS DA PROSA, E ISSO E ACHADO MEDIDO -- a frase anterior deste cabecalho
+prometia que ela os tiraria da contagem para "a gaveta tecnica de identificador". Medido sobre
+`b7b0df1`, os nove JA tem gaveta, e sao DUAS:
+
+  - SEIS na gaveta FORA, contados como prosa de `exportacao.py` logo abaixo: `Pedidos efetivos`,
+    `Ticket medio`, `Frete sobre o faturamento (%)`, `Recompra (%)`, `Prazo de entrega mediano
+    (dias)` e `Entregas com atraso (%)`.
+  - TRES na gaveta CATALOGO, lado HOMONIMO, contados em `HOMONIMOS` logo abaixo: `Faturamento`,
+    `Clientes` e `Nota media`, cada um coincidindo com um TITULO DE PAINEL do mesmo indicador
+    (`painel.medida.faturamento`, `painel.clientes.titulo`, `painel.nota.titulo`). A coincidencia e
+    natural -- o painel e a medida descrevem a mesma coisa -- e esta pinada nos dois sentidos em
+    `tests/test_pacote_do_power_bi_por_idioma.py`.
+
+POR QUE A GAVETA TECNICA NAO OS ACEITA, e e isso que torna a promessa impossivel de cumprir nesta PR:
+a forma `identificador` exige minuscula inicial, e os nove comecam com maiuscula; a forma `codigo
+gerado` exige sitio declarado em `SITIOS_DE_CODIGO_GERADO` **e** ausencia de acento, e `Ticket medio`
+e `Nota media` tem acento. Po-los la exigiria FORMA NOVA em `tests/inventario_de_texto.py`, que e
+instrumento COMPARTILHADO -- nenhuma PR de superficie o edita -- e cujos blocos de regra estao pinados
+byte a byte contra `26cc72a` por `test_homonimia_da_gaveta_catalogo.py`. Entao os nove ficam onde a
+medida os poe, e a decisao 4 se afirma de outro jeito, mais forte do que uma gaveta: por IGUALDADE do
+conjunto de nomes entre os dois idiomas, lida do ZIP ENTREGUE, e por `dax_measures` NAO chamar o
+catalogo em lugar nenhum (derivado por `ast`). Contar seis como prosa continua sendo o lado
+conservador do erro: erro para cima nao apaga testemunha.
 """
 
 from __future__ import annotations
@@ -32,7 +54,9 @@ INSTRUMENTOS = ("tests/pinos_painel.py", "tests/test_painel_html_por_idioma.py",
 PREFIXO_DO_GOLDEN = "painel"
 
 SAIDA = ("E2 do plano do pos-passo 7: duas PRs -- o painel HTML com o catalogo recortado no payload, "
-         "e o pacote do Power BI com o README por chave")
+         "e o pacote do Power BI com o README por chave. As duas ENTRARAM; o que sobra desta "
+         "superficie e o passo seguinte dela, e o ingles das duas e rodada propria, revisada pelo dono "
+         "pela pagina de `scripts/revisao_do_catalogo.py`")
 
 PAINEL = ("texto de PAINEL, que o cofre guarda com irmao `mensagens` desde a PR D do passo 7 para "
           "titulo e legenda; o que esta aqui e o que ainda nao tem irmao. " + SAIDA)
@@ -55,11 +79,20 @@ ARQUIVOS: dict[str, Pendencia] = {
             "periodo. As moedas sao escolha do analista numa lista da tela; as medidas derivadas "
             "nomeiam coluna de painel. " + PAINEL, SAIDA),
     "exportacao.py": Pendencia(
-        47, "as treze linhas do README do pacote do Power BI, o comentario do Power Query, o cromo do "
-            "HTML exportado (titulo e erro de visualizador) e os pedacos de DAX. Os nove NOMES DE "
-            "MEDIDA estao entre eles e FICAM EM PORTUGUES por decisao do dono (veja o cabecalho): a "
-            "E2b os tira desta contagem para a gaveta tecnica de identificador, com o motivo escrito "
-            "no pino. " + SAIDA, SAIDA),
+        25, "o que sobra depois da E2b, MEDIDO item por item: os SEIS nomes de medida que ficam em "
+            "portugues por decisao do dono (veja o cabecalho); os dez pedacos de expressao DAX "
+            "(`NOT (`, ` IN { `, `)), DATEDIFF(`...), que sao a linguagem e nao texto; a politica de "
+            "seguranca do painel e os cinco pedacos de molde do HTML exportado, que sao marcacao "
+            "escrita em pedaco e por isso nao caem em forma tecnica nenhuma; as DUAS mensagens de erro "
+            "do visualizador (`O visualizador do painel nao foi compilado.`), que sao texto de leitor "
+            "de verdade e so aparecem quando o pacote da interface nao foi compilado -- defeito de "
+            "instalacao, nao de analise; e o comentario de cabecalho do `medidas.dax`. "
+            "AS 21 FRASES DO LEIA-ME E O COMENTARIO DO POWER QUERY SAIRAM NESTA PR, para "
+            "`exportacao.readme.*` e `exportacao.power_query.*`. " + SAIDA,
+        "o comentario do `medidas.dax` e UM literal e custaria UMA chave: ele ficou FORA desta PR "
+        "porque o despacho da E2b enumera o que entra (o LEIA-ME e o comentario do Power Query) e ele "
+        "nao esta la -- reportado, nao alargado. As duas mensagens de erro do visualizador e o molde "
+        "do HTML sao da mesma superficie e saem com o passo seguinte dela. " + SAIDA),
     "nivel.py": Pendencia(
         45, "o que sobra de `nivel.py` depois da PR A2: os quatro modos de casamento de campo comum "
             "(`Texto (ignora maiusculas e espacos)`, `Codigo IBGE...`) e as mensagens de erro da "
@@ -83,6 +116,11 @@ ARQUIVOS: dict[str, Pendencia] = {
 # conclusao, o resumo de grupos pequenos, o rodape e a mensagem de malha ausente. "Unidade" e "margem",
 # por outro lado, NAO sao texto: a unidade e o simbolo de moeda escolhido pelo analista e a margem e o
 # sinal `±` -- nenhum dos dois tem letra, e nenhum dos dois entrou no catalogo.
+#
+# E `exportacao.py` NAO ENTRA AQUI depois da E2b, apesar de ela ter tirado 22 literais dele: o arquivo
+# continua devendo 25 de prosa e 8 de homonimia. Migrado e quem chegou a ZERO, e declarar "migrado"
+# um arquivo que ainda deve seria pino escondido sem contagem -- veja
+# `test_todo_arquivo_declarado_como_migrado_tem_prosa_zero_e_motivo_escrito`.
 ARQUIVOS_MIGRADOS: dict[str, str] = {
     "painel.jsx": (
         "E2a: os 28 literais de cromo viraram a familia `painel_html.*` (31 chaves -- sete frases do "
@@ -105,6 +143,13 @@ ARQUIVOS_MIGRADOS: dict[str, str] = {
 # nao frase, e esta aqui porque o lado homonimo e o lado CONSERVADOR -- sem caso que o mantenha igual ao
 # catalogo, ele conta como divida. Contar um codigo a mais e erro para cima; absolver uma frase e erro
 # para baixo, e e so o segundo que apaga testemunha.
+#
+# OS QUATRO NUMEROS FICAM PARADOS NA E2b, e isso e afirmacao e nao omissao: a PR poe 22 valores NOVOS no
+# `pt-BR.json`, e valor novo e justamente o que reclassifica homonimo de outra superficie (foi o que a
+# E2a mediu e a E3a repetiu). RE-MEDIDO sobre esta arvore, nenhum arquivo -- desta superficie ou de
+# qualquer outra -- mudou de contagem: as 22 frases do LEIA-ME sao longas e especificas demais para
+# coincidir com literal nenhum do fonte. Os 8 de `exportacao.py` continuam sendo os quatro `valor`, o
+# `unidade` e os TRES nomes de medida que coincidem com titulo de painel (veja o cabecalho).
 HOMONIMOS: dict[str, int] = {
     "negocio.py": 27,
     "exportacao.py": 8,

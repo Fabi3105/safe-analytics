@@ -1101,9 +1101,18 @@ def _efetiva(forma: tuple[str, str, str, str, str, str]) -> tuple[str, str, obje
 # O numero e conferido por IGUALDADE. Base nova no golden aumenta o alcance e muda esta linha de
 # proposito -- e ai quem mexeu diz quanto aumentou, em vez de o numero derivar calado.
 ALCANCE_MEDIDO = {
-    "formas_no_inventario": 34,   # tests/formato_sitios.py, derivado por `ast`
+    "formas_no_inventario": 35,   # tests/formato_sitios.py, derivado por `ast`
     "formas_alcancadas": 17,      # medido pelo rastreio desta fixture, com as seis bases
 }
+
+# 34 -> 35 FORMAS NA E2b, E AS ALCANCADAS FICAM EM 17 -- e e a diferenca entre os dois numeros que diz
+# a verdade aqui. A forma nova e a contagem de medidas do LEIA-ME do pacote do Power BI, que passou a
+# sair por `formato.numero(..., 0, milhar=False, idioma=idioma)` em vez de `str()` dentro de f-string.
+# ELA NAO E ALCANCADA POR ESTE RASTREIO, e isso esta certo: o LEIA-ME nao e um dos entregaveis de
+# DOCUMENTO que esta fixture gera -- ele mora dentro do zip do Power BI, e o golden dele e outro, em
+# `tests/test_pacote_do_power_bi_por_idioma.py`, com seis arquivos proprios comparados linha a linha.
+# Entao o alcance deste golden sobre o inventario CAI em proporcao, e cair e a leitura honesta: forma
+# nova que outro golden cobre nao se conta como coberta por este.
 
 # E CAIU DE NOVO NA E3a, DE 41/24 PARA 34/17, PELA MESMA CAUSA E COM A MESMA LEITURA. As SETE formas
 # que sairam do inventario sao as de `evidence.py`: elas formatavam o numero DENTRO da frase gravada no

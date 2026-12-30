@@ -447,8 +447,11 @@ def test_a_coincidencia_dos_tres_nomes_com_valor_do_catalogo_e_a_declarada():
 # linha declarada aqui que nao exista no artefato reprova tambem.
 #
 # VAZIA NO COMMIT 1, de proposito: o commit de testes nasce sobre `b7b0df1`, onde o LEIA-ME ainda nao
-# tem a linha nova, e ali a comparacao e direta.
-LINHAS_NOVAS_DO_README: tuple[str, ...] = ()
+# tem a linha nova, e ali a comparacao e direta. No commit que conserta ela tem UMA entrada -- a unica
+# linha que esta PR acrescenta ao portugues entregue --, e e por isso que a afirmacao "o portugues sai
+# identico" continua tendo o que a sustente: ela passa a valer sobre o LEIA-ME MENOS esta linha, e nao
+# sobre uma comparacao afrouxada.
+LINHAS_NOVAS_DO_README: tuple[str, ...] = ("exportacao.readme.nomes_de_medida",)
 
 
 def _sem_as_linhas_novas(linhas: list[str]) -> list[str]:
@@ -540,63 +543,130 @@ def test_a_queda_para_base_inteira_e_exercida_por_alguma_base(em_portugues):
 # ================================================================================================
 # O QUE ESTA PR MUDA, com a CARACTERIZACAO INVERTIDA
 #
-# Os quatro casos abaixo nascem no commit 1 afirmando o comportamento de `b7b0df1` -- LEIA-ME montado
+# Os quatro casos abaixo nasceram no commit 1 afirmando o comportamento de `b7b0df1` -- LEIA-ME montado
 # por literal no sitio, comentario do Power Query dentro da constante, nenhuma chave `exportacao.*` no
-# catalogo e nenhuma linha sobre os nomes de medida. No commit que conserta eles sao INVERTIDOS: a
-# mesma pergunta, a asercao oposta, no mesmo arquivo, para o diff mostrar o antes e o depois lado a
-# lado. Nunca `xfail`, nunca apagados.
+# catalogo e nenhuma linha sobre os nomes de medida. Aqui eles estao INVERTIDOS: a mesma pergunta, a
+# asercao oposta, no mesmo arquivo, para o diff do commit mostrar o antes e o depois lado a lado.
+# Nunca `xfail`, nunca apagados.
 # ================================================================================================
 
-def test_o_leia_me_e_montado_por_literal_no_sitio():
-    """ERA: o LEIA-ME nasce de literais em portugues dentro de `exportacao.py`.
+# AS FAMILIAS DO PACOTE, escritas aqui para o caso poder nomea-las. Elas NAO sao a fonte da derivacao:
+# quem monta a chave e `exportacao._readme`/`exportacao.power_query`, por f-string, e o que estes casos
+# conferem e que o fonte CITA o prefixo e que o catalogo TEM a familia.
+FAMILIA_DO_README = "exportacao.readme."
+FAMILIA_DO_POWER_QUERY = "exportacao.power_query."
 
-    O QUE ISSO CUSTA: o pacote em ingles sai com o LEIA-ME inteiro em portugues, e nenhuma varredura
-    de catalogo ve essas frases -- elas nao sao chave de nada.
+# Quantas chaves cada familia tem. A contagem tambem esta em `tests/test_catalogo_do_resumo.py`, que e
+# quem a cobra contra o arquivo de catalogo; aqui ela existe para o caso dizer o numero ao reprovar.
+CHAVES_DO_README = 20
+CHAVES_DO_POWER_QUERY = 2
 
-    Motivo esperado, se falhar: as linhas passaram a sair por chave, e entao este caso vira o
-    oposto dele.
+
+def test_o_leia_me_sai_por_chave_de_catalogo():
+    """CONSERTO (era: o LEIA-ME nasce de literais em portugues dentro de `exportacao.py`).
+
+    O QUE ISSO CONSERTA: ate `b7b0df1` o pacote em ingles saia com o LEIA-ME inteiro em portugues, e
+    nenhuma varredura de catalogo via aquelas frases -- elas nao eram chave de nada. Agora elas sao, e
+    por isso a falta delas no traduzido aparece em `pendentes.painel`, derivada.
+
+    A DERIVACAO E A DE `chaves_por_modulo`, e nao uma leitura propria: e dela que `pendentes` sai, e
+    duas leituras do mesmo fonte divergiriam em silencio.
+
+    Motivo esperado, se falhar: alguem voltou a escrever a linha no sitio, ou o prefixo deixou de ser
+    literal na chamada -- e ai `ast` nao o ve, as chaves ficam sem superficie dona e a pendencia delas
+    cai na lista do RESUMO, que e a lista do portao.
     """
     citadas = inv.chaves_por_modulo()["exportacao.py"]
-    do_leia_me = sorted(chave for chave in citadas if chave.startswith("exportacao.readme."))
-    assert not do_leia_me, (
-        f"`exportacao.py` passou a citar chave de LEIA-ME: {do_leia_me}. E o conserto -- inverta este "
-        f"caso.")
+    assert f"{FAMILIA_DO_README}*" in citadas, (
+        f"`exportacao.py` nao cita o prefixo {FAMILIA_DO_README!r} como primeiro pedaco de f-string: "
+        f"{sorted(citadas)}")
+    assert f"{FAMILIA_DO_POWER_QUERY}*" in citadas, (
+        f"`exportacao.py` nao cita o prefixo {FAMILIA_DO_POWER_QUERY!r}: {sorted(citadas)}")
+    # E NENHUMA LINHA FICOU PARA TRAS: a montagem percorre `LINHAS_DO_README`, e toda entrada com
+    # letra tem de ser chave de verdade. Entrada que nao fosse cairia no `KeyError` de `t`, mas so na
+    # base que a imprimisse -- e aqui ela reprova antes, nomeando o sufixo.
+    padrao = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens
+    faltando = sorted(sufixo for sufixo in exportacao.LINHAS_DO_README
+                      if sufixo and f"{FAMILIA_DO_README}{sufixo}" not in padrao)
+    assert not faltando, f"sufixo(s) de linha do LEIA-ME sem chave no catalogo: {faltando}"
 
 
-def test_a_consulta_do_power_query_leva_o_comentario_dentro_da_constante():
-    """ERA: o comentario de `carregar.pq` e parte do literal `POWER_QUERY`, em portugues.
+def test_a_consulta_do_power_query_sai_com_o_comentario_por_chave():
+    """CONSERTO (era: o comentario de `carregar.pq` vive dentro do literal `POWER_QUERY`).
 
-    Motivo esperado, se falhar: o comentario passou a sair por chave, e entao este caso vira o
-    oposto dele.
+    DUAS METADES, e uma sozinha nao vale: o comentario sai por chave E a marca `// ` fica no SITIO. Se
+    ela fosse para o catalogo, uma traducao que a perdesse quebraria a consulta na mao do cliente --
+    o Power BI leria a frase como codigo -- em vez de sair errada em prosa.
+
+    Motivo esperado, se falhar: a constante antiga voltou, ou a marca de comentario foi para o
+    catalogo.
     """
-    assert hasattr(exportacao, "POWER_QUERY"), "a constante saiu: inverta este caso"
-    assert "Cole no Power BI" in exportacao.POWER_QUERY
-    assert not hasattr(exportacao, "power_query"), (
-        "`exportacao.power_query` existe: o comentario passa a sair por chave, e este caso tem de "
-        "virar o oposto dele")
+    assert not hasattr(exportacao, "POWER_QUERY"), (
+        "a constante antiga voltou: ela carrega o comentario em portugues dentro do literal, e o "
+        "pacote em ingles volta a entregar `carregar.pq` em portugues")
+    assert callable(exportacao.power_query)
+    corpo = exportacao.POWER_QUERY_CODIGO
+    assert "Cole no Power BI" not in corpo and "Troque o caminho" not in corpo, (
+        "o corpo da consulta ainda carrega o comentario")
+    padrao = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO].mensagens
+    for sufixo in exportacao.LINHAS_DO_COMENTARIO:
+        assert f"{FAMILIA_DO_POWER_QUERY}{sufixo}" in padrao, f"sufixo {sufixo!r} sem chave"
+    assert exportacao.MARCA_DE_COMENTARIO not in set(padrao.values()), (
+        f"a marca de comentario {exportacao.MARCA_DE_COMENTARIO!r} virou valor de catalogo: traducao "
+        f"que a perdesse quebraria a consulta na mao do cliente")
 
 
-def test_o_catalogo_nao_tem_a_familia_do_pacote():
-    """ERA: nenhuma chave `exportacao.*` no catalogo, em idioma nenhum.
+def test_o_catalogo_tem_a_familia_do_pacote_e_a_pendencia_do_traduzido_e_a_derivada():
+    """CONSERTO (era: nenhuma chave `exportacao.*` no catalogo, em idioma nenhum).
 
-    Motivo esperado, se falhar: a familia entrou, e entao este caso vira o oposto dele -- com a
-    pendencia declarada no traduzido.
+    AS DUAS COISAS, e as duas por igualdade: o `pt-BR` TEM as 22 chaves, e o traduzido NAO TEM
+    NENHUMA delas -- elas estao todas declaradas em `pendentes.painel`. Zero traducao entrou nesta PR:
+    o ingles do pacote e rodada propria, revisada pelo dono frase a frase pela pagina de
+    `scripts/revisao_do_catalogo.py`.
+
+    O QUE ESTE CASO IMPEDE e a divida virar esconderijo: uma chave que entrasse no `en-US` sem revisao
+    sairia desta conta em silencio, dentro de um pacote com cara de pronto.
+
+    Motivo esperado, se falhar: a familia mudou de tamanho, ou alguem escreveu o ingles sem revisao --
+    e ai `tests/test_portao_de_idioma.py` tambem reprova, pela derivacao de `pendentes`.
     """
+    padrao = mensagens.CATALOGOS[mensagens.IDIOMA_PADRAO]
+    do_readme = {c for c in padrao.mensagens if c.startswith(FAMILIA_DO_README)}
+    do_power_query = {c for c in padrao.mensagens if c.startswith(FAMILIA_DO_POWER_QUERY)}
+    assert len(do_readme) == CHAVES_DO_README, f"{len(do_readme)} chave(s) de LEIA-ME"
+    assert len(do_power_query) == CHAVES_DO_POWER_QUERY, f"{len(do_power_query)} do Power Query"
     for idioma, catalogo in sorted(mensagens.CATALOGOS.items()):
-        da_familia = sorted(chave for chave in catalogo.mensagens
-                            if chave.startswith("exportacao."))
-        assert not da_familia, f"{idioma}: {len(da_familia)} chave(s) `exportacao.*`: {da_familia[:3]}"
+        if idioma == mensagens.IDIOMA_PADRAO:
+            continue
+        traduzidas = sorted((do_readme | do_power_query) & set(catalogo.mensagens))
+        assert not traduzidas, (
+            f"{idioma}: {len(traduzidas)} chave(s) do pacote ja traduzida(s) -- {traduzidas[:3]}. Esta "
+            f"PR nao escreve ingles nenhum; se ele entrou, foi sem a revisao do dono.")
+        pendentes = set(catalogo.pendentes.get("painel", []))
+        faltando = sorted((do_readme | do_power_query) - pendentes)
+        assert not faltando, (
+            f"{idioma}: chave(s) do pacote so em portugues e NAO declarada(s) em `pendentes.painel`: "
+            f"{faltando}. Divida nao declarada e divida que some.")
 
 
-def test_o_leia_me_nao_explica_por_que_os_nomes_de_medida_ficam_em_portugues(em_portugues):
-    """ERA: o LEIA-ME nao diz nada sobre os nomes de medida.
+def test_o_leia_me_explica_por_que_os_nomes_de_medida_ficam_em_portugues(em_portugues):
+    """CONSERTO (era: o LEIA-ME nao diz nada sobre os nomes de medida).
 
-    O QUE ISSO CUSTA, e e a razao de a linha nova existir: sem ela, o pacote em ingles pareceria MEIO
+    O QUE ISSO CONSERTA, e e a razao de a linha existir: sem ela o pacote em ingles pareceria MEIO
     PRONTO -- nove medidas em portugues no meio de um pacote em ingles -- em vez de deliberadamente
-    estavel.
+    estavel. Ela e a UNICA linha que esta PR acrescenta ao portugues entregue, e ela esta declarada em
+    `LINHAS_NOVAS_DO_README`, que e o que mantem o golden medindo o resto byte a byte.
 
-    Motivo esperado, se falhar: a linha entrou, e entao este caso vira o oposto dele.
+    O TEXTO VEM DO CATALOGO e nao esta escrito aqui: um literal repetido nesta prova concordaria com
+    ele mesmo no dia em que a chave mudasse de texto, e essa e a guarda que mede a si mesma.
+
+    Motivo esperado, se falhar: a linha saiu do LEIA-ME, ou mudou de posicao.
     """
+    esperado = mensagens.t("exportacao.readme.nomes_de_medida")
     for base, achado in sorted(em_portugues.items()):
-        assert "nomes das medidas" not in achado["readme"], (
-            f"{base}: o LEIA-ME passou a falar dos nomes de medida. E o conserto -- inverta este caso.")
+        assert achado["linhas"][-1] == esperado, (
+            f"{base}: a ultima linha do LEIA-ME nao e a dos nomes de medida: "
+            f"{achado['linhas'][-1]!r}")
+        assert "Power BI" in esperado and "identificador" in esperado, (
+            "a linha deixou de dizer POR QUE os nomes ficam em portugues; sem o motivo ela vira "
+            "aviso sem razao, e a decisao 4 do dono some do artefato")

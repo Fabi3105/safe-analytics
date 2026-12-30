@@ -360,7 +360,23 @@ def test_a_gaveta_de_cada_literal_e_unica_e_a_primeira_que_aceita():
 #
 # OS DOIS NUMEROS FORAM REMEDIDOS sobre a arvore REBASEADA, e nao somados: a E3a entrou na `main`
 # debaixo desta PR e tambem mexeu em literal de produto.
-LITERAIS_DO_PRODUTO = 16482
+#
+# 16.482 -> 16.493 na E2b (o pacote do Power BI por chave), e o SALDO de +11 e feito de tres
+# movimentos que se cruzam, todos medidos por diferenca sobre `b7b0df1`:
+#   - SAEM 22 literais de prosa de `exportacao.py`: as 21 frases que o `_readme` escrevia (as quatro
+#     linhas interpoladas sao mais de um pedaco cada) e o literal inteiro de `POWER_QUERY`, que
+#     carregava as duas linhas de comentario dentro. As frases viraram VALOR do `pt-BR.json`, que nao
+#     e modulo do produto e nunca entrou nesta conta.
+#   - ENTRAM 32 literais de CODIGO: os 22 sufixos de linha de `LINHAS_DO_README` e
+#     `LINHAS_DO_COMENTARIO`, os quatro nomes de argumento (`dado_nome`, `dado_momento`,
+#     `dado_janela`, `num_total`), os quatro sufixos que indexam `argumentos`, os dois prefixos de
+#     chave montada (`exportacao.readme.`, `exportacao.power_query.`) e a chave escrita por inteiro
+#     (`exportacao.readme.periodo_inteiro`). Menos um: `MARCA_DE_COMENTARIO` (`"// "`) NAO entra,
+#     porque nao tem letra -- e `tem_letra` e o criterio de entrada no universo.
+#   - ENTRA 1 literal novo de corpo: `POWER_QUERY_CODIGO`, a consulta sem o comentario.
+# NENHUMA REGRA DE GAVETA FOI ALARGADA: `tests/inventario_de_texto.py` nao foi tocado nesta PR, e
+# `test_homonimia_da_gaveta_catalogo.py` o afirma bloco a bloco contra os blobs de `26cc72a`.
+LITERAIS_DO_PRODUTO = 16493
 LITERAIS_DA_TELA = 4127
 
 # MEDIDO DOS BLOBS DE `ANCORA`, por `git show` -- nunca do disco. Ele so se move quando a ANCORA se
@@ -411,17 +427,36 @@ POR_GAVETA = {
     # traducao, e que agora os pinos cobram em `HOMONIMOS`). A contagem por lado mora LA e nao aqui
     # pelo mesmo motivo que a contagem por forma tecnica mora aqui: cada numero fica onde o caso
     # que o reprova pode nomear quem o moveu.
-    inv.CATALOGO: 1043,
+    # 1.043 -> 1.046 na E2b, e os TRES tem nome e metade: `exportacao.readme.periodo_inteiro` entra
+    # pela metade CHAVE (ela e escrita por inteiro no sitio da queda do rotulo de periodo), e
+    # `exportacao.readme.` e `exportacao.power_query.` entram pela metade PREFIXO DE CHAVE CITADA --
+    # eles sao o pedaco constante das duas f-strings que montam a chave. Nenhum e coincidencia de
+    # valor: os dois lados de coincidencia (gemeo 260 e homonimo 414) ficam PARADOS nesta PR, e e isso
+    # que diz que ela nao absolveu nem criou divida alheia. Veja
+    # `tests/test_homonimia_da_gaveta_catalogo.py`.
+    inv.CATALOGO: 1046,
+    # PARADO, e isso e conserto medido e nao sorte: a primeira escrita de `LINHAS_DO_README` chamava a
+    # linha de capa de `"titulo"`, e `titulo` E um dos nomes de `CAMPOS_AUTORAIS` -- o campo de texto
+    # que o analista edita. A gaveta AUTORAL classifica POR TEXTO, entao os dois literais daquele
+    # sufixo caiam nela e a contagem subia para 305, declarando como "campo do analista" dois pedacos
+    # de codigo que nao tem nada com ele. O sufixo virou `capa` e a gaveta voltou a 303.
     inv.AUTORAL: 303,
     inv.DADO: 28,
     # 14.840 -> 14.851 com as onze chaves de perfil da PR do perfil reusado, narradas acima;
     # 14.851 -> 15.083 com as 232 da E3a (as 67 chaves novas mais os pedacos de f-string). Gaveta
     # tecnica so sobe com forma nomeada, e a forma esta logo abaixo.
     # 15.083 -> 15.084 na E2a: o saldo das formas, com o detalhe por forma logo abaixo.
-    inv.TECNICO: 15084,
+    # 15.084 -> 15.114 na E2b: +29 em `identificador` e +1 em `expressao regular`, os dois com a
+    # medida por forma logo abaixo. Nenhuma regra alargada -- o instrumento nao foi tocado.
+    inv.TECNICO: 15114,
     # 4.197 -> 4.151 na E2a: -28 do `painel.jsx`, que terminou de migrar, -13 do `App.jsx` e -5 de
     # `perguntas.py`, estes dois por HOMONIMIA e nao por migracao (veja a nota de `inv.CATALOGO`).
-    inv.FORA: 4151,
+    # 4.151 -> 4.129 na E2b: -22, TODOS de `exportacao.py` e TODOS por MIGRACAO -- nenhum por
+    # homonimia, e nenhuma outra superficie se moveu. E a diferenca que a E2a existiu para separar:
+    # numero que cai por migracao desce junto com o texto indo para o catalogo; numero que cai por
+    # reclassificacao desce sozinho, levando a testemunha embora. Este cai do primeiro jeito, e o
+    # golden do LEIA-ME e a prova disso -- as 18 linhas saem byte a byte iguais as de `b7b0df1`.
+    inv.FORA: 4129,
 }
 
 # A GAVETA TECNICA, FORMA POR FORMA -- e este e o numero que responde ao risco declarado no plano.
@@ -442,7 +477,17 @@ POR_FORMA_TECNICA = {
     # (`painel_html.`, `mensagens`, `catalogo`) e saiu o que virou homonimo de valor do catalogo
     # (`meta` tres vezes, `p.p.` uma), mais o que o `painel.jsx` perdeu na reescrita. Nenhuma regra
     # mudou: `_identificador` continua exigindo sem espaco, sem acento e sem maiuscula inicial.
-    "identificador": 11266,
+    # 11.266 -> 11.295 na E2b, e os 29 sao CODIGO e nao prosa. MEDIDOS por diferenca de conjunto entre
+    # o blob de `b7b0df1` e esta arvore, nunca somados: 19 sufixos com letra de `LINHAS_DO_README`
+    # (sao 22 entradas, e tres sao a linha em branco, que nao tem letra e nao entra no universo), 2 de
+    # `LINHAS_DO_COMENTARIO`, 4 nomes de argumento (`dado_nome`, `dado_momento`, `dado_janela`,
+    # `num_total`) e 4 sufixos que indexam `argumentos` -- estes quatro sao OCORRENCIA a mais dos
+    # mesmos textos (`capa`, `gerado`, `periodo`, `total_de_medidas` aparecem duas vezes cada), e o
+    # universo conta ocorrencia e nao texto distinto.
+    # A chave escrita por inteiro e os dois prefixos de chave montada NAO estao aqui: eles caem na
+    # gaveta CATALOGO, e e por isso que esta forma sobe 29 e `exportacao.py` ganha 33 literais. A regra
+    # nao mudou uma letra.
+    "identificador": 11295,
     "fragmento de SQL": 1943,
     "atributo tecnico da tela": 1242,
     "caixa alta": 200,
@@ -452,7 +497,21 @@ POR_FORMA_TECNICA = {
     "especificador de import": 143,
     "codigo gerado": 120,
     "estilo": 96,
-    "expressao regular": 37,
+    # 37 -> 38 na E2b, e o literal que entrou tem nome e a classificacao dele e ACHADO desta PR:
+    # `POWER_QUERY_CODIGO`, o corpo da consulta do Power Query depois de o comentario sair para o
+    # catalogo. Ate `b7b0df1` o comentario morava DENTRO do mesmo literal e ele tinha acento, entao ele
+    # caia na gaveta FORA; sem o comentario ele fica sem acento e a primeira forma que o aceita e
+    # `expressao regular` -- e o motivo e de GRAFIA e nao de conteudo: o caminho de EXEMPLO que ele
+    # carrega tem uma pasta cujo nome comeca por `d`, e a contrabarra que a separa forma com ela a
+    # sequencia que `EXPRESSAO_REGULAR` le como metacaractere de classe.
+    #
+    # DITO EM VOZ ALTA PORQUE A CLASSIFICACAO ESTA CERTA PELO MOTIVO ERRADO: aquele literal e
+    # declaracao em linguagem M, nao expressao regular, e a forma que o pegou o pegou por acidente de
+    # grafia. Ele NAO e prosa (nao ha o que traduzir nele -- `let`, `in` e `Parquet.Document` sao a
+    # linguagem), entao a gaveta esta certa; o que esta errado e a FORMA, e consertar isso exigiria uma
+    # forma nova em `tests/inventario_de_texto.py`, que esta fechado para esta PR. Fica registrado com
+    # a medida, e nao mascarado por um numero que so subiu.
+    "expressao regular": 38,
     "padrao de data": 15,
     "nome hifenizado": 9,
     # 8 -> 9: o padrao `<html lang="([^"]*)">` de `exportacao.dashboard_html` e uma TAG inteira, e a
@@ -476,7 +535,11 @@ PROSA_POR_SUPERFICIE = {
     # 177 -> 149: os 28 do `painel.jsx`, que terminou de migrar e saiu do pino para
     # `pinos_painel.ARQUIVOS_MIGRADOS`. O que resta na superficie e `negocio.py` (57), `exportacao.py`
     # (47) e `nivel.py` (45) -- nenhum deles e o painel HTML, e os tres sao a E2b e o passo seguinte.
-    "painel": 149,
+    # 149 -> 127 na E2b: os 22 de `exportacao.py`, que cai de 47 para 25. A ENTREGA desta PR medida no
+    # fonte, e e migracao de verdade -- o golden do LEIA-ME afirma que as 18 linhas saem byte a byte
+    # iguais as de `b7b0df1`. `negocio.py` (57) e `nivel.py` (45) ficam PARADOS, e os 25 que restam em
+    # `exportacao.py` estao listados item por item no pino.
+    "painel": 127,
     "graficos": 70,
     "rotulo": 6,
 }

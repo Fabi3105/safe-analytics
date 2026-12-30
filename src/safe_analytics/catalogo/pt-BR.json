@@ -760,6 +760,29 @@
     "painel_html.comentario_do_analista": "Comentário do analista:",
     "painel_html.gerado_com": "Gerado com",
     "painel_html.preparado_para": "Preparado para {dado_empresa}",
-    "painel_html.confidencial": "Documento confidencial · fonte SHA-256 {dado_hash}…"
+    "painel_html.confidencial": "Documento confidencial · fonte SHA-256 {dado_hash}…",
+
+    "exportacao.readme.capa": "Pacote para Power BI · {dado_nome}",
+    "exportacao.readme.gerado": "Gerado pelo Safe Analytics em {dado_momento}. Documento confidencial.",
+    "exportacao.readme.conteudo": "Conteúdo",
+    "exportacao.readme.item_base": "- base.parquet: base protegida e higienizada, a mesma usada na análise.",
+    "exportacao.readme.item_dicionario": "- base_dicionario.csv: o que cada coluna significa e o que foi ajustado.",
+    "exportacao.readme.item_consulta": "- carregar.pq: consulta do Power Query que lê a base.",
+    "exportacao.readme.item_medidas": "- medidas.dax: os indicadores da análise, com o mesmo período e as mesmas exclusões.",
+    "exportacao.readme.item_referencia": "- indicadores_referencia.csv: os valores calculados pelo Safe Analytics, para conferir.",
+    "exportacao.readme.item_painel": "- painel.html: o painel da análise, para abrir no navegador.",
+    "exportacao.readme.como_montar": "Como montar",
+    "exportacao.readme.passo_extrair": "1. Extraia o pacote numa pasta.",
+    "exportacao.readme.passo_consulta": "2. No Power BI Desktop: Página Inicial > Obter dados > Consulta em branco > Editor avançado. Cole o conteúdo de carregar.pq,",
+    "exportacao.readme.passo_consulta_continuacao": "   troque o caminho da pasta e renomeie a consulta para base. Clique em Fechar e aplicar.",
+    "exportacao.readme.passo_medidas": "3. Em Modelagem > Nova medida, cole cada medida de medidas.dax, uma de cada vez.",
+    "exportacao.readme.passo_conferir": "4. Monte um cartão com cada medida e confira com indicadores_referencia.csv. Os valores devem coincidir.",
+    "exportacao.readme.periodo": "Período das medidas: {dado_janela}. Para outro período, altere as datas dentro das medidas.",
+    "exportacao.readme.filtros": "Os filtros e segmentações do Power BI se aplicam às medidas normalmente.",
+    "exportacao.readme.total_de_medidas": "Medidas incluídas: {num_total}.",
+    "exportacao.readme.periodo_inteiro": "base inteira",
+    "exportacao.readme.nomes_de_medida": "Os nomes das medidas ficam em português de propósito: em Power BI o nome da medida é o identificador que as fórmulas e os seus relatórios usam, e traduzi-lo quebraria o que você já montou sobre este pacote.",
+    "exportacao.power_query.cole": "Cole no Power BI: Página Inicial > Obter dados > Consulta em branco > Editor avançado.",
+    "exportacao.power_query.caminho": "Troque o caminho abaixo pela pasta onde você extraiu este pacote e chame a consulta de \"base\"."
   }
 }
