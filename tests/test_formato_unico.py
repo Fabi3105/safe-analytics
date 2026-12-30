@@ -763,13 +763,21 @@ PARTICAO_MEDIDA = {
     # produto e nenhum formata numero -- eles medem TEXTO --, entao `fora` sobe mais dois e `varridos`
     # fica parado. E ELE NAO E A SOMA DE 267 COM DOIS: este item nasceu em `c7f8352` e foi rebaseado em `26cc72a`, a `main` andou
     # debaixo dele com o item 70, e a enumeracao derivada foi REFEITA sobre a arvore rebaseada.
-    "universo": 269,   # git ls-files, tudo que esta versionado
+    # Os SETE da E2b (o pacote do Power BI por chave): `tests/test_pacote_do_power_bi_por_idioma.py`,
+    # a testemunha de SAIDA lida do zip entregue, mais os seis goldens do LEIA-ME -- um por base,
+    # gravados do pacote que `b7b0df1` entrega. Nenhum e fonte do produto e nenhum formata numero: o
+    # golden CARREGA numero formatado em portugues (a data de emissao e a contagem de medidas), que e
+    # a mesma razao pela qual a familia do golden ja esta fora. Entao `fora` sobe sete e `varridos`
+    # fica parado. E ELE NAO E A SOMA DE 269 COM SETE: a enumeracao derivada foi REFEITA sobre esta
+    # arvore depois do `git add` -- sem ele, `git ls-files` nao enxerga arquivo novo.
+    "universo": 276,   # git ls-files, tudo que esta versionado
     "varridos": 68,    # o codigo do produto que esta varredura abre e le, agora com relogio.py
     # 171 -> 174 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
     # 174 -> 182 na E2a: o oraculo (`frontend/prova/*.mjs`), os seis goldens e o modulo de testemunha.
     # 182 -> 184 no item 70: os dois arquivos de teste novos, pela familia `tests/*.py`.
     # 184 -> 186 no item 69: os dois arquivos de teste novos, pela mesma familia.
-    "fora": 186,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
+    # 186 -> 193 na E2b: um arquivo de teste e os seis goldens do LEIA-ME do pacote.
+    "fora": 193,       # declarado em FORA_DA_VARREDURA, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 
@@ -800,7 +808,7 @@ FORA_DA_VARREDURA = (
      "roteiro de PowerShell do teste em Windows Sandbox: PowerShell esta fora das duas linguagens que a "
      "varredura le, e o arquivo nao e entregue.",
      "sem previsao: mesmo motivo dos outros scripts"),
-    ("tests/*.py", 90, "sim",
+    ("tests/*.py", 91, "sim",
      "a propria suite. CARREGA convencao de proposito: `tests/test_formato.py` reproduz as quatro formas "
      "ANTIGAS para comparar com as novas, e `tests/test_formato_unico.py` tem as cenas da propria bateria "
      "de falsificacao escritas dentro. Nao vai para o cliente. O 61o entrou na PR da analise por nivel: "
@@ -847,7 +855,11 @@ FORA_DA_VARREDURA = (
      "entram pela mesma regra de familia e tambem nao carregam convencao de numero nenhuma: "
      "`tests/testemunhas_do_gemeo.py` le a propria suite com `ast` e so compara TEXTO com TEXTO, e "
      "`tests/test_homonimia_da_gaveta_catalogo.py` compara CONTAGEM inteira -- quantos literais de "
-     "cada lado --, nunca numero formatado.",
+     "cada lado --, nunca numero formatado. O 86o entrou na E2b do pos-passo 7: "
+     "`tests/test_pacote_do_power_bi_por_idioma.py`, a testemunha de SAIDA do pacote do Power BI. Ela "
+     "le o zip ENTREGUE, nos dois idiomas, e por isso carrega as ancoras de bloco do LEIA-ME em "
+     "portugues (`Periodo das medidas: `, `Conteudo`) e o padrao da linha de contagem de medidas -- "
+     "material de prova, que esta varredura acusaria --, e nao vai para o cliente.",
      "nao sai: a bateria e feita das cenas que ela mede, e o caso de equivalencia e feito da forma antiga"),
     ("tests/*.cjs", 1, "nao",
      "o EXTRATOR DE LITERAIS DA TELA, que a PR do instrumento de universo trouxe: ele chama o "
@@ -871,7 +883,7 @@ FORA_DA_VARREDURA = (
      "nao sai: catalogo e dado, e a convencao continua morando no modulo de formato. SAO DOIS desde a "
      "PR C (`pt-BR` e `en-US`), e a medida vale para os dois: nenhum carrega convencao de locale, e o "
      "parser continua rejeitando formatacao embutida nos dois."),
-    ("tests/golden/*.txt", 48, "sim",
+    ("tests/golden/*.txt", 54, "sim",
      "o golden dos TRINTA entregaveis. E TEXTO DE DOCUMENTO, e ele CONTEM numero formatado em "
      "portugues -- que e exatamente o ponto dele. Eram catorze ate a rodada 1 da auditoria da PR #13, "
      "quando os dez resumos executivos e os dois entregaveis da quinta base entraram; os quatro "
@@ -881,7 +893,10 @@ FORA_DA_VARREDURA = (
      "ver, e que ate aqui nenhum arquivo comparado continha. Os SEIS novos sao o golden do PAINEL "
      "HTML da E2a, um por base: eles nao sao texto de documento e sim o TEXTO DO DOM do painel "
      "renderizado, gravado do sha de nascimento, e entram nesta mesma familia porque sao copia do "
-     "que o entregavel imprime -- nao codigo, e nao vao para o cliente.",
+     "que o entregavel imprime -- nao codigo, e nao vao para o cliente. Os SEIS ultimos sao o golden "
+     "do LEIA-ME do pacote do Power BI da E2b, um por base: eles carregam numero formatado em "
+     "portugues (a data de emissao e a contagem de medidas) pelo mesmo motivo dos outros, e entram "
+     "nesta familia porque sao copia byte a byte do arquivo que o cliente abre dentro do zip.",
      "nao sai: o golden e feito do texto que se quer prender"),
     ("frontend/prova/*.mjs", 2, "nao",
      "o roteiro do ORACULO DE SAIDA da tela de auditoria: ele compila o JSX com esbuild e o renderiza "

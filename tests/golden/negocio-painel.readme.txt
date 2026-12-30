@@ -1,0 +1,21 @@
+readme	Pacote para Power BI · Negocio
+readme	Gerado pelo Safe Analytics em 31/12/2026 23:45. Documento confidencial.
+readme	
+readme	Conteúdo
+readme	- base.parquet: base protegida e higienizada, a mesma usada na análise.
+readme	- base_dicionario.csv: o que cada coluna significa e o que foi ajustado.
+readme	- carregar.pq: consulta do Power Query que lê a base.
+readme	- medidas.dax: os indicadores da análise, com o mesmo período e as mesmas exclusões.
+readme	- indicadores_referencia.csv: os valores calculados pelo Safe Analytics, para conferir.
+readme	- painel.html: o painel da análise, para abrir no navegador.
+readme	
+readme	Como montar
+readme	1. Extraia o pacote numa pasta.
+readme	2. No Power BI Desktop: Página Inicial > Obter dados > Consulta em branco > Editor avançado. Cole o conteúdo de carregar.pq,
+readme	   troque o caminho da pasta e renomeie a consulta para base. Clique em Fechar e aplicar.
+readme	3. Em Modelagem > Nova medida, cole cada medida de medidas.dax, uma de cada vez.
+readme	4. Monte um cartão com cada medida e confira com indicadores_referencia.csv. Os valores devem coincidir.
+readme	
+readme	Período das medidas: jan/2025 a dez/2026. Para outro período, altere as datas dentro das medidas.
+readme	Os filtros e segmentações do Power BI se aplicam às medidas normalmente.
+readme	Medidas incluídas: 5.

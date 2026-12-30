@@ -133,7 +133,7 @@ FURO_DECLARADO = (
      "ler o texto que o painel IMPRIME, sem navegador (o CI exclui o e2e de proposito). Pelo mesmo "
      "motivo do primeiro, ele nao escreve rotulo nenhum.",
      "nao sai: o oraculo precisa nomear a sentinela que ele proibe"),
-    ("tests/*.py", 90,
+    ("tests/*.py", 91,
      "a propria suite: rotulo aqui e material de teste, e tests/rotulos_0_22.py e o conjunto "
      "congelado, que existe para SER uma lista de rotulos. Nao vai para o cliente. O 61o entrou na PR "
      "da analise por nivel: tests/test_frases_do_nivel.py, a grade verbatim dela -- ela e feita de "
@@ -178,7 +178,13 @@ FURO_DECLARADO = (
      "varredura; e tests/test_homonimia_da_gaveta_catalogo.py carrega os NOMES dos casos que sustentam "
      "cada gemeo congelado e as contagens por lado, nunca o texto dos literais que ele classifica -- a "
      "cena plantada dele tira o texto do proprio catalogo em tempo de execucao, de proposito, para nao "
-     "haver frase em portugues escrita aqui dentro. Nenhum dos dois vai para o cliente.",
+     "haver frase em portugues escrita aqui dentro. Nenhum dos dois vai para o cliente. O 91o entrou "
+     "na E2b: tests/test_pacote_do_power_bi_por_idioma.py, a testemunha de SAIDA do pacote do Power "
+     "BI -- ela congela as ancoras de bloco do LEIA-ME em portugues (`Conteudo`, `Como montar`, "
+     "`Periodo das medidas: `) para afirmar que a leitura desce em cada bloco, e carrega os NOMES DE "
+     "MEDIDA que a decisao 4 do dono mantem em portugues (`Faturamento`, `Clientes`, `Nota media`) "
+     "porque e sobre eles que ela cobra a igualdade entre os dois idiomas. Varre-la procurando rotulo "
+     "entre aspas acusaria exatamente esse material, e ela nao vai para o cliente.",
      "nao sai: o conjunto congelado tem de continuar existindo, e ele e feito de rotulo"),
     ("tests/*.cjs", 1,
      "o EXTRATOR DE LITERAIS DA TELA da PR do instrumento de universo. Ele nao vai para o cliente e "
@@ -186,14 +192,14 @@ FURO_DECLARADO = (
      "mesmo que compila a tela -- e imprimir cada literal com a linha e o papel estrutural. Varre-lo "
      "procurando rotulo acusaria os nomes de tipo de no do parser, que sao gramatica de terceiro.",
      "nao sai: instrumento de prova nao e entregue, e o caminho que cobre isto e a revisao de codigo"),
-    ("tests/golden/*.txt", 48,
+    ("tests/golden/*.txt", 54,
      "o golden dos QUARENTA E DOIS entregaveis (catorze ate a rodada 1 da auditoria da PR #13, quando "
      "os dez resumos executivos e os dois entregaveis da quinta base entraram; mais os quatro da sexta "
      "base; mais os doze resumos em `en-US` da PR C): e TEXTO DE DOCUMENTO, nao codigo, e nao vai para "
      "o cliente "
      "-- o que vai e o documento de que ele e copia. MEDIDO: ele nao carrega rotulo ENTRE ASPAS, que e "
      "a forma que esta guarda procura; o veredito aparece no texto corrido do dossie, sem aspa em "
-     "volta. Os SEIS novos sao o golden do PAINEL HTML da E2a, um por base: eles nao sao texto de documento e sim o TEXTO DO DOM do painel renderizado, gravado do sha de nascimento, e entram nesta mesma familia porque sao copia do que o entregavel imprime -- nao codigo, e nao vao para o cliente.",
+     "volta. Os SEIS novos sao o golden do PAINEL HTML da E2a, um por base: eles nao sao texto de documento e sim o TEXTO DO DOM do painel renderizado, gravado do sha de nascimento, e entram nesta mesma familia porque sao copia do que o entregavel imprime -- nao codigo, e nao vao para o cliente. Os SEIS ultimos sao o golden do LEIA-ME do pacote do Power BI da E2b, um por base: eles sao copia byte a byte do arquivo de texto que o cliente abre dentro do zip, gravados do pacote que o sha de nascimento entrega, e MEDIDO -- eles tambem nao carregam rotulo entre aspas.",
      "nao sai: o golden e feito do texto que ele existe para prender"),
     (".gitattributes", 1,
      "fim de linha fixo para o golden do passo 5, para um CR solto vindo do documento nao virar quebra "
@@ -1402,13 +1408,20 @@ PARTICAO_MEDIDA = {
     # sobe e `varridos` fica parado. E, pela mesma razao das notas acima, o numero NAO e a soma de 267
     # com dois: este item nasceu em `c7f8352` e foi rebaseado em `26cc72a`, a `main` andou debaixo dele com o item 70, e a
     # enumeracao derivada foi REFEITA sobre esta arvore rebaseada depois do `git add`.
-    "universo": 269,   # git ls-files, tudo que esta versionado
+    # Os SETE da E2b (o pacote do Power BI por chave): `tests/test_pacote_do_power_bi_por_idioma.py`,
+    # a testemunha de SAIDA lida do zip entregue, mais os seis goldens do LEIA-ME -- um por base,
+    # gravados do pacote que `b7b0df1` entrega. Nenhum e fonte do produto, entao `furo` sobe sete e
+    # `varridos` fica parado, porque a varredura so abre fonte do produto. E, pelo mesmo motivo das
+    # notas acima, o numero NAO e a soma de 269 com sete: a enumeracao derivada foi REFEITA sobre esta
+    # arvore depois do `git add` -- sem ele, `git ls-files` nao enxerga arquivo novo.
+    "universo": 276,   # git ls-files, tudo que esta versionado
     "varridos": 70,    # o que a varredura abre e le: fonte do produto, agora com relogio.py
     # 169 -> 172 na E3a: os tres arquivos de teste novos, que entram pela familia `tests/*.py`.
     # 172 -> 180 na E2a: o oraculo, os seis goldens e o modulo de testemunha.
     # 180 -> 182 no item 70: os dois arquivos de teste novos, pela familia `tests/*.py`.
     # 182 -> 184 no item 69: os dois arquivos de teste novos, pela mesma familia.
-    "furo": 184,       # declarado em FURO_DECLARADO, arquivo por arquivo
+    # 184 -> 191 na E2b: um arquivo de teste e os seis goldens do LEIA-ME do pacote.
+    "furo": 191,       # declarado em FURO_DECLARADO, arquivo por arquivo
     "binarios": 15,    # .png 14 + .gz 1, o que define o universo
 }
 ENTRADAS_DO_FURO = 26  # padroes em FURO_DECLARADO, nao arquivos

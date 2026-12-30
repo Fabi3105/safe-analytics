@@ -23,7 +23,12 @@ SUPERFICIE = "painel"
 ENTREGA = "E2"
 
 INSTRUMENTOS = ("tests/pinos_painel.py", "tests/test_painel_html_por_idioma.py",
-                "frontend/prova/oraculo_do_painel.mjs")
+                "frontend/prova/oraculo_do_painel.mjs",
+                # O QUARTO ENTROU NA E2b: a superficie tem DOIS artefatos, e o segundo e o pacote do
+                # Power BI. `tests/test_pacote_do_power_bi_por_idioma.py` le o ZIP ENTREGUE -- LEIA-ME,
+                # `carregar.pq` e `medidas.dax` --, nos dois idiomas e para cada base do golden, e e
+                # dele que sai a prova de igualdade do conjunto de nomes de medida.
+                "tests/test_pacote_do_power_bi_por_idioma.py")
 PREFIXO_DO_GOLDEN = "painel"
 
 SAIDA = ("E2 do plano do pos-passo 7: duas PRs -- o painel HTML com o catalogo recortado no payload, "
