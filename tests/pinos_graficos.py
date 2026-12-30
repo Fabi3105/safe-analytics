@@ -59,3 +59,11 @@ ARQUIVOS: dict[str, Pendencia] = {
            "e grafico; ela esta aqui e nao em `pinos_tela.py` para o arquivo ter um dono so. " + SAIDA,
         SAIDA),
 }
+
+# A DIVIDA DE HOMONIMIA DESTA SUPERFICIE, por arquivo, que a PR da gaveta CATALOGO (item 69) trouxe.
+# MEDIDA em `26cc72a` pelo inventario. E a SEGUNDA PARCELA da divida: `prosa` mede a gaveta FORA e isto
+# mede a CATALOGO -- para os graficos, 70 de prosa mais 11 de homonimia, 81 ao todo.
+HOMONIMOS: dict[str, int] = {
+    "Chart.jsx": 8,
+    "chartRules.js": 3,
+}

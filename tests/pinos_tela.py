@@ -53,51 +53,53 @@ CROMO = ("cromo da interface: rotulo de campo, titulo de secao, texto de botao e
 NOME_PUBLICO = "a interface do programa"
 ORDEM_PUBLICA = 3
 
-# A E2a DO POS-PASSO 7 BAIXOU UM NUMERO DESTE ARQUIVO SEM MIGRAR NADA DAQUI, E AQUI ISSO E DEFEITO E
-# NAO ARRUMACAO. A declaracao e PROVISORIA, e a condicao de saida esta no fim deste bloco.
+# A ANOTACAO PROVISORIA DE HOMONIMIA SAIU AQUI, e esta e a PR que era a condicao de saida dela.
 #
-# O MECANISMO. A gaveta CATALOGO do inventario aceita COINCIDENCIA com um VALOR do catalogo (o nome
-# dela diz: "chave, valor ou coincidencia"). A familia nova do cromo do painel (`painel_html.*`) trouxe
-# valores CURTOS que sao homonimos de literais daqui, e por isso treze literais deste arquivo mudaram
-# de gaveta. Eles continuam escritos A MAO, em portugues, na mesma linha.
+# O QUE ELA DIZIA, e aqui ela dizia mais do que no relatorio: a gaveta CATALOGO aceita COINCIDENCIA com
+# um VALOR, entao a familia nova do cromo do painel tirou treze literais de `App.jsx` na E2a e a do
+# dossie tirou doze de `AuditPage.jsx`, uma de `Perguntas.jsx` e uma de `jornada.py` na E3a -- todos
+# escritos A MAO, em portugues, na mesma linha. E A QUEDA AQUI E DEFEITO E NAO ARRUMACAO porque a tela
+# NAO TEM GERADOR DE ARTEFATO: `pseudo_idioma.SEM_GERADOR["tela"]` diz, com a medida, que quem segura
+# esta superficie no lugar e o pino de FONTE deste arquivo. A reclassificacao nao baixou um numero ao
+# lado de outra testemunha: ela baixou a UNICA testemunha daqueles literais.
 #
-# MEDIDO, literal por literal, e NAO por semelhanca de forma: `App.jsx` cai de 1087 para 1074 --
-# `Erro` (o cartao de indicador da tela, `result?.erro ? "Erro" : ...`), `Tema`, `Sistema`, `Claro` e
-# `Escuro` (a linha do seletor de tema) e o aviso de atencao, oito vezes. Treze. `meta` e `p.p.`
-# tambem viraram homonimos nesta PR, mas NAO entram nesta conta: os dois sao chave de verbete do
-# glossario e ja estavam na gaveta TECNICA pela forma `identificador`, entao trocaram de gaveta tecnica
-# para catalogo sem passar por aqui.
+# OS TREZE E OS CATORZE VOLTARAM: eles estao dentro dos 56 de `App.jsx`, dos 19 de `AuditPage.jsx`, dos
+# 6 de `Perguntas.jsx` e do 1 de `jornada.py` em `HOMONIMOS`, logo abaixo. E os numeros sao MAIORES do
+# que as duas anotacoes mediam, porque aquelas PRs so podiam medir o que ELAS moveram: a absolvicao ja
+# existia antes das duas, e so agora ela foi medida inteira.
 #
-# E NENHUM DOS TREZE E LEITURA DE CATALOGO. Medido nos treze sitios, um a um: zero leem do catalogo, e
-# do lado da tela isso e estrutural -- nenhum arquivo de `frontend/src` importa `mensagens.js`, com a
-# unica excecao do `painel.jsx`, que passou a importar NESTA PR. Nao ha caminho de leitura aqui.
+# O QUE MUDOU NO INSTRUMENTO: `_do_catalogo_tem` passou a dizer QUAL das tres metades aceitou o literal,
+# e `inventario_de_texto.lado_do_catalogo` passou a dizer, na terceira, de que LADO ele esta -- `gemeo
+# congelado`, nomeando o caso que mantem os dois lados iguais, ou `homonimo`, que conta como divida
+# DESTA superficie. NENHUMA regra foi estreitada nem alargada, e os sete blocos que decidem a gaveta de
+# um literal sao comparados byte a byte com os blobs de `26cc72a`.
 #
-# E POR QUE ESSA QUEDA IMPORTA, que e a parte que nao pode faltar: a tela NAO TEM GERADOR DE ARTEFATO.
-# Quem diz isso com a medida e `pseudo_idioma.SEM_GERADOR["tela"]`, e ele diz tambem quem segura a
-# superficie no lugar -- "o pino de FONTE em `tests/pinos_tela.py`", isto e, ESTE NUMERO. Entao a
-# coincidencia nao baixou um numero ao lado de outra testemunha: ela baixou a UNICA testemunha que
-# contava aqueles treze literais. Medido: nenhuma testemunha acusa nenhum deles hoje. Numero que cai
-# sozinho e informacao; numero que cai levando embora a unica testemunha e defeito, e e por isso que
-# esta nota existe em vez de o numero apenas mudar.
+# E OS DOIS `.jsx` CONFIRMAM, POR MEDIDA, O QUE AS ANOTACOES AFIRMAVAM: nenhum dos dois tem UMA chamada
+# a `t(` -- `chaves_por_arquivo_da_tela` nao acha chave de catalogo nenhuma neles --, entao nao ha
+# caminho de leitura ali e nenhum daqueles literais podia ser gemeo de nada.
+
+# A DIVIDA DE HOMONIMIA DESTA SUPERFICIE, por arquivo. MEDIDA em `26cc72a` pelo inventario, nunca
+# ajustada a mao, e pinada por igualdade em
+# `test_homonimia_da_gaveta_catalogo.py::test_todo_homonimo_esta_declarado_em_exatamente_um_pino_e_com_a_contagem_exata`.
 #
-# O QUE NAO FOI FEITO, de proposito: estreitar a gaveta CATALOGO para "coincidencia com valor de chave
-# que ESTA superficie cita". Regra de gaveta nao se estreita nem se alarga para um numero bater -- e,
-# medido, aquele estreitamento seria ERRADO para parte dos casos: `rotulos_auditoria.py` tem 60
-# literais na mesma situacao e ali a coincidencia E a resposta certa, porque
-# `test_os_rotulos_de_enum_do_catalogo_sao_exatamente_os_de_rotulos_auditoria` existe para manter os
-# dois lados iguais de proposito.
-#
-# A ESCALA, medida em `84b2dd1` ANTES desta PR, porque ela diz que o buraco nao e desta entrega: dos
-# 882 literais na gaveta CATALOGO, 585 estao la SO por coincidencia com um valor -- nao sao chave de
-# nada --, e 519 deles vivem em arquivos COM pino de superficie, espalhados por 33 arquivos. Os treze
-# desta PR sao acrescimo sobre isso, nao a origem disso.
-#
-# CONDICAO DE SAIDA, e ela e a PR de instrumento que esta decisao abriu: a terceira metade da gaveta
-# CATALOGO passa a DECLARAR de que lado cada literal esta, com contagem por lado -- `gemeo congelado`,
-# nomeando o teste que mantem os dois lados iguais, ou `homonimo`, que CONTINUA CONTADO COMO DIVIDA da
-# superficie onde o literal vive. E a mesma medicina que a gaveta tecnica ja toma por forma, pelo mesmo
-# motivo escrito la: gaveta com um numero so fecha a particao e nao mede nada. Quando ela entrar, estes
-# treze voltam para esta conta e este bloco sai.
+# E A SEGUNDA PARCELA DA DIVIDA, e nao um numero que substitui `Pendencia.prosa`: `prosa` continua
+# medindo a gaveta FORA e isto mede a gaveta CATALOGO. Para a tela: 2.155 de prosa mais 125 de
+# homonimia, 2.280 ao todo -- e a superficie que mais devia continua sendo a que mais deve.
+HOMONIMOS: dict[str, int] = {
+    "App.jsx": 56,
+    "AuditPage.jsx": 19,
+    "correcoes.py": 19,
+    "service.py": 7,
+    "Perguntas.jsx": 6,
+    "delivery.py": 4,
+    "joins.py": 4,
+    "analysis.py": 3,
+    "preparo.py": 3,
+    "cleaning.py": 1,
+    "connectors.py": 1,
+    "jornada.py": 1,
+    "profiler.py": 1,
+}
 
 ARQUIVOS: dict[str, Pendencia] = {
     # ---- A metade de cima: a interface.
@@ -117,6 +119,11 @@ ARQUIVOS: dict[str, Pendencia] = {
     # pino da outra. O conserto e uma PR propria de instrumento (a gaveta passa a dizer se o
     # literal e gemeo congelado ou homonimo, e homonimo continua contando como divida); ate la, o
     # numero cai e a medida fica escrita aqui.
+    #
+    # O CONSERTO ENTROU, e a linha abaixo e a medida dele, ao lado da acima e nao no lugar dela:
+    # a gaveta passou a declarar o lado, e o literal que esta nota mediu voltou a contar -- em
+    # `HOMONIMOS`, no alto deste arquivo, que e a SEGUNDA parcela da divida. `prosa` continua
+    # sendo exatamente a gaveta FORA, e e por isso que o numero desta entrada NAO muda.
     #
     # MEDIDO NA E3a, por sitio: 285 -> 273, DOZE ocorrencias. Sao os titulos de secao e os rotulos de
     # coluna que esta tela escreve por conta propria (`Integridade`, `Resultados`, `Reproducao`,

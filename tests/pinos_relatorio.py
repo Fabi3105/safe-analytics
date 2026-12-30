@@ -50,48 +50,51 @@ VOCABULARIO = ("vocabulario do RELATORIO COMPLETO: o ramo que o imprime so roda 
 NOME_PUBLICO = "o relatório completo"
 ORDEM_PUBLICA = 1
 
-# A E2a DO POS-PASSO 7 BAIXOU UM NUMERO DESTE ARQUIVO SEM MIGRAR NADA DAQUI. A declaracao e
-# PROVISORIA, e a condicao de saida esta no fim deste bloco.
+# A ANOTACAO PROVISORIA DE HOMONIMIA SAIU AQUI, e esta e a PR que era a condicao de saida dela.
 #
-# O MECANISMO. A gaveta CATALOGO do inventario aceita COINCIDENCIA com um VALOR do catalogo (o nome
-# dela diz: "chave, valor ou coincidencia"). A chave nova `painel_html.estavel` tem como valor INTEIRO
-# a palavra `estavel`, e essa palavra sozinha e literal deste arquivo cinco vezes -- entao os cinco
-# mudaram de gaveta sem mudar de lugar, de forma ou de idioma.
+# O QUE ELA DIZIA, em uma frase: a gaveta CATALOGO do inventario aceita COINCIDENCIA com um VALOR do
+# catalogo, e por isso toda chave nova de valor curto reclassifica, sozinha, literais escritos a mao
+# que vivem em outras superficies -- `estavel` tirou cinco de `perguntas.py` na E2a, e `Resultados` e
+# `Correlacao nao prova causa.` tiraram tres na E3a, sem ninguem tocar neste arquivo. A anotacao
+# prometia que, quando a gaveta passasse a DECLARAR o lado, "estes cinco voltam para esta conta e este
+# bloco sai". Os cinco voltaram: eles estao dentro dos 95 de `perguntas.py` em `HOMONIMOS`, logo abaixo.
 #
-# MEDIDO, SITIO POR SITIO, e nao por semelhanca de forma: `perguntas.py` cai de 581 para 576. Os cinco
-# sao o mesmo valor de uma variavel de direcao -- `direction = "estavel" if p_value >= 0.05 ...` na
-# linha 634 e quatro COMPARACOES com ela (636, 663, 666, 673). Quatro dos cinco nem imprimem: comparam.
-# Nenhum dos cinco e leitura de catalogo: conferido por `ast`, nenhum e primeiro argumento de `t`,
-# `_m`, `especificacao` ou `renderizar`.
+# O QUE MUDOU NO INSTRUMENTO, e e o que torna a volta conferivel em vez de prometida: `_do_catalogo_tem`
+# passou a dizer QUAL das tres metades aceitou o literal, e `inventario_de_texto.lado_do_catalogo`
+# passou a dizer, na terceira, de que LADO o literal esta -- `gemeo congelado`, nomeando o caso que
+# mantem os dois lados iguais, ou `homonimo`, que conta como divida DESTA superficie. NENHUMA regra de
+# classificacao foi estreitada nem alargada: os sete blocos que decidem a gaveta de um literal sao
+# comparados byte a byte com os blobs de `26cc72a` em
+# `tests/test_homonimia_da_gaveta_catalogo.py::test_os_blocos_de_regra_de_gaveta_sao_byte_a_byte_os_da_ancora`.
 #
-# E NENHUMA TESTEMUNHA ACUSA ESSES CINCO HOJE, o que foi medido e nao suposto. O oraculo de artefato
-# desta superficie (o relatorio das seis bases em pseudo-idioma) nao alcanca aquele sitio: `estavel`
-# aparece ZERO vezes nos doze entregaveis, com ou sem envelope. A causa e de ALCANCE e nao de
-# classificacao -- nenhuma base do golden faz pergunta do tipo `tendencia`, entao a linha 634 nao
-# executa. (Os dois `em alta` que aparecem no golden do relatorio vem de `negocio.tendencia.titulo`,
-# que E do catalogo, e nao dali.) O alcance do oraculo sobre os 19 intents e questao da E4.
-#
-# A VARREDURA DE VAZAMENTO ja enxergava a palavra, e isso NAO e merito desta PR: `estavel` ja era
-# SEGMENTO do catalogo, dentro do ramo `estavel{estavel}` de `resumo.variacao.celula`. O que esta PR
-# acrescentou foi torna-la VALOR INTEIRO de uma chave, e e so isso que dispara a terceira metade.
-#
-# O QUE NAO FOI FEITO, de proposito: estreitar a gaveta CATALOGO para "coincidencia com valor de chave
-# que ESTA superficie cita". Regra de gaveta nao se estreita nem se alarga para um numero bater -- e,
-# medido, aquele estreitamento seria ERRADO para parte dos casos: `rotulos_auditoria.py` tem 60
-# literais na mesma situacao e ali a coincidencia E a resposta certa, porque
+# E O ESTREITAMENTO CONTINUA SENDO A SAIDA ERRADA, pela mesma medida que a anotacao citava:
+# `rotulos_auditoria.py` tem 60 literais em que a coincidencia E a resposta certa, porque
 # `test_os_rotulos_de_enum_do_catalogo_sao_exatamente_os_de_rotulos_auditoria` existe para manter os
 # dois lados iguais de proposito.
+
+# A DIVIDA DE HOMONIMIA DESTA SUPERFICIE, por arquivo. MEDIDA em `26cc72a` pelo inventario, nunca
+# ajustada a mao, e pinada por igualdade em
+# `test_homonimia_da_gaveta_catalogo.py::test_todo_homonimo_esta_declarado_em_exatamente_um_pino_e_com_a_contagem_exata`.
 #
-# A ESCALA, medida em `84b2dd1` ANTES desta PR: dos 882 literais na gaveta CATALOGO, 585 estao la SO
-# por coincidencia com um valor, e 519 deles vivem em arquivos COM pino de superficie, em 33 arquivos.
-# Os cinco desta PR sao acrescimo sobre isso, nao a origem disso.
+# E A SEGUNDA PARCELA DA DIVIDA, e nao um numero que substitui `Pendencia.prosa`: `prosa` continua
+# medindo a gaveta FORA (e segue somada contra ela em
+# `test_a_prosa_por_superficie_e_exata_e_a_soma_fecha_a_gaveta_fora`), e isto mede a gaveta CATALOGO.
+# A divida de um arquivo e a SOMA das duas, cada uma medida na gaveta dela. Para o relatorio completo:
+# 1.303 de prosa mais 165 de homonimia, 1.468 ao todo.
 #
-# CONDICAO DE SAIDA, e ela e a PR de instrumento que esta decisao abriu: a terceira metade da gaveta
-# CATALOGO passa a DECLARAR de que lado cada literal esta, com contagem por lado -- `gemeo congelado`,
-# nomeando o teste que mantem os dois lados iguais, ou `homonimo`, que CONTINUA CONTADO COMO DIVIDA da
-# superficie onde o literal vive. E a mesma medicina que a gaveta tecnica ja toma por forma, pelo mesmo
-# motivo escrito la: gaveta com um numero so fecha a particao e nao mede nada. Quando ela entrar, estes
-# cinco voltam para esta conta e este bloco sai.
+# OS 95 DE `perguntas.py` SAO O MAIOR SITIO desta superficie tambem aqui, e dentro deles estao os cinco
+# `estavel` da E2a e o `Correlacao nao prova causa.` da E3a -- os unicos dessa conta que alguma PR
+# anterior chegou a medir. Os outros 89 nunca foram contados por ninguem: eles ja estavam absolvidos
+# quando os pinos desta superficie nasceram.
+HOMONIMOS: dict[str, int] = {
+    "perguntas.py": 95,
+    "ciencia.py": 29,
+    "insights.py": 11,
+    "acompanhamento.py": 10,
+    "report.py": 8,
+    "ficha.py": 7,
+    "amostra.py": 5,
+}
 
 ARQUIVOS: dict[str, Pendencia] = {
     # ESTE NUMERO CAIU POR CAUSA DE UMA PR DE OUTRA SUPERFICIE, e a causa e estrutural: a gaveta
@@ -104,6 +107,11 @@ ARQUIVOS: dict[str, Pendencia] = {
     # pino da outra. O conserto e uma PR propria de instrumento (a gaveta passa a dizer se o
     # literal e gemeo congelado ou homonimo, e homonimo continua contando como divida); ate la, o
     # numero cai e a medida fica escrita aqui.
+    #
+    # O CONSERTO ENTROU, e a linha abaixo e a medida dele, ao lado da acima e nao no lugar dela:
+    # a gaveta passou a declarar o lado, e o literal que esta nota mediu voltou a contar -- em
+    # `HOMONIMOS`, no alto deste arquivo, que e a SEGUNDA parcela da divida. `prosa` continua
+    # sendo exatamente a gaveta FORA, e e por isso que o numero desta entrada NAO muda.
     #
     # MEDIDO NA E3a, por sitio: 581 -> 580, UMA ocorrencia -- a ressalva `Correlação não prova causa.`
     # de `_relation`, que e a MESMA frase que o dossie escreve e que virou

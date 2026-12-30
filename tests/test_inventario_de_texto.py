@@ -402,6 +402,15 @@ POR_GAVETA = {
     # valores novos do cromo sao curtos (`Erro`, `Tema`, `meta`, `estavel`). Quem registra isso arquivo
     # por arquivo sao `tests/pinos_tela.py` e `tests/pinos_relatorio.py` -- e a E3a fez o MESMO
     # movimento, pelo mesmo mecanismo, na mesma semana.
+    #
+    # ESTE NUMERO CONTINUA SENDO UM NUMERO SO, e agora isso NAO fecha mais a particao sem medir
+    # nada: a PR do item 69 quebrou a gaveta POR LADO, e a quebra e cobrada por igualdade em
+    # `tests/test_homonimia_da_gaveta_catalogo.py`. Medido em `26cc72a`, os 1.043 sao 336 de chave,
+    # 33 de pedaco de chave montada por f-string, 260 de gemeo congelado (coincidencia CERTA, com
+    # caso que mantem os dois lados iguais) e 414 de homonimo (prosa portuguesa que ainda deve
+    # traducao, e que agora os pinos cobram em `HOMONIMOS`). A contagem por lado mora LA e nao aqui
+    # pelo mesmo motivo que a contagem por forma tecnica mora aqui: cada numero fica onde o caso
+    # que o reprova pode nomear quem o moveu.
     inv.CATALOGO: 1043,
     inv.AUTORAL: 303,
     inv.DADO: 28,
@@ -552,13 +561,20 @@ def test_a_prosa_por_superficie_e_exata_e_a_soma_fecha_a_gaveta_fora():
     entao a reclassificacao ABSOLVE divida de traducao em silencio. Numero que cai sozinho e
     informacao; numero que cai levando embora a unica testemunha e defeito.
 
-    A CONDICAO DE SAIDA esta escrita nos dois pinos e e uma PR de instrumento propria, no molde da E1:
-    a terceira metade passa a DECLARAR de que lado cada literal esta, com contagem por lado -- `gemeo
-    congelado`, nomeando o teste que mantem os dois lados iguais, ou `homonimo`, que CONTINUA CONTADO
-    COMO DIVIDA da superficie onde o literal vive. Ela NAO e estreitamento da regra: estreitar seria
-    errado para parte dos casos, e isso tambem esta medido (`rotulos_auditoria.py` tem 60 literais em
-    que a coincidencia E a resposta certa, porque um teste existe para manter os dois lados iguais de
-    proposito).
+    A CONDICAO DE SAIDA ERA UMA PR DE INSTRUMENTO PROPRIA, no molde da E1, E ELA ENTROU (item 69): a
+    terceira metade passa a DECLARAR de que lado cada literal esta, com contagem por lado -- `gemeo
+    congelado`, nomeando o caso que mantem os dois lados iguais, ou `homonimo`, que CONTINUA CONTADO
+    COMO DIVIDA da superficie onde o literal vive. Ela NAO foi estreitamento da regra: estreitar seria
+    errado para parte dos casos, e isso tambem esta medido (`rotulos_auditoria.py` tem 60 literais e
+    `rotulos.py` tem 93 em que a coincidencia E a resposta certa, porque um caso existe para manter os
+    dois lados iguais de proposito).
+
+    E ESTE CASO CONTINUA MEDINDO SO A GAVETA FORA, de proposito, e e por isso que nenhum numero dele se
+    moveu com aquela PR: `prosa_por_arquivo` segue byte a byte igual a `26cc72a`, e a soma acima e
+    contra a gaveta FORA. A divida de uma superficie passou a ter DUAS parcelas, cada uma medida na
+    gaveta dela -- a prosa daqui e os homonimos de `HOMONIMOS` --, e quem as soma e cobra por igualdade
+    e `tests/test_homonimia_da_gaveta_catalogo.py`. Medido em `26cc72a`: 4.136 de prosa de superficie
+    mais 414 de homonimia, 4.550 ao todo.
     """
     medido = inv.particao(inv.literais_do_universo())[inv.FORA]
     esperado = dict(PROSA_POR_SUPERFICIE)
@@ -575,10 +591,16 @@ SUPERFICIES_MEDIDAS = 6
 
 
 def test_os_arquivos_de_pinos_sao_descobertos_por_glob_e_cada_um_cumpre_o_contrato():
-    """Os pinos saem do disco, e cada um declara superficie, arquivos, instrumentos e prefixo.
+    """Os pinos saem do disco, e cada um declara superficie, arquivos, instrumentos, prefixo e homonimo.
+
+    A QUINTA COISA ENTROU NA PR DA GAVETA CATALOGO (item 69), e ela e cobrada por EXISTENCIA e nao por
+    tamanho: `HOMONIMOS` pode ser vazio (o do rotulo e, porque os 93 literais de `rotulos.py` na gaveta
+    CATALOGO sao todos gemeo congelado), mas nao pode FALTAR. "Nao declarei" e indistinguivel de "nao
+    medi", e e por essa indistincao que 414 literais de prosa portuguesa ficaram fora de toda conta ate
+    aquela PR.
 
     Motivo esperado, se falhar: nasceu (ou morreu) um arquivo de pinos, ou um deles deixou de
-    declarar uma das quatro coisas. A descoberta e por GLOB de proposito: uma lista escrita aqui
+    declarar uma das cinco coisas. A descoberta e por GLOB de proposito: uma lista escrita aqui
     continuaria citando um pino apagado, ou ignorando um acrescentado.
     """
     modulos = inv.modulos_de_pinos()
@@ -593,6 +615,10 @@ def test_os_arquivos_de_pinos_sao_descobertos_por_glob_e_cada_um_cumpre_o_contra
             f"{superficie}: o proprio arquivo de pinos tem de estar nos instrumentos dele")
         assert modulo.PREFIXO_DO_GOLDEN, f"{superficie}: sem prefixo de golden"
         assert len(modulo.ENTREGA) >= 2, f"{superficie}: sem a entrega do plano"
+        assert hasattr(modulo, "HOMONIMOS"), (
+            f"{superficie}: pino sem `HOMONIMOS`. A tabela pode ser VAZIA -- e a do rotulo e --, mas "
+            f"nao pode faltar: pino que nao diz quanto deve por homonimia volta a absolver em silencio")
+        assert isinstance(modulo.HOMONIMOS, dict), f"{superficie}: `HOMONIMOS` nao e tabela"
 
 
 @sem_tela
@@ -729,11 +755,17 @@ def test_os_instrumentos_compartilhados_sao_pinados_e_nenhuma_superficie_os_edit
     compartilhados porque e isso que eles sao, UMA medida para todas as superficies. Dois universos ou
     dois motores divergiriam em silencio.
 
+    O SEXTO ENTROU NA PR DA GAVETA CATALOGO (item 69): `tests/testemunhas_do_gemeo.py`, a varredura que
+    acha a testemunha de cada gemeo congelado. Ele e compartilhado pelo mesmo motivo dos outros cinco,
+    e nao por conveniencia: dois varredores divergiriam em silencio, e a divergencia apareceria como
+    pino de uma superficie absolvendo o literal que o pino da outra cobra. Nenhuma superficie o
+    reivindica -- a cobranca logo abaixo e a mesma de sempre.
+
     Motivo esperado, se falhar: a lista compartilhada mudou de tamanho, ou uma superficie reivindicou
     como seu um arquivo que todas leem -- e ai ela passaria a poder edita-lo sozinha.
     """
     compartilhados = set(inv.INSTRUMENTOS_COMPARTILHADOS)
-    assert len(compartilhados) == 5, f"compartilhados: {sorted(compartilhados)}"
+    assert len(compartilhados) == 6, f"compartilhados: {sorted(compartilhados)}"
     for caminho in sorted(compartilhados):
         assert (inv.RAIZ / caminho).exists(), f"instrumento compartilhado inexistente: {caminho}"
     for superficie, modulo in sorted(inv.pinos_por_superficie().items()):
